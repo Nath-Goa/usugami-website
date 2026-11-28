@@ -965,7 +965,7 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.0.0' && latest?.[2] === '28 November 2026', `download: should say "The latest version is 4.0.0, from 28 November 2026" (says ${latest?.[0]})`);
+  check(latest?.[1] === '4.0.1' && latest?.[2] === '28 November 2026', `download: should say "The latest version is 4.0.1, from 28 November 2026" (says ${latest?.[0]})`);
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];

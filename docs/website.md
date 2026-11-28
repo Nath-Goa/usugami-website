@@ -28,7 +28,7 @@ The content comes from the Android app's repository: `README.md` (features, edit
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
 version) and `fastlane/metadata/android/en-US/`. When those change (a new release, a new size, a
 new edition, a new install note, a policy update), change the pages to match. Things that date:
-the latest version and its date on Download (4.0.0, 28 November 2026, the day its GitHub release
+the latest version and its date on Download (4.0.1, 28 November 2026, the day its GitHub release
 was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of October 2026"), and the policies' effective dates (the
