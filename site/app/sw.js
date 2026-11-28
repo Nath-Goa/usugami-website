@@ -35,6 +35,10 @@ const SHELL = [
   'index.html',
   'manifest.webmanifest',
   '../assets/css/tokens.css',
+  // The text font tokens.css names, so the app reads the same offline from the start.
+  'vendor/roboto/roboto-latin-400-normal.woff2',
+  'vendor/roboto/roboto-latin-500-normal.woff2',
+  'vendor/roboto/roboto-latin-700-normal.woff2',
   'css/app.css',
   'css/components.css',
   // The result screen's watermark card (core/output.js loads it).

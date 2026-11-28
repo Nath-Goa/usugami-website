@@ -7,7 +7,7 @@ import { startRouter } from './core/router.js';
 import { coffeeFloat } from './core/coffee.js';
 import { initShareInbox } from './core/share-inbox.js';
 
-const THEME_COLORS = { light: '#fff8f7', dark: '#171717' };
+const THEME_COLORS = { light: '#F1ECFA', dark: '#141318' };
 
 /**
  * Applies 'system', 'light' or 'dark' at once: <html data-theme> (which tokens.css follows) and

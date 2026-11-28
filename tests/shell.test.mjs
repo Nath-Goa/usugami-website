@@ -595,7 +595,7 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     await page.click('dialog[open] [role="option"]:has-text("Dark")');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
     eq(await page.getAttribute('html', 'data-theme'), 'dark', 'dark at once');
-    eq(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(23, 23, 23)', 'dark background');
+    eq(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(20, 19, 24)', 'dark background');
     assert((await page.textContent('.settings-list')).includes('Dark'), 'row says Dark');
     eq(await page.evaluate(() => JSON.parse(localStorage.getItem('usugami.settings')).appearance), 'dark', 'saved');
     await page.reload();
@@ -610,7 +610,7 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     await page.keyboard.press('Enter');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
     eq(await page.getAttribute('html', 'data-theme'), 'light', 'light');
-    eq(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 248, 247)', 'light background');
+    eq(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(241, 236, 250)', 'light background');
     // System default follows the device.
     await page.click('.ui-list-main:has-text("Appearance")');
     await page.click('dialog[open] [role="option"]:has-text("System default")');

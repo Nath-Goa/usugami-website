@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-jMe6rNJgQiAWDTIKU+Ry6cW9fksKi/2lF8vxcgEekyQ='; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-Skr1uZRB8mptf2O2a/wgYqH+WMMSxVFab49cTyN9+jU='; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Watermark PDF files in your browser, no uploads: Usugami</title>
   <meta name="description" content="Watermark PDF files for free: write text such as DRAFT or CONFIDENTIAL across every page in gray, black, red, blue or green. Nothing is uploaded.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#fff8f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#171717" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F1ECFA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141318" media="(prefers-color-scheme: dark)">
   <script>
     // Use the theme chosen in the web app (Settings, Appearance); otherwise follow the device.
     try {
@@ -17,7 +17,7 @@
       if (a === 'light' || a === 'dark') {
         document.documentElement.setAttribute('data-theme', a);
         document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
-          m.setAttribute('content', a === 'dark' ? '#171717' : '#fff8f7');
+          m.setAttribute('content', a === 'dark' ? '#141318' : '#F1ECFA');
         });
       }
     } catch (e) {}

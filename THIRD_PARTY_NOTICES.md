@@ -261,6 +261,22 @@ Apache-2.0).
 
 ## 8. Fonts
 
+### Roboto (@fontsource/roboto 5.3.0)
+
+The font the web app and the website pages are shown in, as the Android app is on stock Android
+(it uses the phone's own font). `site/app/vendor/roboto/roboto-latin-400-normal.woff2`, `-500-`
+and `-700-`: Latin only, in three weights; `site/assets/css/tokens.css` names them in its
+`@font-face` rules.
+
+- Source: https://github.com/googlefonts/roboto-classic (Roboto 3.015), as web font files cut to
+  the Latin letters by [Fontsource](https://github.com/fontsource/fontsource) (the npm package
+  @fontsource/roboto 5.3.0, which `npm run vendor` copies them from, unchanged)
+- Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+- License: SIL Open Font License, Version 1.1. Text: `site/app/vendor/roboto/LICENSE.txt` (the
+  package's own `LICENSE`)
+
+### Fonts written into PDFs
+
 In `site/app/fonts/`, for the text the app writes into PDFs (the fonts are embedded in those
 PDFs). All are licensed under the SIL Open Font License, Version 1.1.
 
@@ -362,3 +378,8 @@ point at is there. When a library's major version changes, also check:
 - libheif-js: `scripts/install.js` names the libheif-emscripten release, whose `libheif` submodule
   and `build-emscripten.sh` give the libheif and libde265 versions. Keep section 6's source links
   pointing at the versions in `site/app/vendor/libheif/`.
+- Roboto: the font's own version is in the files' name table (the "Version 3.015" of section 8),
+  not the package's; @fontsource/roboto's `metadata.json` and `LICENSE` name its source. If a new
+  package renames the files, change the `@font-face` rules in `site/assets/css/tokens.css` and the
+  three paths in `site/app/sw.js`'s `SHELL` with them (`node tests/vendor.test.mjs` checks the
+  rules).

@@ -58,6 +58,12 @@ export const THIRD_PARTY = [
     text: 'fonts/OFL.txt', home: 'https://notofonts.github.io/',
   },
   {
+    // The font's own version (the files' name table says it), not the npm package's: the
+    // package only cuts and wraps the files (vendor.test.mjs checks they still say this).
+    name: 'Roboto', fixedVersion: '3.015', packages: ['@fontsource/roboto'], purpose: 'web_lic_roboto', license: 'SIL Open Font License 1.1',
+    copyright: 'Copyright 2011 The Roboto Project Authors. Web font files by Fontsource.', text: 'vendor/roboto/LICENSE.txt', home: 'https://github.com/googlefonts/roboto-classic',
+  },
+  {
     name: ICON_SET.name, fixedVersion: ICON_SET.version, purpose: 'web_lic_icons', license: 'Apache License 2.0',
     copyright: ICON_SET.copyright, text: 'vendor/material-icons/LICENSE.txt', home: 'https://github.com/google/material-design-icons',
   },

@@ -528,9 +528,9 @@ async function checkTheme(page, url, label) {
   const bg = () => page.evaluate(() => [document.documentElement.dataset.theme || '', getComputedStyle(document.body).backgroundColor, document.querySelector('meta[name="theme-color"]').content]);
   await page.goto(url, { waitUntil: 'load' });
   await page.emulateMedia({ colorScheme: 'light' });
-  check((await bg())[1] === 'rgb(255, 248, 247)', `${where}: light background is ${(await bg())[1]}`);
+  check((await bg())[1] === 'rgb(241, 236, 250)', `${where}: light background is ${(await bg())[1]}`);
   await page.emulateMedia({ colorScheme: 'dark' });
-  check((await bg())[1] === 'rgb(23, 23, 23)', `${where}: dark background is ${(await bg())[1]}`);
+  check((await bg())[1] === 'rgb(20, 19, 24)', `${where}: dark background is ${(await bg())[1]}`);
   // tokens.css's --paper (behind page pictures, as the app's white PdfThumbnail box) stays white.
   const paper = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim().toLowerCase());
   check(await paper() === '#ffffff', `${where}: --paper is ${await paper()} in dark mode, expected #ffffff`);
@@ -538,13 +538,13 @@ async function checkTheme(page, url, label) {
   await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ appearance: 'light', language: 'en' })));
   await page.reload({ waitUntil: 'load' });
   let [theme, color, meta] = await bg();
-  check(theme === 'light' && color === 'rgb(255, 248, 247)' && meta === '#fff8f7', `${where}: Light in the app's settings gave ${theme} ${color} ${meta}`);
+  check(theme === 'light' && color === 'rgb(241, 236, 250)' && meta === '#F1ECFA', `${where}: Light in the app's settings gave ${theme} ${color} ${meta}`);
 
   await page.emulateMedia({ colorScheme: 'light' });
   await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ appearance: 'dark' })));
   await page.goto(url + 'privacy/', { waitUntil: 'load' });
   [theme, color, meta] = await bg();
-  check(theme === 'dark' && color === 'rgb(23, 23, 23)' && meta === '#171717', `${where}: Dark in the app's settings gave ${theme} ${color} ${meta}`);
+  check(theme === 'dark' && color === 'rgb(20, 19, 24)' && meta === '#141318', `${where}: Dark in the app's settings gave ${theme} ${color} ${meta}`);
   check(await paper() === '#ffffff', `${where}: --paper is ${await paper()} with Dark chosen, expected #ffffff`);
   await page.screenshot({ path: await outPath(`site-privacy-chromium-${page.viewportSize().width}-dark-setting.png`), caret: 'initial' });
 
@@ -552,7 +552,7 @@ async function checkTheme(page, url, label) {
     await page.evaluate((v) => localStorage.setItem('usugami.settings', v), bad);
     await page.reload({ waitUntil: 'load' });
     [theme, color] = await bg();
-    check(theme === '' && color === 'rgb(255, 248, 247)', `${where}: settings ${bad} gave ${theme} ${color}`);
+    check(theme === '' && color === 'rgb(241, 236, 250)', `${where}: settings ${bad} gave ${theme} ${color}`);
   }
   await page.evaluate(() => localStorage.clear());
   await page.emulateMedia({ colorScheme: 'light' });

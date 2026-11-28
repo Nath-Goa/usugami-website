@@ -17,7 +17,7 @@ page.
 | `site/404.html` | Page not found, served by GitHub Pages for any unknown address |
 | `site/robots.txt` | Allows everything and names the sitemap (read only at the domain's root) |
 | `site/sitemap.xml` | Every page's address for search engines, written with the tool pages |
-| `site/assets/css/tokens.css` | Colors, radii and spacing, shared with the web app (not owned by the pages: append only) |
+| `site/assets/css/tokens.css` | The look's tokens (colours, type, shape, space, motion) and the Roboto font, shared with the web app (not owned by the pages: a change there changes the web app too) |
 | `site/assets/css/site.css` | The pages' layout and components, phone first |
 | `site/assets/img/` | Icons, screenshots, badges and the social preview image |
 | `tools/build-tool-pages.mjs`, `tools/tool-pages.mjs` | The script that writes the tool pages and the sitemap, and the tool pages' words |
@@ -75,7 +75,7 @@ into the tool pages (the tests fail until you do):
 1. `<head>`: charset, viewport, a `Content-Security-Policy` meta (see below), a `referrer` meta
    (`no-referrer`, so links to GitHub, Obtainium, F-Droid or Buy Me a Coffee don't tell those
    sites the visitor came from Usugami), title and description, `color-scheme`, two `theme-color` metas (light and
-   dark), the theme script, favicons (`icon.svg`, `icon-32.png`, `apple-touch-icon.png`),
+   dark: the ground, `#F1ECFA` and `#141318`), the theme script, favicons (`icon.svg`, `icon-32.png`, `apple-touch-icon.png`),
    `tokens.css`, `site.css`, the canonical and Open Graph tags (the page's absolute address on
    `https://usugami.com/`, its title and description again, and `og:image`
    `https://usugami.com/assets/img/social-preview.png` with its `og:image:alt`), and structured
@@ -138,6 +138,10 @@ focusable="false"><path d="..."/></svg>`. To add one, copy the inner part of
 `site.css` uses only the variables from `tokens.css`, plus a few page-level ones defined at its top
 (`--page-card`, `--page-band`, `--page-hero-glow`, `--page-code`, `--page-header`, `--page-bezel`)
 with their dark values in the same three blocks as the tokens (system dark, `data-theme="dark"`).
+Until the pages are redrawn in the Android app 3.0.0's look, it uses the older names `tokens.css`
+keeps for them (`--primary`, `--surface`, `--surface-container`, `--outline-variant`, `--brand`,
+`--radius-l`, `--shadow` and the rest), each standing for its nearest `--u-*` token
+(`docs/ARCHITECTURE.md`, CSS); the text is Roboto, through `--font`.
 It is phone first: the base styles are for 320 px and up, and `min-width` media queries add
 columns at 600, 720, 840, 960 and 1080 px. It uses logical properties (`margin-inline-start`,
 `inset-block-start`) so a right-to-left language could come later. No text lives in the CSS.
@@ -177,14 +181,15 @@ scrolling; the command blocks keep their lines and scroll sideways on phones, so
 `tabindex="0"`, `role="region"` and an `aria-label` (Safari doesn't let the keyboard reach a
 scroller by itself).
 
-`tokens.css` also has `--paper` (`#ffffff` in both themes): the web app puts it behind page
+`tokens.css` also has `--paper` (`--u-page`, `#FFFFFF` in both themes): the web app puts it behind page
 pictures (thumbnails, page strips), as the Android app's `PdfThumbnail` fills its box with white.
 
 ### The theme script
 
 Each page has the same small inline script in its `<head>`, before the stylesheets. It reads
 `JSON.parse(localStorage['usugami.settings']).appearance` (written by the web app's Settings) in a
-`try` block: `"light"` or `"dark"` sets `<html data-theme>` (and the `theme-color` metas), anything
+`try` block: `"light"` or `"dark"` sets `<html data-theme>` (and the `theme-color` metas, to `#F1ECFA`
+or `#141318`), anything
 else (no setting, `"system"`, storage blocked, bad JSON) leaves the device's theme. The pages
 never write to storage and set no cookies.
 
@@ -285,7 +290,8 @@ them into a folder per language:
    Content-Security-Policy). Use the app's own translations for its words: tool names, details and
    button names are in `pdfer/app/src/main/res/values-fr/strings.xml` (`values-es`, `values-hi`).
    Home's feature texts are translated in the app's `fastlane/metadata/android/fr-FR/`, `es-ES/`
-   and `hi-IN/` (`full_description.txt`, `short_description.txt`). For Hindi, the system fonts with Devanagari are already in `--font`, and `.eyebrow` drops its
+   and `hi-IN/` (`full_description.txt`, `short_description.txt`). For Hindi, `--u-font` falls back to the system's fonts with Devanagari (the site's Roboto has
+   Latin letters only; Noto Sans Devanagari for the text on screen is to come with the languages), and `.eyebrow` drops its
    upper case and letter spacing under `:lang(hi)`.
 4. Show the language switcher: in every page's footer, remove `hidden` from
    `<nav class="lang-switch">` and un-comment the links (each page links to the same page in the

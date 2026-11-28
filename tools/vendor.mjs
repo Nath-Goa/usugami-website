@@ -249,6 +249,16 @@ versions['libheif-js'] = version('libheif-js');
 await copy(join(nm, 'libheif-js/libheif-wasm/libheif-bundle.mjs'), join(out, 'libheif/libheif-bundle.mjs'));
 await copy(join(nm, 'libheif-js/LICENSE'), join(out, 'libheif/LICENSE'));
 
+// Roboto: the font the web app and the website pages are shown in (site/assets/css/tokens.css
+// names these files), as the Android app is on stock Android. Latin only, in the weights the look
+// uses: 400 and 500, and 700 for the few bold words.
+versions['@fontsource/roboto'] = version('@fontsource/roboto');
+for (const weight of [400, 500, 700]) {
+  const file = `roboto-latin-${weight}-normal.woff2`;
+  await copy(join(nm, '@fontsource/roboto/files', file), join(out, 'roboto', file));
+}
+await copy(join(nm, '@fontsource/roboto/LICENSE'), join(out, 'roboto/LICENSE'));
+
 // Material icons: tools/build-icons.mjs copies the ones the app draws into js/core/icons.js. Their
 // license (Apache-2.0) is served from here, so the site carries a copy of it.
 await copy(join(nm, '@material-design-icons/svg/LICENSE'), join(out, 'material-icons/LICENSE'));

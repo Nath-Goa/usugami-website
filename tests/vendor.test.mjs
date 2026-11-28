@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { gunzipSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { assert, root } from './harness.mjs';
@@ -115,14 +116,14 @@ await test('every license text is served with an extension browsers show (.txt o
   assert(!bare.length, `license files without .txt or .md: ${bare}`);
   // The ones the app's Open-source licenses screen links to (js/screens/licenses.js).
   for (const f of ['pdf-lib/LICENSE.md', 'fontkit/LICENSE.txt', 'fflate/LICENSE.txt', 'pdfjs/LICENSE.txt',
-    'tesseract/LICENSE.md', 'tesseract/core/LICENSE.txt', 'libheif/LICENSE.txt', 'material-icons/LICENSE.txt']) {
+    'tesseract/LICENSE.md', 'tesseract/core/LICENSE.txt', 'libheif/LICENSE.txt', 'material-icons/LICENSE.txt', 'roboto/LICENSE.txt']) {
     assert(all.includes(f), `${f} is there`);
   }
   // Each is the package's own text, unchanged.
   for (const [f, from] of [['fontkit/LICENSE.txt', '@cantoo/fontkit/LICENSE'], ['fflate/LICENSE.txt', 'fflate/LICENSE'],
     ['pdfjs/LICENSE.txt', 'pdfjs-dist/LICENSE'], ['pdfjs/cmaps/LICENSE.txt', 'pdfjs-dist/cmaps/LICENSE'],
     ['tesseract/core/LICENSE.txt', 'tesseract.js-core/LICENSE'], ['libheif/LICENSE.txt', 'libheif-js/LICENSE'],
-    ['material-icons/LICENSE.txt', '@material-design-icons/svg/LICENSE']]) {
+    ['material-icons/LICENSE.txt', '@material-design-icons/svg/LICENSE'], ['roboto/LICENSE.txt', '@fontsource/roboto/LICENSE']]) {
     assert((await readFile(join(vendor, f))).equals(await readFile(join(nm, from))), `${f} is ${from}`);
   }
 });
@@ -153,6 +154,57 @@ await test('the language data names no settings the engine lacks, and is otherwi
   }
   const hin = (await traineddata(join(vendor, 'tesseract/lang/hin.traineddata.gz'))).toString('latin1');
   assert(!/classify_misfit_junk_penalty|merge_fragments_in_matrix/.test(hin), 'Hindi data no longer names them');
+});
+
+await test('Roboto: tokens.css\'s @font-face rules name the vendored files, which the service worker keeps', async () => {
+  const fonts = (await readdir(join(vendor, 'roboto'))).filter((f) => f.endsWith('.woff2')).sort();
+  assert(JSON.stringify(fonts) === JSON.stringify(['roboto-latin-400-normal.woff2', 'roboto-latin-500-normal.woff2', 'roboto-latin-700-normal.woff2']), `vendored: ${fonts}`);
+  for (const f of fonts) {
+    assert((await readFile(join(vendor, 'roboto', f))).equals(await readFile(join(nm, '@fontsource/roboto/files', f))), `${f} is the package's file, unchanged`);
+  }
+  const css = (await readFile(join(root, 'site/assets/css/tokens.css'), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]);
+  const prop = (rule, name) => rule.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`))?.[1].trim();
+  const named = [];
+  for (const rule of rules) {
+    assert(prop(rule, 'font-family') === '"Roboto"', `font-family ${prop(rule, 'font-family')}`);
+    assert(prop(rule, 'font-display') === 'swap', `font-display ${prop(rule, 'font-display')}`);
+    assert(prop(rule, 'font-style') === 'normal', `font-style ${prop(rule, 'font-style')}`);
+    const src = prop(rule, 'src');
+    const m = src.match(/^url\("\.\.\/\.\.\/app\/vendor\/roboto\/(roboto-latin-(\d+)-normal\.woff2)"\) format\("woff2"\)$/);
+    assert(m, `src: ${src}`);
+    assert(prop(rule, 'font-weight') === m[2], `${m[1]} is weight ${prop(rule, 'font-weight')}`);
+    // Latin only, as the files are: other letters fall through to the next fonts in --u-font.
+    assert(/^U\+0000-00FF,/.test(prop(rule, 'unicode-range') ?? ''), `${m[1]} has the Latin unicode-range`);
+    named.push(m[1]);
+  }
+  assert(JSON.stringify(named.sort()) === JSON.stringify(fonts), `@font-face rules name ${named}`);
+  assert(/--u-font:\s*"Roboto",/.test(css), 'Roboto comes first in --u-font');
+  const sw = await readFile(join(root, 'site/app/sw.js'), 'utf8');
+  for (const f of fonts) assert(sw.includes(`  'vendor/roboto/${f}',\n`), `sw.js's SHELL keeps ${f}, so the app has it offline`);
+});
+
+await test('Open-source licenses: every row\'s purpose text is defined, and Roboto shows the font\'s own version', async () => {
+  const source = await readFile(join(root, 'site/app/js/screens/licenses.js'), 'utf8');
+  // t() gives a missing key back as text, so the screen would print it. The screen's strings are
+  // locales/en/common.js's (tests/strings.test.mjs only sees keys written as t('...') calls).
+  const { default: common } = await import(pathToFileURL(join(root, 'site/app/locales/en/common.js')).href);
+  const purposes = [...source.matchAll(/purpose:\s*'([^']+)'/g)].map((m) => m[1]);
+  assert(purposes.length >= 11, `rows with a purpose: ${purposes.length}`);
+  const missing = purposes.filter((key) => common[key] == null);
+  assert(!missing.length, `the licenses screen would print these keys as text; define them in site/app/locales/en/common.js: ${missing}`);
+  // The screen gives Roboto's own version (3.015), not @fontsource/roboto's (5.3.0): the files'
+  // name tables say it. The row still covers the package, so vendor/VERSIONS.json is all listed.
+  const row = source.match(/name: 'Roboto',[^\n]*/)?.[0] ?? '';
+  const shown = row.match(/fixedVersion: '([^']+)'/)?.[1];
+  assert(shown, `the Roboto row gives the font's version itself: ${row}`);
+  assert(row.includes("packages: ['@fontsource/roboto']"), 'the Roboto row covers @fontsource/roboto');
+  const { create } = require('@cantoo/fontkit');
+  for (const weight of [400, 500, 700]) {
+    const font = create(await readFile(join(vendor, `roboto/roboto-latin-${weight}-normal.woff2`)));
+    assert(font.version?.match(/^Version (\d+\.\d+)/)?.[1] === shown, `roboto-latin-${weight}-normal.woff2 says "${font.version}", the screen "${shown}"`);
+    assert(font['OS/2'].usWeightClass === weight, `weight ${weight}`);
+  }
 });
 
 await test('site/app/vendor is what npm run vendor makes from node_modules', async () => {

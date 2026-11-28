@@ -303,6 +303,7 @@ export default {
   web_lic_tessdata: 'Text recognition data for English, French, Spanish and Hindi',
   web_lic_libheif: 'Reads HEIC and HEIF photos',
   web_lic_noto: 'Fonts for the text Usugami puts into PDFs, and its invisible text recognition font made from Noto Sans',
+  web_lic_roboto: 'The font of the web app and the website',
   web_lic_icons: 'Icons',
 
   // ---- Shared by several tools ----
