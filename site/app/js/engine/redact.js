@@ -9,13 +9,16 @@
 // redacted pages.
 //
 // Find text boxes a word or phrase on every page, ignoring case and accents, across line breaks,
-// letter-spaced and broken after a hyphen, and also finds it in what comments, links and form
-// fields say where no page shows it.
+// letter-spaced and broken after a hyphen, Chinese, Japanese and Korean as they are written (across
+// wrapped lines, down the page, in full-width and half-width forms), and also finds it in what
+// comments, links and form fields say where no page shows it. It reads each glyph as the app does
+// (fonts without a ToUnicode map too), and tells which pages had text it couldn't read.
 import { openPdfJs } from '../lib/pdfjs.js';
 import { loadPdf, savePdf, wasUnmarked } from './pdf-common.js';
 import { UserError, PasswordError, CancelledError, checkCancelled } from '../core/errors.js';
 import { yieldToUI } from '../core/dom.js';
 import { pageGlyphs, findOnPage, pageTextOf } from './redact/glyphs.js';
+import { FontReader, readAsTheApp } from './redact/fonts.js';
 import { findInComments, removeLeaks } from './redact/leaks.js';
 import { ContentReader, drawnBy, emptyUnused } from './redact/content.js';
 import { keepingHidden } from './redact/hidden.js';
@@ -31,15 +34,18 @@ import {
 export {
   DPI, MAX_PIXELS, MIN_SIZE, STEP, MAX_BOXES, TEXT_MARGIN,
   makeBox, between, clamp, moved, resized, withCorner, defaultBox, pixelSize, pixelBounds,
-  hit, findBox, same, pack, unpack, boxToRect, rectToBox, PageFrame,
+  hit, findBox, same, pack, unpack, boxToRect, rectToBox, PageFrame, pageList,
 } from './redact/boxes.js';
 export { redactedName } from './redact/names.js';
 export { normalize as normalizeQuery } from './redact/page-text.js';
 
-/** Opens `input` with pdf.js; PasswordError when its password is missing or wrong. */
-async function openView(input, failure) {
+/**
+ * Opens `input` with pdf.js; PasswordError when its password is missing or wrong. `options` are
+ * more getDocument options (Find text asks for fontExtraProperties, to know each glyph's font).
+ */
+async function openView(input, failure, options = {}) {
   try {
-    return await openPdfJs(input.bytes, { password: input.password ?? undefined });
+    return await openPdfJs(input.bytes, { password: input.password ?? undefined, ...options });
   } catch (e) {
     if (e?.name === 'PasswordException') throw new PasswordError(e.code === 2);
     throw new UserError(failure);
@@ -162,6 +168,35 @@ export async function renderPreview(pdf, pageIndex, cssWidth, { signal, pixelRat
   return canvas;
 }
 
+/** The options Find text opens a PDF with: each font's kind and name, to read its glyphs as the app does. */
+const FIND_OPTIONS = { fontExtraProperties: true };
+
+/**
+ * A page's glyphs as Find text reads them (redact/fonts.js readAsTheApp): { glyphs, unread },
+ * `unread` when some of its text couldn't be read: a glyph that reads as no letters, a font pdf.js
+ * couldn't load, or the whole page (then there are no glyphs). `fontsFor(index, used)` gives the
+ * facts of the page's fonts, and is only asked when a glyph needs them.
+ */
+async function readGlyphs(page, index, fontsFor) {
+  const report = {};
+  let glyphs;
+  try {
+    glyphs = await pageGlyphs(page, report);
+  } catch {
+    // A page pdf.js can't read has no text to find, and all of it is unread.
+    return { glyphs: [], unread: true };
+  }
+  let read;
+  try {
+    read = await readAsTheApp(glyphs, (used) => fontsFor(index, used));
+  } catch (e) {
+    if (e instanceof CancelledError) throw e;
+    // The PDF's fonts too damaged to look up: the glyphs as pdf.js reads them, the page listed.
+    return { glyphs, unread: true };
+  }
+  return { glyphs: read.glyphs, unread: read.unread || !!report.fontFailed };
+}
+
 /**
  * Every place `query` is found in `input`, on every page: [{ pageIndex, rect, box, match }], one
  * entry for each line of each match, in page order. `rect` is { x, y, width, height } in the
@@ -170,6 +205,7 @@ export async function renderPreview(pdf, pageIndex, cssWidth, { signal, pixelRat
  * several lines), for "Found 3 matches". A comment, link or form field whose text has `query`
  * where no page shows it gets a small box, so that its page is redacted and it goes. Text that is
  * a picture (a scan) has nothing to find. Throws PasswordError, or UserError('redact_find_failed').
+ * searchText also says which pages had text it couldn't read.
  *
  * @param {{ name?: string, bytes: Uint8Array, password?: string, viewBytes?: Uint8Array, viewPassword?: string }} input
  *   a FileItem, or a PdfSource (its viewBytes are what pdf.js reads)
@@ -177,8 +213,27 @@ export async function renderPreview(pdf, pageIndex, cssWidth, { signal, pixelRat
  * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [hooks]
  */
 export async function findText(input, query, hooks = {}) {
+  return (await searchText(input, query, hooks)).found;
+}
+
+/**
+ * What Find text finds (the app's TextSearch): { found, unread }. `found` is what findText
+ * returns. `unread` are the pages (zero-based, in order) with text Find text couldn't read, all or
+ * some of it: a glyph in a font that doesn't say which letters its shapes stand for (a composite
+ * font with no ToUnicode map that neither the CJK tables nor its own cmap read), a glyph that reads
+ * as no letters (U+FFFD, a control code: a CJK code its tables have no letter for reads as U+FFFD),
+ * a font that can't be loaded, or a page that can't be read (then none of its matches is given,
+ * and the other pages are searched all the same). Listed whatever was found, for the screen's
+ * notice (redact_find_unread); a blank query gives { found: [], unread: [] }.
+ *
+ * @param {{ name?: string, bytes: Uint8Array, password?: string, viewBytes?: Uint8Array, viewPassword?: string }} input
+ * @param {string} query
+ * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [hooks]
+ * @returns {Promise<{ found: object[], unread: number[] }>}
+ */
+export async function searchText(input, query, hooks = {}) {
   const { onProgress, signal } = hooks;
-  if (!normalize(String(query ?? '')).length) return [];
+  if (!normalize(String(query ?? '')).length) return { found: [], unread: [] };
   checkCancelled(signal);
   // pdf-lib's reading, its page tree mended: for what comments, links and fields say (in the PDF's
   // objects, not on its pages). Null for a PDF pdf.js reads but pdf-lib can't (damaged, or
@@ -191,13 +246,28 @@ export async function findText(input, query, hooks = {}) {
       return null;
     }
   };
-  // A PdfSource has its view: pdf-lib reads the PDF once pdf.js is done with it, so the two aren't
-  // in memory together. A plain input is read first, to know whether pdf.js needs a mended copy.
+  // A PdfSource has its view: pdf-lib reads the PDF when a page's fonts must be looked up in it
+  // (see readGlyphs: the first page with text in a simple font, whose ToUnicode map may give a
+  // code nothing, or with a glyph pdf.js found no letter for), else once pdf.js is done with it,
+  // so a PDF of scans doesn't have the two in memory together. A plain input is read first, to
+  // know whether pdf.js needs a mended copy.
   let reading = input?.viewBytes instanceof Uint8Array ? undefined : await read();
   checkCancelled(signal);
-  const pdf = await openView(await shownOf(input, reading), 'redact_find_failed');
+  const pdf = await openView(await shownOf(input, reading), 'redact_find_failed', FIND_OPTIONS);
   const inText = [];
   const frames = [];
+  const unread = [];
+  // The fonts of the PDF, as pdf-lib reads them (null: it can't); made the first time a page asks.
+  let fonts;
+  const fontsFor = async (index, used) => {
+    if (fonts === undefined) {
+      if (reading === undefined) reading = await read();
+      checkCancelled(signal);
+      // The view has the same pages, in the same order, as pdf-lib's mended page tree.
+      fonts = reading && reading.nodes.length === pdf.numPages ? new FontReader(reading.doc, reading.nodes) : null;
+    }
+    return fonts ? fonts.forPage(index, used) : new Map();
+  };
   try {
     const total = pdf.numPages;
     for (let i = 0; i < total; i++) {
@@ -205,14 +275,10 @@ export async function findText(input, query, hooks = {}) {
       const page = await pdf.getPage(i + 1);
       const frame = frameOf(page);
       frames.push(frame);
-      let glyphs = [];
-      try {
-        glyphs = await pageGlyphs(page);
-      } catch {
-        // A page pdf.js can't read has no text to find.
-      }
+      const read = await readGlyphs(page, i, fontsFor);
+      if (read.unread) unread.push(i);
       checkCancelled(signal);
-      inText.push(...findOnPage(glyphs, frame, i, query));
+      inText.push(...findOnPage(read.glyphs, frame, i, query));
       page.cleanup();
       onProgress?.(i + 1, total);
       await yieldToUI();
@@ -251,7 +317,7 @@ export async function findText(input, query, hooks = {}) {
   all.forEach(({ boxes }, match) => {
     for (const box of boxes) out.push({ pageIndex: box.page, rect: boxToRect(frames[box.page], box), box, match });
   });
-  return out;
+  return { found: out, unread };
 }
 
 /**
@@ -436,9 +502,25 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
   }
 }
 
-/** Each page's text as Find text reads it (from what the preview shows), for checks: [text, ...]. */
+/**
+ * Each page's text as Find text reads it (from what the preview shows, each glyph read as the app
+ * reads it), for checks: [text, ...]. A page pdf.js can't read throws.
+ */
 export async function readPageTexts(input) {
-  const pdf = await openView(await shownOf(input), 'redact_find_failed');
+  const pdf = await openView(await shownOf(input), 'redact_find_failed', FIND_OPTIONS);
+  let fonts;
+  const fontsFor = async (index, used) => {
+    if (fonts === undefined) {
+      try {
+        const doc = await loadPdf(input.bytes, { password: input.password ?? undefined });
+        const { nodes } = pageNodes(doc);
+        fonts = nodes.length === pdf.numPages ? new FontReader(doc, nodes) : null;
+      } catch {
+        fonts = null;
+      }
+    }
+    return fonts ? fonts.forPage(index, used) : new Map();
+  };
   try {
     const out = [];
     for (let i = 1; i <= pdf.numPages; i++) {
@@ -448,7 +530,9 @@ export async function readPageTexts(input) {
       } catch {
         throw new UserError('redact_find_failed');
       }
-      out.push(pageTextOf(await pageGlyphs(page), frameOf(page)));
+      const glyphs = await pageGlyphs(page);
+      const read = await readAsTheApp(glyphs, (used) => fontsFor(i - 1, used));
+      out.push(pageTextOf(read.glyphs, frameOf(page)));
       page.cleanup();
     }
     return out;

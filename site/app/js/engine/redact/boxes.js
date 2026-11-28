@@ -3,6 +3,7 @@
 // /Rotate, with left and right measured from its left edge and top and bottom from its top edge,
 // as on a screen. The preview and the saved picture both work from these, whatever size each is
 // drawn at.
+import { formatPages } from '../page-selection.js';
 
 /** Redacted pages are drawn at this resolution, where even small print stays easy to read… */
 export const DPI = 200;
@@ -244,6 +245,38 @@ function sameLine(a, b) {
   if (overlap < 0.5 * Math.min(aHigh - aLow, bHigh - bLow)) return false;
   const gap = Math.max(bStart - aEnd, aStart - bEnd);
   return gap <= 3 * thickness;
+}
+
+/**
+ * How far apart glyphs a and b are along their line, and the longer of their lengths along it, as
+ * follows() measures them: { gap, length }.
+ */
+export function alongTheLine(a, b) {
+  const gap = a.across ? Math.max(b.left - a.right, a.left - b.right) : Math.max(b.top - a.bottom, a.top - b.bottom);
+  const length = a.across ? Math.max(a.right - a.left, b.right - b.left) : Math.max(a.bottom - a.top, b.bottom - b.top);
+  return { gap, length };
+}
+
+/**
+ * Whether glyph b is the next letter after glyph a in a line of vertical writing: in the same line
+ * (side by side across it), and no further from it than half a letter (the app's Redaction.follows).
+ */
+export function follows(a, b) {
+  if (!sameLine(a, b)) return false;
+  const { gap, length } = alongTheLine(a, b);
+  return gap <= 0.5 * length;
+}
+
+/**
+ * Pages (zero-based) as a notice lists them: "3", or "2, 5-7" (the app's Redaction.pageList). With
+ * more than `most` numbers and ranges, the first `most` and "…".
+ * @param {Iterable<number>} pages
+ * @param {number} [most]
+ * @returns {string}
+ */
+export function pageList(pages, most = 8) {
+  const parts = formatPages([...pages].filter(Number.isInteger)).split(',').filter(Boolean);
+  return parts.length <= most ? parts.join(', ') : `${parts.slice(0, most).join(', ')}…`;
 }
 
 // ---- Areas: rectangles on a page as [left, bottom, right, top], matrices as [a, b, c, d, e, f] ----

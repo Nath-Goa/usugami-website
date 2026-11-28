@@ -2,9 +2,11 @@
 // glyphs, so this follows the page's operator list (its content and its annotations' appearances,
 // as pdf.js draws them) the way pdf.js's canvas does, glyph by glyph, with each glyph's own advance.
 // Then, as the app's PDFBox text stripper does, the glyphs are read into lines and words, and a
-// gap where the PDF has no space is told from the spacing of letter-spaced text.
+// gap where the PDF has no space is told from the spacing of letter-spaced text. Writing down the
+// page (a vertical font) is read a glyph to a line, as PDFBox reads it, each joined to the one
+// above it when it is the next cell down the same column (the app's Finder.carriesOn).
 import { pdfjsLib } from '../../lib/pdfjs.js';
-import { multiply, IDENTITY, boxesFor } from './boxes.js';
+import { multiply, IDENTITY, boxesFor, follows, alongTheLine } from './boxes.js';
 import { PageTextBuilder } from './page-text.js';
 import { readingOrder, mirror } from './bidi.js';
 
@@ -24,9 +26,11 @@ const STANDARD_BOXES = {
 const FONT_WAIT_MS = 15000;
 
 /**
- * How far a font reaches above and below the baseline, in ems: the higher of its ascent and its
- * bounding box's top, so accents on capitals are covered, and the lower of its descent and its
- * bounding box's bottom. Values out of reason give way to typical ones (as the app's fontExtent).
+ * How far a font reaches above and below the baseline, in ems: its bounding box's top, so accents
+ * on capitals are covered, and its bottom. Values out of reason give way to typical ones (as the
+ * app's fontExtent). The app also weighs the font descriptor's Ascent and Descent, which pdf.js 6
+ * hands over only with fontExtraProperties, and then as it works them out, not as the PDF has them:
+ * they are left aside, so boxes come out the same however the document was opened.
  */
 function fontExtent(font) {
   if (!font || typeof font !== 'object') return { ascent: 1, descent: -0.3, height: 0.6 };
@@ -34,8 +38,6 @@ function fontExtent(font) {
   const sy = Math.abs(fm[3]) || 0.001;
   const ascents = [];
   const descents = [];
-  if (typeof font.ascent === 'number') ascents.push(font.ascent);
-  if (typeof font.descent === 'number') descents.push(font.descent);
   let bbox = font.bbox;
   // pdf.js keeps no box for the standard fonts: theirs, as PDF readers know them.
   if (!(bbox && bbox.length === 4 && bbox[3] > bbox[1])) bbox = STANDARD_BOXES[font.fallbackName]?.[font.bold ? 1 : 0];
@@ -84,12 +86,22 @@ async function loadFonts(page, opList) {
 
 /**
  * The glyphs pdf.js draws on a page, its annotations' appearances included, in drawing order:
- * [{ unicode, points (four corners, user space: start and end at the descent, start and end at
- * the ascent), origin, end, up (one em up, as a vector), spaceWidth, height (text extraction's
- * glyph height), chars, font (pdf.js's font object, or null), fontSize (Tf's size) }],
- * everything in the page's own coordinates (PDF user space).
+ * [{ unicode, code (the PDF's character code), points (four corners, user space: start and end at
+ * the descent, start and end at the ascent), origin, end, up (one em up, as a vector), spaceWidth,
+ * height (text extraction's glyph height), chars, font (pdf.js's font object, or null), fontSize
+ * (Tf's size), vertical, column }], everything in the page's own coordinates (PDF user space).
+ *
+ * A glyph of writing down the page (a vertical font) has `vertical` true and `column`: where the
+ * app's text extraction (PDFBox) has it, { cell (its four corners: its width across, from the top
+ * of its step down the line to the bottom of it, as `points`), origin (its horizontal origin, its
+ * width's left end, where PDFBox places it), end (where PDFBox's measures end: across by its width
+ * and a step down), up (one em up, as a vector) }. Its other measures are those of a line down the
+ * page, as before (PDF to images or text reads them so).
+ *
+ * `report`, if given, gets `fontFailed: true` when the page shows text in a font pdf.js couldn't
+ * load, whose glyphs it leaves out.
  */
-export async function pageGlyphs(page) {
+export async function pageGlyphs(page, report) {
   const opList = await page.getOperatorList({ intent: 'display', annotationMode: AnnotationMode.ENABLE });
   const fonts = await loadFonts(page, opList);
   const extents = new Map();
@@ -112,6 +124,8 @@ export async function pageGlyphs(page) {
   const setFont = (id, size) => {
     const font = fonts.get(id);
     st.font = font && typeof font === 'object' ? font : null;
+    // A font pdf.js couldn't load comes as its error, or not at all.
+    st.fontFailed = !st.font || id === 'g_font_error';
     st.fontMatrix = st.font?.fontMatrix ?? FONT_IDENTITY;
     if (size < 0) {
       st.fontSize = -size;
@@ -129,6 +143,7 @@ export async function pageGlyphs(page) {
   const showText = (items) => {
     const font = st.font;
     const fontSize = st.fontSize;
+    if (st.fontFailed && report) report.fontFailed = true;
     if (!fontSize) return;
     const fd = st.fontDirection;
     const hs = st.textHScale * fd;
@@ -160,6 +175,7 @@ export async function pageGlyphs(page) {
         spaces.set(font, spaceEm);
       }
       let points, origin, end, up, advance;
+      let column = null;
       const asc = extent.ascent * fontSize * upSign;
       const desc = extent.descent * fontSize * upSign;
       if (type3) {
@@ -181,6 +197,22 @@ export async function pageGlyphs(page) {
         end = [0, x + down];
         up = [fontSize, x];
         advance = down - spacing * fd;
+        // As the app's glyphBox has it: the cell is the glyph's width across (one em if it has
+        // none), from the top of its step down the line (the vertical origin, its position vector
+        // above the horizontal one) to the bottom of it (one em if it has no step). PDFBox places
+        // the glyph at its horizontal origin, and ends it across by its width and a step down.
+        const cellWidth = (width > 0 ? width : 1000) * was;
+        const step = vmetric[0] !== 0 && Number.isFinite(vmetric[0]) ? -vmetric[0] * was : 1000 * was;
+        column = {
+          cell: [[vx, x + step], [vx + cellWidth, x + step], [vx, x], [vx + cellWidth, x]].map(([px, py]) => apply(local, px, py)),
+          origin: apply(local, vx, baseline),
+          end: apply(local, width * was, x + down),
+          up: (() => {
+            const a = apply(local, vx, baseline);
+            const b = apply(local, vx, baseline - fontSize);
+            return [b[0] - a[0], b[1] - a[1]];
+          })(),
+        };
       } else {
         const w = width * was;
         points = [[x, desc], [x + w, desc], [x, asc], [x + w, asc]];
@@ -193,6 +225,7 @@ export async function pageGlyphs(page) {
       const u = apply(local, up[0], up[1]);
       glyphs.push({
         unicode,
+        code: Number.isFinite(glyph.originalCharCode) ? glyph.originalCharCode : null,
         points: points.map(([px, py]) => apply(local, px, py)),
         origin: o,
         end: apply(local, end[0], end[1]),
@@ -203,6 +236,8 @@ export async function pageGlyphs(page) {
         // Text extraction starts its average letter width afresh where the font or size changes.
         font,
         fontSize,
+        vertical,
+        column,
       });
       x += advance;
     }
@@ -319,15 +354,21 @@ function onShownPage(glyphs, frame) {
   };
   const out = [];
   for (const g of glyphs) {
-    const points = g.points.map(shown);
-    const origin = shown(g.origin);
-    const end = shown(g.end);
-    const tip = shown([g.origin[0] + g.up[0], g.origin[1] + g.up[1]]);
+    // Writing down the page is placed where PDFBox places it (see pageGlyphs): a glyph to a line.
+    const column = g.vertical && g.column ? g.column : null;
+    const points = (column ? column.cell : g.points).map(shown);
+    const at = column ? column.origin : g.origin;
+    const lift = column ? column.up : g.up;
+    const origin = shown(at);
+    const end = shown(column ? column.end : g.end);
+    const tip = shown([at[0] + lift[0], at[1] + lift[1]]);
     const up = [tip[0] - origin[0], tip[1] - origin[1]];
     if (![...points.flat(), ...origin, ...end, ...up].every(Number.isFinite)) continue;
     let bx = end[0] - origin[0];
     let by = end[1] - origin[1];
-    if (Math.hypot(bx, by) < 1e-9) {
+    // A glyph down the page runs along its text's own x axis, a quarter turn from "up", as text
+    // extraction's direction does; so does one that doesn't move.
+    if (column || Math.hypot(bx, by) < 1e-9) {
       bx = -up[1];
       by = up[0];
     }
@@ -338,14 +379,18 @@ function onShownPage(glyphs, frame) {
     const acrossOf = ([x, y]) => -x * sin + y * cos;
     const xs = points.map((p) => p[0]);
     const ys = points.map((p) => p[1]);
-    // Whether the line runs across the page as shown, from the direction of the advance (or of "up").
+    // Whether the line runs across the page as shown, from the direction of the advance (or of
+    // "up"); a line of vertical writing runs along "up".
     const dx = end[0] - origin[0];
     const dy = end[1] - origin[1];
-    const across = dx !== 0 || dy !== 0 ? Math.abs(dx) >= Math.abs(dy) : Math.abs(up[1]) >= Math.abs(up[0]);
+    let across;
+    if (column) across = Math.abs(up[0]) >= Math.abs(up[1]);
+    else across = dx !== 0 || dy !== 0 ? Math.abs(dx) >= Math.abs(dy) : Math.abs(up[1]) >= Math.abs(up[0]);
     const em = Math.hypot(up[0], up[1]);
     out.push({
       unicode: g.unicode,
       chars: g.chars,
+      vertical: !!column,
       box: { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys), across },
       x: origin[0],
       y: origin[1],
@@ -383,12 +428,20 @@ function contains(a, b) {
 
 /**
  * The glyphs as text extraction keeps them: a glyph drawn twice in the same place (fake bold) once,
- * and an accent drawn on its own merged into the letter under it.
+ * and an accent drawn on its own merged into the letter under it. A glyph that reads as nothing
+ * (its ToUnicode map gives it no letters) is kept only the first time on the page: PDFBox's
+ * tolerance for the same glyph drawn again is its width over its letters, none, so it takes any
+ * later one anywhere for the first drawn again, and its room may then read as a gap.
  */
 function kept(glyphs) {
   const out = [];
   const seen = new Map();
+  let nothing = false;
   for (const g of glyphs) {
+    if (g.unicode === '') {
+      if (nothing) continue;
+      nothing = true;
+    }
     const tolerance = g.width / g.chars / 3;
     const cell = (v) => Math.floor(v);
     let duplicate = false;
@@ -487,18 +540,42 @@ function lines(glyphs) {
   return out;
 }
 
-/** The page's text as Find text reads it, from glyphs in the order given, and the glyphs it names. */
+/**
+ * Whether glyph `next` is the letter after `last` down a line of vertical writing, with no more
+ * than a quarter of a letter between their cells (the app's Finder.carriesOn). Text extraction
+ * takes each letter of such a line for a line of its own. Further apart (a space between words the
+ * PDF makes by moving the text, with no space glyph), the line break stays: a match may cross it
+ * beside Chinese or Japanese and between two Korean letters, and a space typed in the query
+ * matches it.
+ */
+function carriesOn(last, next) {
+  if (!last?.vertical || !next.vertical) return false;
+  if (!follows(last.box, next.box)) return false;
+  const { gap, length } = alongTheLine(last.box, next.box);
+  return gap <= 0.25 * length;
+}
+
+/**
+ * The page's text as Find text reads it, from glyphs in the order given, and the glyphs it names.
+ * A break between lines goes in before the next glyph, unless that carries on a line of vertical
+ * writing (see carriesOn); right after a break, a gap is that break.
+ */
 function readText(glyphs) {
   const builder = new PageTextBuilder();
   const order = [];
+  let pendingBreak = false;
   lines(glyphs).forEach((line, index) => {
-    if (index > 0) builder.lineBreak();
+    if (index > 0) pendingBreak = true;
     for (const [glyph, mirrored] of readingOrder(line)) {
       // Text extraction found a gap there, with no space in the text: between two words, or
       // between two letters of letter-spaced text.
       if (glyph === null) {
-        builder.gap();
+        if (!pendingBreak) builder.gap();
         continue;
+      }
+      if (pendingBreak) {
+        pendingBreak = false;
+        if (!carriesOn(order[order.length - 1], glyph)) builder.lineBreak();
       }
       builder.glyph(order.length, mirrored ? mirror(glyph.unicode) : glyph.unicode);
       order.push(glyph);

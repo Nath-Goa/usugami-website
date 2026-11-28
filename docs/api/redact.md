@@ -2,7 +2,7 @@
 
 The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redactor), `core/Redaction.kt`
 (boxes, PageText), `core/Areas.kt`, `data/XObjectCleanup.kt` and the redact parts of
-`ui/PdfToolsViewModel.kt`. No UI: the screen (`js/tools/redact/`) is built on it.
+`ui/PdfToolsViewModel.kt`, as of the app's 4.0.0. No UI: the screen (`js/tools/redact/`) is built on it.
 
 - **Find text** boxes a word or phrase on every page: capitals and accents don't matter, every gap
   between words or lines is one space (a phrase is found across a line break), letter-spaced words
@@ -12,6 +12,34 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   (filled-in fields, stamps) alike, glyph by glyph, so boxes hug each line of a match. It also finds
   the query in what comments say (their text, author, subject), where links and buttons lead, and in
   form fields that hold it where no page shows it: those get a box so their page is redacted.
+- **Chinese, Japanese and Korean** are matched as they are written (the app's 2.0 and later):
+  - Chinese and Japanese have no spaces between words and break a line at any character, so a match
+    crosses any break beside one of their characters (Han, kana, bopomofo and their punctuation, such
+    as 、。「」・ー): `東京都` is found with `東京` at the end of one line and `都` on the next, and
+    `山田太郎` finds `山田　太郎` (an ideographic space), typed with or without the space.
+  - Korean has spaces between words but breaks a line inside a word: a match crosses a line break
+    between two Korean letters (`서울` / `시` is found by `서울시`), not a space (`홍길 동` is found by
+    `홍길 동` only).
+  - Full-width and half-width forms are the ordinary letters (`ＡＢＣ` is found by `abc`, `ｶﾞ` by `ガ`
+    and the other way round), as Unicode's compatibility decomposition (NFKD) makes them.
+  - Writing down the page (a vertical font: Identity-V, UniJIS-UCS2-V...) is read as the app's PDFBox
+    reads it, a glyph to a line, each joined to the one above when it is the next cell down the same
+    column with no more than a quarter of a letter between them: a word is found down its column with
+    one box, and on into the next column with a box in each. Further apart (a space made by moving
+    the text), the break stays: crossed beside Chinese and Japanese and between Korean letters, and
+    matched by a typed space.
+  - Fonts with no ToUnicode map are read as the app reads them: those with a CJK CMap
+    (90ms-RKSJ-H, GBK-EUC-H, ETen-B5-H, KSCms-UHC-H, UniGB-UTF16-H...) or one of Adobe's CJK
+    character collections through the collection's table to Unicode, the Latin letters and digits
+    of those encodings too (`東京2024 Tokyo` in Shift-JIS), and a composite TrueType font through
+    the font's own cmap (PDFBOX-5324). A font of a CJK collection whose ToUnicode map leaves codes
+    out has those read through the table, as the app reads them. The tables are pdf.js's CMaps in
+    `vendor/pdfjs/cmaps/`, read by `engine/redact/cmaps.js`. A code the tables have no letter for
+    reads as U+FFFD, and what nothing reads is left out of the text: either way its page is listed
+    as one whose text couldn't all be read (see `searchText`).
+  - Simple fonts as the app reads them too: a code a font's ToUnicode map gives no letters is
+    nothing (pdf.js reads it as the code's letter), and a glyph at a control code counts as read
+    when a map or a glyph name PDFBox knows gives it (`uni000C`, `u0009`, `controlHT`).
 - **Redact** replaces each page with boxes by a picture of itself at 200 dpi (at most 12 million
   pixels), drawn as viewers show it, with the boxes painted solid black. Pages without boxes stay
   exactly as they were, unless they keep, out of sight, part of what a box hides (they draw the same
@@ -72,6 +100,45 @@ const found = await findText(source, 'Jane Doe', { signal, onProgress });
 //    box: { page: 0, left: 0.116, top: 0.22, right: 0.169, bottom: 0.248 }, match: 0 }, ...]
 ```
 
+### `searchText(input, query, hooks?) → Promise<{ found, unread }>`
+
+What `findText` does (the same input, hooks and errors), and which pages had text it couldn't read
+(the app's `TextSearch`, `Redactor.find`):
+
+- `found`: what `findText` returns.
+- `unread`: the pages (zero-based, sorted) with text Find text couldn't read, all or some of it, so
+  the user checks them by hand:
+  - a glyph that reads as no letters: one of a composite font that neither its ToUnicode map, a CJK
+    CMap or collection, nor its own TrueType cmap names (left out of the text, as the app's text
+    extraction leaves it out); a code of a CJK encoding the tables have no letter for (it reads as
+    U+FFFD, as in the app); one the PDF maps to U+FFFD ("no character") or to a control code; or a
+    simple font's glyph at a control code that no map and no glyph name PDFBox knows names (an old
+    TeX font's "fi" at 12, named `a12`, reads as a form feed), also one that reads as white space;
+    a glyph of fonts that can't be told apart and would read it differently (see Differences);
+  - a font pdf.js can't load at all (a composite font without its descendant, or naming a CMap no one
+    has): its text is left out, the rest of the page searched (the app gives up on the whole page);
+  - a page pdf.js can't read: none of its matches is given, and the other pages are searched all the
+    same.
+
+  Pages are listed whatever was found, also when nothing was. A blank query gives
+  `{ found: [], unread: [] }`.
+
+The screen keeps the pages of every search of the PDF (they belong to the PDF, not to the search,
+as the app's `redactUnread`: add each search's pages to those already listed; clear them only when
+the PDF changes) and shows, under the Find text field, while any of them is a page of the PDF: an
+18 px `error` info icon, 8 px, then in bodySmall onSurfaceVariant `tp('redact_find_unread', n,
+pageList(pages))` (n = how many pages), or `t('redact_find_unread_all')` when every page of the PDF
+is listed. It comes and goes as a section (pdfSectionEnter / pdfSectionExit), keeping its text while
+it fades out.
+
+```js
+const { found, unread } = await searchText(source, query, { signal, onProgress });
+s.unread = [...new Set([...s.unread, ...unread])].sort((a, b) => a - b);
+const listed = s.unread.filter((p) => p < source.pageCount);
+notice.text = listed.length >= source.pageCount ? t('redact_find_unread_all')
+  : tp('redact_find_unread', listed.length, pageList(listed));   // "… on pages 2, 5-7. …"
+```
+
 ### `addFound(existing, found) → { boxes, added, matches, pages, tooMany }`
 
 The view model's merging of a search into the boxes already drawn: boxes already there (`same`) aren't
@@ -129,8 +196,9 @@ keep its decoded images until the PDF is closed; drawing it again reads it again
 
 ### `readPageTexts(input) → Promise<string[]>`
 
-Each page's text as Find text reads it (folded: accents dropped, spaces single), from the input's
-view. For checks and tests.
+Each page's text as Find text reads it (folded: accents dropped, compatibility forms split, so Korean
+syllables come out as their letters; spaces single), each glyph read as the app reads it, from the
+input's view. For checks and tests.
 
 ## Box helpers (the app's `core/Redaction.kt`)
 
@@ -154,7 +222,8 @@ All take and return boxes; none change their arguments.
 | `pixelBounds(box, w, h)` | `[left, top, right, bottom]` pixels a box blacks out (rounded outwards) |
 | `PageFrame` | Class: `new PageFrame(left, bottom, width, height, rotation)`, `toShown(x, y)`, `toPage(x, y)`, `shownWidth`, `shownHeight`, `matrix` |
 | `redactedName(fileName)` | Default file name: `withSuffix(base, '_redacted', 'Usugami')` |
-| `normalizeQuery(query)` | The query as compared (folded, trimmed, single spaces); blank means nothing to find |
+| `normalizeQuery(query)` | The query as compared (folded, trimmed, single spaces, none beside a Chinese or Japanese character); blank means nothing to find |
+| `pageList(pages, most = 8)` | Pages (zero-based) as the unread notice lists them: `[2]` → `"3"`, `[1, 4, 5, 6]` → `"2, 5-7"`; more than `most` numbers and ranges end in `…` (the app's `Redaction.pageList`) |
 
 Constants: `DPI` 200, `MAX_PIXELS` 12 000 000, `MIN_SIZE` 0.005, `STEP` 0.005, `MAX_BOXES` 2000,
 `TEXT_MARGIN` 0.15.
@@ -178,12 +247,24 @@ Strings the screen shows from these results (from strings.xml, for its namespace
 matches and boxed them. Check them before saving."), `redact_find_none` ("Nothing found. Text in scans
 and pictures can't be searched: draw boxes over it instead."), `redact_find_too_many` ("Too many
 matches: Usugami keeps up to {1} boxes. Try a longer phrase."), `redact_too_many` ("Usugami keeps up
-to {1} boxes.").
+to {1} boxes."), `redact_find_unread` (one: "Find text can't read some of the text on page {1}.
+Check that page yourself and draw boxes where needed.", other: "Find text can't read some of the text
+on pages {1}. Check those pages yourself and draw boxes where needed."; `{1}` is `pageList(pages)`,
+the count is the number of pages) and `redact_find_unread_all` ("Find text can't read some of the
+text in this PDF. Check every page yourself and draw boxes where needed.").
 
 ## Helpers under `engine/redact/` (internal)
 
-`boxes.js` (geometry), `page-text.js` (folding and matching), `bidi.js` (reading order),
-`glyphs.js` (glyph positions from pdf.js's operator list; lines and words as PDFBox reads them),
+`boxes.js` (geometry, `follows`, `pageList`), `page-text.js` (folding and matching, the CJK rules),
+`bidi.js` (reading order), `glyphs.js` (glyph positions from pdf.js's operator list, writing down the
+page placed as PDFBox places it; lines and words as PDFBox reads them, a glyph that reads as nothing
+kept only the first time on a page, as PDFBox keeps it), `fonts.js` (what each glyph reads as in the
+app: the PDF's font dictionaries read with pdf-lib, their ToUnicode maps and own CMaps parsed, each
+matched to the pdf.js font made from it; CJK codes read through the tables; composite TrueType fonts
+read through their cmap with fontkit; simple fonts' codes mapped to nothing and named control codes;
+the unread pages), `cmaps.js` (pdf.js's packed CMaps, `vendor/pdfjs/cmaps/*.bcmap`, fetched from
+the site when a font first needs one and read: a CJK CMap's codes to CIDs, a collection's CIDs to
+Unicode; a name only, never a path),
 `content.js` (content stream tokenizer, image/form placements, emptying unused XObjects),
 `hidden.js` (pages keeping hidden content out of sight), `leaks.js` (comment search, leak removal),
 `picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, page replacement), `names.js`,
@@ -207,3 +288,52 @@ to {1} boxes.").
   it); the app removes Info entirely. Nothing of the original Info stays.
 - A page with an unreadable content stream that shares resources with a redacted page keeps those
   resources (it might draw them), exactly as in the app.
+
+Find text in Chinese, Japanese and Korean:
+
+- pdf.js carries more CMaps than the app's PDFBox (169 against 92: the JIS X 0213 ones such as
+  UniJIS2004-UTF16-H, the UTF-8 and UTF-32 ones, Hong Kong's), and its CJK tables name characters
+  outside the first plane (`𠮷` in UniJIS-UTF16-H). Text in those is read and found here; the app
+  can't open such a font, finds nothing on its page (or form) and lists the page. pdf.js also reads a
+  CJK collection of a later supplement than PDFBox has a table for (Adobe-Korea1-3, say).
+- How pdf.js reads each glyph is all it hands over, not the font's maps: `fonts.js` reads them from
+  the PDF with pdf-lib, for the glyphs pdf.js read as their own code (where it found no mapping, or
+  where the mapping is the code itself, or a simple font's ToUnicode map may give the code nothing),
+  and tells the font apart from the others of its page by its name, type, direction, widths and
+  how its glyphs read. Fonts that can't be told apart and would be read differently leave the glyph
+  unread (the page is listed rather than taken as read). As a simple font's glyphs nearly all read
+  as their code, a PdfSource's PDF is read by pdf-lib as soon as a page shows text (a PDF of scans
+  still only once pdf.js is done): the two are then in memory together, as for a plain input.
+- The CJK tables are fetched from the site (pdf.js fetches the same files for its worker, and the
+  service worker keeps them once used). Where they can't be (offline before they were first
+  fetched), a Latin letter or digit of a CJK encoding stands as pdf.js read it (through the same
+  tables), and another code pdf.js found no letter for is left out and its page listed.
+- A font pdf.js can't load (a composite font without its descendant, or naming a CMap no one has):
+  the app (PDFBox) gives up on the whole page, so none of its matches is found there and it is
+  listed; here the page's other text is searched and its matches found, and the page is listed.
+  Finding more is the safer way round: the matches are boxed, and the notice still names the page.
+- A composite font of a CJK collection whose ToUnicode map has no mappings at all, with Identity-H:
+  PDFBox takes the map for an Identity one and reads each code as the character with it (`౦ژ౎`,
+  nothing like the page); pdf.js takes it for none and reads the codes through the CJK table, the
+  text as shown (`東京都`), and that is kept here. Neither lists the page. (A code the table has no
+  letter for reads as its character in both.)
+- A composite TrueType font that isn't embedded and has neither map: the app reads its glyphs
+  through one of the phone's fonts (some characters, though not those shown); here they read as
+  pdf.js reads them (their codes), which is no better and no worse. Neither lists the page.
+- A form placed on a page whose content PDFBox can't read lists the page in the app; pdf.js reads on
+  past what it can't read and says nothing, so it isn't listed here. Fonts in a form are read as
+  above.
+- A damaged ToUnicode map (a destination of an odd number of bytes, half a surrogate pair, a range
+  that ends before it starts) is read as pdf.js reads it, which differs from PDFBox (which reads
+  `<004100>` as `A` and U+FFFD, and nothing after a range that ends before it starts). Such a page
+  is mostly listed both ways.
+- A simple font's glyph at a control code under a glyph name of the Adobe glyph list with a suffix
+  (`fi.alt` at 12): the app reads the name (`ﬁ`); pdf.js reads the code, a form feed, and the page is
+  listed here. Names that are a code (`uni000C`, `u0009`) and the glyph list's control names are read
+  as the app reads them.
+- Vertical writing is measured as the app measures it (a glyph's cell, its place and its width as
+  PDFBox has them); `pageGlyphs`'s other measures of such a glyph stay those of a line down the page,
+  as PDF to images or text reads them. On a page turned by 270°, the app's text extraction doesn't
+  join the letters of a column (each is a line of its own there, though not at the other turns), so
+  a space typed inside a Korean word still finds it in the app on such a page; here a column reads
+  the same at every turn, and the word is found without the space as everywhere.
