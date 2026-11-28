@@ -10,6 +10,7 @@ Tests: `node tests/images-looks.test.mjs`.
 | File | What it has |
 | --- | --- |
 | `build-pdf.js` | `buildImagesPdf`: the PDFs, as the app's Create PDF makes them |
+| `id-card.js` | an ID card's front and back on one page at the card's real size: see `docs/api/id-card.md` |
 | `looks.js` | the looks: `LOOKS`, `applyLook`, `applyLookAsync`, the pixel work |
 | `encode.js` | `encodeJpeg` (colour or grey), `encodeGrayJpeg`, `flateRaster`, `flateBits` |
 | `ccitt.js` | `encodeCcittG4` |
