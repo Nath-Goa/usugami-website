@@ -192,16 +192,25 @@ export async function inflateTo(bytes, sink, signal) {
   }
   let stopped = false;
   let ended = false;
+  let produced = 0;
   const inflater = new Inflate();
   inflater.ondata = (chunk, final) => {
     if (final) ended = true;
+    produced += chunk.length;
     if (!stopped && chunk.length && sink.push(chunk)) stopped = true;
   };
-  const slice = 1 << 15;
+  // Pieces of 1 to 32 KB: smaller while the data inflates a lot (a picture in flat colours), so what
+  // the sink does with one piece stays short and the page gets its turn; larger while it doesn't.
+  let slice = 1 << 12;
   let started = performance.now();
   try {
-    for (let at = 0; at < body.length && !stopped && !ended; at += slice) {
-      inflater.push(body.subarray(at, Math.min(body.length, at + slice)), false);
+    for (let at = 0; at < body.length && !stopped && !ended;) {
+      const end = Math.min(body.length, at + slice);
+      produced = 0;
+      inflater.push(body.subarray(at, end), false);
+      at = end;
+      if (produced > 1 << 20 && slice > 1 << 10) slice >>= 1;
+      else if (produced < 1 << 18 && slice < 1 << 15) slice <<= 1;
       if (performance.now() - started > 24) {
         checkCancelled(signal);
         await pause();
@@ -376,7 +385,8 @@ export function asciiHexDecode(data) {
 
 /** ASCII85Decode: groups of five characters '!' to 'u' for four bytes, 'z' for four zeros, up to '~>'. */
 export function ascii85Decode(data) {
-  const out = new Uint8Array(Math.ceil((data.length * 4) / 5) + 8);
+  // A 'z' is four zero bytes from one character: room for every character being one.
+  const out = new Uint8Array(data.length * 4 + 8);
   let size = 0;
   const group = new Array(5);
   let n = 0;

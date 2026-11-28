@@ -2,6 +2,7 @@
 // the graphics state (q, Q), changing the transform (cm) and drawing an XObject (Do). Everything
 // else (text, paths, colours, inline images) is read past, the way a viewer's parser reads it, so
 // strings, comments and inline image data that look like operators don't count as them.
+import { inlineImage } from './gray-content.js';
 
 /** Operator codes in the list `scanContent` makes. */
 export const OP_SAVE = 1;
@@ -205,72 +206,10 @@ function skipLiteralString(bytes, i) {
 }
 
 /**
- * The index after an inline image's EI, `i` being just after its BI. The image dictionary is read
- * up to ID; its data is skipped by its /L (or /Length) when given, otherwise up to an EI that
- * stands alone and is followed by what looks like content again (binary data can hold "EI").
+ * The index after an inline image's EI, `i` being just after its BI, where Black and white's reader
+ * finds it (gray-content.js: by its /L, an ASCII filter's end mark, or the first EI followed by what
+ * reads as content); the end of the stream when it has none.
  */
 function skipInlineImage(bytes, i) {
-  const n = bytes.length;
-  let length = -1;
-  let lastName = null;
-  // The dictionary: keys and values up to the ID keyword.
-  while (i < n) {
-    const c = bytes[i];
-    if (WHITE[c]) {
-      i++;
-      continue;
-    }
-    if (c === 0x2f) {
-      let j = i + 1;
-      while (j < n && !WHITE[bytes[j]] && !DELIM[bytes[j]]) j++;
-      lastName = nameText(bytes, i + 1, j);
-      i = j;
-      continue;
-    }
-    if (c === 0x28) {
-      i = skipLiteralString(bytes, i + 1);
-      continue;
-    }
-    if (c === 0x25) {
-      while (i < n && bytes[i] !== 0x0a && bytes[i] !== 0x0d) i++;
-      continue;
-    }
-    let j = i;
-    while (j < n && !WHITE[bytes[j]] && !DELIM[bytes[j]]) j++;
-    if (j === i) {
-      i++;
-      continue;
-    }
-    if (j - i === 2 && bytes[i] === 0x49 && bytes[i + 1] === 0x44) {
-      i = j;
-      break;
-    }
-    if ((lastName === 'L' || lastName === 'Length') && bytes[i] >= 0x30 && bytes[i] <= 0x39) length = numberAt(bytes, i, j);
-    i = j;
-  }
-  // One white-space byte separates ID from the data.
-  if (i < n && WHITE[bytes[i]]) i++;
-  if (length >= 0 && Number.isInteger(length)) {
-    const end = i + length;
-    let k = end;
-    while (k < n && WHITE[bytes[k]]) k++;
-    if (bytes[k] === 0x45 && bytes[k + 1] === 0x49 && (k + 2 >= n || WHITE[bytes[k + 2]] || DELIM[bytes[k + 2]])) return k + 2;
-  }
-  for (let k = i; k + 1 < n; k++) {
-    if (bytes[k] !== 0x45 || bytes[k + 1] !== 0x49) continue;
-    if (k > i && !WHITE[bytes[k - 1]]) continue;
-    if (k + 2 < n && !WHITE[bytes[k + 2]] && !DELIM[bytes[k + 2]]) continue;
-    if (looksLikeContent(bytes, k + 2)) return k + 2;
-  }
-  return n;
-}
-
-/** Whether the bytes from `i` look like content stream text (no control or high bytes) for a while. */
-function looksLikeContent(bytes, i) {
-  const end = Math.min(bytes.length, i + 48);
-  for (let k = i; k < end; k++) {
-    const c = bytes[k];
-    if (c > 0x7e || (c < 0x20 && !WHITE[c])) return false;
-  }
-  return true;
+  return inlineImage(bytes, i)?.end ?? bytes.length;
 }
