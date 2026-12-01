@@ -887,7 +887,7 @@ await test('Buy me a coffee stays at the bottom corner of the app\'s own screens
     await page.waitForSelector('.ui-snackbar.is-shown');
     await page.waitForTimeout(400);
     const snack = await page.$eval('.ui-snackbar', (n) => { const r = n.getBoundingClientRect(); return { right: r.right, bottom: Math.round(document.documentElement.clientHeight - r.bottom) }; });
-    assert(snack.right <= home.left && snack.bottom === 16, `the snackbar passes beside it, at its usual height (${JSON.stringify(snack)}, button from ${home.left})`);
+    assert(snack.right <= home.left && snack.bottom === 12, `the snackbar passes beside it, at its usual height (${JSON.stringify(snack)}, button from ${home.left})`);
     if (!quick) {
       await page.evaluate(() => document.querySelectorAll('.ui-snackbar').forEach((n) => n.dismiss?.()));
       await page.waitForTimeout(400);

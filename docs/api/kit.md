@@ -1,11 +1,13 @@
 # UI kit API (core/ui.js, files.js, pdfdoc.js, pagegrid.js, output.js, batch.js)
 
-The kit is what tool screens are built from: the Android app's Material 3 components, picking and
-opening files, PDF page previews, the page grid, the result screen and the run over several files.
-Everything in `docs/api/core-contract.md` is here with the same names; this file adds the options
-and functions the contract doesn't list. Styles are in `site/app/css/components.css` (linked by
-`index.html`; `ui.js` also makes sure it is loaded). Its strings are in `locales/en/kit.js`, which
-the shell loads at start beside `common.js`.
+The kit is what tool screens are built from: the Android app 3.0.0's kit (`ui/kit/`: sheets and
+their rows, buttons, controls, wells, bars, dialogs and sheets; real paper, the dashed blank sheet,
+the fanned stack and the seal), picking and opening files, PDF page previews, the page grid, the
+result screen and the run over several files. Everything in
+`docs/api/core-contract.md` is here with the same names; this file adds the options and functions
+the contract doesn't list. Styles are in `site/app/css/components.css` (linked by `index.html`;
+`ui.js` also makes sure it is loaded), drawn in the `--u-*` tokens of `site/assets/css/tokens.css`.
+Its strings are in `locales/en/kit.js`, which the shell loads at start beside `common.js`.
 
 Text passed to a component is already translated (`t()`); components never hard-code English.
 Every component returns its element; extra methods are set on it (`el.setValue(v)`, ...).
@@ -14,7 +16,7 @@ Every component returns its element; extra methods are set on it (`el.setValue(v
 import { topBar, button, segmented, snackbar } from '../../core/ui.js';
 import { pickFiles, fileKind } from '../../core/files.js';
 import { openPdf } from '../../core/pdfdoc.js';
-import { pageGrid } from '../../core/pagegrid.js';
+import { pageGrid, seal, pageNumberBadge, stackCount } from '../../core/pagegrid.js';
 import { showResult } from '../../core/output.js';
 import { batchList, runBatch, BatchChoices } from '../../core/batch.js';
 ```
@@ -23,123 +25,266 @@ import { batchList, runBatch, BatchChoices } from '../../core/batch.js';
 
 ## core/ui.js
 
+### The look, in short
+
+Thin paper on a desk (Part C of the 3.0.0 brief): the screen is the pale lilac **ground**; groups
+of controls lie on lighter **sheets** (16 px corners, a hairline edge, no shadow); inside a sheet,
+hairlines and **wells** (everything typed or chosen in is cut into the paper); one ink-purple
+**primary button** a screen. Only menus, the message bar and a page tile held to be moved cast a
+shadow. Red is for errors and deleting, never a fill.
+
+**Press feedback** (Press.kt), for every kit control, with nothing for a screen to do: ui.js sets
+`.is-pressed` on what is pressed (a pointer down, or Space or Enter on what has the focus), and
+components.css draws one of four kinds: a press-tint fill over the whole row (rows, list items,
+menu items, switch, check and radio rows); the press tint inside the shape (clickable sheets,
+chips, segments, tool buttons); the button's own text colour at 10 % and the button scaled to
+0.97 (the four text buttons); a 40 px disc at 10 % behind a glyph scaled to 0.92 (icon buttons).
+The tint is there at once and fades over 150 ms once let go; a button or icon button keeps it
+until its press scale has landed (140 ms), so a quick tap is seen. Nothing on hover. Nothing for
+what is `disabled` or `aria-disabled="true"`.
+
+**Keyboard focus** (`:focus-visible` only): a 2 px solid outline in `--u-focus` that follows the
+shape: inside a row with 16 px corners; inside a sheet, chip, segment or tool button; 1–3 px
+outside a text button's pill; a 46 px circle in an icon button's box; a text field's edge turning
+1.5 px primary; a slider's thumb growing to 26 px.
+
+**Motion**: the springs and tweens of `tokens.css` (`--u-spring`, `--u-dur-*`), plus Material's
+fast spatial spring (`--ui-fast-spatial`, 160 ms: a switch's thumb, a menu growing), its default
+spatial one (226 ms: a bottom sheet rising) and its fast effects one (110 ms: a menu's fade, a
+bottom sheet going). Under `prefers-reduced-motion: reduce` every one is 0 ms, and what runs
+without end (an indeterminate bar, the busy ring) stands still, whole.
+
 ### Buttons and bars
 
 **`button({ label, icon?, variant = 'filled', onClick?, disabled?, type = 'button', tone?, cls?, ariaLabel? })`**
-A `<button>`: `variant` `'filled'` (the main action), `'tonal'`, `'outlined'` or `'text'`;
-`tone: 'danger'` gives a text button the error colour. 40 px tall, 48 px to tap.
-`el.setLabel(text)`.
+A `<button>`, a pill with its label in labelLarge (it may wrap to two lines). `variant`:
+- `'filled'`: the **Primary** button, the one that finishes the job (one a screen): primary, 52 px tall at least.
+- `'tonal'`: the **Tonal** button, secondary container, 52 px.
+- `'outlined'`: the **Paper** button, paper with a stronger hairline and primary text, 52 px.
+- `'text'`: the **Quiet** button, text alone in primary: the `<button>` is its 48 px box, and the
+  40 px pill that shows the press and the focus is a span inside it (`.ui-btn-pill`).
+
+`icon`: a 20 px glyph before the label (the padding then 16 px instead of 24). `tone: 'danger'`:
+error text for a destructive paper or quiet button (never a red fill: "Clear list" in its dialog).
+Disabled: `disabledFill` and faint text (primary, tonal), the edge weaker (paper), faint text
+(quiet); `aria-disabled="true"` looks the same. The label is `.ui-btn-label`. `el.setLabel(text)`.
 ```js
 button({ label: t('add_pdfs'), variant: 'outlined', onClick: addMore })
 ```
 
-**`iconButton({ icon, label, onClick?, disabled?, selected?, variant = 'standard' | 'tonal' | 'filled', cls? })`**
-48 px round button named by `label` (also its tooltip). With `selected` (true/false) it is a toggle
-(`aria-pressed`). `el.setSelected(b)`, `el.setLabel(text)`.
+**`iconButton({ icon, label, onClick?, disabled?, selected?, variant = 'standard' | 'paper', cls? })`**
+A 48 px button with a 24 px glyph in the colour of the text around it (`onSurface` in bars and
+sheets), named by `label` (also its tooltip); disabled, the glyph at 38 %. With `selected`
+(true/false) it is a toggle (`aria-pressed`, primary while on). `variant: 'paper'` (also the old
+names `'tonal'` and `'filled'`, which keep their class too): the **paper icon button**, a solid
+40 px disc of paper as it shows on the ground, a stronger hairline and a primary glyph, for over a
+page or a photo (the crop button on a page tile). `el.setSelected(b)`, `el.setLabel(text)`.
 
-**`fab({ label, icon, onClick?, disabled? })`** — extended floating action button. `el.setLabel(text)`.
+**`toolButton({ icon, label, onClick?, disabled?, toggle = false, pressed = false, cls? })`**
+Edit PDF's tools and the reader's Copy: a 24 px glyph in a 52 x 32 pill over its name
+(labelMedium, shrinking to 8 px before "…"), in `onSurfaceVariant`. With `toggle` (a tool that
+stays on: Draw, Highlight) it has `aria-pressed`, and its pill is lilac while on. A row of tools
+gives each an equal share (`flex: 1`). `el.setPressed(b)`, `el.setLabel(text)`.
 
-**`bottomBar(...children)`** — the bar at the bottom of a tool holding its main button, as the app's
-`bottomBar`: sticky, the button across the screen on phones, at the end (240 px wide) on desktops.
-Snackbars show above it while it is on screen (see `snackbar`); nothing to do for that.
-On desktops (840 px and wider) the button ends where the screen's content column ends when the
-screen sets the CSS variable **`--ui-column`** to the width of its content, centred in the screen
-(on the bar or any ancestor, e.g. `.compress-screen { --ui-column: 600px }`); without it, 32 px from
-the window's edge, as before.
-A control reached with Tab is scrolled clear of the sticky top and bottom bars (scroll padding on
+**`bottomBar(...children)`** — the bottom action bar holding the screen's main button, as the
+app's ActionBar: a top sheet (`actionBar`) with its two top corners round (20 px) and a hairline
+along its top and round those corners only; 16 px at the sides and 12 above and below, plus the
+gesture bar's room; its content centred and at most 480 px wide, at every window width (it no
+longer reads `--ui-column`). Buttons in it share the row 12 px apart, a lone one takes it all. It
+is sticky at the foot of the page; what shows beside its round corners is `--ui-bar-behind` (the
+ground; a screen whose background is another colour sets it), as nothing scrolls under the app's
+bar. Snackbars show above it while it is on screen (see `snackbar`); nothing to do for that. A
+control reached with Tab is scrolled clear of the sticky top and bottom bars (scroll padding on
 `<html>` while they are there).
 ```js
 const run = button({ label: t('pdf_split_action'), onClick: split });
 ctx.root.append(topBar(...), page, bottomBar(run));
 ```
 
-**`topBar({ title, subtitle?, onBack?, backLabel?, actions?: [{ icon?, label, onClick, disabled?, selected? }], menu?: items | () => items, backDisabled? })`**
-The top app bar: back arrow (named `backLabel`, default "Back"), a one-line `<h1>` title that
-shrinks to 16 px before ending in "…", optional subtitle, actions, and an overflow "More options"
-menu (`menu` items as for `menu()`). An action with an `icon` is an icon button named by its
-`label`; one with a `label` and no `icon` is a text button showing it (class `ui-topbar-text`), as
-Recent files' "Clear list" in the app. Takes a tint once the page scrolls under it (one listener
-for every bar, which holds none of them: a screen left behind is freed with its bar).
+**`topBar({ title, subtitle?, onBack?, backLabel?, actions?: [{ icon?, label, onClick, disabled?, selected? }], menu?: items | () => items, backDisabled?, line = 'scroll', wordmark = false })`**
+The top bar: solid ground, 60 px; a back button (named `backLabel`, default "Back") 4 px from the
+edge; a one-line `<h1>` title in titleLarge that shrinks to 16 px before ending in "…" (it starts
+56 px from the edge after the back button, 16 without); an optional second line (labelMedium,
+`onSurfaceVariant`); actions and an overflow "More options" menu (`menu` items as for `menu()`).
+An action with an `icon` is an icon button named by its `label`; one with a `label` and no `icon`
+is a quiet button showing it (class `ui-topbar-text`), as Recent files' "Clear list" in the app.
+`line`: the hairline along its foot, `'scroll'` (it shows as the content scrolls 0 to 12 px under
+the bar; one listener for every bar, which holds none of them: a screen left behind is freed with
+its bar), `'always'` (the reader) or `'never'`. `wordmark`: Home's "Usugami" in headlineMedium.
 `el.setTitle(text)`, `el.setSubtitle(text|null)`, `el.actions` (the action buttons, in order:
-icon buttons or text buttons; both take `.disabled` and `setLabel(text)`), `el.back`.
+icon buttons or quiet buttons; both take `.disabled` and `setLabel(text)`), `el.back`.
 ```js
 topBar({ title: t('recent_title'), onBack, actions: [{ label: t('recent_clear'), onClick: confirmClear }] })
 ```
 
+### Sheets, rows and notes
+
+**`sheet({ content?, onClick?, href?, variant = 'plain' | 'lilac' | 'lifted', group = false, label?, divided = false, inset?, padded = false, disabled?, cls? })`**
+A sheet (class `ui-surface`): the sheet colour, 16 px corners, a hairline edge, no shadow, its
+content clipped to its shape. A plain sheet is a `<div>` with no role (with `group`, `role=group`
+named by `label`). With `onClick` (or `href`) the whole sheet is one `<button>` (or `<a>`) with no
+other role, tinted while pressed, its focus ring inside its corners; disabled, at half strength.
+`'lilac'`: the brand level (the Scan block, something chosen; one a screen), no edge, its text
+`onLilac` and the secondary text of rows in it `onLilacVariant`. `'lifted'`: a row held to be
+moved (Merge's list), the top sheet with a stronger edge, at once. `divided`: a hairline over each
+child after the first, from 56 px (`inset` px), none over a hidden child. `padded`: 16 px inside
+(rows bring their own padding). A sheet never lies on a sheet.
+
+**`divider({ inset = 0 })`** — a hairline across a sheet from `inset` px (0 between unlike blocks of
+one sheet, 56 under an icon row's text); `aria-hidden`, never an `<hr>`.
+
+**Slices of one sheet** (a long list: Recent files, the result's files): a `<ul class="ui-slices">`
+of `<li>`s, 0 apart; the first slice round at the top, the last at the bottom, a hairline down
+both sides, a divider over every slice after the first from 56 px (the CSS variable
+`--ui-divider-inset` on the list), stopping at the side hairlines; each slice clipped to its own
+shape. `ui-slices--top` lays them on the top sheet (the result's list).
+
+**`listItem({ icon?, leading?, title, detail?, trailing?, onClick?, href?, action? })`** — a row of
+a sheet (SheetRow): a 24 px icon in primary (or any `leading` node), 16 px, the title (titleMedium)
+and detail (bodySmall, `onSurfaceVariant`), then `trailing` (outside the button; an icon button
+there sits 4 px from the edge, anything else 16). At least 56 px tall, 16 px at the sides and 12
+above and below. With `onClick` (or `href`) the row is one button (or link) named by its texts;
+its press tint and focus ring cover the whole row, trailing part included. `action`: an action
+row ("Add PDFs", the result's rows), its words in one line of bodyLarge, 52 px tall at least;
+`'primary'` also draws them in primary. Rows have no chevrons.
+
+**`card({ icon, title, detail?, onClick?, href?, trailing? })`** — a sheet holding one such row
+(Home's tools today); the row is one button (or link with `href`); `trailing` (a node) sits
+outside it at the end.
+
+**`sectionHeading(text, { level = 2 })`** — a heading on the ground over a section: the section
+style (17 / 22 px, 500), `onSurface`, 8 px further in than the screen margin, 24 px above and 10
+below (Home sets 16 and 8). A real `<h2>` (or `level`).
+
+**`note(text, { id? })`** — a `<p>` on the ground explaining the choices around it: bodySmall,
+`onSurfaceVariant`, 8 px in. Give it an `id` and point a control's `aria-describedby` at it.
+
+**`wellNote(content, { label? })`** — a block of text set into the paper (Document info): the
+well, 12 px corners, 16 px inside, bodyMedium; `role=group`, named by `label`. Labels inside it in
+`.ui-well-note-label` are drawn in `onSurfaceVariant`.
+
 ### Choosing
 
 **`segmented({ options: [{ value, label, icon?, disabled? }], value, onChange?(v), label?, labelledBy? })`**
-Segmented buttons sharing the row's width, as the app's (no check mark; labels shrink to fit down
-to 8 px). 40 px tall, 48 px to tap (as buttons). A `radiogroup` of `radio` buttons: arrow keys,
-Home and End choose. `label` names the group for screen readers (or `labelledBy`, an element id).
-`el.setValue(v)` (doesn't call onChange), `el.value`, `el.setDisabled(true|false)` or `el.setDisabled(value, true|false)` for one option.
+The segmented track: a 48 px well the row's width with a white thumb (40 px, 8 px corners, an
+`outline` edge) under the chosen option, sliding to the next one chosen on the ui spring; no
+thumb while `value` is none of the options (a batch with mixed levels: it fades away, and comes
+back in place). Segments share the width; their labels (labelLarge, no letter spacing) shrink to
+fit down to 8 px before "…"; no check mark. The segments fill the track: 48 px to tap. A
+`radiogroup` of `radio` buttons: arrow keys, Home and End choose. `label` names the group for
+screen readers (or `labelledBy`, an element id). `el.setValue(v)` (doesn't call onChange),
+`el.value`, `el.setDisabled(true|false)` or `el.setDisabled(value, true|false)` for one option.
 ```js
 const levels = segmented({ label: t('compression_title'), value: 1,
   options: [{ value: 0, label: t('compression_less') }, { value: 1, label: t('compression_recommended') }, { value: 2, label: t('compression_extreme') }],
   onChange: (v) => setLevel(v) });
 ```
 
-**`chips({ options, value, onChange?, label?, labelledBy? })`** — single-choice filter chips (the chosen
-one filled with a check mark), wrapping onto more lines 48 px apart (as the app's FlowRow: each
-chip's 48 px tap area meets the next row's). Same API as `segmented`.
+**`chips({ options, value, onChange?, label?, labelledBy? })`** — choice chips, one chosen (Split's
+modes): paper pills 40 px tall with a stronger hairline, the chosen one lilac with a primary edge;
+no check mark. They wrap onto more lines 8 px apart, each chip's 48 px box meeting the next row's.
+Same API as `segmented`.
 
 **`dropdown({ label, options: [{ value, label, short?, icon?, disabled? }], value, onChange?, disabled? })`**
-The app's OptionChip: "Page size: A4 ▾" opens a menu of the options, the chosen one checked
-(`menuitemradio`). An option's `short` is what the chip shows ("Fit" for "Fit (same as image)").
-`el.setValue(v)`, `el.value`, `el.setDisabled(disabled, shownText?)` — turned off, showing
+The drop-down chip (OptionChip): "Page size: A4 ▾" on paper, 40 px tall in a 48 px box, opening a
+menu of the options, the chosen one checked (`menuitemradio`). An option's `short` is what the
+chip shows ("Fit" for "Fit (same as image)"). When its text changes length the chip changes width
+on the ui spring, and the chips after it move along. `el.setValue(v)`, `el.value`,
+`el.setDisabled(disabled, shownText?)` — turned off (faint text, the same fill), showing
 `shownText` as its value meanwhile (the orientation chip says "Same as image" while the size is Fit).
 
-**`switchRow({ label, detail?, checked, onChange?(b), disabled? })`** — a row with a label, a
-detail line and a `role=switch` at its end; a tap anywhere on the row flips it.
-`el.setChecked(b)`, `el.setDisabled(b)`, `el.setLabel(text)` (the switch is named by it, so its name
-changes too), `el.setDetail(text)` (when made with a detail), `el.checked`, `el.switch`.
+**`fadeEdges(row)`** → `stop()` — makes a row that scrolls sideways (the options' chips, a row of
+pages, the looks) fade at a side where more of it lies beyond the edge, over min(48 px, 15 % of
+its width), each side coming and going over 120 ms; nothing at rest at its start or when it all
+shows. It adds the class `ui-fade-edges`, which also gives the row 16 px of room above and below
+(taken back with margins) so focus rings and page edges show. It sets `--fade-start` and
+`--fade-end` (registered numbers) on the row.
 
-**`slider({ label, min = 0, max = 100, step = 1, value, onChange?(v), onCommit?(v), format?(v) })`**
-A labelled `<input type=range>`, its value shown (and read out) as `format(v)`. `onChange` follows
-the thumb, `onCommit` gets the value once let go. `el.setValue(v)`, `el.value`, `el.input`, `el.setDisabled(b)`.
+### Switches, check boxes, radio buttons, sliders and fields
 
-**`textField({ label, value?, suffix?, prefix?, helper?, error?, placeholder?, inputmode?, onInput?(v), onEnter?(v), onChange?(v), type?, autocomplete?, maxLength?, multiline?, rows?, disabled?, spellcheck? })`**
-Outlined field with a floating label, as OutlinedTextField: `suffix` ".pdf" after the text,
-`helper` under it, or `error` in its place (red, `aria-invalid`, announced politely).
-`el.setValue(v)`, `el.setError(text|null)`, `el.setHelper(text)`, `el.setLabel(text)` (the floating
-label and the outline's gap for it; the field and what is typed stay), `el.setDisabled(b)`,
-`el.focus()`, `el.value`, `el.input`.
+**`switchRow({ label, detail?, checked, onChange?(b), disabled? })`** — a row that is a switch: the
+label (bodyLarge) and its detail (bodySmall) and Material's switch (52 x 32) at its end; at least
+56 px tall, 16 px at the sides and 8 above and below; a tap anywhere on the row flips it, with the
+row's press tint, and the row shows the focus ring of its switch. The switch is `role=switch`,
+named by the label and described by the detail. Disabled, only the switch says so.
+`el.setChecked(b)`, `el.setDisabled(b)`, `el.setLabel(text)` (the switch is named by it, so its
+name changes too), `el.setDetail(text)` (when made with a detail), `el.checked`, `el.switch`.
+
+**`checkboxRow({ label, checked?, onChange?(b), disabled? })`** — a check box in a row that is the
+control ("Apply to all pages"): an 18 px box (2 px edge; checked, primary with a tick), 12 px, the
+label in bodyLarge; 16 px at the sides, 8 above and below. A `<label>` holding a real
+`<input type=checkbox>` (drawn by the span beside it). `el.setChecked(b)`, `el.setDisabled(b)`,
+`el.checked`, `el.input`.
+
+**`radioRows({ options: [{ value, label, lang?, disabled? }], value, onChange?(v), label?, labelledBy? })`**
+Radio rows for a dialog (Language, Appearance): each a full-width row at least 48 px tall with no
+padding of its own, a 20 px ring (2 px; chosen, primary with a 12 px dot), 16 px, the label in
+bodyLarge. A `role=radiogroup` of `<label>`s holding real radio inputs (arrow keys move and
+choose); an option's `lang` marks its label's language ("Français", `lang="fr"`).
+`el.setValue(v)`, `el.value`, `el.inputs`.
+
+**`slider({ label, min = 0, max = 100, step = 1, value, onChange?(v), onCommit?(v), format?(v), disabled?, centered = false })`**
+A labelled `<input type=range>`: the label (labelLarge) and its value as `format(v)` (labelLarge,
+tabular, `onSurfaceVariant`, also read out) over a 48 px control: a 6 px track in the stronger
+hairline, inset 13 px at each end, filled in primary from its start to the thumb (`centered`:
+from the middle of the range to the thumb, either way, square ends); the thumb a 22 px disc ringed
+2 px in primary, 26 px while held or focused (its focus shows that way). `onChange` follows the
+thumb, `onCommit` gets the value once let go. `el.setValue(v)`, `el.value`, `el.input`,
+`el.setDisabled(b)`.
+
+**`textField({ label, value?, suffix?, prefix?, helper?, error?, placeholder?, inputmode?, onInput?(v), onEnter?(v), onChange?(v), type?, autocomplete?, maxLength?, multiline?, rows?, disabled?, spellcheck?, compact? })`**
+The well field (WellField): a well with 12 px corners and no line under it, 56 px tall; its label
+rests in the value's place (bodyLarge) while it is empty and not focused, and floats above the
+value (bodySmall) otherwise, in primary while focused; the placeholder shows once it is focused
+(or when there is no label). `suffix` ".pdf" at its end, `helper` under it, or `error` in its
+place (the edge, the label and the helper in the error colour; `aria-invalid`, announced
+politely). Focused, the edge is 1.5 px primary. Disabled, the well at 60 % and faint text.
+`compact`: 44 px, keeping its resting edge while focused (the reader's Find). `el.setValue(v)`,
+`el.setError(text|null)`, `el.setHelper(text)`, `el.setLabel(text)` (the field and what is typed
+stay), `el.setDisabled(b)`, `el.focus()`, `el.value`, `el.input`.
 ```js
 const name = textField({ label: t('file_name'), value: defaultPdfName(), suffix: '.pdf', onInput: (v) => (fileName = v) });
 ```
 
-**`linearProgress({ value = null, label? })`** — 4 px bar; `null` runs without end. `el.setValue(f|null)`.
+**`searchField({ placeholder, label?, value?, onInput?(text), clearLabel?, id? })`** — Home's search:
+a well with a 24 px search glyph, the placeholder, one line, and an icon button named
+`clearLabel` while there is text (it empties the field, calls `onInput('')` and keeps the focus
+there). An `<input type=search>` named by `label` (by default the placeholder); the keyboard's
+search key only closes the keyboard. `el.setValue(v)`, `el.value`, `el.input`, `el.clearButton`.
 
-### Cards and lists
+**`linearProgress({ value = null, label? })`** — a 4 px bar on a well, primary with round ends;
+`null` runs without end as Material's two sweeping lines. `el.setValue(f|null)`.
 
-**`card({ icon, title, detail?, onClick?, href?, trailing? })`** — a tool card as on Home; the card
-is one button (or link with `href`); `trailing` (a node) sits outside it at the end.
-
-**`fileCard({ name, detail?, thumbnail?: Node | Promise<Node> | null, onRemove?, actions?: Node[], options?: Node, size = 'large' | 'small', placeholderIcon = 'picture_as_pdf' })`**
-A picked file (PdfInputCard): thumbnail 58×78 (`'small'`: 44×58) faded in over a placeholder when
-the promise resolves (`null` shows none), name on up to two lines, detail, "Remove name" button.
-`el.setDetail(text)`, `el.setName(text)`, `el.setThumbnail(node|promise)`, `el.body`, `el.removeButton`.
-```js
-fileCard({ name: src.name, detail: t('result_details', tp('page_count', src.pageCount), formatSize(src.size)),
-  thumbnail: src.thumbnail(0, 58).catch(() => null), onRemove: startOver })
-```
-
-**`listItem({ icon?, leading?, title, detail?, trailing?, onClick?, href? })`** — a list row.
-
-**`sectionHeading(text, { level = 2 })`** — a heading over a group (primary colour, 14 px).
+**`busyRing({ label, size = 40, onPaper = false })`** — the busy ring: a 2.5 px primary arc with
+round ends, no track; `onPaper` for over a white page or a photo (ink purple: the dark theme's
+lilac doesn't show on white). `role=status`, named by `label`.
 
 ### Picking files
 
 **`emptyState({ icon = 'add', title, detail?, actions = [], onClick?, onFiles?, accept?, multiple = true })`**
-What a tool shows before it has a file. With `onClick` and no `actions` the whole card is one
-button (the app's "Choose PDF" card). With `onFiles(fileItems)` it is also a drop zone (see
-`dropZone`), and on computers it says "Or drop files here". `el.detachDrop()`. On desktops it is at
-most 640 px wide, centred in whatever column the tool gives it.
+What a tool shows before it has a file, drawn as the app's dashed blank sheet ("a sheet goes
+here", PdfToolScreen's BlankSheet): no fill, a 1.5 px dashed hairlineStrong outline (6 px dashes,
+4 px gaps) inside 16 px corners, 168 px tall at least, 16 px inside; a 32 px glyph in primary, 12 px,
+the title in titleMedium, the detail in bodySmall 4 px under it. With `onClick` and no `actions`
+the whole sheet is one button (the app's "Choose PDF"), with the press tint inside its corners and
+the focus ring 2 px in; off, at half strength. With `onFiles(fileItems)` it is also a drop zone
+(see `dropZone`), and on computers it says "Or drop files here"; files held over it light it up
+lilac with a 2 px primary edge. `el.detachDrop()`. On desktops it is at most 640 px wide, centred
+in whatever column the tool gives it.
 ```js
 emptyState({ icon: 'add', title: t('pick_pdfs'), detail: t('pick_several_hint'),
   onClick: async () => add(await pickFiles({ accept: 'pdf', multiple: true })),
   onFiles: add, accept: 'pdf' })
 ```
+
+**`fileCard({ name, detail?, thumbnail?, onRemove?, actions?, options?, size?, placeholderIcon? })`**
+A picked file as the app's BatchList card: one sheet, 16 px inside, its parts 8 px apart; at the
+top the file's first page as real paper (44 x 58, white in both themes, 2 px corners, its edge
+just outside, the PDF glyph in paperInk until the page fades in over 150 ms; `size` no longer
+changes it), 12 px, the name (titleMedium, two lines at most) and detail (bodySmall, tabular), and
+the 48 px Remove button named "Remove report.pdf". The card isolates its stacking, so pages fanned
+under its thumbnail lie on the card: set `data-sheets` (1 or 2, from `stackCount(pages)`) on its
+`.ui-file-thumb`, as `batchList` does from `item.pages`. `thumbnail: null` leaves the page out.
 
 **`dropZone(target, { accept?, multiple = true, onFiles(fileItems), paste = true })`** → `detach()`
 Files dropped on `target`, or pasted while it shows (the latest drop zone on screen takes a paste;
@@ -158,10 +303,14 @@ accept string (`'.pdf,image/*'`) or a function of a FileItem.
 ### Dialogs
 
 All dialogs are modal `<dialog>`s: the page behind is inert, Tab stays inside, Escape and a tap on
-the scrim dismiss (unless said otherwise) and the focus returns where it was.
+the scrim dismiss (unless said otherwise) and the focus returns where it was. A dialog is the top
+sheet with 24 px corners and a hairline edge, no shadow, 280 to 560 px wide (about 320 on a 411 px
+phone), 24 px inside: its title in headlineSmall, 16 px, its text in bodyMedium `onSurfaceVariant`,
+24 px, then quiet buttons at the end, 8 px apart (a second line of them 12 px below). The page
+behind dims black, 32 % (55 % in the dark theme). Nothing inside animates as it opens.
 
 **`alertDialog({ title, message: string | Node, confirm = 'OK', dismiss?, destructive?, describe = true })`** → `Promise<boolean>`
-`destructive`: confirm in the error colour, focus starting on the dismiss button. `describe: false`
+`destructive`: the confirm button a quiet one in the error colour, focus starting on the dismiss button. `describe: false`
 for a message that is controls (Settings' list of choices): the dialog then has no
 `aria-describedby`, which would read the whole list out as its description.
 ```js
@@ -179,8 +328,12 @@ progress dialogs scroll whole instead of squeezing their body, and the password 
 into view.
 
 **`bottomSheet({ title?, content: Node | Node[], actions?: Node[], onClose?, dismissible = true, cls? })`** → `{ el, dialog, body, close(), closed }`
-A sheet up from the bottom on phones (swipe its handle down to close), a dialog in the middle at
-840 px and wider. `el` is the surface, `body` the scrolling part, `closed` a promise. When
+The modal bottom sheet, up from the bottom at every width: the top sheet, at most 640 px wide and
+centred, its top corners 28 px, no edge, over the scrim; a 32 x 4 handle with 22 px above and below
+it (swipe it down to close); 24 px inside at the sides and at the foot, its title in headlineSmall.
+It rises on Material's default spatial spring and settles back there after a drag that wasn't far
+enough; it goes on the fast effects one. `el` is the surface, `body` the scrolling part, `closed`
+a promise. When
 `dismissible`, the handle is a button named "Close" (`web_sheet_close`) for screen readers on touch
 screens, which have no Escape or scrim to tap (Material's drag handle gives TalkBack a dismiss
 action); it is out of the Tab order, so the focus still starts on the sheet's first control.
@@ -201,7 +354,11 @@ finally { dialog.close(); }
 ```
 
 **`menu(anchorEl, items: [{ label, icon?, onClick, disabled?, checked? } | 'divider'], { radio = false })`** → `{ el, close(), dismiss(focusAnchor = false) }`
-A popup menu below (or above) the anchor. Arrow keys, Home, End and a letter move through it;
+A popup menu below (or above) the anchor, kept 48 px from the window's top and bottom: the top
+sheet, 12 px corners, Material's menu shadow, 8 px above and below its items; items 48 px tall in
+labelLarge, their icons 24 px in `onSurfaceVariant`, the press tint and focus ring of a row. It
+grows from the corner it opens from (from 0.8 on the fast spatial spring, fading in over 110 ms);
+it goes at once, so a menu closed is gone from the page. Arrow keys, Home, End and a letter move through it;
 Escape, Tab or a tap outside close it and the focus returns to the anchor (whose `aria-expanded`
 it keeps right). `radio`: items are `menuitemradio`, checked ones with a check mark.
 
@@ -218,11 +375,14 @@ returns true.
 
 **`snackbar(message, { action?, onAction?, duration? })`** → element (`el.dismiss()`, `el.result`: `Promise<'action'|'dismissed'>`)
 One at a time at the bottom, the next once it goes (as Compose's SnackbarHost), each said to
-screen readers politely. Shown 4 s, longer for a long message (up to 10 s), 10 s with an action;
+screen readers politely: the dark ink (`inverseSurface`), 12 px corners, Material's shadow, 12 px
+from the screen's edges, at most 600 px wide, 48 px for one line (68 for two); it grows in from
+0.8 over 150 ms and fades out over 75. The app's have no action; an `action` here is a quiet
+button in `inversePrimary`. Shown 4 s, longer for a long message (up to 10 s), 10 s with an action;
 held while pointed at or focused. Above open dialogs where the browser has popovers.
 **Above the bottom bar**, as the app's Scaffold puts its snackbars: while one shows, the kit
 measures the `.ui-bottombar` elements (made by `bottomBar()`) that are on screen and reach the
-bottom of the window, and lifts it 16 px above the highest (the bar's room for the phone's gesture
+bottom of the window, and lifts it 12 px above the highest (the bar's room for the phone's gesture
 bar counted once), following bars that come, go or slide in (checked every 250 ms and on resize).
 A long word (a file name without spaces) wraps inside the bar.
 Every screen gets this without code of its own. A screen can still lift snackbars further with the
@@ -375,13 +535,24 @@ decoded images until the PDF is closed.
 | `tileLabel(i)` | its name for screen readers (default "Page 3"); with `reorderable`, described by the hidden hint "To move it, press Ctrl and an arrow key, or drag it." (hidden, so the list holds only its items, and a grid whose pages can't move says nothing of moving them) |
 | `selectable`, `selected: Set<number>`, `onToggle(i)` | tapping a page (or Space/Enter) calls `onToggle`; change the set there. `selectable: true`: any number chosen, the grid a `list` of `role=checkbox` pages (`aria-checked`). **`selectable: 'single'`**: one page chosen at a time (no tool asks for it today; Reorganize PDF did until it took any number of pages): the grid is a `listbox` of `role=option` pages (`aria-selected`), the tiles `role=none`; arrow keys (and Home/End) move the focus, Space or Enter chooses, Ctrl+arrows move the page; keep at most one page in the set (the page chosen before is drawn again too). A listbox holds only its options, so there are no move buttons in this mode (`moveButtons` is ignored). |
 | `onActivate(i)` | a tap in a grid that isn't selectable |
-| `selectedStyle` | `'primary'` (3 px accent frame: Split PDF, Reorganize PDF) or `'delete'` (error frame, faded, a delete sign; no tool asks for it since Reorganize PDF took over Delete pages) |
+| `selectedStyle` | `'primary'` (a chosen tile is lilac with a 2 px primary edge and its number in primary: Split PDF, Reorganize PDF) or `'delete'` (a 2 px error edge, the page faded behind a delete sign on a disc of paper; no tool asks for it since Reorganize PDF took over Delete pages) |
+| `seal` | a chosen page shows the 20 px seal in its page's top corner at the end, 4 px in, fading and growing from 0.6 over 150 ms (Reorganize's tiles; the app's page row picker has none) |
 | `reorderable`, `onMove(from, to)` | called for each step of a move (as the app moves pages live while dragging); return `false` to refuse |
 | `onMoveStart()`, `onMoveEnd(from, to)` | around a drag (for one undo step per drag) |
 | `rotation(i)` | degrees clockwise, the picture turned (the short way, animated) and fitted |
-| `badge(i)`, `overlay(i)` | a node at the picture's top corner / over the picture, or null; return the same node again to leave it in place (a new node replaces it) |
+| `badge(i)`, `overlay(i)` | a node at the page's top corner at the start (a `pageNumberBadge`, say) / over the picture, or null; return the same node again to leave it in place (a new node replaces it) |
 | `ariaLabel` | the grid's name |
-| `moveButtons` (true) | each page's "Move page 3 earlier/later" buttons (shown on hover or focus; always there for screen readers) |
+| `moveButtons` (true) | each page's "Move page 3 earlier/later" paper icon buttons over the page (shown on hover or focus; always there for screen readers; only the buttons take a tap, the page between them stays the page's) |
+
+**The tile** (PageGrids.kt's ReorganizeTile, Sheet.kt's `tile`): a small sheet, `sheet` with a 1 px
+hairline drawn over what it holds, 12 px corners that clip it; in it the page as real paper in
+6 px all round (a 3 : 4 white box the page fits in, its edge just outside, 2 px corners; the PDF
+glyph in paperInk until the page fades in over 150 ms; turned on the ui spring), then its number
+in labelLarge, tabular, 6 px from the foot. Chosen: lilac with a 2 px primary edge, the number in
+primary (the colours change over 120 ms). Pressed: the press tint inside the tile. The focus ring
+lies just inside the chosen edge (`outline-offset: -4px`). Held to be moved, it lifts: 1.04 on the
+ui spring, the top sheet with a stronger hairline (unless chosen) and the lift's shadow, the one
+shadow a tile has; let go, it settles back on the flick spring.
 
 Moving: a long press (450 ms, timed by the events' own times, so a tap handled late while the page
 is busy stays a tap) and drag on touch screens (a quick swipe still scrolls), a drag with
@@ -389,13 +560,14 @@ a mouse, Ctrl (⌘) + arrow keys on a focused page (Ctrl+Home/End: first/last), 
 buttons. Arrow keys alone move the focus. The click that ends a drag chooses nothing; the next
 press or key on the grid is a tap again at once, also when the drag was let go outside the grid
 (which gives the grid no click of its own). The page dragged near the top or bottom edge scrolls the
-grid (or the page). Moves are announced ("Moved to place 5 of 12"). Columns: at least 96 px wide
-(128 px from 840 px). Tiles off screen skip layout and painting (`content-visibility: auto`, always
-on: switched on and off a tile would be laid out at its placeholder size for a moment), sized as a
-tile on screen measures (`--ui-tile-h` on the grid), so a grid of thousands of pages opens without
-holding up the screen. What a tile draws beyond itself is drawn by the tile: its focus ring (the
-page's own is off) and its lift while dragged (`scale`, shadow). Their icons are parsed once and
-copied. Measuring a tile far off screen right after the grid is made gives the placeholder size.
+grid (or the page). Moves are announced ("Moved to place 5 of 12"). Columns: at least 96 px wide,
+8 px apart, as the app's (128 px and 12 px from 840 px, where the web gives the grid far more room
+than the app's 560 px column). Tiles off screen skip layout and painting (`content-visibility:
+auto`, always on: switched on and off a tile would be laid out at its placeholder size for a
+moment), sized as a tile on screen measures (`--ui-tile-h` on the grid), so a grid of thousands of
+pages opens without holding up the screen. What a tile draws beyond itself is drawn by the tile:
+its lift while dragged (`scale`, shadow). Their icons and seals are parsed once and copied.
+Measuring a tile far off screen right after the grid is made gives the placeholder size.
 
 Methods: `el.refresh(indexes?)` (labels, names, selection, rotations, badges and overlays again: of
 the pages given, a number or a list/Set of them, or of all when omitted), `el.setCount(n)`
@@ -411,6 +583,20 @@ const grid = pageGrid({ count: pages.length, thumbnail: (i, w, o) => src.thumbna
   onMoveStart: () => history.begin(), onMoveEnd: () => history.end() });
 ```
 
+**`seal({ size = 20 })`** → `<svg class="ui-seal">` — the seal (Stack.kt's Seal): a primary disc with
+an onPrimary tick, its stroke the size / 14.5 (3 px at 44), round caps and joins; 44 px on the
+result, 20 px on chosen tiles and look samples. `aria-hidden`: the control itself says it is chosen
+or finished. The tick (`.ui-seal-tick`) has a path length of 1: `stroke-dashoffset` 1 hides it, 0
+draws it whole (the result's arrival draws it in).
+
+**`pageNumberBadge(n)`** → element — a page's number on its tile (EditorScreen.kt's
+PageNumberBadge): a pill in `--u-pill` (solid in both themes), the number in labelMedium, tabular,
+in `--u-on-pill`, 8 x 2 px of padding (20 px tall); a screen reader says "Page 3", not the bare
+number. `el.setNumber(n)`.
+
+**`stackCount(pages)`** → 0, 1 or 2 — how many sheets lie under a document's first page (none for
+one page, one for two, two for more), for `data-sheets` (see "Paper and its ornaments" below).
+
 ---
 
 ## core/output.js
@@ -419,37 +605,73 @@ An **OutputFile** is `{ name, bytes, type }`, optionally with `pageCount` (else 
 for the result screen), `originalSize` and `keptOriginal` (Compress PDF).
 
 **`showResult(root, { files, title?, heading?, message?, details?(file), onStartOver?, onBack?, zipName?, passwordRemoved?, onReady?(files), wording = 'pdf' })`** → element
-Empties `root` and shows the app's result screen: "Done" (`title`) with a back arrow named "Back to
-editing" (`onBack`; off while saving), a check mark, "Your PDF is ready"/"Your PDFs are ready",
-each file with "3 pages · 619 kB" and `details(file)` (else "Compressed from 2.4 MB (62% smaller)"
-from `originalSize`, or "Already compact: the original was kept" from `keptOriginal`), `message`
-and "The new PDF has no password." (`passwordRemoved`) under the files, then:
-- one file: **Open** and **Share**, **Save to Downloads**, **Save as…**
-- several: **Share all**, **Save to Downloads**, **Save to folder…**, **Share or save as ZIP**
-  (Share ZIP, Save ZIP to Downloads, Save ZIP as…), and each file its own Open, Share and Save
-  (Save offers Downloads and Save as…, or downloads at once where there is no Save as picker),
-  marked "✓ Saved" once saved.
+Empties `root` and shows the app's result screen (ResultScreen.kt): "Done" (`title`) with a back
+arrow named "Back to editing" (`onBack`; off while saving). The list is 16 px in at the sides, 8 px
+under the bar, at most 480 px wide, centred:
+- the headline in display, "Your PDF is ready"/"Your PDFs are ready" (or `heading`: "Your images
+  are ready"…), 8 px in, then 28 px of room for the stack and the seal;
+- the files on a **top sheet**: one file a sheet of its own, several the slices of one (round only
+  at the top of the first and the bottom of the last, a full-width hairline between them). The
+  first lies on its pages, the **fanned stack** (one under-sheet for a two-page PDF, two for more,
+  none for one page or an image; always two under several files) and carries the 44 px **seal**
+  across its top edge (16 px in from its end, 22 px above it; the details keep clear of it). Each
+  file: its type's 24 px glyph in primary (PDF, image, text), 16 px, the name in titleMedium (two
+  lines at most), "3 pages · 619 kB" in bodySmall, tabular (an image or text file: its size), and
+  `details(file)` (else "Compressed from 2.4 MB (62% smaller)" in primary from `originalSize`, or
+  "Already compact: the original was kept" from `keptOriginal`);
+- the Usugami watermark's card, 12 px under one file (above several, see below);
+- `message` and "The new PDF has no password." (`passwordRemoved`) in bodySmall, 12 px above;
+- 16 px, then for one file **Open** (primary) and **Share** (tonal), equal halves 10 px apart, each
+  label shrinking (to 11 px) rather than being cut; for several **Share all** (primary, across);
+- 12 px, the ways to save as **rows of one sheet** (`listItem({ action: true })` rows in
+  `sheet({ divided: true })`, `.ui-result-saves`): one file **Save to Downloads**, **Save as…**;
+  several **Save to Downloads**, **Save to folder…**, **Share or save as ZIP** (a menu: Share ZIP,
+  Save ZIP to Downloads, Save ZIP as…);
+- "Not saved yet…", which leaves as a section (fading as its height closes) once saved;
+- 8 px, **Start over** (a quiet button, at its width at the start).
+
+Several files from a PDF tool: each has its own Open, Share and Save as quiet buttons under its
+details (6 px across, 18 px glyphs; Save offers Downloads and Save as…, or downloads at once where
+there is no Save as picker), named after it ("Share Report_p1.jpg"), and is marked "✓ Saved" once
+saved. With wording `'images'` (Images to PDF) each instead has a 48 px Open button at the end of
+its row ("Open Report.pdf"), as the app's.
+
+**The arrival** plays once per result (by its first file), as the screen first shows: the
+headline fades in (120 ms) and rises 8 px (move spring) from 120 ms; the first file fades in
+(100 ms) and comes down 20 px from 1.03 times its size (settle spring) from 180 ms; its pages fan
+out at 260 and 320 ms (settle spring); the seal shows at 520 ms at 1.6 times its size and lands
+(press spring), with one short vibration where the browser can vibrate; its tick is drawn over
+160 ms from 560 ms. The screen carries `.is-arriving` meanwhile (800 ms). Only pictures move: every
+control is in place and usable from the first frame. With reduced motion it all shows at rest at
+once, and the vibration comes at once. A result shown again (the same first file) is at rest.
+
+**Not yet:** the app's **Print** (a row under Save as… for one PDF, and a Print button of each
+PDF's own) comes with printing at a later stage (it needs the strings `print` and `print_file`);
+output.js marks where. The text card of PDF to text comes with that tool's screen.
 
 Share shows only where the browser shares files; Save as… and Save to folder… only where it has
-those pickers (`showSaveFilePicker`, `showDirectoryPicker`); without Share, Save to Downloads is the
-filled button. Saving says so in a snackbar, worded as the app's view model for the tool does
+those pickers (`showSaveFilePicker`, `showDirectoryPicker`); without Share, several files have no
+main button, only the rows. Saving says so in a snackbar, worded as the app's view model for the tool does
 (`wording`): **`'pdf'`** (the default: every PDF tool, PdfToolsViewModel) "Saved to Downloads" for
 Save to Downloads (one PDF or several) and "Saved" for Save to folder…; **`'images'`** (Images to PDF,
 MainViewModel) "Saved to Downloads as Report.pdf" / "Saved 3 PDFs to Downloads" and "Saved 3 PDFs to
 the folder". In both, Save as… says "Saved" and a file's own Save "Saved to Downloads as Report.pdf".
-Failures "Couldn't save the PDF…" / "Couldn't make the ZIP file…". A button pressed is off while its
-work runs; the focus comes back to it after (unless it moved elsewhere meanwhile).
+Failures "Couldn't save the PDF…" / "Couldn't make the ZIP file…". A button or row pressed is off
+while its work runs; the focus comes back to it after (unless it moved elsewhere meanwhile).
 "Not saved yet…" shows until every file is saved; **Start over** asks first
-until then, then calls `onStartOver`. While unsaved, closing or reloading the tab asks first. The
+until then ("Start over?", the note, Cancel and a red Start over; the focus starts on Cancel), then
+calls `onStartOver`. While unsaved, closing or reloading the tab asks first. The
 ZIP file is named `zipName` + ".zip" (made safe; "Usugami.zip" without one) — pass the run's name
-("Report_split", "Compressed_PDFs"). The focus starts on the heading. Rows off screen skip layout
-(`content-visibility`, always on), for a Split into hundreds of PDFs.
+("Report_split", "Compressed_PDFs"). The focus starts on the heading. Rows after the first skip
+layout off screen (`content-visibility`, always on), for a Split into hundreds of PDFs; the first,
+whose stack and seal reach beyond it, never does.
 `el.isSaved()` (for `hasUnsavedWork`), `el.destroy()` (also revokes the tabs' object URLs), `el.files`.
 The page's listeners (closing the tab while unsaved, the watermark's setting) hold the screen
 weakly: one left without `destroy()` is still freed.
 
-**The Usugami watermark** (`docs/api/mark.md` has it all): at the top of the result screen, above
-the files and the buttons, the watermark's card (`el.markCard`) when some file is a PDF; the PDFs
+**The Usugami watermark** (`docs/api/mark.md` has it all): the watermark's card (`el.markCard`,
+css/mark.css) when some file is a PDF, 12 px under one file, or between the headline and several
+files with 28 px under it (in reach however many there are), as the app's; the PDFs
 show, open, share, save and go in the ZIP with the mark the setting asks for, changing when it
 changes. **`el.files`** is a getter of the versions showing now (the files as made, or with the
 mark); each row shows, opens, shares and saves its version (a result shown again, the browser's
@@ -488,8 +710,9 @@ Every save (download, Save as, folder, ZIP) goes on Recent files through `core/r
 
 ## core/batch.js
 
-**`batchList({ items: [{ id, name, detail?, thumbnail?, icon? }], nameOf(id), onRename(id, name), onRemove(id), onAdd?, addLabel?, choice?, options?(id), suffix = '.pdf', thumbnails = true })`** → element
-The app's BatchList: a card per file (thumbnail, name, detail, "Remove name"), then `options(id)`
+**`batchList({ items: [{ id, name, detail?, pages?, thumbnail?, icon? }], nameOf(id), onRename(id, name), onRemove(id), onAdd?, addLabel?, choice?, options?(id), suffix = '.pdf', thumbnails = true })`** → element
+The app's BatchList: a `fileCard` per file, 12 px apart (thumbnail, with the file's other pages
+fanned under it when `pages` says how many there are; name, detail, "Remove name"), then `options(id)`
 (a node), then its own `choice` — `{ label, options: [{ value, label }], valueOf(id), onChange(id, v) }`
 as segmented buttons under `label` — then "File name" with ".pdf" (`nameOf(id)`, typing calls
 `onRename`), named for screen readers after its file, "File name for Report.pdf"
@@ -561,11 +784,75 @@ not_saved_note, msg_saved*, pdf_saved_downloads, msg_save_failed.
 
 ## Styles worth knowing (components.css)
 
-- **Thumbnails on white** in both themes, as the app's PdfThumbnail: `.ui-page-picture` and
-  `.ui-file-thumb` use `var(--paper, #ffffff)`. A tool's own page boxes (strips, previews) should
-  use the same.
-- **Windows contrast themes** (`forced-colors: active`): buttons, chips, segmented buttons, cards,
-  the empty state, file cards, result rows and page tiles get real borders in the system colours,
-  and what is chosen (a segment, a chip, a toggled icon button, a page, a switch on) is drawn in
-  `Highlight`.
-- `--ui-column` (the bottom bar on desktops, above), `--ui-tile-h` (set by the page grid).
+- **Tokens.** The kit (components.css and mark.css) draws with the `--u-*` tokens of `tokens.css`
+  only (colours, type, radii, spaces, motions, the three shadows); none of its rules uses the older
+  names `tokens.css` keeps as aliases. It still defines `--ui-short`, `--ui-medium`,
+  `--ui-ease-enter` and `--ui-ease-exit` for the screens' styles not yet redrawn.
+- **Classes a screen can use** without a builder: `ui-surface` (a sheet; `--lilac`, `--lifted`,
+  `--padded`, `--clickable` on a `<button>` or `<a>`), `ui-divided` (hairlines between its
+  children from `--ui-divider-inset`, 56 px by default), `ui-divider` (`--inset`), `ui-slices`
+  (`--top`), `ui-section-heading`, `ui-note`, `ui-well-note`, `ui-fade-edges` (with `fadeEdges`),
+  and the paper parts below.
+- **Paper and its ornaments** (Sheet.kt, Stack.kt; the only ornaments are the fanned stack and the
+  seal, each in its one place):
+  - `ui-paper` — real paper: white (`--u-page`) in both themes, its 1 px `--u-page-edge` just
+    outside (an edge, not a shadow), 2 px corners, `--u-paper-ink` for anything drawn on it. A
+    page fading in over it (`.ui-fade-in`) takes 150 ms.
+  - `ui-blank` — the dashed blank sheet: no fill, a 1.5 px dashed `--u-hairline-strong` outline
+    (6 px dashes, 4 px gaps, drawn as a mask, as a CSS border can't set dashes) inside 16 px
+    corners. On a `<button>` ("Add more", opening the add menu: `aria-haspopup="menu"`) it is
+    pressable (the tint inside its corners, the ring 2 px in; off at half strength); hold a 32 px
+    glyph (`icon('add', { size: 32 })`, drawn in primary) and a `.ui-blank-label` (labelLarge, 8 px
+    under it). `ui-blank--picture`: the 88 x 112 picture of an empty state. The screen sets its
+    size (the "Add more" cell: a tile's width, `aspect-ratio: 0.85`).
+  - `ui-stack` — the fanned stack under a sheet (the Scan block, the result's first file): on a
+    block wrapping the sheet (its width must not come from what it holds), `data-sheets` 1 or 2
+    (2 when not given; `stackCount(pages)`). Each under-sheet is a copy of the box behind it (fan1,
+    the farther fan2 under it, a hairline edge), turned about the bottom-start corner (clockwise
+    about the bottom-end corner right to left) so its far top corner rises 8 and 16 px
+    (`--ui-stack-rise-1`, `--ui-stack-rise-2`; corners `--ui-stack-radius`, 16 px), worked out from
+    the element's width (it is its own query container, so it isolates its stacking). Leave 18 px
+    free above it, with nothing in between that clips. Under a file thumbnail (`.ui-file-thumb`
+    with `data-sheets`, 44 x 58) the rises are 4.5 and 9 px and the corners 2 px; the card holding
+    it isolates its stacking.
+  - `ui-seal` — see `seal()`.
+  - `ui-page-number` — see `pageNumberBadge()`.
+  - `ui-swatches` / `ui-swatch` — colour swatches: a `role=radiogroup` of `role=radio` buttons
+    (`aria-checked`), each named by its colour, holding a `.ui-swatch-disc` with a 24 px check icon;
+    the colour is `--ui-swatch` on the button, the tick's `--ui-swatch-ink` (black on light colours
+    such as yellow and white; white without it). 52 px boxes 4 px apart, wrapped rows touching; the
+    chosen ring 2 px of primary along the box's edge (over 150 ms), the swatch's own 1 px edge
+    (`outlineVariant`, `hairlineStrong` in the dark) round the 38 px disc; the tick fades and grows
+    from 0.6 over 150 ms; pressed, a press-tint disc; the focus ring just inside the chosen ring.
+    `ui-swatch--small`: 48 px boxes, 34 px discs (Annotate).
+  - `ui-page-pill` — the reader's page pill ("3 of 12"): a `<button>` named "Page 3 of 12" with its
+    words `aria-hidden`, in `--u-pill` (solid), with a 1 px `--u-pill-edge` (dark only),
+    labelLarge tabular in `--u-on-pill`, 36 px tall; pressed as a button (0.97, onPill at 10 %),
+    its ring 1 px outside. The reader places it (centred, 12 px above the bottom safe area).
+  Pressable parts drawn here (`.ui-page`, `.ui-empty.is-clickable`, `button.ui-blank`,
+  `.ui-swatch`, `.ui-page-pill`) show the press tint on `.is-pressed`, or on `:active` while
+  ui.js's press list doesn't name them.
+- **Pressables.** An element with a kit class of the press list (`.ui-btn`, `.ui-icon-btn`,
+  `.ui-tool-btn`, `.ui-chip`, `.ui-segment`, `.ui-menu-item`, `.ui-card-main`, `.ui-list-main`,
+  `.ui-surface--clickable`, `.ui-switch-row`, `.ui-check-row`, `.ui-radio-row`) gets the press
+  feedback; a row draws its tint and focus ring on `::after`, which leaves `::before` free for a
+  divider.
+- **Focus clear of the bars.** `<html>` has scroll padding while a top bar or an action bar is on
+  the page, and what is focused from the keyboard and still lies under one of them (Firefox leaves
+  a control partly in that padding where it is) is scrolled clear, its ring included.
+- **Thumbnails on white** in both themes, as the app's PdfThumbnail: `.ui-paper`,
+  `.ui-page-picture`, `.ui-file-thumb` and the watermark card's page use `--u-page`. A tool's own
+  page boxes (strips, previews) should be `.ui-paper` too.
+- **Windows contrast themes** (`forced-colors: active`): buttons, chips, the segmented track,
+  sheets, cards, wells, file cards, result sheets, page tiles, the page-number badge and the page
+  pill get real borders in the system colours, the dashed blank sheet and the empty state a dashed
+  one, real paper an outline; hairlines and dividers are drawn in `CanvasText`; the segmented thumb
+  gives way to the chosen segment drawn in `Highlight`, as are a chosen chip, a toggled icon or
+  tool button, a chosen page's edge, a switch on, a check box checked, a radio chosen, the
+  slider's fill, the seal (its tick in `HighlightText`) and a chosen swatch's ring (a swatch keeps
+  its colour); under-sheets are `Canvas` with a `CanvasText` edge.
+- **Reduced motion** (`prefers-reduced-motion: reduce`): every duration is 0 (the `--u-dur-*`
+  tokens and the kit's `--ui-dur-*`), what runs without end stands still, whole, and the result's
+  arrival doesn't play.
+- `--ui-bar-behind` (what shows beside the action bar's round corners), `--ui-tile-h` (set by the
+  page grid). `--ui-column` is no longer read: the action bar's content is centred, 480 px at most.

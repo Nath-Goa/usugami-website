@@ -1,66 +1,75 @@
-/* The Usugami watermark's card at the top of the result screen (core/result-mark.js, MarkCard.kt):
-   an outlined card holding the switch's row, a bar while the PDFs change, and the size and opacity
-   with the first page showing the mark. */
+/* The Usugami watermark's card on the result screen (core/result-mark.js, MarkCard.kt): one sheet
+   holding the switch's row, a 4 px band where a bar shows while the PDFs change, and, opened by the
+   arrow, the first page with the mark on it and the Size and Opacity sliders. In the --u-* tokens of
+   ../../assets/css/tokens.css. output.js places it: 12 px under one file, 28 px above several. */
 
 .ui-mark {
+  box-sizing: border-box;
   width: 100%;
-  margin-bottom: var(--space-3);
-  border-radius: var(--radius-m);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
+  overflow: hidden;
+  overflow: clip;
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-sheet);
+  color: var(--u-on-surface);
 }
 
-/* The whole row is the switch, for a screen reader and for a finger; the arrow is a button of its own. */
+/* The whole row is the switch, for a screen reader and for a finger; the arrow is a button of its
+   own. 16 px at the start, 8 above, 4 below, 12 at the end; the words in 4 px above and below. */
 .ui-mark-row.ui-switch-row {
-  gap: var(--space-1);
+  gap: 0;
   min-height: 0;
-  padding-block: var(--space-2) var(--space-1);
-  padding-inline: var(--space-4) var(--space-3);
+  padding-block: 8px 4px;
+  padding-inline: 16px 12px;
 }
 
 .ui-mark-row .ui-switch-text {
-  padding-block: var(--space-1);
+  padding-block: 4px;
 }
 
 .ui-mark-row .ui-switch-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
 }
 
 .ui-mark-row .ui-switch-detail {
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .ui-mark-arrow {
   flex: none;
 }
 
-.ui-mark-arrow .icon {
-  transition: transform var(--ui-medium) var(--ease);
+/* "Watermark size and opacity" turns its chevron over on the ui spring when open. */
+.ui-mark-arrow > .icon {
+  transition: scale var(--u-dur-ui) var(--u-spring), rotate var(--u-dur-ui) var(--u-spring);
 }
 
-.ui-mark-arrow[aria-expanded="true"] .icon {
-  transform: rotate(180deg);
+.ui-mark-arrow[aria-expanded="true"] > .icon {
+  rotate: 180deg;
 }
 
-/* Room of its own under the row, so nothing moves while the bar comes and goes. */
+/* A 4 px band of its own, 16 px in at the sides, so nothing moves while the bar comes (over 120 ms)
+   and goes (over 90 ms); 8 px under it. */
 .ui-mark-working {
   height: 4px;
-  margin: 0 var(--space-4) var(--space-2);
+  margin: 0 16px 8px;
   opacity: 0;
-  transition: opacity var(--ui-medium) linear;
+  transition: opacity var(--u-dur-vanish) var(--u-ease-standard);
 }
 
 .ui-mark-working.is-on {
   opacity: 1;
+  transition-duration: var(--u-dur-appear);
 }
 
-/* The sliders and the page grow out of the card when the arrow opens them. */
+/* The panel enters as a section: its height grows from the top on the ui spring as it fades in over
+   120 ms; it leaves fading and closing on the ui spring. */
 .ui-mark-panel {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--ui-medium) var(--ease);
+  transition: grid-template-rows var(--u-dur-ui) var(--u-spring);
 }
 
 .ui-mark.is-open .ui-mark-panel {
@@ -72,37 +81,37 @@
   overflow: hidden;
   opacity: 0;
   visibility: hidden;
-  transition: opacity var(--ui-medium) linear, visibility 0s linear var(--ui-medium);
+  transition: opacity var(--u-dur-ui) var(--u-spring), visibility 0s linear var(--u-dur-ui);
 }
 
 .ui-mark.is-open .ui-mark-panel-inner {
   opacity: 1;
   visibility: visible;
-  transition: opacity var(--ui-medium) linear, visibility 0s;
+  transition: opacity var(--u-dur-appear) var(--u-ease-standard), visibility 0s;
 }
 
 .ui-mark-body {
   container-type: inline-size;
-  padding: 0 var(--space-4) var(--space-4);
+  padding: 0 16px 16px;
 }
 
-/* The page above the sliders, where a finger on a slider doesn't hide it... */
+/* The page above the sliders, 12 px apart, where a finger on a slider doesn't hide it... */
 .ui-mark-layout {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
+  gap: 12px;
 }
 
 .ui-mark-sliders {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   width: 100%;
   min-width: 0;
 }
 
-/* ...or beside them where there is room, the sliders keeping over 200 px. */
+/* ...or beside them, 20 px apart, where the panel is 400 px wide or more (the sliders keep over
+   200 px). */
 @container (min-width: 400px) {
   .ui-mark-layout {
     flex-direction: row;
@@ -114,18 +123,30 @@
   }
 }
 
+/* The first page as real paper, at most 150 x 200 px (result-mark.js sizes it to the page). */
 .ui-mark-page {
   position: relative;
   flex: none;
-  overflow: hidden;
   width: 150px;
   height: 200px;
-  border-radius: var(--radius-xs);
-  box-shadow: 0 0 0 1px var(--outline-variant);
+  overflow: hidden;
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
 }
 
 .ui-mark-canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+@media (forced-colors: active) {
+  .ui-mark {
+    border-color: CanvasText;
+  }
+
+  .ui-mark-page {
+    outline: 1px solid CanvasText;
+  }
 }

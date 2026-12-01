@@ -1,12 +1,75 @@
-// A PDF's pages in a grid (ui/PageGrids.kt): at least 96 px wide, three across on most phones and
-// more on wider screens, each a picture of the page (drawn only once it is near the screen, and
-// let go again when it is far), turned as it will be, with its number under it. Pages can be chosen
-// by tapping them, and moved by a long press and drag (touch), a drag (mouse), Ctrl and the arrow
-// keys, or the move-earlier and move-later buttons each page has for keyboards and screen readers.
+// A PDF's pages in a grid (ui/PageGrids.kt): tiles at least 96 px wide, 8 px apart, three across
+// on most phones and more on wider screens, each a small sheet holding the page as real paper
+// (drawn only once it is near the screen, and let go again when it is far), turned as it will be,
+// with its number under it. Pages can be chosen by tapping them (a chosen tile is lilac with a
+// primary edge, and with `seal` the seal in its page's corner), and moved by a long press and drag
+// (touch), a drag (mouse), Ctrl and the arrow keys, or the move-earlier and move-later buttons each
+// page has for keyboards and screen readers. Held to be moved, a tile lifts (the one place a shadow
+// stays). Also here, for every screen that draws pages: the seal and the page-number badge.
 import { h, announce } from './dom.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { iconButton, uid } from './ui.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * How many sheets lie under a document's first page (Stack.kt's stackCount): none for one page,
+ * one for two, two for more. components.css draws them from `data-sheets` (see kit.md, "The fanned
+ * stack").
+ */
+export function stackCount(pages) {
+  if (!(pages > 1)) return 0;
+  return pages === 2 ? 1 : 2;
+}
+
+/**
+ * The seal (Stack.kt's Seal): a disc in primary with a tick in onPrimary, its stroke the size / 14.5
+ * (3 px at 44), round caps and joins. 44 px on the result, 20 px on chosen tiles and look samples.
+ * For the eye only (`aria-hidden`): what is chosen or finished is said by the control itself. Its
+ * tick has a path length of 1, so it can be drawn in with stroke-dashoffset (components.css).
+ * @param {{ size?: number }} [options]
+ * @returns {SVGSVGElement}
+ */
+export function seal({ size = 20 } = {}) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('class', 'ui-seal');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const disc = document.createElementNS(SVG_NS, 'circle');
+  disc.setAttribute('class', 'ui-seal-disc');
+  disc.setAttribute('cx', '50');
+  disc.setAttribute('cy', '50');
+  disc.setAttribute('r', '50');
+  const tick = document.createElementNS(SVG_NS, 'path');
+  tick.setAttribute('class', 'ui-seal-tick');
+  tick.setAttribute('d', 'M29 52 L44 67 L72 36');
+  tick.setAttribute('pathLength', '1');
+  svg.append(disc, tick);
+  return svg;
+}
+
+/**
+ * A page's number on its tile (EditorScreen.kt's PageNumberBadge): a pill in `pill` (solid in
+ * both themes, so the page under it doesn't show through) with the number in labelMedium, which a
+ * screen reader says as "Page 3", not a bare "3". el.setNumber(n).
+ * @param {number} n
+ * @returns {HTMLElement}
+ */
+export function pageNumberBadge(n) {
+  const shown = h('span', { 'aria-hidden': 'true' });
+  const said = h('span', { class: 'ui-visually-hidden' });
+  const badge = h('span', { class: 'ui-page-number' }, shown, said);
+  badge.setNumber = (k) => {
+    shown.textContent = String(k);
+    said.textContent = t('pdf_page_number', k);
+  };
+  badge.setNumber(n);
+  return badge;
+}
 
 /** The space a page's picture gets in its tile, width over height: about a portrait A4 page. */
 const TILE_ASPECT = 0.75;
@@ -32,6 +95,12 @@ function iconCopy(name, size) {
   return svg.cloneNode(true);
 }
 
+let tileSeal = null;
+function sealCopy() {
+  tileSeal ??= seal({ size: 20 });
+  return tileSeal.cloneNode(true);
+}
+
 /**
  * @param {object} o
  * @param {number} o.count                     how many pages
@@ -51,6 +120,9 @@ function iconCopy(name, size) {
  * @param {(from: number, to: number) => void} [o.onMoveEnd]  a drag ended
  * @param {(i: number) => number} [o.rotation]  degrees the page is shown turned clockwise
  * @param {(i: number) => (Node|null)} [o.badge]    a small node at the picture's top corner
+ *   (at its start; a page-number badge, say)
+ * @param {boolean} [o.seal]  a chosen page shows the 20 px seal in its page's top corner at the
+ *   end, 4 px in, fading and growing in over 150 ms (Reorganize's tiles; a row picker has none)
  * @param {(i: number) => (Node|null)} [o.overlay]  a node over the picture
  * @param {string} [o.ariaLabel]    the grid's name
  * @returns {HTMLElement} el.refresh(indexes?), el.setCount(n), el.setSelected(set), el.reload(i?),
@@ -113,8 +185,9 @@ export function pageGrid(o) {
       this.button.append(this.picture, this.badgeEl, this.overlayEl, this.labelEl);
       this.wrap = h('div', { class: 'ui-page-tile', role: mode === 'single' ? 'none' : 'listitem' }, this.button);
       if (withMoveButtons) {
-        this.earlier = iconButton({ icon: 'arrow_back', label: '', cls: 'ui-page-move' });
-        this.later = iconButton({ icon: 'arrow_forward', label: '', cls: 'ui-page-move' });
+        // Paper icon buttons: discs of paper that read over a white page.
+        this.earlier = iconButton({ icon: 'arrow_back', label: '', variant: 'paper', cls: 'ui-page-move' });
+        this.later = iconButton({ icon: 'arrow_forward', label: '', variant: 'paper', cls: 'ui-page-move' });
         this.earlier.addEventListener('click', () => moveBy(this, -1, this.earlier));
         this.later.addEventListener('click', () => moveBy(this, 1, this.later));
         this.wrap.append(h('div', { class: 'ui-page-moves' }, this.earlier, this.later));
@@ -137,6 +210,11 @@ export function pageGrid(o) {
         if (mode === 'multi') this.button.setAttribute('aria-checked', String(chosen));
         else if (mode === 'single') this.button.setAttribute('aria-selected', String(chosen));
         this.wrap.classList.toggle('is-selected', chosen);
+        // Made the first time the page is chosen, then kept: CSS fades it in and out.
+        if (chosen && opts.seal && !this.sealEl) {
+          this.sealEl = h('span', { class: 'ui-page-seal' }, sealCopy());
+          this.picture.append(this.sealEl);
+        }
       }
       const b = opts.badge?.(i) ?? null;
       if (b !== s.badge) {

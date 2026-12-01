@@ -2,13 +2,14 @@
 // new tab, shared (Web Share, where the browser can share files), downloaded ("Save to Downloads"),
 // saved with the browser's "Save as" picker or into a folder where it has them, or several put
 // in one ZIP file (data/ResultZip.kt, core/ZipArchive.kt). Every file saved goes on Recent files.
-// At its top, the Usugami watermark's switch (core/result-mark.js): the PDFs show, open, share and
+// With the PDFs, the Usugami watermark's card (core/result-mark.js): the PDFs show, open, share and
 // save with the mark the setting asks for.
 import { h, clear, yieldToUI, ensureCss } from './dom.js';
 import { t, tp, formatSize, loadStrings } from './i18n.js';
 import { icon } from './icons.js';
 import { sanitizeName } from './names.js';
-import { topBar, button, menu, snackbar, alertDialog, progressDialog, uid } from './ui.js';
+import { topBar, button, iconButton, menu, snackbar, alertDialog, progressDialog, uid, sheet, listItem } from './ui.js';
+import { seal, stackCount } from './pagegrid.js';
 import { UserError, CancelledError, checkCancelled } from './errors.js';
 import {
   ResultMarker, markCard, drawFirstPage, getMarkSetting, wantedMark, setMarkOn, setMarkStyle, onMarkSettingChange,
@@ -28,6 +29,28 @@ const ROW_BATCH = 100;
 
 /** How long a change of the watermark settles before the PDFs are rewritten (ResultMarker.SETTLE_MS). */
 const SETTLE_MS = 250;
+
+/** The arrival's length (ResultScreen.kt's Arrival): the last under-sheet settles at 320 + 440 ms. */
+const ARRIVAL_MS = 800;
+/** When the seal lands, and the phone gives its one confirm vibration. */
+const SEAL_LANDS_MS = 520;
+/** The confirm vibration, where the browser can vibrate: one short buzz. */
+const CONFIRM_BUZZ_MS = 20;
+/** The smallest the Open and Share labels shrink to before they end in "…" (HalfWidthLabel). */
+const LABEL_MIN_PX = 11;
+
+/** The results whose arrival has played, by their first file: it plays once per result. */
+const greeted = new WeakSet();
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function confirmBuzz() {
+  try {
+    navigator.vibrate?.(CONFIRM_BUZZ_MS);
+  } catch {
+    // Not allowed here: the seal is seen all the same.
+  }
+}
 
 // ---------------------------------------------------------------------------------------------
 // What this browser can do
@@ -496,18 +519,29 @@ function settle(ms, signal) {
 }
 
 /**
- * Shows the result screen in `root` (emptied first), as the app's: "Done" with a back arrow
- * ("Back to editing", onBack), a check mark and "Your PDF is ready" (or "Your PDFs are ready"),
- * the Usugami watermark's switch, each file with its pages and size and what `details(file)` says
- * (else, from a file's originalSize or keptOriginal, how much smaller it got or that its original
- * was kept), then:
- * - one file: Open and Share, Save to Downloads, Save as…
- * - several: Share all, Save to Downloads, Save to folder…, Share or save as ZIP (Share ZIP,
- *   Save ZIP to Downloads, Save ZIP as…), and each file its own Open, Share and Save.
+ * Shows the result screen in `root` (emptied first), as the app's (ResultScreen.kt): "Done" with a
+ * back arrow ("Back to editing", onBack), "Your PDF is ready" (or "Your PDFs are ready", or
+ * `heading`), then the files on a top sheet, the first lying on its pages (the fanned stack) and
+ * carrying the seal, each with its pages and size and what `details(file)` says (else, from a
+ * file's originalSize or keptOriginal, how much smaller it got or that its original was kept);
+ * the Usugami watermark's card (under one file, above several); then:
+ * - one file: Open (primary) and Share (tonal) side by side, then one sheet of rows: Save to
+ *   Downloads, Save as…;
+ * - several: Share all (primary), then the rows Save to Downloads, Save to folder…, Share or save
+ *   as ZIP (Share ZIP, Save ZIP to Downloads, Save ZIP as…); each file has its own Open, Share and
+ *   Save (Save to Downloads, Save as…) as a row of quiet buttons under it (with wording 'images',
+ *   as Images to PDF's: an Open button at the end of its row).
+ * The app's Print (a row, and a button of each PDF's own) comes with printing, at a later stage.
  * Share shows only where the browser can share files, Save as… and Save to folder… only where it
  * has those pickers. "Not saved yet…" shows until every file is saved; Start over asks first
  * until then. `message` is a note under the files; passwordRemoved adds "The new PDF has no
  * password." `zipName` names the ZIP file (the run's name, such as "Report_split").
+ *
+ * Its arrival plays once per result (by its first file), as the screen first shows: the headline
+ * rises, the first file comes down onto its pages, which fan out under it, and the seal lands
+ * (with one short vibration where the browser can), its tick drawn last. Only pictures move:
+ * every control is in place and usable from the first frame. With reduced motion it all shows at
+ * rest at once, and the vibration comes at once.
  *
  * The Usugami watermark (core/result-mark.js), when some file is a PDF: the PDFs get the mark if
  * it is on ("Adding the Usugami watermark…" while that takes a while; its Cancel goes back to
@@ -521,6 +555,8 @@ function settle(ms, signal) {
  * PdfToolsViewModel, the default) "Saved to Downloads" and "Saved" for the folder; 'images'
  * (Images to PDF's MainViewModel) "Saved to Downloads as Report.pdf", "Saved 3 PDFs to Downloads"
  * and "Saved 3 PDFs to the folder". A file's own Save says "Saved to Downloads as Report.pdf" in both.
+ * With 'images', each of several PDFs has an Open button of its own and no Share or Save, as the
+ * app's Images to PDF.
  *
  * Returns the screen: el.isSaved(), el.destroy(), el.files (the files as they show now, which
  * Open, Share, Save and the ZIP file use), el.ready (a promise of them once ready), el.markCard.
@@ -535,6 +571,9 @@ export function showResult(root, {
   const current = () => marker.files;
   const single = files.length === 1;
   const shareable = canShareFiles();
+  // Images to PDF's several PDFs: an Open button at the end of each row (FileRow); the PDF
+  // tools': Open, Share and Save under each (OwnFileRow).
+  const ownButtons = !single && wording !== 'images';
   const savedNames = new Set();
   let saved = false;
   let busy = false;
@@ -556,21 +595,36 @@ export function showResult(root, {
     backLabel: t('back_to_editing'),
   });
   const headingId = uid('result');
-  const check = h('div', { class: 'ui-result-check', 'aria-hidden': 'true' }, icon('check_circle', { size: 64 }));
   const headingEl = h('h2', { class: 'ui-result-heading', id: headingId, tabindex: '-1' }, heading ?? t(single ? 'result_heading_one' : 'result_heading_many'));
-  const list = h('ul', { class: 'ui-result-files', 'aria-labelledby': headingId });
-  // Near the top, above the PDFs and what can be done with them: it changes them.
+  // The files on a top sheet (one, or slices of one), the first on its pages, with the seal.
+  const list = h('ul', { class: 'ui-result-files' + (single ? ' is-one' : ' is-many'), 'aria-labelledby': headingId });
+  const sealEl = h('span', { class: 'ui-result-seal' }, seal({ size: 44 }));
+  // The Usugami watermark changes the PDFs, so it comes with them: under one file, above several
+  // (there can be thousands, and it must stay in reach).
   const card = marker.hasPdfs ? markCard({
     setting: getMarkSetting(),
     onOn: (on) => { if (!busy && !zipping) setMarkOn(on); },
     onStyle: (style) => { if (!busy && !zipping) setMarkStyle(style); },
     page: async () => drawFirstPage(await marker.firstMade()),
   }) : null;
-  const content = h('div', { class: 'ui-result-content' }, check, headingEl, card, list);
+  const content = h('div', { class: 'ui-result-content' }, headingEl, single ? null : card, list, single ? card : null);
   // The screen's main landmark while it shows (the tool's own <main> is taken away with the rest),
   // where Skip to content leads.
   const main = h('main', { class: 'ui-result-scroll', 'data-main': '' }, content);
   const screen = h('div', { class: 'ui-result' }, bar, main);
+
+  // The arrival, once per result: the screen carries .is-arriving while it plays (components.css).
+  const key = files[0] ?? null;
+  if (key && !greeted.has(key)) {
+    greeted.add(key);
+    if (reducedMotion()) {
+      confirmBuzz();
+    } else {
+      screen.classList.add('is-arriving');
+      setTimeout(() => screen.classList.remove('is-arriving'), ARRIVAL_MS);
+      setTimeout(() => { if (!destroyed && screen.isConnected) confirmBuzz(); }, SEAL_LANDS_MS);
+    }
+  }
   let startOver = null;
   let pendingFollow = false;
 
@@ -745,7 +799,7 @@ export function showResult(root, {
   // shows and answers meanwhile.
   const makeRow = (i) => {
     const row = fileRow(current()[i] ?? files[i], {
-      single, shareable, details,
+      single, own: ownButtons, shareable, details, first: i === 0,
       onOpen: () => { if (!marking) openFile(row.file); },
       onShare: () => doShare([row.file]),
       onSave: (anchor) => {
@@ -760,7 +814,17 @@ export function showResult(root, {
     if (row.openButton) markBlocked.push(row.openButton);
     if (row.saveButton) busyButtons.push(row.saveButton);
     if (row.shareButton) zipBlocked.push(row.shareButton);
-    if (!single && savedNames.has(row.file)) row.setSaved(true);
+    if (ownButtons && savedNames.has(row.file)) row.setSaved(true);
+    // The first file lies on its pages (.ui-stack: as many as a PDF has, two at most; always two
+    // under several files) and carries the seal.
+    if (i === 0) {
+      row.el.classList.add('ui-stack');
+      row.el.append(sealEl);
+      row.onPages = (n) => {
+        row.el.dataset.sheets = String(single ? (row.isPdf ? stackCount(n) : 0) : 2);
+      };
+      row.onPages(row.pages);
+    }
     rows.push(row);
     return row;
   };
@@ -782,57 +846,60 @@ export function showResult(root, {
   const note = [message, passwordRemoved ? tp('pdf_password_removed', files.length) : null].filter(Boolean).join(' ');
   if (note) content.append(h('p', { class: 'ui-result-note' }, note));
 
-  // The buttons
+  // The main buttons: Open and Share side by side for one file, Share all for several.
   const actions = h('div', { class: 'ui-result-actions' });
+  let pair = null;
   if (single) {
     const open = button({ label: t('open'), icon: 'open_in_new', variant: 'filled', onClick: () => { if (!marking) openFile(current()[0]); } });
     markBlocked.push(open);
-    const pair = h('div', { class: 'ui-result-pair' }, open);
+    pair = h('div', { class: 'ui-result-pair' }, open);
     if (shareable) {
       const shareBtn = button({ label: t('share'), icon: 'share', variant: 'tonal', onClick: () => doShare(current()) });
       zipBlocked.push(shareBtn);
       pair.append(shareBtn);
     }
     actions.append(pair);
-    const dl = button({ label: t('save_to_downloads'), icon: 'download', variant: 'outlined', onClick: () => saveDownloads(current()) });
-    busyButtons.push(dl);
-    actions.append(dl);
-    if (canSaveAs()) {
-      const as = button({ label: t('save_as'), icon: 'save_as', variant: 'outlined', onClick: () => saveOneAs(current()[0]) });
-      busyButtons.push(as);
-      actions.append(as);
-    }
+  } else if (shareable) {
+    const all = button({ label: t('share_all'), icon: 'share', variant: 'filled', onClick: () => doShare(current()) });
+    zipBlocked.push(all);
+    actions.append(all);
+  }
+
+  // The ways to keep it: rows of one sheet, divided by hairlines from 56 px.
+  const saveRow = (iconName, label, onClick) => {
+    const row = listItem({ icon: iconName, title: label, action: true, onClick });
+    row.button = row.querySelector('.ui-list-main');
+    return row;
+  };
+  const saveRows = [];
+  const keep = (row) => {
+    busyButtons.push(row.button);
+    saveRows.push(row);
+  };
+  keep(saveRow('download', t('save_to_downloads'), () => saveDownloads(current())));
+  if (single) {
+    if (canSaveAs()) keep(saveRow('save_as', t('save_as'), () => saveOneAs(current()[0])));
+    // The app's third row, "Print" for a PDF, comes here with printing (a later stage): off only
+    // while the watermark changes the PDF (markBlocked), as reading it doesn't disturb a save.
   } else {
-    if (shareable) {
-      const all = button({ label: t('share_all'), icon: 'share', variant: 'filled', onClick: () => doShare(current()) });
-      zipBlocked.push(all);
-      actions.append(all);
-    }
-    const dl = button({ label: t('save_to_downloads'), icon: 'download', variant: shareable ? 'outlined' : 'filled', onClick: () => saveDownloads(current()) });
-    busyButtons.push(dl);
-    actions.append(dl);
-    if (canSaveToFolder()) {
-      const fold = button({ label: t('save_all_to_folder'), icon: 'save_as', variant: 'outlined', onClick: saveAllToFolder });
-      busyButtons.push(fold);
-      actions.append(fold);
-    }
-    const zipBtn = button({ label: t('zip_button'), icon: 'folder_zip', variant: 'outlined' });
-    zipBtn.setAttribute('aria-haspopup', 'menu');
-    zipBtn.setAttribute('aria-expanded', 'false');
-    zipBtn.addEventListener('click', () => {
+    if (canSaveToFolder()) keep(saveRow('save_as', t('save_all_to_folder'), saveAllToFolder));
+    const zipRow = saveRow('folder_zip', t('zip_button'), () => {
       if (marking) return;
       const items = [];
       if (shareable) items.push({ label: t('zip_share'), icon: 'share', onClick: zipShare });
       items.push({ label: t('web_zip_download'), icon: 'download', onClick: zipDownload });
       if (canSaveAs()) items.push({ label: t('zip_save'), icon: 'save_as', onClick: zipSaveAs });
-      menu(zipBtn, items);
+      menu(zipRow.button, items);
     });
-    busyButtons.push(zipBtn);
-    actions.append(zipBtn);
+    zipRow.button.setAttribute('aria-haspopup', 'menu');
+    zipRow.button.setAttribute('aria-expanded', 'false');
+    keep(zipRow);
   }
+  actions.append(sheet({ divided: true, content: saveRows, cls: 'ui-result-saves' }));
   content.append(actions);
 
-  const notSaved = h('p', { class: 'ui-result-unsaved' }, t('not_saved_note'));
+  // Leaves as a section once everything is saved (and comes back if a change unsaves it).
+  const notSaved = h('div', { class: 'ui-result-unsaved' }, h('p', { class: 'ui-result-unsaved-text' }, t('not_saved_note')));
   content.append(notSaved);
 
   if (onStartOver) {
@@ -840,7 +907,7 @@ export function showResult(root, {
     startOver.addEventListener('click', async () => {
       if (busy) return;
       if (!saved) {
-        const ok = await alertDialog({ title: t('start_over_title'), message: t('not_saved_note'), confirm: t('start_over'), dismiss: t('cancel') });
+        const ok = await alertDialog({ title: t('start_over_title'), message: t('not_saved_note'), confirm: t('start_over'), dismiss: t('cancel'), destructive: true });
         if (!ok) return;
       }
       onStartOver();
@@ -853,6 +920,8 @@ export function showResult(root, {
   // A screen reader starts at "Your PDF is ready".
   const focusHeading = () => headingEl.focus({ preventScroll: true });
   requestAnimationFrame(focusHeading);
+  // Open and Share keep their one line: a long word shrinks rather than being cut (HalfWidthLabel).
+  const stopFitting = pair ? fitLabels(pair) : () => {};
 
   // Pages are counted for the files on screen, two at a time, as their rows come.
   let counted = 0;
@@ -980,6 +1049,7 @@ export function showResult(root, {
     job?.controller.abort();
     job = null;
     stopListening();
+    stopFitting();
     screen.onMarkSetting = null;
     window.removeEventListener('beforeunload', guard);
     for (const url of objectUrls) URL.revokeObjectURL(url);
@@ -1000,22 +1070,37 @@ function defaultExtra(file) {
   return null;
 }
 
+/** The icon a file of this type shows beside its name (OutputType.icon): a PDF, an image, a text file. */
+function typeIcon(type) {
+  const t0 = (type || PDF).toLowerCase();
+  if (t0 === PDF) return 'picture_as_pdf';
+  if (t0.startsWith('image/')) return 'image';
+  if (t0.startsWith('text/')) return 'text_snippet';
+  if (t0 === ZIP) return 'folder_zip';
+  return 'description';
+}
+
 /**
- * One file of the result: its icon, name, pages and size, and for several its own buttons.
- * row.update(file) shows another version of it (the watermark put on or taken off).
+ * One file of the result on the top sheet: its type's icon, name, pages and size, and for several
+ * its own buttons (`own`: Open, Share, Save and Print under it; otherwise Open and Print at its end).
+ * The first (`first`) keeps its details clear of the seal. row.update(file) shows another version
+ * of it (the watermark put on or taken off); row.setPages(n) once its pages are counted.
  */
-function fileRow(file, { single, shareable, details, onOpen, onShare, onSave }) {
+function fileRow(file, { single, own, shareable, details, first, onOpen, onShare, onSave }) {
   const isPdf = (file.type || PDF) === PDF;
   const sizeLine = h('span', { class: 'ui-result-details' });
   const extraEl = h('span', { class: 'ui-result-extra' });
-  const savedMark = h('span', { class: 'ui-result-saved' }, icon('check', { size: 16 }), h('span', {}, t('msg_saved')));
-  savedMark.hidden = true;
-  const text = h('div', { class: 'ui-result-text' }, h('span', { class: 'ui-result-name' }, file.name), sizeLine, savedMark);
-  const lead = h('span', { class: 'ui-result-icon', 'aria-hidden': 'true' }, icon(isPdf ? 'picture_as_pdf' : (file.type === ZIP ? 'folder_zip' : 'description'), { size: 32 }));
+  const savedMark = own ? h('span', { class: 'ui-result-saved' }, icon('check', { size: 16 }), h('span', {}, t('msg_saved'))) : null;
+  if (savedMark) savedMark.hidden = true;
+  const text = h('div', { class: 'ui-result-text' + (first ? ' is-sealed' : '') }, h('span', { class: 'ui-result-name' }, file.name), sizeLine, savedMark);
+  const lead = h('span', { class: 'ui-result-icon', 'aria-hidden': 'true' }, icon(typeIcon(file.type), { size: 24 }));
   const top = h('div', { class: 'ui-result-row-top' }, lead, text);
-  const li = h('li', { class: 'ui-result-file' }, top);
-  const row = { el: li, file, needsCount: isPdf && typeof file.pageCount !== 'number' };
+  const sheetEl = h('div', { class: 'ui-result-sheet' }, top);
+  const look = single ? 'one' : own ? 'own' : 'glyph';
+  const li = h('li', { class: `ui-result-file ui-result-file--${look}` }, sheetEl);
+  const row = { el: li, file, isPdf, needsCount: isPdf && typeof file.pageCount !== 'number' };
   let pages = typeof file.pageCount === 'number' ? file.pageCount : null;
+  row.pages = pages;
   const render = () => {
     const size = row.file.bytes.length;
     sizeLine.textContent = pages != null ? t('result_details', tp('page_count', pages, pages), formatSize(size)) : formatSize(size);
@@ -1032,15 +1117,20 @@ function fileRow(file, { single, shareable, details, onOpen, onShare, onSave }) 
   render();
   row.setPages = (n) => {
     pages = n;
+    row.pages = n;
     render();
+    row.onPages?.(n);
   };
-  row.setSaved = (b) => { savedMark.hidden = !b; };
+  row.setSaved = (b) => { if (savedMark) savedMark.hidden = !b; };
   row.update = (next) => {
     row.file = next;
     render();
   };
-  if (!single) {
-    // Under the details, so a long name or a long translation wraps the buttons instead.
+  // With printing (a later stage), a PDF's own Print comes after Save here, and after Open at the
+  // end of a row (the app's print_file, "Print Report.pdf"); a glyph row then keeps no room for the seal.
+  if (own) {
+    // Under the details and across the sheet, so a long name, a long translation or a large font
+    // wraps the buttons onto another line instead of squeezing the name. Each names its file.
     row.openButton = button({ label: t('open'), icon: 'open_in_new', variant: 'text', ariaLabel: t('open_file', file.name), onClick: onOpen });
     const buttons = h('div', { class: 'ui-result-row-buttons' }, row.openButton);
     if (shareable) {
@@ -1050,7 +1140,50 @@ function fileRow(file, { single, shareable, details, onOpen, onShare, onSave }) 
     row.saveButton = button({ label: t('save'), icon: 'download', variant: 'text', ariaLabel: t('save_file', file.name) });
     row.saveButton.addEventListener('click', () => onSave(row.saveButton));
     buttons.append(row.saveButton);
-    li.append(buttons);
+    sheetEl.append(buttons);
+  } else if (!single) {
+    // At the end of the row, the seal lying above it.
+    row.openButton = iconButton({ icon: 'open_in_new', label: t('open_file', file.name), onClick: onOpen });
+    top.append(row.openButton);
   }
   return row;
+}
+
+/**
+ * Keeps the labels of the buttons in `pair` on one line, each shrinking (in 0.5 px steps, to 11 px)
+ * until it fits, rather than being cut, as the app's HalfWidthLabel; past that it ends in "…".
+ * Fitted again as the pair changes width. Returns a function that stops it.
+ */
+function fitLabels(pair) {
+  const labels = [...pair.querySelectorAll('.ui-btn-label')];
+  const fit = () => {
+    if (!pair.isConnected) return;
+    for (const label of labels) {
+      label.style.fontSize = '';
+      let size = parseFloat(getComputedStyle(label).fontSize) || 14;
+      let guard = 40;
+      while (label.scrollWidth > label.clientWidth + 0.5 && size > LABEL_MIN_PX && guard-- > 0) {
+        size = Math.max(LABEL_MIN_PX, size - 0.5);
+        label.style.fontSize = size + 'px';
+      }
+    }
+  };
+  if (typeof ResizeObserver !== 'function') {
+    requestAnimationFrame(fit);
+    return () => {};
+  }
+  let width = -1;
+  const observer = new ResizeObserver(([entry]) => {
+    const w = Math.round(entry.contentRect.width);
+    // Taken off the page without destroy(): it fits nothing more.
+    if (!pair.isConnected && width >= 0) {
+      observer.disconnect();
+      return;
+    }
+    if (w === width) return;
+    width = w;
+    requestAnimationFrame(fit);
+  });
+  observer.observe(pair);
+  return () => observer.disconnect();
 }

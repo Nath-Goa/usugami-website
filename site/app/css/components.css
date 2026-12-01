@@ -1,19 +1,35 @@
 /* The UI kit's components (js/core/ui.js, pagegrid.js, output.js, batch.js), drawn as the Android
-   app's Material 3 ones: its red theme from ../../assets/css/tokens.css, light and dark, phone
-   first, with hover and focus states for mice and keyboards. Type sizes are Material 3's
-   (titleLarge 22/28, titleMedium 16/24, labelLarge 14/20, bodyMedium 14/20, bodySmall 12/16). */
+   app 3.0.0 draws its kit (ui/kit/: Sheet.kt, Buttons.kt, Controls.kt, Fields.kt, Bars.kt,
+   Overlays.kt, Press.kt): thin paper on a desk, in the --u-* tokens of
+   ../../assets/css/tokens.css, light and dark. Flat: depth comes from what lies on what, and only
+   menus, the message bar and a page tile held to be moved cast a shadow. One press feedback for
+   everything pressable (no hover, no ripple), and one 2 px focus outline that follows each shape.
+   Sizes are the app's dp as CSS px. */
 
 :root {
-  --ui-ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
-  --ui-ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
-  --ui-short: 150ms;
-  --ui-medium: 250ms;
+  /* Material's springs the kit draws with beside Usugami's own (Part D, "Motion values"): the fast
+     spatial spring (a switch's thumb, a menu growing), the default spatial one (a bottom sheet
+     rising and settling) and the fast effects one (a menu's fade, a bottom sheet closing). */
+  --ui-fast-spatial: linear(0, 0.125, 0.355, 0.57, 0.735, 0.848, 0.918, 0.96, 0.983, 0.994, 1);
+  --ui-dur-fast-spatial: 160ms;
+  --ui-dur-sheet: 226ms;
+  --ui-dur-fast-effects: 110ms;
+  /* Material's message bar fading out. */
+  --ui-dur-fade-out: 75ms;
+  /* The names the screens' styles not yet redrawn still use (images, merge, reorganize, split);
+     nothing in the kit does. */
+  --ui-ease-enter: var(--u-ease-enter);
+  --ui-ease-exit: var(--u-ease-exit);
+  --ui-short: var(--u-dur-short);
+  --ui-medium: var(--u-dur-medium);
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --ui-short: 0ms;
-    --ui-medium: 0ms;
+    --ui-dur-fast-spatial: 0ms;
+    --ui-dur-sheet: 0ms;
+    --ui-dur-fast-effects: 0ms;
+    --ui-dur-fade-out: 0ms;
   }
 }
 
@@ -31,311 +47,484 @@
 }
 
 .ui-fade-in {
-  animation: ui-fade var(--ui-short) ease-out;
+  animation: ui-fade var(--u-dur-appear) var(--u-ease-standard);
 }
 
 @keyframes ui-fade {
   from { opacity: 0; }
 }
 
-/* ---- State layers: a veil of the content colour, as Material's ripple settles ---- */
+/* ---- The one press feedback (Press.kt) ----
+   ui.js marks what is pressed with .is-pressed from the moment a pointer goes down (or Space or
+   Enter on what has the focus) and, for buttons and icon buttons, keeps it until their press scale
+   has landed (140 ms). The tint is there at once, with no fade in; it fades out over 150 ms once
+   the class goes, and a press during that fade starts again at full tint. Four kinds:
+   - row: a press-tint fill over the whole row (rows, list items, menu items, switch, check and
+     radio rows), drawn with the focus ring on ::after, so ::before is free for a divider;
+   - shaped: the press tint inside the shape (clickable sheets, chips, segments, tool buttons);
+   - button: the button's own text colour at 10 % inside its pill, and the pill scaled to 0.97;
+   - glyph: a 40 px disc of the glyph's colour at 10 %, the glyph scaled to 0.92. */
 
 .ui-btn,
 .ui-icon-btn,
-.ui-fab,
+.ui-tool-btn,
 .ui-chip,
 .ui-segment,
 .ui-menu-item,
 .ui-card-main,
 .ui-list-main,
-.ui-empty.is-clickable,
-.ui-page {
-  position: relative;
+.ui-surface--clickable,
+.ui-switch-row,
+.ui-check-row,
+.ui-radio-row {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Row: tint and focus ring on ::after, over the content. */
+.ui-menu-item::after,
+.ui-card-main::after,
+.ui-list-main::after,
+.ui-switch-row::after,
+.ui-check-row::after,
+.ui-radio-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  /* The ring's corners concentric with a sheet's 16 px corner, on every row of it. */
+  border: 2px solid transparent;
+  border-radius: 16px;
+  background-color: transparent;
+  pointer-events: none;
+  transition: background-color var(--u-dur-release) var(--u-ease-standard);
+}
+
+.ui-menu-item.is-pressed::after,
+.ui-card-main.is-pressed::after,
+.ui-list-main.is-pressed::after,
+.ui-switch-row.is-pressed::after,
+.ui-check-row.is-pressed::after,
+.ui-radio-row.is-pressed::after {
+  background-color: var(--u-press-tint);
+  transition: none;
+}
+
+/* The tint fills the row's whole rectangle; only the ring is rounded. */
+.ui-menu-item.is-pressed:not(:focus-visible)::after,
+.ui-card-main.is-pressed:not(:focus-visible)::after,
+.ui-list-main.is-pressed:not(:focus-visible)::after,
+.ui-switch-row.is-pressed:not(:has(:focus-visible))::after,
+.ui-check-row.is-pressed:not(:has(:focus-visible))::after,
+.ui-radio-row.is-pressed:not(:has(:focus-visible))::after {
+  border-radius: 0;
+}
+
+.ui-menu-item:focus-visible,
+.ui-card-main:focus-visible,
+.ui-list-main:focus-visible,
+.ui-switch-row :focus-visible,
+.ui-check-row :focus-visible,
+.ui-radio-row :focus-visible {
+  outline: none;
+}
+
+.ui-menu-item:focus-visible::after,
+.ui-card-main:focus-visible::after,
+.ui-list-main:focus-visible::after,
+.ui-switch-row:has(:focus-visible)::after,
+.ui-check-row:has(:focus-visible)::after,
+.ui-radio-row:has(:focus-visible)::after {
+  border-color: var(--u-focus);
+}
+
+/* Shaped and button kinds: the tint on ::before, inside the shape. */
 .ui-btn::before,
-.ui-fab::before,
+.ui-btn-pill::before,
+.ui-tool-btn::before,
 .ui-chip::before,
-.ui-segment::before,
-.ui-menu-item::before,
-.ui-card-main::before,
-.ui-list-main::before,
-.ui-empty.is-clickable::before,
-.ui-page::before {
+.ui-surface--clickable::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: currentColor;
+  background: var(--u-press-tint);
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--ui-short) linear;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
 }
 
-@media (hover: hover) {
-  .ui-btn:hover:not(:disabled)::before,
-  .ui-fab:hover:not(:disabled)::before,
-  .ui-chip:hover:not(:disabled)::before,
-  .ui-segment:hover:not(:disabled)::before,
-  .ui-menu-item:hover:not(:disabled)::before,
-  .ui-card-main:hover::before,
-  .ui-list-main:hover::before,
-  .ui-empty.is-clickable:hover::before,
-  .ui-page:hover::before {
-    opacity: 0.08;
-  }
+.ui-tool-btn.is-pressed::before,
+.ui-chip.is-pressed::before,
+.ui-surface--clickable.is-pressed::before {
+  opacity: 1;
+  transition: none;
 }
 
-.ui-btn:focus-visible::before,
-.ui-fab:focus-visible::before,
-.ui-chip:focus-visible::before,
-.ui-segment:focus-visible::before,
-.ui-menu-item:focus::before,
-.ui-card-main:focus-visible::before,
-.ui-list-main:focus-visible::before,
-.ui-btn:active:not(:disabled)::before,
-.ui-fab:active:not(:disabled)::before,
-.ui-chip:active:not(:disabled)::before,
-.ui-segment:active:not(:disabled)::before,
-.ui-menu-item:active::before,
-.ui-card-main:active::before,
-.ui-list-main:active::before,
-.ui-empty.is-clickable:active::before {
-  opacity: 0.1;
-}
-
-/* ---- Buttons ---- */
+/* ---- Buttons (Buttons.kt): pills, 52 px tall (the quiet one 40 in a 48 px box) ---- */
 
 .ui-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  min-height: 40px;
-  min-width: 48px;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 58px;
+  min-height: 52px;
   margin: 0;
-  padding: 10px var(--space-5);
+  padding: 8px 24px;
   border: 0;
-  border-radius: var(--radius-full);
-  font: 500 0.875rem/1.25rem var(--font);
-  letter-spacing: 0.00625em;
+  border-radius: var(--u-radius-pill);
+  background: transparent;
+  color: var(--u-primary);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   text-align: center;
+  text-decoration: none;
   cursor: pointer;
   user-select: none;
-  transition: box-shadow var(--ui-short), background-color var(--ui-short), color var(--ui-short);
+  transition: scale var(--u-dur-ui) var(--u-spring), background-color var(--u-dur-short) var(--u-ease-standard), color var(--u-dur-short) var(--u-ease-standard), border-color var(--u-dur-short) var(--u-ease-standard);
 }
 
-/* 48 px to tap, as the app's buttons are, though they look 40 px tall. */
-.ui-btn::after {
-  content: "";
-  position: absolute;
-  inset: -4px 0;
+/* The tint is the button's own text colour at 10 %. */
+.ui-btn::before,
+.ui-btn-pill::before {
+  background: currentColor;
 }
 
-.ui-btn > .icon {
-  margin-inline-start: -8px;
+.ui-btn.is-pressed:not(.ui-btn--text) {
+  scale: 0.97;
+  transition-duration: var(--u-dur-press);
+  transition-timing-function: var(--u-spring);
+}
+
+.ui-btn.is-pressed::before,
+.ui-btn--text.is-pressed > .ui-btn-pill::before {
+  opacity: 0.1;
+  transition: none;
+}
+
+.ui-btn:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: 1px;
+}
+
+/* A glyph before the label: 20 px, 8 px from it, and 16 px of padding instead of 24. */
+.ui-btn:has(> .icon) {
+  padding-inline: 16px;
+}
+
+.ui-btn > .icon,
+.ui-btn-pill > .icon {
+  width: 20px;
+  height: 20px;
 }
 
 .ui-btn-label {
   min-width: 0;
 }
 
+/* Primary: the button that finishes the job, the one strong colour on a screen. */
 .ui-btn--filled {
-  background: var(--primary);
-  color: var(--on-primary);
-}
-
-@media (hover: hover) {
-  .ui-btn--filled:hover:not(:disabled) {
-    box-shadow: var(--shadow);
-  }
+  background: var(--u-primary);
+  color: var(--u-on-primary);
 }
 
 .ui-btn--tonal {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
+  background: var(--u-secondary-container);
+  color: var(--u-on-secondary-container);
 }
 
+/* Paper (variant 'outlined'): paper with a stronger hairline, its padding measured from the outer
+   edge as the app's. */
 .ui-btn--outlined {
-  background: transparent;
-  color: var(--primary);
-  box-shadow: inset 0 0 0 1px var(--outline);
+  padding: 7px 23px;
+  border: 1px solid var(--u-hairline-strong);
+  background: var(--u-paper);
+  color: var(--u-primary);
 }
 
-.ui-btn--outlined:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--primary);
+.ui-btn--outlined:has(> .icon) {
+  padding-inline: 15px;
 }
 
+/* Quiet (variant 'text'): text alone. The button is its 48 px box; the 40 px pill inside shows the
+   press and the focus. */
 .ui-btn--text {
-  background: transparent;
-  color: var(--primary);
-  padding-inline: var(--space-3);
+  min-width: 0;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
 }
 
-.ui-btn--text > .icon {
-  margin-inline-start: -4px;
+.ui-btn--text:has(> .icon) {
+  padding-inline: 0;
 }
 
+.ui-btn-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 58px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--u-radius-pill);
+  transition: scale var(--u-dur-ui) var(--u-spring);
+}
+
+.ui-btn--text.is-pressed > .ui-btn-pill {
+  scale: 0.97;
+  transition-duration: var(--u-dur-press);
+}
+
+.ui-btn--text:focus-visible {
+  outline: none;
+}
+
+.ui-btn--text:focus-visible > .ui-btn-pill {
+  outline: 2px solid var(--u-focus);
+  outline-offset: 1px;
+}
+
+/* Deleting something: error text, never a red fill. */
 .ui-btn--danger {
-  color: var(--error);
+  color: var(--u-error);
 }
 
-.ui-btn:disabled {
+.ui-btn:disabled,
+.ui-btn[aria-disabled="true"] {
   cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
+  color: var(--u-on-surface-disabled);
 }
 
 .ui-btn--filled:disabled,
-.ui-btn--tonal:disabled {
-  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
-  box-shadow: none;
+.ui-btn--tonal:disabled,
+.ui-btn--filled[aria-disabled="true"],
+.ui-btn--tonal[aria-disabled="true"] {
+  background: var(--u-disabled-fill);
 }
 
-.ui-btn--outlined:disabled {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, transparent);
+.ui-btn--outlined:disabled,
+.ui-btn--outlined[aria-disabled="true"] {
+  border-color: var(--u-hairline);
 }
+
+/* ---- Icon buttons: a 48 px box, a 24 px glyph in the colour of the text around it ---- */
 
 .ui-icon-btn {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: var(--touch);
-  height: var(--touch);
+  box-sizing: border-box;
+  width: var(--u-touch);
+  height: var(--u-touch);
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
   background: transparent;
-  color: var(--on-surface-variant);
+  color: inherit;
   cursor: pointer;
 }
 
-/* The 40 px circle Material draws, inside the 48 px to tap. */
+/* The 40 px disc behind the glyph while pressed. */
 .ui-icon-btn::before {
   content: "";
   position: absolute;
   inset: 4px;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
   background: currentColor;
   opacity: 0;
-  transition: opacity var(--ui-short) linear;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard), scale var(--u-dur-ui) var(--u-spring);
 }
 
-@media (hover: hover) {
-  .ui-icon-btn:hover:not(:disabled)::before {
-    opacity: 0.08;
-  }
-}
-
-.ui-icon-btn:active:not(:disabled)::before,
-.ui-icon-btn:focus-visible::before {
+.ui-icon-btn.is-pressed::before {
   opacity: 0.1;
-}
-
-.ui-icon-btn:focus-visible {
-  outline-offset: -2px;
+  transition: scale var(--u-dur-press) var(--u-spring);
 }
 
 .ui-icon-btn > .icon {
   position: relative;
+  transition: scale var(--u-dur-ui) var(--u-spring);
+}
+
+.ui-icon-btn.is-pressed > .icon {
+  scale: 0.92;
+  transition-duration: var(--u-dur-press);
+}
+
+/* A circle whose middle line is 46 px across, in the 48 px box. */
+.ui-icon-btn:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
 }
 
 .ui-icon-btn.is-selected,
 .ui-icon-btn[aria-pressed="true"] {
-  color: var(--primary);
+  color: var(--u-primary);
 }
 
-.ui-icon-btn--tonal {
-  color: var(--on-secondary-container);
+.ui-icon-btn:disabled,
+.ui-icon-btn[aria-disabled="true"] {
+  cursor: default;
 }
 
-.ui-icon-btn--tonal::after,
-.ui-icon-btn--filled::after {
+.ui-icon-btn:disabled > .icon,
+.ui-icon-btn[aria-disabled="true"] > .icon {
+  opacity: 0.38;
+}
+
+/* The paper icon button (variants 'paper', 'tonal' and 'filled'): a solid 40 px disc of paper as it
+   shows on the ground, with a stronger hairline, so it reads over a white page or a photo. Pressed,
+   the disc of primary lies over the paper and fill, disc and glyph shrink together. */
+.ui-icon-btn--paper {
+  isolation: isolate;
+  color: var(--u-primary);
+}
+
+.ui-icon-btn--paper::after {
   content: "";
   position: absolute;
   inset: 4px;
   z-index: -1;
-  border-radius: var(--radius-full);
-  background: var(--secondary-container);
+  box-sizing: border-box;
+  border: 1px solid var(--u-hairline-strong);
+  border-radius: 50%;
+  background: var(--u-paper-solid);
+  transition: scale var(--u-dur-ui) var(--u-spring);
 }
 
-.ui-icon-btn--tonal,
-.ui-icon-btn--filled {
-  isolation: isolate;
+.ui-icon-btn--paper.is-pressed::before,
+.ui-icon-btn--paper.is-pressed::after {
+  scale: 0.92;
+  transition-duration: var(--u-dur-press);
 }
 
-.ui-icon-btn--filled {
-  color: var(--on-primary);
+.ui-icon-btn--paper.is-pressed::before {
+  transition: scale var(--u-dur-press) var(--u-spring);
 }
 
-.ui-icon-btn--filled::after {
-  background: var(--primary);
+.ui-icon-btn--paper:disabled,
+.ui-icon-btn--paper[aria-disabled="true"] {
+  color: var(--u-on-surface-disabled);
 }
 
-.ui-icon-btn:disabled {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
+.ui-icon-btn--paper:disabled > .icon,
+.ui-icon-btn--paper[aria-disabled="true"] > .icon {
+  opacity: 1;
 }
 
-.ui-fab {
+/* ---- The tool button (Edit PDF's tools, the reader's Copy): a glyph in a pill over its name ---- */
+
+.ui-tool-btn {
+  position: relative;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 56px;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 56px;
   margin: 0;
-  padding: var(--space-4) 20px var(--space-4) var(--space-4);
+  padding: 6px 2px;
   border: 0;
-  border-radius: var(--radius-l);
-  background: var(--primary-container);
-  color: var(--on-primary-container);
-  box-shadow: var(--shadow-high);
-  font: 500 0.875rem/1.25rem var(--font);
-  letter-spacing: 0.00625em;
+  border-radius: var(--u-radius-tile);
+  background: none;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
   cursor: pointer;
-  transition: box-shadow var(--ui-short);
 }
 
-.ui-fab:disabled {
+.ui-tool-pill {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 32px;
+  border-radius: var(--u-radius-pill);
+  transition: background-color var(--u-dur-appear) var(--u-ease-standard);
+}
+
+.ui-tool-label {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ui-tool-btn[aria-pressed="true"] {
+  color: var(--u-on-lilac);
+}
+
+.ui-tool-btn[aria-pressed="true"] > .ui-tool-pill {
+  background: var(--u-lilac);
+}
+
+.ui-tool-btn:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
+}
+
+.ui-tool-btn:disabled {
   cursor: default;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
+  color: var(--u-on-surface-disabled);
 }
 
-/* The main button at the bottom of a tool, across the screen on phones. */
+/* ---- The bottom action bar: holds the screen's main button ----
+   A top sheet: solid actionBar, its two top corners round (20 px), a hairline along its top edge and
+   round those corners only. What is behind the corners is the screen's ground (--ui-bar-behind),
+   as nothing scrolls under the app's bar. Its content is centred, at most 480 px wide. */
+
 .ui-bottombar {
+  --ui-bar-behind: var(--u-ground);
   position: sticky;
   bottom: 0;
   z-index: 5;
+  isolation: isolate;
   display: flex;
-  gap: var(--space-2);
-  padding: 10px 20px calc(10px + env(safe-area-inset-bottom, 0px));
-  background: var(--surface);
+  justify-content: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 12px max(16px, calc((100% - var(--u-content-narrow)) / 2)) calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--ui-bar-behind);
 }
 
-.ui-bottombar > .ui-btn,
-.ui-bottombar > .ui-fab {
-  flex: 1;
+.ui-bottombar::before,
+.ui-bottombar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  border-start-start-radius: var(--u-radius-action-bar);
+  border-start-end-radius: var(--u-radius-action-bar);
+  pointer-events: none;
 }
 
-@media (min-width: 840px) {
-  /* The main button ends where the screen's content column ends: a screen sets --ui-column to the
-     width of its content (on the bar or an ancestor), centred in the window; without it, 32 px from
-     the window's edge. */
-  .ui-bottombar {
-    justify-content: flex-end;
-    padding-inline: max(var(--space-6), calc((100% - var(--ui-column, 100%)) / 2));
-  }
-
-  .ui-bottombar > .ui-btn,
-  .ui-bottombar > .ui-fab {
-    flex: none;
-    min-width: 240px;
-  }
+.ui-bottombar::before {
+  background: var(--u-action-bar);
 }
 
-/* ---- Top app bar ---- */
+/* As tall as the corners: the line runs along the top and round the corners, and no further. */
+.ui-bottombar::after {
+  bottom: auto;
+  height: var(--u-radius-action-bar);
+  border: 1px solid var(--u-hairline);
+  border-bottom: 0;
+}
+
+.ui-bottombar > .ui-btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ---- The top bar: solid ground, 60 px, a hairline along its foot once content scrolls under ---- */
 
 .ui-topbar {
   position: sticky;
@@ -343,45 +532,68 @@
   z-index: 10;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: 64px;
-  padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) var(--space-1) var(--space-2);
-  padding-inline: max(var(--space-1), env(safe-area-inset-left, 0px)) max(var(--space-1), env(safe-area-inset-right, 0px));
-  background: var(--surface);
-  color: var(--on-surface);
-  transition: background-color var(--ui-medium) linear, box-shadow var(--ui-medium) linear;
+  box-sizing: border-box;
+  min-height: calc(60px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 0 0;
+  padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px));
+  background: var(--u-ground);
+  color: var(--u-on-surface);
 }
 
-.ui-topbar.is-scrolled {
-  background: var(--surface-container);
+/* Its opacity follows the scroll (0 to 1 over the first 12 px, set by ui.js, no transition). */
+.ui-topbar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--u-hairline);
+  opacity: var(--ui-bar-line, 0);
+  pointer-events: none;
+}
+
+.ui-topbar--line::after {
+  opacity: 1;
+}
+
+.ui-topbar--no-line::after {
+  display: none;
 }
 
 .ui-topbar-titles {
   flex: 1;
   min-width: 0;
-  padding-inline: var(--space-3);
+  padding-inline: 12px;
 }
 
+/* After the back button the title starts 56 px from the edge; without one, 16 px. */
 .ui-topbar-nav + .ui-topbar-titles {
-  padding-inline-start: var(--space-1);
+  padding-inline-start: 4px;
 }
 
 .ui-topbar-title {
   margin: 0;
   overflow: hidden;
-  font-size: 1.375rem;
-  font-weight: 400;
-  line-height: 1.75rem;
+  font: var(--u-type-title-large);
+  letter-spacing: var(--u-track-title-large);
+  /* In proportion to its size while it shrinks to fit. */
+  line-height: 1.3;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Home's wordmark. */
+.ui-topbar--wordmark .ui-topbar-title {
+  font: var(--u-type-headline-medium);
+  letter-spacing: var(--u-track-headline-medium);
+  line-height: 1.2308;
 }
 
 .ui-topbar-subtitle {
   margin: 0;
   overflow: hidden;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -392,77 +604,390 @@
   flex: none;
 }
 
-/* An action with words instead of an icon (Recent files' "Clear list"), as a TextButton in the app's bar. */
-.ui-topbar-text {
-  margin-inline: var(--space-1);
-  white-space: nowrap;
+/* ---- Sheets (Sheet.kt): paper lying on the ground, each holding one group of controls ----
+   A plain sheet is no item for a screen reader; a clickable one is one button or link. A sheet
+   never lies on a sheet: inside one, hairlines and wells. */
+
+.ui-surface {
+  position: relative;
+  box-sizing: border-box;
+  margin: 0;
+  overflow: hidden;
+  overflow: clip;
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-sheet);
+  color: var(--u-on-surface);
 }
 
-/* ---- Segmented buttons ---- */
+.ui-surface--padded {
+  padding: var(--u-space-sheet);
+}
+
+/* The brand level: the Scan block, a chosen thing. At most one on a screen. */
+.ui-surface--lilac {
+  border-color: transparent;
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
+}
+
+/* Held to be moved (a row of Merge's list): the top sheet, at once. */
+.ui-surface--lifted {
+  border-color: var(--u-hairline-strong);
+  background: var(--u-sheet-top);
+}
+
+.ui-surface--clickable {
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ui-surface--clickable:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
+}
+
+.ui-surface--clickable:disabled,
+.ui-surface--clickable[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Secondary text on lilac is onLilacVariant, never onSurfaceVariant. */
+.ui-surface--lilac :is(.ui-list-detail, .ui-card-detail, .ui-switch-detail, .ui-note) {
+  color: var(--u-on-lilac-variant);
+}
+
+/* A hairline across a sheet, from --ui-divider-inset (0: between unlike blocks; 56 under an icon
+   row's text). Drawn, never an <hr>. */
+.ui-divider {
+  height: 1px;
+  margin: 0;
+  margin-inline-start: var(--ui-divider-inset, 0px);
+  border: 0;
+  background: var(--u-hairline);
+}
+
+.ui-divider--inset {
+  --ui-divider-inset: var(--u-space-divider-inset);
+}
+
+/* Like rows one under another with a hairline over each row after the first, from 56 px: it adds no
+   height, and a row that is hidden has none. */
+.ui-divided {
+  --ui-divider-inset: var(--u-space-divider-inset);
+}
+
+.ui-divided > *,
+.ui-slices > li {
+  position: relative;
+}
+
+.ui-divided > :not([hidden]) ~ *::before,
+.ui-slices > li:not([hidden]) ~ li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: var(--ui-divider-inset, 0px) 0;
+  height: 1px;
+  background: var(--u-hairline);
+  pointer-events: none;
+}
+
+/* In slices the divider stops at the side hairlines (it is placed inside the slice's 1 px edge),
+   so the two never overlap. */
+.ui-slices > li:not([hidden]) ~ li::before {
+  inset-inline-start: max(0px, calc(var(--ui-divider-inset, 0px) - 1px));
+}
+
+/* A long list as slices of ONE sheet, 0 apart: the first slice round at the top, the last at the
+   bottom, a hairline down both sides. Each slice is clipped to its own shape. */
+.ui-slices {
+  --ui-divider-inset: var(--u-space-divider-inset);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-slices > li {
+  box-sizing: border-box;
+  overflow: hidden;
+  overflow: clip;
+  border-inline: 1px solid var(--u-hairline);
+  background: var(--ui-slice-fill, var(--u-sheet));
+  color: var(--u-on-surface);
+}
+
+.ui-slices > li:first-child {
+  border-top: 1px solid var(--u-hairline);
+  border-start-start-radius: var(--u-radius-sheet);
+  border-start-end-radius: var(--u-radius-sheet);
+}
+
+.ui-slices > li:last-child {
+  border-bottom: 1px solid var(--u-hairline);
+  border-end-start-radius: var(--u-radius-sheet);
+  border-end-end-radius: var(--u-radius-sheet);
+}
+
+/* The result's list lies on the top sheet. */
+.ui-slices--top {
+  --ui-slice-fill: var(--u-sheet-top);
+}
+
+/* A heading over a section, on the ground, 8 px further in than the screen margin. */
+.ui-section-heading {
+  margin: var(--u-space-heading-top) 0 var(--u-space-heading-bottom);
+  padding: 0 var(--u-space-ground);
+  color: var(--u-on-surface);
+  font: var(--u-type-section);
+  letter-spacing: var(--u-track-section);
+}
+
+/* A small grey line that explains the choices around it. */
+.ui-note {
+  margin: 0;
+  padding: 0 var(--u-space-ground);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+/* A block of text set into the paper (Document info). */
+.ui-well-note {
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--u-well-edge);
+  border-radius: var(--u-radius-well);
+  background: var(--u-well);
+  color: var(--u-on-surface);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+.ui-well-note-label {
+  color: var(--u-on-surface-variant);
+}
+
+/* ---- Rows of a sheet: card() is a sheet holding one row, listItem() a row ----
+   An optional 24 px icon in primary, 16 px, the title (and detail) taking the rest, then what
+   trails it. At least 56 px tall; 16 px at the sides, 12 above and below. */
+
+.ui-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  overflow: clip;
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-sheet);
+  color: var(--u-on-surface);
+}
+
+.ui-card-main,
+.ui-list-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--u-space-icon-gap);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--u-row-min-height);
+  margin: 0;
+  padding: var(--u-row-padding-block) var(--u-row-padding-inline);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+/* The card's border is inside its 56 px. */
+.ui-card-main {
+  min-height: calc(var(--u-row-min-height) - 2px);
+}
+
+.ui-card.is-clickable .ui-card-main,
+.ui-list-item.is-clickable .ui-list-main {
+  cursor: pointer;
+}
+
+.ui-card-icon,
+.ui-list-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--u-primary);
+}
+
+.ui-card-text,
+.ui-list-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ui-card-title,
+.ui-list-title {
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
+}
+
+.ui-card-detail,
+.ui-list-detail {
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+.ui-card-trailing,
+.ui-list-trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline-end: var(--u-row-padding-inline);
+  color: var(--u-on-surface-variant);
+}
+
+/* An icon button at the end: its 48 px box 4 px from the edge. */
+.ui-card-trailing:has(> .ui-icon-btn),
+.ui-list-trailing:has(> .ui-icon-btn) {
+  padding-inline-end: 4px;
+  color: var(--u-on-surface);
+}
+
+.ui-list-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--u-row-min-height);
+  color: var(--u-on-surface);
+}
+
+.ui-list-main:disabled > * {
+  opacity: 0.38;
+}
+
+/* An action row ("Add PDFs", the result's rows): one line of bodyLarge, 52 px tall at least. */
+.ui-list-item--action,
+.ui-list-item--action .ui-list-main {
+  min-height: 52px;
+}
+
+.ui-list-item--action .ui-list-title {
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
+}
+
+.ui-list-item--primary .ui-list-main {
+  color: var(--u-primary);
+}
+
+/* ---- The segmented track (SegmentedTrack): a well with a white thumb under the chosen choice ----
+   48 px tall, 4 px inside its edge on every side for the 40 px thumb, which slides on the ui spring;
+   no thumb when nothing is chosen. */
 
 .ui-segmented {
+  position: relative;
   display: flex;
+  box-sizing: border-box;
   width: 100%;
-  min-height: 40px;
-  border-radius: var(--radius-full);
-  box-shadow: inset 0 0 0 1px var(--outline);
-  isolation: isolate;
+  min-height: 48px;
+  padding: 0 3px;
+  border: 1px solid var(--u-well-edge);
+  border-radius: var(--u-radius-well);
+  background: var(--u-well);
+}
+
+.ui-segmented-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  inset-inline-start: 3px;
+  box-sizing: border-box;
+  width: calc((100% - 6px) / var(--segments, 1));
+  border: 1px solid var(--u-outline);
+  border-radius: var(--u-radius-thumb);
+  background: var(--u-thumb);
+  pointer-events: none;
+  transform: translateX(calc(var(--ui-at, 0) * 100%));
+  transition: transform var(--u-dur-ui) var(--u-spring), opacity var(--u-dur-appear) var(--u-ease-standard);
+}
+
+[dir="rtl"] .ui-segmented-thumb {
+  transform: translateX(calc(var(--ui-at, 0) * -100%));
+}
+
+.ui-segmented.is-empty .ui-segmented-thumb {
+  opacity: 0;
+  transition: opacity var(--u-dur-vanish) var(--u-ease-standard);
+}
+
+/* Coming back from no thumb, it appears where it is, without sliding there. */
+.ui-segmented.is-placing .ui-segmented-thumb {
+  transition: opacity var(--u-dur-appear) var(--u-ease-standard);
 }
 
 .ui-segment {
+  position: relative;
   display: inline-flex;
   flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: 8px;
   min-width: 0;
-  min-height: 40px;
+  min-height: 46px;
   margin: 0;
-  /* SegmentPadding: 6 dp, narrower than Material's own, so labels fit on narrow phones. */
   padding: 0 6px;
   border: 0;
-  border-radius: 0;
   background: transparent;
-  color: var(--on-surface);
-  font: 500 0.875rem/1.25rem var(--font);
-  letter-spacing: 0.00625em;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-label-large);
+  letter-spacing: 0;
   cursor: pointer;
-  transition: background-color var(--ui-short) linear;
+  transition: color var(--u-dur-short) var(--u-ease-standard);
 }
 
-/* 48 px to tap, as the app's segmented buttons (minimumInteractiveComponentSize), though 40 px tall. */
+/* The tint and the ring in the thumb's shape and place. */
+.ui-segment::before,
 .ui-segment::after {
   content: "";
   position: absolute;
-  inset: -4px 0;
+  inset: 3px 0;
+  box-sizing: border-box;
+  border-radius: var(--u-radius-thumb);
+  pointer-events: none;
 }
 
-.ui-segment + .ui-segment {
-  box-shadow: inset 1px 0 0 var(--outline);
+.ui-segment::before {
+  background: var(--u-press-tint);
+  opacity: 0;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
 }
 
-[dir="rtl"] .ui-segment + .ui-segment {
-  box-shadow: inset -1px 0 0 var(--outline);
-}
-
-.ui-segment:first-child {
-  border-start-start-radius: var(--radius-full);
-  border-end-start-radius: var(--radius-full);
-}
-
-.ui-segment:last-child {
-  border-start-end-radius: var(--radius-full);
-  border-end-end-radius: var(--radius-full);
-}
-
-.ui-segment.is-selected {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
+.ui-segment.is-pressed::before {
+  opacity: 1;
+  transition: none;
 }
 
 .ui-segment:focus-visible {
-  z-index: 1;
-  outline-offset: -2px;
+  outline: none;
+}
+
+.ui-segment:focus-visible::after {
+  border: 2px solid var(--u-focus);
+}
+
+.ui-segment.is-selected {
+  color: var(--u-on-surface);
 }
 
 .ui-segment-label {
@@ -474,43 +999,48 @@
 
 .ui-segment:disabled {
   cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
+  color: var(--u-on-surface-disabled);
 }
 
-/* ---- Chips ---- */
+/* ---- Chips: pills 40 px tall in a 48 px touch box ---- */
 
+/* Wrapped rows 8 px apart: each chip's 48 px box meets the next row's. */
 .ui-chips {
   display: flex;
   flex-wrap: wrap;
-  /* Wrapped rows 48 px apart, as the app's FlowRow of chips 48 dp to tap: each chip's 48 px tap
-     area meets the next row's without covering it. */
-  gap: var(--space-4) var(--space-2);
+  gap: 8px;
+  margin-block: 4px;
 }
 
 .ui-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: 32px;
+  box-sizing: border-box;
+  min-height: 40px;
   max-width: 100%;
   margin: 0;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--on-surface-variant);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  font: 500 0.875rem/1.25rem var(--font);
-  letter-spacing: 0.00625em;
+  padding: 0 15px;
+  border: 1px solid var(--u-hairline-strong);
+  border-radius: var(--u-radius-pill);
+  background: var(--u-paper);
+  color: var(--u-on-surface);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   cursor: pointer;
-  transition: background-color var(--ui-short) linear, padding var(--ui-short) var(--ease);
+  transition: background-color var(--u-dur-short) var(--u-ease-standard), border-color var(--u-dur-short) var(--u-ease-standard), color var(--u-dur-short) var(--u-ease-standard);
 }
 
-/* 48 px to tap. */
+/* 48 px to tap: 4 px above and below the pill, beyond its edge. */
 .ui-chip::after {
   content: "";
   position: absolute;
-  inset: -8px 0;
+  inset: -5px -1px;
+}
+
+.ui-chip:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
 }
 
 .ui-chip-label {
@@ -520,58 +1050,80 @@
   text-overflow: ellipsis;
 }
 
+/* The drop-down chip: "Page size: A4" and an 18 px triangle, 16 px before and 10 after. */
 .ui-chip--assist {
-  color: var(--on-surface);
-  box-shadow: inset 0 0 0 1px var(--outline);
-  padding-inline: var(--space-4) var(--space-2);
+  padding-inline: 15px 9px;
 }
 
 .ui-chip-trailing {
   display: inline-flex;
-  margin-inline-start: -4px;
-  color: var(--on-surface-variant);
+  flex: none;
 }
 
-.ui-chip-check {
-  display: none;
+.ui-chip.is-sizing {
+  overflow: hidden;
 }
 
+/* A choice chip that is on: lilac with a primary edge. */
 .ui-chip--filter.is-selected {
-  padding-inline-start: var(--space-2);
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
-  box-shadow: none;
-}
-
-.ui-chip--filter.is-selected .ui-chip-check {
-  display: inline-flex;
+  border-color: var(--u-primary);
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
 }
 
 .ui-chip:disabled {
   cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, transparent);
+  color: var(--u-on-surface-disabled);
 }
 
-.ui-chip:disabled .ui-chip-trailing {
-  color: inherit;
+/* ---- A row that scrolls sideways fades at a side where more of it lies beyond the edge ----
+   ui.js (fadeEdges) sets --fade-start and --fade-end to 1 or 0; each comes and goes over 120 ms. The
+   mask reaches 16 px above and below the row, so focus rings and page edges are not cut. */
+
+@property --fade-start {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
 }
 
-/* ---- Switch ---- */
+@property --fade-end {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.ui-fade-edges {
+  --fade-start: 0;
+  --fade-end: 0;
+  padding-block: 16px;
+  margin-block: -16px;
+  -webkit-mask-image: linear-gradient(to right, rgb(0 0 0 / calc(1 - var(--fade-start))) 0, #000 min(48px, 15%), #000 calc(100% - min(48px, 15%)), rgb(0 0 0 / calc(1 - var(--fade-end))) 100%);
+  mask-image: linear-gradient(to right, rgb(0 0 0 / calc(1 - var(--fade-start))) 0, #000 min(48px, 15%), #000 calc(100% - min(48px, 15%)), rgb(0 0 0 / calc(1 - var(--fade-end))) 100%);
+  transition: --fade-start var(--u-dur-appear) var(--u-ease-standard), --fade-end var(--u-dur-appear) var(--u-ease-standard);
+}
+
+[dir="rtl"] .ui-fade-edges {
+  -webkit-mask-image: linear-gradient(to left, rgb(0 0 0 / calc(1 - var(--fade-start))) 0, #000 min(48px, 15%), #000 calc(100% - min(48px, 15%)), rgb(0 0 0 / calc(1 - var(--fade-end))) 100%);
+  mask-image: linear-gradient(to left, rgb(0 0 0 / calc(1 - var(--fade-start))) 0, #000 min(48px, 15%), #000 calc(100% - min(48px, 15%)), rgb(0 0 0 / calc(1 - var(--fade-end))) 100%);
+}
+
+/* ---- The switch row (SwitchRow): the whole row is the switch ---- */
 
 .ui-switch-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: 16px;
+  box-sizing: border-box;
   min-height: 56px;
-  padding: var(--space-2) 0;
+  padding: 8px 16px;
   cursor: pointer;
   user-select: none;
 }
 
+/* No switch row in the app is ever off; when one is, only the switch says so. */
 .ui-switch-row.is-disabled {
   cursor: default;
-  opacity: 0.38;
 }
 
 .ui-switch-text {
@@ -582,84 +1134,215 @@
 }
 
 .ui-switch-label {
-  font-size: 1rem;
-  line-height: 1.5rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
 }
 
 .ui-switch-detail {
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
+/* Material 3's switch, in the theme's colours: 52 x 32, a 16 px thumb off, 24 px on. */
 .ui-switch {
   position: relative;
   flex: none;
+  box-sizing: border-box;
   width: 52px;
   height: 32px;
   margin: 0;
   padding: 0;
-  border: 2px solid var(--outline);
-  border-radius: var(--radius-full);
-  background: var(--surface-highest);
+  border: 2px solid var(--u-outline);
+  border-radius: var(--u-radius-pill);
+  background: var(--u-well);
   cursor: inherit;
-  transition: background-color var(--ui-short) linear, border-color var(--ui-short) linear;
-}
-
-/* 48 px to tap. */
-.ui-switch::after {
-  content: "";
-  position: absolute;
-  inset: -10px -4px;
+  transition: background-color var(--u-dur-short) var(--u-ease-standard), border-color var(--u-dur-short) var(--u-ease-standard);
 }
 
 .ui-switch-thumb {
   position: absolute;
   top: 50%;
   inset-inline-start: 6px;
-  display: grid;
-  place-items: center;
   width: 16px;
   height: 16px;
-  border-radius: var(--radius-full);
-  background: var(--outline);
-  color: var(--on-primary-container);
-  transform: translateY(-50%);
-  transition: inset-inline-start var(--ui-medium) var(--ease), width var(--ui-short), height var(--ui-short), background-color var(--ui-short);
+  border-radius: 50%;
+  background: var(--u-outline);
+  translate: 0 -50%;
+  transition: inset-inline-start var(--ui-dur-fast-spatial) var(--ui-fast-spatial), width var(--ui-dur-fast-spatial) var(--ui-fast-spatial), height var(--ui-dur-fast-spatial) var(--ui-fast-spatial), background-color var(--u-dur-short) var(--u-ease-standard);
 }
 
+/* The app's switch shows no glyph on its thumb. */
 .ui-switch-thumb .icon {
-  opacity: 0;
-  transition: opacity var(--ui-short);
+  display: none;
 }
 
 .ui-switch[aria-checked="true"] {
-  border-color: var(--primary);
-  background: var(--primary);
+  border-color: var(--u-primary);
+  background: var(--u-primary);
 }
 
 .ui-switch[aria-checked="true"] .ui-switch-thumb {
   inset-inline-start: 22px;
   width: 24px;
   height: 24px;
-  background: var(--on-primary);
+  background: var(--u-on-primary);
 }
 
-.ui-switch[aria-checked="true"] .ui-switch-thumb .icon {
+.ui-switch:disabled {
+  border-color: color-mix(in srgb, var(--u-on-surface) 12%, transparent);
+  background: color-mix(in srgb, var(--u-well) 12%, transparent);
+}
+
+.ui-switch:disabled .ui-switch-thumb {
+  background: var(--u-on-surface-disabled);
+}
+
+.ui-switch[aria-checked="true"]:disabled {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--u-on-surface) 12%, var(--u-sheet));
+}
+
+.ui-switch[aria-checked="true"]:disabled .ui-switch-thumb {
+  background: var(--u-sheet);
+}
+
+/* ---- Check box and radio buttons, in rows that are the control ----
+   The real input is there for the keyboard and screen readers; the box and ring are drawn. */
+
+.ui-check-row,
+.ui-radio-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ui-check-row {
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 16px;
+}
+
+/* In a dialog, whose 24 px padding surrounds it. */
+.ui-radio-row {
+  gap: 16px;
+  min-height: 48px;
+}
+
+.ui-check-input,
+.ui-radio-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* An 18 px square in a 24 px box: a 2 px edge, empty; checked, primary with a tick. */
+.ui-checkbox {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  margin: 3px;
+  border: 2px solid var(--u-on-surface-variant);
+  border-radius: 2px;
+  transition: background-color var(--u-dur-short) var(--u-ease-standard), border-color var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-checkbox::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 1.5px;
+  width: 10px;
+  height: 5px;
+  border: solid var(--u-on-primary);
+  border-width: 0 0 2px 2px;
+  opacity: 0;
+  rotate: -45deg;
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-check-input:checked + .ui-checkbox {
+  border-color: var(--u-primary);
+  background: var(--u-primary);
+}
+
+.ui-check-input:checked + .ui-checkbox::after {
   opacity: 1;
 }
 
-.ui-switch:active:not(:disabled) .ui-switch-thumb {
-  width: 28px;
-  height: 28px;
-  inset-inline-start: 0;
+.ui-check-input:disabled + .ui-checkbox {
+  border-color: var(--u-on-surface-disabled);
 }
 
-.ui-switch[aria-checked="true"]:active:not(:disabled) .ui-switch-thumb {
-  inset-inline-start: 20px;
+.ui-check-input:checked:disabled + .ui-checkbox {
+  border-color: transparent;
+  background: var(--u-on-surface-disabled);
 }
 
-/* ---- Slider ---- */
+/* A 20 px ring with a 2 px stroke in a 24 px box; chosen, primary with a 12 px dot. */
+.ui-radio {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin: 2px;
+  border: 2px solid var(--u-on-surface-variant);
+  border-radius: 50%;
+  transition: border-color var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-radio::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--u-primary);
+  scale: 0;
+  transition: scale var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-radio-input:checked + .ui-radio {
+  border-color: var(--u-primary);
+}
+
+.ui-radio-input:checked + .ui-radio::after {
+  scale: 1;
+}
+
+.ui-radio-input:disabled + .ui-radio {
+  border-color: var(--u-on-surface-disabled);
+}
+
+.ui-radio-input:disabled + .ui-radio::after {
+  background: var(--u-on-surface-disabled);
+}
+
+.ui-check-row:has(:disabled),
+.ui-radio-row:has(:disabled) {
+  cursor: default;
+  color: var(--u-on-surface-disabled);
+}
+
+/* ---- The slider (UsugamiSlider): a 6 px track inset 13 px at each end, a thumb ringed in primary ----
+   The track and its fill are drawn under the range input (its own track is clear). The thumb's
+   26 px box keeps its middle on the track's ends; the disc is 22 px, 26 px while held or focused
+   (the press spring). The fill runs from the start, or (centred) from the middle, to the thumb. */
 
 .ui-slider {
   display: flex;
@@ -670,27 +1353,60 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: 12px;
+  padding-top: 4px;
 }
 
 .ui-slider-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
 
 .ui-slider-value {
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   font-variant-numeric: tabular-nums;
 }
 
+.ui-slider-control {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 48px;
+}
+
+.ui-slider-rail {
+  position: absolute;
+  top: 21px;
+  inset-inline: 13px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--u-hairline-strong);
+  pointer-events: none;
+}
+
+.ui-slider-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--ui-from, 0) * 100%);
+  width: calc((var(--ui-to, 0) - var(--ui-from, 0)) * 100%);
+  border-radius: inherit;
+  background: var(--u-primary);
+}
+
+.ui-slider.is-centered .ui-slider-fill {
+  border-radius: 0;
+}
+
 .ui-slider-input {
-  --fill: 50%;
+  position: relative;
+  display: block;
   width: 100%;
-  height: 44px;
+  height: 48px;
   margin: 0;
+  padding: 0;
   background: transparent;
   cursor: pointer;
   appearance: none;
@@ -702,72 +1418,81 @@
 }
 
 .ui-slider-input::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--primary) var(--fill), var(--secondary-container) var(--fill));
-}
-
-[dir="rtl"] .ui-slider-input::-webkit-slider-runnable-track {
-  background: linear-gradient(to left, var(--primary) var(--fill), var(--secondary-container) var(--fill));
-}
-
-.ui-slider-input::-webkit-slider-thumb {
-  width: 20px;
-  height: 20px;
-  margin-top: -8px;
+  height: 48px;
   border: 0;
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  box-shadow: 0 0 0 0 transparent;
-  transition: box-shadow var(--ui-short);
-  -webkit-appearance: none;
+  background: transparent;
 }
 
 .ui-slider-input::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--secondary-container);
+  height: 6px;
+  border: 0;
+  background: transparent;
 }
 
 .ui-slider-input::-moz-range-progress {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--primary);
+  background: transparent;
+}
+
+.ui-slider-input::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  margin-top: 11px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--u-thumb) padding-box;
+  outline: 2px solid var(--u-primary);
+  outline-offset: -4px;
+  transition: border-width var(--u-dur-press) var(--u-spring), outline-offset var(--u-dur-press) var(--u-spring);
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .ui-slider-input::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  transition: box-shadow var(--ui-short);
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--u-thumb) padding-box;
+  outline: 2px solid var(--u-primary);
+  outline-offset: -4px;
+  transition: border-width var(--u-dur-press) var(--u-spring), outline-offset var(--u-dur-press) var(--u-spring);
 }
 
-@media (hover: hover) {
-  .ui-slider-input:hover::-webkit-slider-thumb {
-    box-shadow: 0 0 0 10px color-mix(in srgb, var(--primary) 8%, transparent);
-  }
-
-  .ui-slider-input:hover::-moz-range-thumb {
-    box-shadow: 0 0 0 10px color-mix(in srgb, var(--primary) 8%, transparent);
-  }
-}
-
+.ui-slider-input:active::-webkit-slider-thumb,
 .ui-slider-input:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary);
+  border-width: 0;
+  outline-offset: -2px;
 }
 
+.ui-slider-input:active::-moz-range-thumb,
 .ui-slider-input:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary);
+  border-width: 0;
+  outline-offset: -2px;
 }
 
 .ui-slider-input:disabled {
   cursor: default;
-  opacity: 0.38;
 }
 
-/* ---- Outlined text field ---- */
+.ui-slider-input:disabled::-webkit-slider-thumb {
+  background-color: color-mix(in srgb, var(--u-thumb) 38%, transparent);
+  outline-color: color-mix(in srgb, var(--u-primary) 38%, transparent);
+}
+
+.ui-slider-input:disabled::-moz-range-thumb {
+  background-color: color-mix(in srgb, var(--u-thumb) 38%, transparent);
+  outline-color: color-mix(in srgb, var(--u-primary) 38%, transparent);
+}
+
+.ui-slider.is-disabled .ui-slider-fill {
+  background: var(--u-on-surface-disabled);
+}
+
+/* ---- The well text field (WellField): cut into the paper, no line under it ----
+   56 px tall at least; its label floats above the value (bodySmall) once focused or filled, in
+   primary while focused; the edge turns 1.5 px primary when focused, error in error. */
 
 .ui-field {
   display: flex;
@@ -779,25 +1504,33 @@
   position: relative;
   display: flex;
   align-items: center;
+  box-sizing: border-box;
   min-height: 56px;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-xs);
+  padding: 0 16px;
+  border-radius: var(--u-radius-well);
+  background: var(--u-well);
   cursor: text;
 }
 
 .ui-field-input {
   flex: 1;
+  box-sizing: border-box;
   min-width: 0;
-  height: 54px;
   margin: 0;
-  padding: 0;
+  /* The floated label's room above the value. */
+  padding: 18px 0 0;
   border: 0;
+  border-radius: 0;
   outline: none;
   background: transparent;
-  color: var(--on-surface);
-  font-size: 1rem;
-  line-height: 1.5rem;
-  caret-color: var(--primary);
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
+  caret-color: var(--u-primary);
+}
+
+.ui-field--nolabel .ui-field-input {
+  padding-top: 0;
 }
 
 .ui-field--multiline .ui-field-box {
@@ -805,15 +1538,18 @@
 }
 
 .ui-field--multiline .ui-field-input {
-  height: auto;
-  padding: var(--space-4) 0;
+  padding: 26px 0 8px;
   resize: vertical;
 }
 
+.ui-field--multiline.ui-field--nolabel .ui-field-input {
+  padding: 17px 0;
+}
+
 .ui-field-input::placeholder {
-  color: var(--on-surface-variant);
+  color: var(--u-on-surface-variant);
   opacity: 0;
-  transition: opacity var(--ui-short);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
 .ui-field-input:focus::placeholder,
@@ -821,45 +1557,62 @@
   opacity: 1;
 }
 
+.ui-field-input::-webkit-search-cancel-button,
+.ui-field-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .ui-field-label {
   position: absolute;
-  top: 16px;
-  inset-inline-start: var(--space-4);
-  max-width: calc(100% - 2 * var(--space-4));
+  top: 17px;
+  inset-inline-start: 16px;
+  max-width: calc(100% - 32px);
   overflow: hidden;
-  color: var(--on-surface-variant);
-  font-size: 1rem;
-  line-height: 1.5rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;
   transform-origin: left top;
-  transition: transform var(--ui-short) var(--ease), color var(--ui-short), top var(--ui-short) var(--ease);
+  transition: transform var(--u-dur-short) var(--u-ease-standard), color var(--u-dur-short) var(--u-ease-standard), max-width var(--u-dur-short) var(--u-ease-standard);
 }
 
 [dir="rtl"] .ui-field-label {
   transform-origin: right top;
 }
 
+/* Floated: bodySmall (13 / 18) 8 px from the top. */
 .ui-field.is-filled .ui-field-label,
 .ui-field-box:focus-within .ui-field-label {
-  top: -9px;
-  max-width: calc(133% - 2 * var(--space-4));
-  transform: scale(0.75);
+  max-width: calc((100% - 32px) / 0.8125);
+  transform: translateY(-9px) scale(0.8125);
+}
+
+/* Filled in by the browser (a saved password), with no input event to say so. */
+.ui-field-box:has(.ui-field-input:-webkit-autofill) .ui-field-label {
+  max-width: calc((100% - 32px) / 0.8125);
+  transform: translateY(-9px) scale(0.8125);
 }
 
 .ui-field-box:focus-within .ui-field-label {
-  color: var(--primary);
+  color: var(--u-primary);
 }
 
 .ui-field-prefix,
 .ui-field-suffix {
   flex: none;
-  color: var(--on-surface-variant);
-  font-size: 1rem;
-  line-height: 1.5rem;
+  padding-top: 18px;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
   opacity: 0;
-  transition: opacity var(--ui-short);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-field--nolabel :is(.ui-field-prefix, .ui-field-suffix) {
+  padding-top: 0;
 }
 
 .ui-field-suffix {
@@ -872,416 +1625,346 @@
 
 .ui-field.is-filled .ui-field-suffix,
 .ui-field.is-filled .ui-field-prefix,
+.ui-field--nolabel .ui-field-suffix,
+.ui-field--nolabel .ui-field-prefix,
 .ui-field-box:focus-within .ui-field-suffix,
 .ui-field-box:focus-within .ui-field-prefix {
   opacity: 1;
 }
 
-/* The outline, with a gap cut for the floating label (a fieldset's legend). */
+/* The well's edge, drawn over it so that a thicker one moves nothing. */
 .ui-field-outline {
   position: absolute;
-  inset: -5px 0 0;
-  margin: 0;
-  padding: 0 var(--space-2) 0 calc(var(--space-2) + 2px);
-  overflow: hidden;
-  border: 1px solid var(--outline);
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--u-well-edge);
   border-radius: inherit;
   pointer-events: none;
-  transition: border-color var(--ui-short);
-}
-
-.ui-field-outline legend {
-  float: unset;
-  width: auto;
-  max-width: 0.01px;
-  height: 11px;
-  padding: 0;
-  overflow: hidden;
-  visibility: hidden;
-  font-size: 0.75rem;
-  white-space: nowrap;
-  transition: max-width 50ms;
-}
-
-.ui-field-outline legend > span {
-  display: inline-block;
-  padding-inline: 4px;
-}
-
-.ui-field--nolabel .ui-field-outline legend {
-  display: none;
-}
-
-.ui-field.is-filled .ui-field-outline legend,
-.ui-field-box:focus-within .ui-field-outline legend {
-  max-width: 100%;
-  transition: max-width 100ms 50ms;
-}
-
-@media (hover: hover) {
-  .ui-field-box:hover .ui-field-outline {
-    border-color: var(--on-surface);
-  }
 }
 
 .ui-field-box:focus-within .ui-field-outline {
-  border-width: 2px;
-  border-color: var(--primary);
+  border: 1.5px solid var(--u-primary);
 }
 
-.ui-field.is-error .ui-field-outline,
-.ui-field.is-error .ui-field-box:focus-within .ui-field-outline {
-  border-color: var(--error);
+.ui-field.is-error .ui-field-outline {
+  border: 1.5px solid var(--u-error);
 }
 
 .ui-field.is-error .ui-field-label,
 .ui-field.is-error .ui-field-box:focus-within .ui-field-label {
-  color: var(--error);
+  color: var(--u-error);
+}
+
+.ui-field.is-error .ui-field-input {
+  caret-color: var(--u-error);
 }
 
 .ui-field-support {
-  padding: var(--space-1) var(--space-4) 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  padding: 4px 16px 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .ui-field.is-error .ui-field-support {
-  color: var(--error);
+  color: var(--u-error);
 }
 
-.ui-field.is-disabled {
-  opacity: 0.38;
+.ui-field.is-disabled .ui-field-box {
+  background: color-mix(in srgb, var(--u-well) 60%, transparent);
+  cursor: default;
 }
 
-/* ---- Progress ---- */
+.ui-field.is-disabled :is(.ui-field-input, .ui-field-label, .ui-field-prefix, .ui-field-suffix, .ui-field-support) {
+  color: var(--u-on-surface-disabled);
+}
+
+/* The compact field (the reader's Find): 44 px, and it keeps its resting edge while focused. */
+.ui-field--compact .ui-field-box {
+  min-height: 44px;
+}
+
+.ui-field--compact .ui-field-box:focus-within .ui-field-outline {
+  border: 1px solid var(--u-well-edge);
+}
+
+/* A glyph at the start (the search field's): 24 px, 12 px in; the text starts 16 px after it. */
+.ui-field-lead {
+  display: inline-flex;
+  flex: none;
+  margin-inline: -4px 16px;
+  color: var(--u-on-surface-variant);
+}
+
+/* An icon button at the end (Clear): its 48 px box 4 px from the edge. */
+.ui-field-box > .ui-icon-btn {
+  margin-inline: 4px -12px;
+  color: var(--u-on-surface-variant);
+}
+
+.ui-field-box > .ui-icon-btn[hidden] {
+  display: none;
+}
+
+/* ---- Progress: a 4 px bar on a well, and the busy ring ---- */
 
 .ui-progress {
   position: relative;
   width: 100%;
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
-  background: var(--secondary-container);
+  border-radius: var(--u-radius-pill);
+  background: var(--u-well);
 }
 
-.ui-progress-bar {
+.ui-progress-bar,
+.ui-progress.is-indeterminate::after {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset-block: 0;
+  inset-inline-start: 0;
   width: var(--value, 0%);
   border-radius: inherit;
-  background: var(--primary);
-  transition: width var(--ui-medium) var(--ease);
+  background: var(--u-primary);
+  transition: width var(--u-dur-move) var(--u-spring);
 }
 
-[dir="rtl"] .ui-progress-bar {
-  inset: 0 0 0 auto;
+/* Without end: Material's two lines sweeping across, 1750 ms a round. */
+.ui-progress.is-indeterminate .ui-progress-bar,
+.ui-progress.is-indeterminate::after {
+  width: auto;
+  inset-inline: 0 100%;
+  transition: none;
 }
 
 .ui-progress.is-indeterminate .ui-progress-bar {
-  width: 40%;
-  animation: ui-indeterminate 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  animation: ui-line1-head 1750ms linear infinite, ui-line1-tail 1750ms linear infinite;
 }
 
-[dir="rtl"] .ui-progress.is-indeterminate .ui-progress-bar {
-  animation-name: ui-indeterminate-rtl;
+.ui-progress.is-indeterminate::after {
+  content: "";
+  animation: ui-line2-head 1750ms linear infinite, ui-line2-tail 1750ms linear infinite;
 }
 
-@keyframes ui-indeterminate {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
+@keyframes ui-line1-head {
+  0% { inset-inline-end: 100%; animation-timing-function: cubic-bezier(0.2, 0, 0.8, 1); }
+  42.86% { inset-inline-end: 0%; }
+  100% { inset-inline-end: 0%; }
 }
 
-@keyframes ui-indeterminate-rtl {
-  from { transform: translateX(100%); }
-  to { transform: translateX(-250%); }
+@keyframes ui-line1-tail {
+  0% { inset-inline-start: 0%; }
+  19.03% { inset-inline-start: 0%; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+  67.6% { inset-inline-start: 100%; }
+  100% { inset-inline-start: 100%; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ui-progress.is-indeterminate .ui-progress-bar {
-    width: 100%;
-    animation: ui-pulse 2s ease-in-out infinite;
-  }
+@keyframes ui-line2-head {
+  0% { inset-inline-end: 100%; }
+  57.14% { inset-inline-end: 100%; animation-timing-function: cubic-bezier(0, 0, 0.65, 1); }
+  89.54% { inset-inline-end: 0%; }
+  100% { inset-inline-end: 0%; }
 }
 
-@keyframes ui-pulse {
-  50% { opacity: 0.4; }
+@keyframes ui-line2-tail {
+  0% { inset-inline-start: 0%; }
+  72.4% { inset-inline-start: 0%; animation-timing-function: cubic-bezier(0.1, 0, 0.45, 1); }
+  100% { inset-inline-start: 100%; }
 }
 
-/* ---- Cards and lists ---- */
+/* The busy ring: 40 px, a 2.5 px stroke with round ends, primary, no track (paperInk on a page). */
+.ui-busy {
+  display: inline-grid;
+  place-items: center;
+  color: var(--u-primary);
+}
 
-.ui-card {
+.ui-busy--paper {
+  color: var(--u-paper-ink);
+}
+
+.ui-busy > svg {
+  display: block;
+  animation: ui-busy-turn 1568ms linear infinite;
+}
+
+.ui-busy circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  animation: ui-busy-arc 1333ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ui-busy-turn {
+  to { rotate: 360deg; }
+}
+
+@keyframes ui-busy-arc {
+  0% { stroke-dasharray: 1 200; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 84 200; stroke-dashoffset: -33; }
+  100% { stroke-dasharray: 84 200; stroke-dashoffset: -116; }
+}
+
+/* ---- Paper and its ornaments (Sheet.kt, Stack.kt): real paper, the dashed blank sheet, the
+   fanned stack, the seal, the page-number badge, colour swatches and the reader's page pill ----
+   Pressable parts drawn here show the one press tint while pressed (.is-pressed, or :active where
+   ui.js doesn't mark them), with no fade in and a 150 ms fade out. */
+
+.ui-paper,
+.ui-blank,
+.ui-empty,
+.ui-swatch,
+.ui-page-pill {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Real paper: a page of the user's document is white in both themes, its 1 px edge lies just
+   outside it (an edge, not a shadow), 2 px corners in thumbnails and previews. Anything drawn on it
+   is paperInk. */
+.ui-paper {
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
+  color: var(--u-paper-ink);
+}
+
+/* A page still being drawn shows its PDF glyph in paperInk; the page fades in over 150 ms. */
+.ui-paper > .ui-fade-in,
+.ui-page-turn > .ui-fade-in,
+.ui-file-thumb > .ui-fade-in {
+  animation-duration: var(--u-dur-short);
+}
+
+/* The dashed blank sheet ("a sheet goes here"): no fill, a 1.5 px dashed hairlineStrong outline
+   (6 px dashes, 4 px gaps) inside 16 px corners, its stroke's middle 0.75 px in. CSS borders can't
+   set the dashes: the outline is a mask over hairlineStrong, a 3 px stroke along the edge with its
+   outer half clipped away. .ui-blank is the clickable cell ("Add more": a <button> opening a menu)
+   or, with --picture, the 88 x 112 picture of an empty state; .ui-empty is the kit's empty state. */
+.ui-blank,
+.ui-empty {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  transition: transform var(--ui-short) var(--ease);
-}
-
-.ui-card-main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  min-height: 56px;
+  justify-content: center;
+  box-sizing: border-box;
   margin: 0;
-  padding: 10px var(--space-4);
+  padding: 0;
   border: 0;
-  border-radius: inherit;
+  border-radius: var(--u-radius-sheet);
   background: transparent;
-  color: var(--on-surface);
-  font: inherit;
-  text-align: start;
-  text-decoration: none;
-}
-
-.ui-card.is-clickable .ui-card-main {
-  cursor: pointer;
-}
-
-/* The card sinks back slightly while it is held down, so the tap feels physical. */
-.ui-card.is-clickable:active {
-  transform: scale(0.98);
-}
-
-.ui-card-icon {
-  display: inline-flex;
-  flex: none;
-  color: var(--primary);
-}
-
-.ui-card-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ui-card-title {
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
-  letter-spacing: 0.009em;
-}
-
-.ui-card-detail {
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-}
-
-.ui-card-trailing {
-  flex: none;
-  padding-inline-end: var(--space-1);
-}
-
-.ui-list-item {
-  display: flex;
-  align-items: center;
-  min-height: 56px;
-}
-
-.ui-list-main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  min-height: 56px;
-  margin: 0;
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--on-surface);
-  font: inherit;
-  text-align: start;
-  text-decoration: none;
-}
-
-.ui-list-item.is-clickable .ui-list-main {
-  cursor: pointer;
-}
-
-.ui-list-main:focus-visible {
-  outline-offset: -2px;
-}
-
-.ui-list-icon {
-  display: inline-flex;
-  flex: none;
-  color: var(--on-surface-variant);
-}
-
-.ui-list-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ui-list-title {
-  font-size: 1rem;
-  line-height: 1.5rem;
-}
-
-.ui-list-detail {
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-
-.ui-list-trailing {
-  flex: none;
-  padding-inline-end: var(--space-2);
-}
-
-.ui-section-heading {
-  margin: var(--space-5) 0 var(--space-2);
-  color: var(--primary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  letter-spacing: 0.00625em;
-}
-
-/* ---- A picked file ---- */
-
-.ui-file-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-}
-
-.ui-file-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.ui-file-head > .ui-icon-btn {
-  margin: calc(-1 * var(--space-1));
-}
-
-.ui-file-thumb {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 58px;
-  height: 78px;
-  overflow: hidden;
-  border-radius: var(--radius-xs);
-  /* White in both themes, as the app's PdfThumbnail: a page never shows on a dark box. */
-  background: var(--paper, #ffffff);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  color: var(--primary);
-}
-
-.ui-file-thumb--small {
-  width: 44px;
-  height: 58px;
-}
-
-.ui-file-thumb > canvas,
-.ui-file-thumb > img {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-}
-
-.ui-file-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ui-file-name {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.ui-file-detail {
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-}
-
-.ui-file-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.ui-file-body[hidden] {
-  display: none;
-}
-
-.ui-file-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-/* ---- The empty state, which files can be dropped on ---- */
-
-.ui-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  margin: 0;
-  padding: var(--space-6);
-  border: 0;
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  color: var(--on-surface);
+  color: var(--u-on-surface);
   font: inherit;
   text-align: center;
-  transition: background-color var(--ui-short), box-shadow var(--ui-short);
 }
 
+.ui-blank::after,
+.ui-empty::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--u-hairline-strong);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Crect width='100%25' height='100%25' rx='16'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect width='100%25' height='100%25' rx='16' fill='none' stroke='%23000' stroke-width='3' stroke-dasharray='6 4' clip-path='url%28%23c%29'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Crect width='100%25' height='100%25' rx='16'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect width='100%25' height='100%25' rx='16' fill='none' stroke='%23000' stroke-width='3' stroke-dasharray='6 4' clip-path='url%28%23c%29'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* Pressed: the Shaped tint inside the 16 px corners. */
+.ui-blank::before,
+.ui-empty::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--u-press-tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
+}
+
+button.ui-blank,
 .ui-empty.is-clickable {
   cursor: pointer;
 }
 
+button.ui-blank:not(:disabled):active::before,
+button.ui-blank.is-pressed::before,
+.ui-empty.is-clickable:not(:disabled):active::before,
+.ui-empty.is-clickable.is-pressed::before {
+  opacity: 1;
+  transition: none;
+}
+
+button.ui-blank:focus-visible,
+.ui-empty.is-clickable:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
+}
+
+button.ui-blank:disabled,
+.ui-blank[aria-disabled="true"],
+.ui-empty.is-clickable:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* "Add more": a 32 px add glyph in primary, 8 px, then its words in labelLarge. */
+.ui-blank > .icon {
+  width: 32px;
+  height: 32px;
+  color: var(--u-primary);
+}
+
+.ui-blank-label {
+  margin-top: 8px;
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
+}
+
+.ui-blank--picture {
+  flex: none;
+  width: 88px;
+  height: 112px;
+}
+
+/* The empty state of a tool (PdfToolScreen's BlankSheet): 168 px at least, 16 px inside, a 32 px
+   add glyph, 12 px, the title in titleMedium, the detail in bodySmall 4 px under it. */
+.ui-empty {
+  width: 100%;
+  min-height: 168px;
+  padding: var(--u-space-sheet);
+}
+
 .ui-empty-icon {
   display: inline-flex;
-  margin-bottom: var(--space-2);
-  color: var(--primary);
+  color: var(--u-primary);
+}
+
+.ui-empty-icon > .icon {
+  width: 32px;
+  height: 32px;
 }
 
 .ui-empty-title {
-  font-size: 1rem;
-  line-height: 1.5rem;
+  margin-top: 12px;
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
 }
 
 .ui-empty-detail,
 .ui-empty-drop {
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  margin-top: 4px;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .ui-empty-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
+  gap: 8px;
+  margin-top: 12px;
 }
 
 /* Files can only be dragged with a mouse. */
@@ -1299,14 +1982,403 @@
   }
 }
 
+/* Files held over a drop zone: it lights up as something chosen, lilac with a 2 px primary edge. */
 .is-dragover,
 .ui-empty.is-dragover {
-  background: var(--primary-container);
-  box-shadow: inset 0 0 0 2px var(--primary);
-  color: var(--on-primary-container);
+  background: var(--u-lilac);
+  box-shadow: inset 0 0 0 2px var(--u-primary);
+  color: var(--u-on-lilac);
 }
 
-/* ---- Dialogs and bottom sheets ---- */
+.ui-empty.is-dragover::after {
+  display: none;
+}
+
+/* The fanned stack: a document's further pages lying under its first one, the app's motif, only
+   under a document (the result's first file, a file thumbnail, the Scan block). One under-sheet for
+   two pages, two for more (data-sheets: 0, 1 or 2; two when it isn't given). Each is a copy of the
+   element's box behind it, fan1 then the farther fan2 under it, edged with a hairline, turned about
+   the bottom-start corner so that its far top corner rises 8 px and 16 px (--ui-stack-rise-1 and
+   -2; the corners --ui-stack-radius). The element is its own query container, so the angle,
+   atan(rise / width), is worked out from its width: it must be a block whose width doesn't come from
+   what it holds. It isolates its stacking, so the sheets lie behind what it holds, and draws them
+   outside itself: leave 18 px free above it and nothing in between that clips. */
+.ui-stack {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+}
+
+.ui-stack::before,
+.ui-stack::after,
+.ui-file-thumb[data-sheets]::before,
+.ui-file-thumb[data-sheets]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--ui-stack-radius, var(--u-radius-sheet));
+  transform-origin: bottom left;
+  pointer-events: none;
+}
+
+.ui-stack::before {
+  background: var(--u-fan-2);
+  rotate: calc(-1 * atan2(var(--ui-stack-rise-2, 16px), 100cqw));
+}
+
+.ui-stack::after {
+  background: var(--u-fan-1);
+  rotate: calc(-1 * atan2(var(--ui-stack-rise-1, 8px), 100cqw));
+}
+
+.ui-stack[data-sheets="1"]::before,
+.ui-stack[data-sheets="0"]::before,
+.ui-stack[data-sheets="0"]::after,
+.ui-file-thumb[data-sheets="1"]::before,
+.ui-file-thumb[data-sheets="0"]::before,
+.ui-file-thumb[data-sheets="0"]::after {
+  content: none;
+}
+
+/* Right to left: about the bottom-right corner, clockwise. */
+.ui-stack:dir(rtl)::before,
+.ui-stack:dir(rtl)::after,
+.ui-file-thumb:dir(rtl)::before,
+.ui-file-thumb:dir(rtl)::after {
+  transform-origin: bottom right;
+}
+
+.ui-stack:dir(rtl)::before {
+  rotate: atan2(var(--ui-stack-rise-2, 16px), 100cqw);
+}
+
+.ui-stack:dir(rtl)::after {
+  rotate: atan2(var(--ui-stack-rise-1, 8px), 100cqw);
+}
+
+/* Under a file thumbnail (44 x 58, 2 px corners): rises of 4.5 and 9 px. The card it lies in
+   isolates its stacking, so they lie on the card, under the page. */
+.ui-file-thumb[data-sheets]::before {
+  border-radius: var(--u-radius-paper);
+  background: var(--u-fan-2);
+  rotate: atan2(-9px, 44px);
+}
+
+.ui-file-thumb[data-sheets]::after {
+  border-radius: var(--u-radius-paper);
+  background: var(--u-fan-1);
+  rotate: atan2(-4.5px, 44px);
+}
+
+.ui-file-thumb:dir(rtl)[data-sheets]::before {
+  rotate: atan2(9px, 44px);
+}
+
+.ui-file-thumb:dir(rtl)[data-sheets]::after {
+  rotate: atan2(4.5px, 44px);
+}
+
+/* The seal (pagegrid.js's seal()): a primary disc with an onPrimary tick, its stroke the size / 14.5,
+   round caps and joins. The tick's path is 1 long: stroke-dashoffset 1 hides it, 0 draws it all. */
+.ui-seal {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.ui-seal-disc {
+  fill: var(--u-primary);
+}
+
+.ui-seal-tick {
+  fill: none;
+  stroke: var(--u-on-primary);
+  stroke-width: 6.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+}
+
+/* A page's number on its tile: a pill in pill (solid in both themes), labelMedium in onPill,
+   tabular, 8 px at the sides and 2 px above and below (20 px tall). */
+.ui-page-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 2px 8px;
+  border-radius: var(--u-radius-pill);
+  background: var(--u-pill);
+  color: var(--u-on-pill);
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Colour swatches (watermark, ink and Annotate colours): a role=radiogroup .ui-swatches of
+   role=radio buttons .ui-swatch, each named by its colour, holding a .ui-swatch-disc with a check
+   icon; the colour is --ui-swatch on the button, and the tick's colour --ui-swatch-ink (black on a
+   light colour, such as yellow and white; white without it). 52 px boxes 4 px apart, wrapped rows
+   touching; the chosen ring 2 px of primary along the box's edge, the swatch's own 1 px edge 6 px in,
+   the 38 px disc 7 px in (48 and 34 in Annotate: --small). */
+:root {
+  --ui-swatch-edge: var(--u-outline-variant);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ui-swatch-edge: var(--u-hairline-strong);
+  }
+}
+
+:root[data-theme="dark"] {
+  --ui-swatch-edge: var(--u-hairline-strong);
+}
+
+.ui-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+.ui-swatch {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 52px;
+  height: 52px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* The chosen ring, 0 to 2 px in from the box's edge. */
+.ui-swatch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px transparent;
+  pointer-events: none;
+  transition: box-shadow var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-swatch[aria-checked="true"]::before,
+.ui-swatch.is-selected::before {
+  box-shadow: inset 0 0 0 2px var(--u-primary);
+}
+
+/* Pressed: a press-tint disc. */
+.ui-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--u-press-tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
+}
+
+.ui-swatch:not(:disabled):active::after,
+.ui-swatch.is-pressed::after {
+  opacity: 1;
+  transition: none;
+}
+
+.ui-swatch:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -4px;
+}
+
+.ui-swatch-disc {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--ui-swatch);
+  box-shadow: 0 0 0 1px var(--ui-swatch-edge);
+  color: var(--ui-swatch-ink, var(--u-page));
+}
+
+.ui-swatch-disc > .icon {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+  scale: 0.6;
+  transition: opacity var(--u-dur-short) var(--u-ease-standard), scale var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-swatch[aria-checked="true"] .ui-swatch-disc > .icon,
+.ui-swatch.is-selected .ui-swatch-disc > .icon {
+  opacity: 1;
+  scale: 1;
+}
+
+.ui-swatch--small {
+  width: 48px;
+  height: 48px;
+}
+
+.ui-swatch--small .ui-swatch-disc {
+  width: 34px;
+  height: 34px;
+}
+
+/* The reader's page pill ("3 of 12"): a <button> named "Page 3 of 12", its words aria-hidden; pill
+   in both themes (the page under it must not show through), with a 1 px pillEdge in the dark,
+   labelLarge tabular in onPill, 16 x 8 px of padding, 36 px tall. Pressed as a button: scale 0.97
+   and onPill at 10 %. The reader places it: centred, 12 px above the bottom safe area. */
+.ui-page-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 36px;
+  margin: 0;
+  padding: 7px 15px;
+  border: 1px solid var(--u-pill-edge);
+  border-radius: var(--u-radius-pill);
+  background: var(--u-pill);
+  color: var(--u-on-pill);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: scale var(--u-dur-ui) var(--u-spring);
+}
+
+.ui-page-pill::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
+}
+
+.ui-page-pill:active,
+.ui-page-pill.is-pressed {
+  scale: 0.97;
+  transition-duration: var(--u-dur-press);
+}
+
+.ui-page-pill:active::before,
+.ui-page-pill.is-pressed::before {
+  opacity: 0.1;
+  transition: none;
+}
+
+.ui-page-pill:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: 1px;
+}
+
+/* ---- A picked file (BatchList.kt's card, ui.js's fileCard): one sheet, 16 px inside, its parts 8 px
+   apart; at the top its first page as real paper (44 x 58, with its pages fanned under it, in 12 px
+   of the 16), 12 px, its name and details, and Remove ---- */
+
+.ui-file-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: var(--u-space-sheet);
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-sheet);
+  color: var(--u-on-surface);
+}
+
+.ui-file-head {
+  display: flex;
+  align-items: center;
+}
+
+.ui-file-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 58px;
+  margin-inline-end: 12px;
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
+  color: var(--u-paper-ink);
+}
+
+.ui-file-thumb > canvas,
+.ui-file-thumb > img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--u-radius-paper);
+}
+
+.ui-file-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ui-file-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ui-file-detail {
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-file-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ui-file-body[hidden] {
+  display: none;
+}
+
+.ui-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---- Dialogs (UsugamiDialog): a top sheet, 24 px corners and a hairline edge, no shadow ----
+   One modal <dialog> filling the screen, its surface inside; the page behind dims black, 32 % (55 %
+   in the dark theme). Nothing inside animates as it opens. */
 
 html.ui-modal-open {
   overflow: hidden;
@@ -1319,16 +2391,17 @@ html.ui-modal-open {
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   width: 100%;
   max-width: none;
   height: 100%;
   max-height: none;
   margin: 0;
-  padding: var(--space-6) var(--space-4);
+  padding: 24px 16px;
   overflow: auto;
   border: 0;
   background: transparent;
-  color: var(--on-surface);
+  color: var(--u-on-surface);
   overscroll-behavior: contain;
 }
 
@@ -1336,14 +2409,16 @@ html.ui-modal-open {
   display: none;
 }
 
+/* With their values written out too: a ::backdrop does not inherit custom properties in browsers
+   older than Chromium 122. */
 .ui-dialog::backdrop {
-  background: var(--scrim, rgb(0 0 0 / 0.32));
-  animation: ui-fade var(--ui-medium) linear;
+  background: var(--u-dialog-dim, rgb(0 0 0 / 0.32));
+  animation: ui-fade var(--u-dur-short, 150ms) var(--u-ease-standard, ease);
 }
 
 .ui-dialog.is-closing::backdrop {
   opacity: 0;
-  animation: ui-fade-out 150ms linear;
+  animation: ui-fade-out var(--u-dur-short, 150ms) var(--u-ease-standard, ease);
 }
 
 @keyframes ui-fade-out {
@@ -1357,7 +2432,7 @@ html.ui-modal-open {
   .ui-dialog:not(.ui-dialog--sheet) {
     align-items: flex-start;
     align-items: safe center;
-    padding-block: var(--space-2);
+    padding-block: 8px;
   }
 
   .ui-dialog .ui-alert {
@@ -1370,24 +2445,19 @@ html.ui-modal-open {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ui-dialog {
-    --ui-exit: 0;
-  }
-}
-
 .ui-dialog-surface {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   max-width: 560px;
   max-height: 100%;
-  border-radius: var(--radius-xl);
-  background: var(--surface-high);
-  color: var(--on-surface);
-  box-shadow: var(--shadow-high);
-  animation: ui-dialog-in var(--ui-medium) var(--ui-ease-enter);
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--u-radius-dialog);
+  background: var(--u-sheet-top);
+  color: var(--u-on-surface);
+  animation: ui-dialog-in var(--u-dur-short) var(--u-ease-enter);
 }
 
 .ui-dialog-surface:focus {
@@ -1396,52 +2466,53 @@ html.ui-modal-open {
 
 .ui-dialog.is-closing .ui-dialog-surface {
   opacity: 0;
-  transform: scale(0.95);
-  transition: opacity 150ms var(--ui-ease-exit), transform 150ms var(--ui-ease-exit);
+  transition: opacity var(--u-dur-short) var(--u-ease-exit);
 }
 
 @keyframes ui-dialog-in {
   from {
     opacity: 0;
-    transform: scale(0.9);
+    scale: 0.9;
   }
 }
 
+/* 280 to 560 px wide: about 320 on a 411 px phone, as the app's. */
 .ui-alert {
-  width: auto;
-  min-width: min(280px, 100%);
-  padding: var(--space-5);
+  width: clamp(280px, 100vw - 92px, 560px);
+  max-width: 100%;
+  padding: 24px;
 }
 
 .ui-dialog-title {
-  margin: 0 0 var(--space-4);
-  font-size: 1.5rem;
-  font-weight: 400;
-  line-height: 2rem;
+  margin: 0 0 16px;
+  color: var(--u-on-surface);
+  font: var(--u-type-headline);
+  letter-spacing: var(--u-track-headline);
 }
 
 .ui-dialog-body {
   min-height: 0;
   overflow-y: auto;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
 
 .ui-dialog-body > p {
   margin: 0;
 }
 
+/* Quiet buttons at the end, 8 px apart; a second line of them 12 px below. */
 .ui-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
+  gap: 12px 8px;
+  margin-top: 24px;
 }
 
 .ui-password .ui-field {
-  margin-top: var(--space-4);
+  margin-top: 16px;
 }
 
 .ui-password[aria-busy="true"] .ui-dialog-actions {
@@ -1463,14 +2534,10 @@ html.ui-modal-open {
   cursor: progress;
 }
 
-.ui-progress-dialog {
-  width: min(400px, 100%);
-}
-
 .ui-progress-dialog .ui-dialog-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 12px;
   overflow: visible;
 }
 
@@ -1480,134 +2547,109 @@ html.ui-modal-open {
 
 /* The dialog's text colour, as the app's "PDF 2 of 5" Text takes AlertDialog's onSurfaceVariant. */
 .ui-progress-label {
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
 
 /* The page, slide or chapter being made (a third line, not read out as it changes). */
 .ui-progress-step {
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .ui-progress-detail {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-/* A bottom sheet on phones: up from the bottom, its top corners rounded, a handle to swipe it down. */
+/* ---- The modal bottom sheet (UsugamiBottomSheet) ----
+   Up from the bottom at every width, at most 640 px wide and centred: the top sheet, its top corners
+   28 px, no edge, over the scrim; a 32 x 4 handle with 22 px above and below it. It rises on
+   Material's default spatial spring and goes on its fast effects one. */
+
 .ui-dialog--sheet {
+  --ui-exit: 110;
   align-items: flex-end;
-  padding: var(--space-7) 0 0;
+  padding: 48px 0 0;
+}
+
+.ui-dialog--sheet::backdrop {
+  background: var(--u-scrim, rgb(27 25 36 / 0.322));
 }
 
 .ui-sheet {
   max-width: 640px;
   padding: 0 0 env(safe-area-inset-bottom, 0px);
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
-  background: var(--surface-low);
-  animation: ui-sheet-in var(--ui-medium) var(--ui-ease-enter);
-  transition: transform var(--ui-short) var(--ease);
+  border: 0;
+  border-radius: var(--u-radius-bottom-sheet) var(--u-radius-bottom-sheet) 0 0;
+  animation: ui-sheet-in var(--ui-dur-sheet) var(--ui-fast-spatial);
+  transition: transform var(--ui-dur-sheet) var(--ui-fast-spatial);
 }
 
 .ui-dialog--sheet.is-closing .ui-sheet {
   opacity: 1;
-  transform: translateY(100%);
-  transition: transform 200ms var(--ui-ease-exit);
+  translate: 0 100%;
+  transition: translate var(--ui-dur-fast-effects) var(--u-spring);
 }
 
 @keyframes ui-sheet-in {
-  from { transform: translateY(100%); }
+  from { translate: 0 100%; }
 }
 
 .ui-sheet-head {
   flex: none;
-  padding: 0 var(--space-5);
+  padding: 0 24px;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* The drag handle: a 32 x 4 pill in a box 48 px wide (a button closing the sheet for screen readers). */
+/* The drag handle: a 32 x 4 pill in a 48 px box (a button closing the sheet for screen readers). */
 .ui-sheet-handle {
   position: relative;
   display: block;
   width: 48px;
-  height: 44px;
+  height: 48px;
   margin: 0 auto;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--u-radius-tile);
   background: none;
-  color: var(--on-surface-variant);
   cursor: inherit;
 }
 
 .ui-sheet-handle::before {
   content: "";
   position: absolute;
-  inset: 22px 8px 18px;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.4;
+  inset: 22px 8px;
+  border-radius: var(--u-radius-pill);
+  background: var(--u-hairline-strong);
 }
 
 .ui-sheet .ui-dialog-title {
-  margin-bottom: var(--space-3);
-  font-size: 1.375rem;
-  line-height: 1.75rem;
+  margin-bottom: 16px;
 }
 
 .ui-sheet-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--space-5) var(--space-4);
+  padding: 0 24px 24px;
   overscroll-behavior: contain;
 }
 
 .ui-sheet-actions {
   flex: none;
   margin: 0;
-  padding: var(--space-3) var(--space-5) var(--space-4);
+  padding: 0 24px 24px;
 }
 
-@media (min-width: 840px) {
-  .ui-dialog--sheet {
-    align-items: center;
-    padding: var(--space-6) var(--space-4);
-  }
-
-  .ui-sheet {
-    max-width: 560px;
-    padding-top: var(--space-5);
-    border-radius: var(--radius-xl);
-    background: var(--surface-high);
-    animation: ui-dialog-in var(--ui-medium) var(--ui-ease-enter);
-  }
-
-  .ui-dialog--sheet.is-closing .ui-sheet {
-    opacity: 0;
-    transform: scale(0.95);
-    transition: opacity 150ms var(--ui-ease-exit), transform 150ms var(--ui-ease-exit);
-  }
-
-  .ui-sheet-handle {
-    display: none;
-  }
-
-  .ui-sheet-head {
-    touch-action: auto;
-  }
-}
-
-/* ---- Menus ---- */
+/* ---- Menus: the top sheet, 12 px corners and Material's menu shadow (one of the three) ---- */
 
 .ui-menu-scrim {
   position: fixed;
@@ -1620,39 +2662,40 @@ html.ui-modal-open {
   z-index: 1001;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   min-width: 112px;
   max-width: min(280px, calc(100vw - 16px));
-  padding: var(--space-2) 0;
+  padding: 8px 0;
   overflow-y: auto;
-  border-radius: var(--radius-xs);
-  background: var(--surface-container);
-  color: var(--on-surface);
-  box-shadow: var(--shadow-high);
-  animation: ui-menu-in var(--ui-short) var(--ui-ease-enter);
-  transform-origin: top;
+  border-radius: var(--u-radius-menu);
+  background: var(--u-sheet-top);
+  color: var(--u-on-surface);
+  box-shadow: var(--u-shadow-menu);
+  /* It grows from the corner it opens from (ui.js sets which). */
+  transform-origin: var(--ui-menu-origin, top left);
+  animation: ui-menu-grow var(--ui-dur-fast-spatial) var(--ui-fast-spatial), ui-fade var(--ui-dur-fast-effects) var(--u-spring);
 }
 
-@keyframes ui-menu-in {
-  from {
-    opacity: 0;
-    transform: scaleY(0.8);
-  }
+@keyframes ui-menu-grow {
+  from { scale: 0.8; }
 }
 
 .ui-menu-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 12px;
+  box-sizing: border-box;
   width: 100%;
   min-height: 48px;
   margin: 0;
-  padding: 0 var(--space-3);
+  padding: 0 12px;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--on-surface);
-  font: 500 0.875rem/1.25rem var(--font);
-  letter-spacing: 0.00625em;
+  color: var(--u-on-surface);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   text-align: start;
   cursor: pointer;
 }
@@ -1661,16 +2704,11 @@ html.ui-modal-open {
   outline: none;
 }
 
-.ui-menu-item:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
-
 .ui-menu-icon,
 .ui-menu-check {
   display: inline-flex;
   flex: none;
-  color: var(--on-surface-variant);
+  color: var(--u-on-surface-variant);
 }
 
 .ui-menu-label {
@@ -1680,16 +2718,21 @@ html.ui-modal-open {
 
 .ui-menu-item:disabled {
   cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
+  color: var(--u-on-surface-disabled);
+}
+
+.ui-menu-item:disabled :is(.ui-menu-icon, .ui-menu-check) {
+  color: inherit;
 }
 
 .ui-menu-divider {
   height: 1px;
-  margin: var(--space-2) 0;
-  background: var(--outline-variant);
+  margin: 8px 0;
+  background: var(--u-hairline);
 }
 
-/* ---- Snackbars ---- */
+/* ---- The message bar (snackbar): the dark ink, 12 px corners, Material's shadow (one of three) ----
+   12 px from the screen's edges, at most 600 px wide, 48 px for one line and 68 for two. */
 
 .ui-snackbar-host {
   position: fixed;
@@ -1703,7 +2746,7 @@ html.ui-modal-open {
   margin: 0;
   /* Above a bottom bar on screen (--ui-snackbar-lift, measured by ui.js, the bar's gesture-bar room
      included), or as high as a screen lifts it with --snackbar-offset, whichever is higher. */
-  padding: 0 var(--space-4) calc(var(--space-4) + max(env(safe-area-inset-bottom, 0px) + var(--snackbar-offset, 0px), var(--ui-snackbar-lift, 0px)));
+  padding: 0 12px calc(12px + max(env(safe-area-inset-bottom, 0px) + var(--snackbar-offset, 0px), var(--ui-snackbar-lift, 0px)));
   overflow: visible;
   border: 0;
   background: transparent;
@@ -1720,26 +2763,32 @@ html.ui-modal-open {
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0 var(--space-2);
+  gap: 0 8px;
+  box-sizing: border-box;
   width: 100%;
-  max-width: 560px;
+  max-width: 600px;
   min-height: 48px;
-  padding: 6px var(--space-2) 6px var(--space-4);
-  border-radius: var(--radius-xs);
-  background: var(--on-surface);
-  color: var(--surface);
-  box-shadow: var(--shadow-high);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  padding: 6px 16px;
+  border-radius: var(--u-radius-snackbar);
+  background: var(--u-inverse-surface);
+  color: var(--u-inverse-on-surface);
+  box-shadow: var(--u-shadow-snackbar);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
   opacity: 0;
   pointer-events: auto;
-  transform: translateY(12px);
-  transition: opacity var(--ui-short) linear, transform var(--ui-medium) var(--ui-ease-enter);
+  scale: 0.8;
+  transition: opacity var(--ui-dur-fade-out) var(--u-ease-standard), scale var(--u-dur-short) var(--u-ease-standard);
 }
 
 .ui-snackbar.is-shown {
   opacity: 1;
-  transform: none;
+  scale: 1;
+  transition-duration: var(--u-dur-short);
+}
+
+.ui-snackbar:has(.ui-snackbar-action) {
+  padding-inline-end: 8px;
 }
 
 .ui-snackbar-text {
@@ -1751,151 +2800,173 @@ html.ui-modal-open {
 }
 
 .ui-snackbar-action {
-  color: var(--primary-container);
+  color: var(--u-inverse-primary);
 }
 
-@media (min-width: 600px) {
-  .ui-snackbar {
-    width: auto;
-    min-width: 344px;
-  }
-}
-
-/* ---- The page grid ---- */
+/* ---- The page grid (pagegrid.js, PageGrids.kt's Reorganize tiles) ----
+   Tiles at least 96 px wide, 8 px apart. A tile is a small sheet: sheet with a 1 px hairline drawn
+   over what it holds, 12 px corners that clip it; chosen, lilac with a 2 px primary edge (the
+   colours change over 120 ms). In it the page as real paper in 6 px, the seal at its top end corner
+   when chosen (with `seal`), and its number in labelLarge, tabular, primary when chosen. The focus
+   ring lies just inside the chosen edge. */
 
 .ui-pagegrid {
   position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: var(--space-2);
+  gap: 8px;
 }
 
+/* Wide screens give the grid far more room than the app's 560 px column: larger tiles, 12 px apart
+   (web only). */
 @media (min-width: 840px) {
   .ui-pagegrid {
     grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-    gap: var(--space-3);
+    gap: var(--u-space-gap);
   }
 }
 
 .ui-page-tile {
   position: relative;
   min-width: 0;
-  border-radius: var(--radius-m);
-  transition: transform var(--ui-medium) var(--ease), box-shadow var(--ui-medium), scale var(--ui-short) var(--ease);
+  border-radius: var(--u-radius-tile);
+  /* Gliding to a new place, and settling back after a drag as after a flick. */
+  transition: transform var(--u-dur-move) var(--u-spring), scale var(--u-dur-flick) var(--u-spring-flick), box-shadow var(--u-dur-flick) var(--u-ease-standard);
 }
 
 /* Thousands of pages: tiles off screen skip layout and painting, sized as a tile on screen
    (pagegrid.js measures one into --ui-tile-h). Always on: switched on and off (for the focus, say),
    a tile would be laid out at that size for a moment and move under the pointer. What a tile draws
-   beyond itself is drawn by the tile (its focus ring, its lift while dragged), as what is inside it
-   is clipped to it. */
+   beyond itself is drawn by the tile (its lift's shadow), as what is inside it is clipped to it. */
 .ui-page-tile {
   content-visibility: auto;
   contain-intrinsic-block-size: auto var(--ui-tile-h, 160px);
 }
 
-.ui-page-tile:has(.ui-page:focus-visible) {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.ui-page-tile .ui-page:focus-visible {
-  outline: none;
-}
-
-.ui-page-move:focus-visible {
-  outline-offset: -2px;
-}
-
 .ui-page {
+  position: relative;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: 100%;
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overflow: clip;
   border: 0;
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  color: var(--on-surface);
+  border-radius: var(--u-radius-tile);
+  background: var(--u-sheet);
+  color: var(--u-on-surface);
   font: inherit;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--u-dur-appear) var(--u-ease-standard);
 }
 
+/* Pressed: the Shaped tint inside the tile. */
 .ui-page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
   z-index: 3;
+  background: var(--u-press-tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
 }
 
-/* The card's outline, drawn over the picture as an outlined card's border is. */
+.ui-page:active::before,
+.ui-page.is-pressed::before {
+  opacity: 1;
+  transition: none;
+}
+
+/* The tile's edge, drawn over the page as the app's tile draws it. */
 .ui-page::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 3;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
+  box-shadow: inset 0 0 0 1px var(--u-hairline);
   pointer-events: none;
-  transition: box-shadow var(--ui-short) linear;
+  transition: box-shadow var(--u-dur-appear) var(--u-ease-standard);
+}
+
+/* 2 px further in than the chosen edge: radius 12 − 4 at the ring's inner side. */
+.ui-page:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -4px;
+}
+
+.ui-page-move:focus-visible {
+  outline-offset: -2px;
 }
 
 .ui-pagegrid.is-reorderable .ui-page {
   touch-action: manipulation;
 }
 
+/* The page, as real paper, in 6 px all round: a box of 3 : 4 the page fits in, white, its edge
+   just outside, 2 px corners. */
 .ui-page-picture {
   position: relative;
   display: grid;
   place-items: center;
-  width: 100%;
+  margin: 6px;
   aspect-ratio: 3 / 4;
   overflow: hidden;
-  /* White in both themes, as the app's PdfThumbnail: a landscape page gets white above and below. */
-  background: var(--paper, #ffffff);
-  transition: opacity var(--ui-short) linear;
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
 .ui-page-placeholder {
   grid-area: 1 / 1;
   display: inline-flex;
-  color: var(--primary);
-  transition: opacity var(--ui-short);
+  color: var(--u-paper-ink);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
 .ui-page-picture.has-picture .ui-page-placeholder {
   opacity: 0;
 }
 
+/* Turning on the ui spring, the short way round. */
 .ui-page-turn {
   grid-area: 1 / 1;
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
-  transition: transform var(--ui-medium) var(--ease);
+  transition: transform var(--u-dur-ui) var(--u-spring);
 }
 
 .ui-page-turn > * {
   display: block;
   max-width: 100%;
   max-height: 100%;
-  box-shadow: 0 0 0 1px var(--outline-variant);
 }
 
 .ui-page-label {
-  padding: var(--space-1);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  padding: 0 4px 6px;
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
+  font-variant-numeric: tabular-nums;
   text-align: center;
+  overflow-wrap: anywhere;
+  transition: color var(--u-dur-appear) var(--u-ease-standard);
 }
 
+/* A small node at the page's top corner at the start (a page-number badge). */
 .ui-page-badge {
   position: absolute;
-  top: var(--space-1);
-  inset-inline-start: var(--space-1);
+  top: 6px;
+  inset-inline-start: 6px;
   z-index: 2;
   display: flex;
   pointer-events: none;
@@ -1905,38 +2976,67 @@ html.ui-modal-open {
   display: none;
 }
 
+/* The seal of a chosen page, 4 px in at its top corner at the end: it fades and grows from 0.6 over
+   150 ms as the page is chosen, and back. */
+.ui-page-seal {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 4px;
+  display: flex;
+  opacity: 0;
+  scale: 0.6;
+  pointer-events: none;
+  transition: opacity var(--u-dur-short) var(--u-ease-standard), scale var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-page-tile.is-selected .ui-page-seal {
+  opacity: 1;
+  scale: 1;
+}
+
 .ui-page-overlay {
   position: absolute;
-  inset: 0 0 28px;
+  inset: 6px 6px 32px;
   z-index: 2;
   display: grid;
   place-items: center;
   pointer-events: none;
 }
 
+.ui-page-tile.is-selected .ui-page {
+  background: var(--u-lilac);
+}
+
 .ui-page-tile.is-selected .ui-page::after {
-  box-shadow: inset 0 0 0 3px var(--primary);
+  box-shadow: inset 0 0 0 2px var(--u-primary);
 }
 
 .ui-page-tile.is-selected .ui-page-label {
-  color: var(--primary);
+  color: var(--u-primary);
 }
 
-/* The 'delete' look: a page marked fades behind a delete sign, framed in the error colour. */
+/* The 'delete' look (no tool asks for it today): a page marked fades behind a delete sign on a disc
+   of paper, framed in the error colour. */
 .ui-pagegrid--delete .ui-page-delete-sign {
   display: inline-grid;
   place-items: center;
-  padding: var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--error);
-  color: var(--on-primary);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
+  color: var(--u-paper-ink);
   opacity: 0;
-  transform: scale(0.6);
-  transition: opacity var(--ui-short), transform var(--ui-short) var(--ease);
+  scale: 0.6;
+  transition: opacity var(--u-dur-short) var(--u-ease-standard), scale var(--u-dur-short) var(--u-ease-standard);
+}
+
+.ui-pagegrid--delete .ui-page-tile.is-selected .ui-page {
+  background: var(--u-sheet);
 }
 
 .ui-pagegrid--delete .ui-page-tile.is-selected .ui-page::after {
-  box-shadow: inset 0 0 0 2px var(--error);
+  box-shadow: inset 0 0 0 2px var(--u-error);
 }
 
 .ui-pagegrid--delete .ui-page-tile.is-selected .ui-page-picture {
@@ -1944,26 +3044,31 @@ html.ui-modal-open {
 }
 
 .ui-pagegrid--delete .ui-page-tile.is-selected .ui-page-label {
-  color: var(--error);
+  color: var(--u-error);
 }
 
 .ui-pagegrid--delete .ui-page-tile.is-selected .ui-page-delete-sign {
   opacity: 1;
-  transform: none;
+  scale: 1;
 }
 
-/* Lifted while it is dragged: above the others, under the finger, with a shadow (on the tile, which
-   moves with `transform`: its content is clipped to it). */
+/* Held to be moved: the tile rises a little over the others (1.04 on the ui spring), lighter (the
+   top sheet with a stronger hairline, unless it is chosen), with the lift's shadow, the one shadow
+   on a tile; let go, it settles back as after a flick. It moves with `transform` under the finger. */
 .ui-page-tile.is-dragging {
   z-index: 20;
-  scale: 1.05;
-  box-shadow: var(--shadow-high);
-  transition: scale var(--ui-short) var(--ease), box-shadow var(--ui-short);
+  scale: 1.04;
+  box-shadow: var(--u-shadow-lift);
   pointer-events: none;
+  transition: scale var(--u-dur-ui) var(--u-spring), box-shadow var(--u-dur-ui) var(--u-spring);
 }
 
-.ui-page-tile.is-dragging .ui-page::after {
-  box-shadow: inset 0 0 0 2px var(--primary);
+.ui-page-tile.is-dragging:not(.is-selected) .ui-page {
+  background: var(--u-sheet-top);
+}
+
+.ui-page-tile.is-dragging:not(.is-selected) .ui-page::after {
+  box-shadow: inset 0 0 0 1px var(--u-hairline-strong);
 }
 
 .ui-pagegrid.is-dragging {
@@ -1974,37 +3079,22 @@ html.ui-modal-open {
   cursor: grabbing;
 }
 
-/* Move earlier and later: shown on a page pointed at or focused; always there for screen readers. */
+/* Move earlier and later (paper icon buttons over the page): shown on a page pointed at or
+   focused; always there for screen readers. */
 .ui-page-moves {
   position: absolute;
-  inset: auto 0 30px;
+  inset: auto 2px 32px;
   z-index: 4;
   display: flex;
   justify-content: space-between;
-  padding: 0 2px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--ui-short);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
+/* Only the buttons take a finger: the page between them stays the page's. */
 .ui-page-move {
-  width: 40px;
-  height: 40px;
-  color: var(--on-secondary-container);
-}
-
-.ui-page-move::after {
-  content: "";
-  position: absolute;
-  inset: 4px;
-  z-index: -1;
-  border-radius: var(--radius-full);
-  background: var(--secondary-container);
-  box-shadow: var(--shadow);
-}
-
-.ui-page-move {
-  isolation: isolate;
+  pointer-events: none;
 }
 
 .ui-page-move:disabled {
@@ -2013,12 +3103,18 @@ html.ui-modal-open {
 
 .ui-page-tile:focus-within .ui-page-moves {
   opacity: 1;
+}
+
+.ui-page-tile:focus-within .ui-page-move {
   pointer-events: auto;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .ui-page-tile:hover .ui-page-moves {
     opacity: 1;
+  }
+
+  .ui-page-tile:hover .ui-page-move {
     pointer-events: auto;
   }
 }
@@ -2027,18 +3123,18 @@ html.ui-modal-open {
   display: none;
 }
 
-/* ---- Lists of files for tools that work on several ---- */
+/* ---- Lists of files for tools that work on several (batch.js): a card per file, 12 px apart ---- */
 
 .ui-batch {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--u-space-gap);
 }
 
 .ui-batch-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--u-space-gap);
 }
 
 @media (min-width: 840px) {
@@ -2052,26 +3148,30 @@ html.ui-modal-open {
 .ui-batch-options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 8px;
 }
 
 .ui-batch-choice {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 4px;
 }
 
 .ui-batch-choice-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
 
 .ui-batch-add {
   align-self: flex-start;
 }
 
-/* ---- The result screen ---- */
+/* ---- The result screen (output.js, ResultScreen.kt) ----
+   The list: 16 px at the sides, 8 above, 16 below, at most 480 px wide, centred. The headline in
+   display, then 28 px of room for the stack and the seal; the files on a top sheet (one, or slices
+   of one), the first lying on its pages and carrying the seal; the watermark's card 12 px under one
+   file (28 px above several); a note; 16 px, Open and Share (or Share all); 12 px, the sheet of
+   ways to save; the not-saved note; 8 px, Start over. */
 
 .ui-result {
   display: flex;
@@ -2087,64 +3187,111 @@ html.ui-modal-open {
 .ui-result-content {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  width: 100%;
-  max-width: calc(480px + 2 * var(--space-5));
+  box-sizing: content-box;
+  max-width: var(--u-content-narrow);
   margin: 0 auto;
-  padding: var(--space-4) var(--space-5) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-}
-
-.ui-result-check {
-  display: inline-flex;
-  color: var(--primary);
-  animation: ui-check-in var(--ui-medium) var(--ui-ease-enter) var(--ui-short) both;
-}
-
-@keyframes ui-check-in {
-  from { transform: scale(0.7); }
+  padding: var(--u-space-bar) calc(var(--u-space-screen) + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))) calc(var(--u-space-screen) + env(safe-area-inset-bottom, 0px));
 }
 
 .ui-result-heading {
-  margin: var(--space-3) 0 20px;
-  font-size: 1.5rem;
-  font-weight: 400;
-  line-height: 2rem;
-  text-align: center;
+  margin: 0 0 28px;
+  padding: 8px 8px 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-display);
+  letter-spacing: var(--u-track-display);
+  overflow-wrap: anywhere;
+}
+
+/* Above several files, 28 px over them; under one, 12 px below it. */
+.ui-result-heading + .ui-mark {
+  margin-bottom: 28px;
+}
+
+.ui-result-files + .ui-mark {
+  margin-top: var(--u-space-gap);
 }
 
 .ui-result-files {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Each file isolates its stacking: the first one's sheets lie behind its sheet, the seal over it. */
 .ui-result-file {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-m);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
+  position: relative;
+  isolation: isolate;
 }
 
 /* Hundreds of PDFs (Split, every page): rows off screen skip layout and painting. Always on (see
-   .ui-page-tile); the focus rings of a row's buttons stay within its padding. */
-.ui-result-file {
+   .ui-page-tile); never on the first, whose stack and seal reach beyond it. */
+.ui-result-file + .ui-result-file {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 120px;
+}
+
+.ui-result-sheet {
+  box-sizing: border-box;
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-sheet-top);
+  color: var(--u-on-surface);
+}
+
+/* Several files: slices of one sheet, round only at the top of the first and the bottom of the
+   last, a hairline down the sides and a full-width hairline between files. */
+.ui-result-files.is-many .ui-result-sheet {
+  border-block-width: 0;
+  border-radius: 0;
+}
+
+.ui-result-files.is-many .ui-result-file + .ui-result-file .ui-result-sheet,
+.ui-result-files.is-many .ui-result-file:first-child .ui-result-sheet {
+  border-top-width: 1px;
+}
+
+.ui-result-files.is-many .ui-result-file:first-child .ui-result-sheet {
+  border-start-start-radius: var(--u-radius-sheet);
+  border-start-end-radius: var(--u-radius-sheet);
+}
+
+.ui-result-files.is-many .ui-result-file:last-child .ui-result-sheet {
+  border-bottom-width: 1px;
+  border-end-start-radius: var(--u-radius-sheet);
+  border-end-end-radius: var(--u-radius-sheet);
 }
 
 .ui-result-row-top {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+}
+
+/* One file: 16 px all round. */
+.ui-result-file--one .ui-result-row-top {
+  padding: var(--u-space-sheet);
+}
+
+/* Several with buttons of their own under them: 16 px at the sides and above. */
+.ui-result-file--own .ui-result-row-top {
+  padding: var(--u-space-sheet) var(--u-space-sheet) 0;
+}
+
+/* Several with Open at the end (Images to PDF): 12 px above and below, the first 22 px above, so
+   the buttons start below the seal; the buttons' boxes 4 px from the end. */
+.ui-result-file--glyph .ui-result-row-top {
+  padding-block: 12px;
+  padding-inline: var(--u-space-sheet) 4px;
+}
+
+.ui-result-file--glyph:first-child .ui-result-row-top {
+  padding-top: 22px;
 }
 
 .ui-result-icon {
   display: inline-flex;
   flex: none;
-  color: var(--primary);
+  margin-inline-end: var(--u-space-icon-gap);
+  color: var(--u-primary);
 }
 
 .ui-result-text {
@@ -2154,87 +3301,116 @@ html.ui-modal-open {
   min-width: 0;
 }
 
+/* The details of the first file keep clear of the seal (16 + 44 px from the sheet's end, less what
+   lies between them and that end). */
+.ui-result-text.is-sealed {
+  padding-inline-end: 44px;
+}
+
+.ui-result-file--glyph .ui-result-text.is-sealed {
+  padding-inline-end: 8px;
+}
+
 .ui-result-name {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
 .ui-result-details {
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+  font-variant-numeric: tabular-nums;
 }
 
 .ui-result-extra {
-  color: var(--primary);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  color: var(--u-primary);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .ui-result-extra.is-plain {
-  color: var(--on-surface-variant);
+  color: var(--u-on-surface-variant);
 }
 
+/* "✓ Saved": a 16 px check, 4 px, and the word, in primary. */
 .ui-result-saved {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 4px;
   margin-top: 2px;
-  color: var(--primary);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  animation: ui-fade var(--ui-medium) linear;
+  color: var(--u-primary);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+  animation: ui-fade var(--u-dur-appear) var(--u-ease-standard);
 }
 
 .ui-result-saved[hidden] {
   display: none;
 }
 
-/* Under the details, so a long name wraps the buttons rather than squeezing it; their icons line up with the file's. */
+/* Under the details, across the sheet: Open, Share, Save as quiet buttons, each 6 px across
+   with an 18 px glyph and 4 px; 8 px at the sides, 4 below. */
 .ui-result-row-buttons {
   display: flex;
   flex-wrap: wrap;
-  margin: var(--space-1) 0 calc(-1 * var(--space-2));
-  margin-inline-start: calc(-1 * var(--space-2));
+  padding: 0 8px 4px;
 }
 
-.ui-result-row-buttons .ui-btn {
-  padding-inline: var(--space-2);
+.ui-result-row-buttons .ui-btn-pill {
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 6px;
 }
 
-.ui-result-row-buttons .ui-btn > .icon {
-  margin-inline-start: 0;
+.ui-result-row-buttons .ui-btn-pill > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* The seal lies across the first sheet's top edge: its top end corner 16 px in from the sheet's end
+   and 22 px above its top. */
+.ui-result-seal {
+  position: absolute;
+  top: -22px;
+  inset-inline-end: 16px;
+  z-index: 1;
+  display: flex;
+  pointer-events: none;
 }
 
 .ui-result-note {
-  margin: var(--space-3) 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  text-align: center;
+  margin: 0;
+  padding: 12px 8px 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .ui-result-actions {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  margin-top: var(--space-5);
+  margin-top: var(--u-space-gap-wide);
 }
 
+/* Share all: across the list, its words on two lines at most. */
 .ui-result-actions > .ui-btn {
   width: 100%;
 }
 
-.ui-result-actions .ui-btn-label {
-  white-space: normal;
+.ui-result-actions > .ui-btn .ui-btn-label {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
+/* Open and Share: equal halves, 10 px apart, each label on one line (output.js shrinks a long one). */
 .ui-result-pair {
   display: flex;
   gap: 10px;
@@ -2251,44 +3427,127 @@ html.ui-modal-open {
   text-overflow: ellipsis;
 }
 
+.ui-result-saves {
+  margin-top: var(--u-space-gap);
+}
+
+.ui-result-saves:first-child {
+  margin-top: 0;
+}
+
+/* "Not saved yet…": it leaves as a section, fading as its height closes on the ui spring. */
 .ui-result-unsaved {
-  margin: var(--space-4) 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  text-align: center;
-  transition: opacity var(--ui-medium) linear;
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--u-dur-ui) var(--u-spring), opacity var(--u-dur-ui) var(--u-spring);
 }
 
 .ui-result-unsaved.is-gone {
+  grid-template-rows: 0fr;
   opacity: 0;
 }
 
+.ui-result-unsaved-text {
+  min-height: 0;
+  margin: 0;
+  padding: 12px 8px 0;
+  overflow: hidden;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
 .ui-result-startover {
-  margin-top: var(--space-4);
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
+/* A quiet button led by a glyph: 16 px at its sides (ButtonWithGlyphPadding). */
+.ui-result-startover > .ui-btn-pill {
+  padding-inline: 16px;
+}
+
+/* The arrival (once per result, as the screen first shows; output.js sets .is-arriving): the
+   headline fades in over 120 ms and rises 8 px on the move spring from 120 ms; the first file fades
+   in over 100 ms and comes down 20 px from 1.03 times its size on the settle spring from 180 ms;
+   its pages fan out at 260 and 320 ms on the settle spring; the seal shows at 520 ms at 1.6 times
+   its size and lands on the press spring; its tick is drawn over 160 ms from 560 ms. Only these
+   move: every control is in place from the first frame. */
+.ui-result.is-arriving .ui-result-heading {
+  animation: ui-arrive-fade var(--u-dur-appear) var(--u-ease-standard) 120ms both, ui-arrive-rise var(--u-dur-move) var(--u-spring) 120ms both;
+}
+
+.ui-result.is-arriving .ui-result-file:first-child {
+  animation: ui-arrive-fade 100ms var(--u-ease-standard) 180ms both, ui-arrive-land var(--u-dur-settle) var(--u-spring) 180ms both;
+}
+
+.ui-result.is-arriving .ui-result-file:first-child::after {
+  animation: ui-arrive-fan var(--u-dur-settle) var(--u-spring) 260ms both;
+}
+
+.ui-result.is-arriving .ui-result-file:first-child::before {
+  animation: ui-arrive-fan var(--u-dur-settle) var(--u-spring) 320ms both;
+}
+
+.ui-result.is-arriving .ui-result-seal {
+  animation: ui-arrive-wait 520ms, ui-arrive-seal var(--u-dur-press) var(--u-spring) 520ms both;
+}
+
+.ui-result.is-arriving .ui-result-seal .ui-seal-tick {
+  animation: ui-arrive-tick 160ms var(--u-ease-standard) 560ms both;
+}
+
+@keyframes ui-arrive-fade {
+  from { opacity: 0; }
+}
+
+@keyframes ui-arrive-rise {
+  from { translate: 0 8px; }
+}
+
+@keyframes ui-arrive-land {
+  from { translate: 0 -20px; scale: 1.03; }
+}
+
+@keyframes ui-arrive-fan {
+  from { rotate: 0deg; opacity: 0; }
+}
+
+/* Not there until it lands (no fill: at its end the seal shows as it is). */
+@keyframes ui-arrive-wait {
+  from, to { opacity: 0; }
+}
+
+@keyframes ui-arrive-seal {
+  from { scale: 1.6; }
+}
+
+/* Nothing of the tick before it starts, not even its round cap. */
+@keyframes ui-arrive-tick {
+  0% { stroke-dashoffset: 1; opacity: 0; }
+  1% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
 }
 
 /* ---- Focus never under the sticky bars ----
-   A control reached with Tab is scrolled clear of the top bar and the bottom bar (WCAG 2.2 Focus
-   Not Obscured), as the page scrolls under both. */
+   A control reached with Tab is scrolled clear of the top bar (60 px) and the bottom bar (76 px with
+   its button), with room for the focus ring (WCAG 2.2 Focus Not Obscured), as the page scrolls under
+   both. */
 
 html:has(.ui-topbar) {
-  scroll-padding-block-start: 72px;
+  scroll-padding-block-start: calc(72px + env(safe-area-inset-top, 0px));
 }
 
 html:has(.ui-bottombar:not([hidden])) {
-  scroll-padding-block-end: calc(76px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-block-end: calc(80px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---- Windows contrast themes (forced colours) ----
-   They drop shadows and fills, which draw the kit's outlines and its choices: real borders and
-   outlines in the system's colours stand in for them. */
+   They drop fills and shadows, which draw the kit's edges and its choices: real borders and outlines
+   in the system's colours stand in for them, and what is chosen is drawn in Highlight. */
 
 @media (forced-colors: active) {
   .ui-btn,
-  .ui-fab,
-  .ui-icon-btn--tonal,
-  .ui-icon-btn--filled,
   .ui-chip,
   .ui-segmented {
     border: 1px solid ButtonText;
@@ -2298,37 +3557,52 @@ html:has(.ui-bottombar:not([hidden])) {
     border-color: transparent;
   }
 
-  .ui-empty,
+  .ui-icon-btn--paper::after {
+    border-color: ButtonText;
+  }
+
+  .ui-surface,
   .ui-card,
-  .ui-file-card,
-  .ui-file-thumb,
-  .ui-result-file,
-  .ui-page {
+  .ui-well-note,
+  .ui-slices > li,
+  .ui-dialog-surface {
+    border-color: CanvasText;
+  }
+
+  .ui-field-outline {
     border: 1px solid CanvasText;
   }
 
-  .ui-segment + .ui-segment {
-    border-inline-start: 1px solid ButtonText;
+  .ui-field-box:focus-within .ui-field-outline,
+  .ui-field.is-error .ui-field-outline {
+    border: 2px solid Highlight;
+  }
+
+  .ui-divider,
+  .ui-divided > :not([hidden]) ~ *::before,
+  .ui-slices > li:not([hidden]) ~ li::before,
+  .ui-topbar::after,
+  .ui-menu-divider {
+    background: CanvasText;
+  }
+
+  .ui-bottombar::after {
+    border-color: CanvasText;
+  }
+
+  /* The thumb is a fill: the chosen segment is drawn in Highlight instead. */
+  .ui-segmented-thumb {
+    display: none;
   }
 
   .ui-segment.is-selected,
   .ui-chip--filter.is-selected,
-  .ui-icon-btn.is-selected {
+  .ui-icon-btn.is-selected,
+  .ui-tool-btn[aria-pressed="true"] > .ui-tool-pill {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
-  }
-
-  .ui-page-tile.is-selected .ui-page,
-  .ui-page-tile.is-dragging .ui-page {
-    outline: 3px solid Highlight;
-    outline-offset: -3px;
-  }
-
-  .ui-empty.is-dragover,
-  .is-dragover {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
+    transition: none;
   }
 
   .ui-switch-thumb {
@@ -2346,16 +3620,174 @@ html:has(.ui-bottombar:not([hidden])) {
     background: HighlightText;
   }
 
+  .ui-checkbox,
+  .ui-radio {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+  }
+
+  .ui-check-input:checked + .ui-checkbox {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .ui-checkbox::after {
+    border-color: HighlightText;
+  }
+
+  .ui-radio-input:checked + .ui-radio {
+    border-color: Highlight;
+  }
+
+  .ui-radio::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .ui-slider-rail {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+
+  .ui-slider-fill {
+    background: Highlight;
+  }
+
+  .ui-slider-input::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    background: Canvas padding-box;
+    outline-color: Highlight;
+  }
+
+  .ui-slider-input::-moz-range-thumb {
+    background: Canvas padding-box;
+    outline-color: Highlight;
+  }
+
   .ui-progress {
     border: 1px solid CanvasText;
   }
 
-  .ui-progress-bar {
+  .ui-progress-bar,
+  .ui-progress.is-indeterminate::after {
     forced-color-adjust: none;
     background: Highlight;
   }
 
   .ui-sheet-handle::before {
     background: CanvasText;
+  }
+
+  /* Paper and its ornaments. The dashed outline is a real dashed border here. */
+  .ui-file-card,
+  .ui-result-sheet,
+  .ui-page,
+  .ui-page-number,
+  .ui-page-pill {
+    border: 1px solid CanvasText;
+  }
+
+  .ui-empty,
+  .ui-blank {
+    border: 1px dashed CanvasText;
+  }
+
+  .ui-empty::after,
+  .ui-blank::after {
+    display: none;
+  }
+
+  .ui-paper,
+  .ui-file-thumb,
+  .ui-page-picture {
+    outline: 1px solid CanvasText;
+  }
+
+  .ui-page::after {
+    display: none;
+  }
+
+  .ui-page-tile.is-selected .ui-page,
+  .ui-page-tile.is-dragging .ui-page {
+    border: 3px solid Highlight;
+  }
+
+  .ui-stack::before,
+  .ui-stack::after,
+  .ui-file-thumb[data-sheets]::before,
+  .ui-file-thumb[data-sheets]::after {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: Canvas;
+  }
+
+  .ui-seal {
+    forced-color-adjust: none;
+  }
+
+  .ui-seal-disc {
+    fill: Highlight;
+  }
+
+  .ui-seal-tick {
+    stroke: HighlightText;
+  }
+
+  /* A swatch is its colour: kept, with its ring and edge in the system's colours. */
+  .ui-swatch,
+  .ui-swatch-disc {
+    forced-color-adjust: none;
+  }
+
+  .ui-swatch-disc {
+    box-shadow: 0 0 0 1px CanvasText;
+  }
+
+  .ui-swatch[aria-checked="true"]::before,
+  .ui-swatch.is-selected::before {
+    box-shadow: inset 0 0 0 2px Highlight;
+  }
+
+  .ui-empty.is-dragover,
+  .is-dragover {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* ---- No animation when the system asks for none ----
+   The --u-dur-* tokens are 0 then (tokens.css), and so are the kit's own; what runs without end
+   stands still, whole. */
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog,
+  .ui-dialog--sheet {
+    --ui-exit: 0;
+  }
+
+  .ui-progress.is-indeterminate .ui-progress-bar {
+    inset-inline: 0;
+    animation: none;
+  }
+
+  .ui-progress.is-indeterminate::after {
+    display: none;
+    animation: none;
+  }
+
+  .ui-busy > svg,
+  .ui-busy circle {
+    animation: none;
+  }
+
+  .ui-busy circle {
+    stroke-dasharray: 84 200;
+  }
+
+  /* The result's arrival snaps to its end (output.js doesn't start it then either). */
+  .ui-result.is-arriving *,
+  .ui-result.is-arriving *::before,
+  .ui-result.is-arriving *::after {
+    animation: none;
   }
 }

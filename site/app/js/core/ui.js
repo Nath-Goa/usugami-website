@@ -1,6 +1,7 @@
-// The app's Material 3 components, as the Android app draws them (ui/Options.kt, SegmentLabel.kt and
-// the screens' use of Compose Material 3). Every component is built from real elements with their
-// roles, works with a keyboard and a screen reader, and takes text already translated.
+// The app's kit, as the Android app 3.0.0 draws it (ui/kit/: Sheet.kt, Buttons.kt, Controls.kt,
+// Fields.kt, Bars.kt, Overlays.kt, Press.kt; ui/Options.kt, SegmentLabel.kt). Every component is
+// built from real elements with their roles, works with a keyboard and a screen reader, and takes
+// text already translated. The look is in css/components.css.
 import { h, clear, ensureCss, announce } from './dom.js';
 import { t, tp } from './i18n.js';
 import { icon } from './icons.js';
@@ -28,6 +29,135 @@ function on(target, type, fn, options) {
 }
 
 const isRtl = (node) => getComputedStyle(node).direction === 'rtl';
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------------------------------------------------------------------------------------------
+// The one press feedback (Press.kt): what is pressed carries .is-pressed (components.css draws the
+// tint, and the scale of buttons), at once as a pointer goes down, or Space or Enter on what has the
+// focus. A button or icon button keeps it until its press scale has landed (the press spring,
+// 140 ms), so a quick tap is seen; anything else lets go as the finger lifts. One listener for the
+// whole document; nothing to do for a screen.
+
+const PRESSABLE = '.ui-btn, .ui-icon-btn, .ui-tool-btn, .ui-chip, .ui-segment, .ui-menu-item, .ui-card-main, .ui-list-main, .ui-surface--clickable, .ui-switch-row, .ui-check-row, .ui-radio-row';
+const SCALED = '.ui-btn, .ui-icon-btn';
+const PRESS_LANDS = 140;
+const pressedAt = new WeakMap();
+let pointerPress = null;
+let keyPress = null;
+
+function pressableOf(target) {
+  const el = target instanceof Element ? target.closest(PRESSABLE) : null;
+  if (!el) return null;
+  // Off: no press. A row is off when its control is.
+  if (el.matches(':disabled, [aria-disabled="true"], .is-disabled') || el.querySelector(':scope > input:disabled, :scope > .ui-switch:disabled')) return null;
+  return el;
+}
+
+function press(el) {
+  pressedAt.set(el, performance.now());
+  el.classList.add('is-pressed');
+}
+
+function release(el) {
+  if (!el) return;
+  const at = pressedAt.get(el);
+  const wait = el.matches(SCALED) && at != null ? Math.max(0, PRESS_LANDS - (performance.now() - at)) : 0;
+  const lift = () => {
+    // Pressed again meanwhile: that press holds it.
+    if (pressedAt.get(el) !== at || el === pointerPress || el === keyPress) return;
+    el.classList.remove('is-pressed');
+  };
+  if (wait > 0) setTimeout(lift, wait); else lift();
+}
+
+function onPressDown(e) {
+  if (e.button !== 0 || !e.isPrimary) return;
+  const el = pressableOf(e.target);
+  if (!el) return;
+  const before = pointerPress;
+  pointerPress = el;
+  if (before && before !== el) release(before);
+  press(el);
+}
+
+function onPressUp() {
+  const el = pointerPress;
+  pointerPress = null;
+  release(el);
+}
+
+function onPressKey(e) {
+  if (e.repeat || (e.key !== ' ' && e.key !== 'Enter')) return;
+  if (e.type === 'keydown') {
+    const el = pressableOf(e.target);
+    if (!el || (e.target !== el && !el.contains(e.target))) return;
+    // A key in a text field types; it presses nothing.
+    if (e.target.matches('input:not([type=checkbox], [type=radio], [type=range]), textarea, [contenteditable]')) return;
+    if (keyPress && keyPress !== el) { const was = keyPress; keyPress = null; release(was); }
+    keyPress = el;
+    press(el);
+  } else if (keyPress) {
+    const el = keyPress;
+    keyPress = null;
+    release(el);
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', onPressDown, { capture: true, passive: true });
+  window.addEventListener('pointerup', onPressUp, { capture: true, passive: true });
+  window.addEventListener('pointercancel', onPressUp, { capture: true, passive: true });
+  document.addEventListener('keydown', onPressKey, true);
+  document.addEventListener('keyup', onPressKey, true);
+  // The focus gone (a key held while it moves away), or the window left mid-press: let go.
+  document.addEventListener('focusout', () => { if (keyPress) { const el = keyPress; keyPress = null; release(el); } }, true);
+  window.addEventListener('blur', onPressUp);
+  document.addEventListener('focusin', keepClearOfBars);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Focus never under the sticky bars (WCAG 2.2 Focus Not Obscured). components.css gives <html>
+// scroll padding for them, which browsers follow when Tab scrolls to a control, but not always
+// (Firefox leaves one that is partly in that padding where it is): what is focused from the
+// keyboard and still lies under the top bar or the action bar is scrolled clear, its focus ring
+// included.
+
+const RING_ROOM = 4;
+
+function scrollerOf(node) {
+  for (let n = node.parentElement; n; n = n.parentElement) {
+    const y = getComputedStyle(n).overflowY;
+    if ((y === 'auto' || y === 'scroll') && n.scrollHeight > n.clientHeight) return n;
+  }
+  return document.scrollingElement;
+}
+
+function keepClearOfBars(e) {
+  const el = e.target;
+  if (!(el instanceof Element) || el.closest('.ui-topbar, .ui-bottombar, dialog')) return;
+  let visible = false;
+  try { visible = el.matches(':focus-visible'); } catch { /* a browser without :focus-visible */ }
+  if (!visible) return;
+  const r = el.getBoundingClientRect();
+  if (!r.height) return;
+  const vh = document.documentElement.clientHeight || window.innerHeight;
+  let by = 0;
+  for (const bar of document.querySelectorAll('.ui-bottombar')) {
+    const b = bar.getBoundingClientRect();
+    // Only a bar on screen, at the foot of the window.
+    if (!b.height || b.bottom < vh - 2 || b.top >= vh) continue;
+    by = Math.max(by, r.bottom + RING_ROOM - b.top);
+  }
+  if (by <= 0) {
+    for (const bar of document.querySelectorAll('.ui-topbar')) {
+      const b = bar.getBoundingClientRect();
+      if (!b.height || b.top > 2 || b.bottom <= 0) continue;
+      by = Math.min(by, r.top - RING_ROOM - b.bottom);
+    }
+  }
+  if (by) scrollerOf(el)?.scrollBy({ top: by, behavior: 'instant' });
+}
 
 // ---------------------------------------------------------------------------------------------
 // Text that shrinks to fit (SegmentLabel, BarTitle): one line, smaller until it fits, then "…".
@@ -110,9 +240,11 @@ function fitText(node, min) {
 // Buttons
 
 /**
- * A Material 3 button: 'filled' (the main action), 'tonal', 'outlined' or 'text'.
- * Extra options: tone 'danger' (error colour, for destructive text buttons), cls (more classes).
- * Returns the <button>; el.setLabel(text) changes its label.
+ * A button (Buttons.kt), a pill: 'filled' is the Primary button (the one that finishes the job, one
+ * a screen), 'tonal' the Tonal one, 'outlined' the Paper one and 'text' the Quiet one (text alone,
+ * 40 px in its 48 px box: its pill is a span inside). An `icon` is a 20 px glyph before the label.
+ * Extra options: tone 'danger' (error text, for a destructive paper or quiet button: never a red
+ * fill), cls (more classes). Returns the <button>; el.setLabel(text) changes its label.
  */
 export function button({ label, icon: name, variant = 'filled', onClick, disabled, type = 'button', tone, cls, ariaLabel } = {}) {
   const b = el('button', {
@@ -120,9 +252,10 @@ export function button({ label, icon: name, variant = 'filled', onClick, disable
     class: ['ui-btn', `ui-btn--${variant}`, tone === 'danger' ? 'ui-btn--danger' : '', cls ?? ''].filter(Boolean).join(' '),
     'aria-label': ariaLabel,
   });
-  if (name) b.append(icon(name, { size: 18 }));
   const text = el('span', { class: 'ui-btn-label' }, label ?? '');
-  b.append(text);
+  const parts = [name ? icon(name, { size: 20 }) : null, text];
+  if (variant === 'text') b.append(el('span', { class: 'ui-btn-pill' }, ...parts));
+  else b.append(...parts.filter(Boolean));
   b.disabled = !!disabled;
   on(b, 'click', onClick);
   b.setLabel = (s) => { text.textContent = s; };
@@ -130,13 +263,17 @@ export function button({ label, icon: name, variant = 'filled', onClick, disable
 }
 
 /**
- * A 48 px icon button, named for screen readers by `label` (also its tooltip). With `selected`
- * (true/false) it is a toggle button; el.setSelected(b) changes it. variant 'standard' | 'tonal' | 'filled'.
+ * A 48 px icon button with a 24 px glyph in the colour of the text around it, named for screen
+ * readers by `label` (also its tooltip). With `selected` (true/false) it is a toggle button;
+ * el.setSelected(b) changes it. variant 'standard', or 'paper' (also 'tonal' and 'filled', the
+ * names it had): the paper icon button, a solid 40 px disc of paper with a primary glyph, for over
+ * a page or a photo (the crop button on a page tile).
  */
 export function iconButton({ icon: name, label, onClick, disabled, selected, variant = 'standard', cls } = {}) {
+  const paper = variant !== 'standard';
   const b = el('button', {
     type: 'button',
-    class: ['ui-icon-btn', variant !== 'standard' ? `ui-icon-btn--${variant}` : '', cls ?? ''].filter(Boolean).join(' '),
+    class: ['ui-icon-btn', paper ? 'ui-icon-btn--paper' : '', paper && variant !== 'paper' ? `ui-icon-btn--${variant}` : '', cls ?? ''].filter(Boolean).join(' '),
     'aria-label': label,
     title: label,
   }, icon(name, { size: 24 }));
@@ -151,21 +288,28 @@ export function iconButton({ icon: name, label, onClick, disabled, selected, var
   return b;
 }
 
-/** An extended floating action button: icon and label, for a screen's main action. */
-export function fab({ label, icon: name, onClick, disabled, cls } = {}) {
-  const b = el('button', { type: 'button', class: 'ui-fab' + (cls ? ' ' + cls : '') });
-  if (name) b.append(icon(name, { size: 24 }));
-  const text = el('span', { class: 'ui-fab-label' }, label ?? '');
-  b.append(text);
+/**
+ * A tool button (Edit PDF's tools, the reader's Copy): a 24 px glyph in a 52 x 32 pill over its name
+ * (labelMedium, shrinking to 8 px before it ends in "…"). With `toggle`, a tool that stays on
+ * (Draw, Highlight): `aria-pressed`, its pill lilac while on; el.setPressed(b). el.setLabel(text).
+ */
+export function toolButton({ icon: name, label, onClick, disabled, toggle = false, pressed = false, cls } = {}) {
+  const text = el('span', { class: 'ui-tool-label' }, label ?? '');
+  const b = el('button', { type: 'button', class: 'ui-tool-btn' + (cls ? ' ' + cls : '') },
+    el('span', { class: 'ui-tool-pill', 'aria-hidden': 'true' }, icon(name, { size: 24 })), text);
+  fitText(text, 8);
   b.disabled = !!disabled;
-  b.setLabel = (s) => { text.textContent = s; };
+  b.setPressed = (s) => { if (toggle) b.setAttribute('aria-pressed', String(!!s)); };
+  b.setPressed(pressed);
+  b.setLabel = (s) => { text.textContent = s ?? ''; };
   on(b, 'click', onClick);
   return b;
 }
 
 /**
- * The bar at the bottom of a tool screen holding its main button, full width on phones and kept
- * clear of the phone's gesture bar, as the app's bottomBar.
+ * The bottom action bar holding the screen's main button (ActionBar): a top sheet with its two top
+ * corners round, the content centred and at most 480 px wide, kept clear of the phone's gesture
+ * bar. One primary button takes the whole width; buttons beside it share the row 12 px apart.
  */
 export function bottomBar(...children) {
   return el('div', { class: 'ui-bottombar' }, ...children);
@@ -177,26 +321,34 @@ export function bottomBar(...children) {
 const topBars = new WeakSet();
 let barScrollListening = false;
 
-/** Tints the bars inside whatever scrolled while it is scrolled down. */
+/** How much of a bar's hairline shows, as content scrolls `y` px under it: fully from 12 px. */
+const barLine = (bar, y) => {
+  bar.style.setProperty('--ui-bar-line', String(Math.min(1, Math.max(0, y / 12))));
+  bar.classList.toggle('is-scrolled', y > 0);
+};
+
+/** Shows the hairline of the bars inside whatever scrolled, as far as it is scrolled down. */
 function onBarScroll(e) {
   const scroller = e.target === document ? document.scrollingElement : e.target;
   const inside = e.target === document ? document : e.target;
   if (!scroller || typeof inside.querySelectorAll !== 'function') return;
   for (const bar of inside.querySelectorAll('.ui-topbar')) {
-    if (topBars.has(bar)) bar.classList.toggle('is-scrolled', scroller.scrollTop > 0);
+    if (topBars.has(bar)) barLine(bar, scroller.scrollTop);
   }
 }
 
 /**
- * The top app bar: back arrow (onBack; named backLabel, by default "Back"), a one-line title that
- * shrinks a little and then ends in "…", an optional subtitle, actions and an overflow menu. An
- * action with an icon is an icon button named by its label; one with a label and no icon is a
- * text button (Recent files' "Clear list"). It takes a tint once the page scrolls under it, as the
- * app's pinned bar. Returns the <header>; el.setTitle(text), el.setSubtitle(text|null), el.actions
- * (the buttons, in order).
+ * The top bar (UsugamiTopBar): solid ground, 60 px; a back button (onBack; named backLabel, by
+ * default "Back"), a one-line <h1> title that shrinks to 16 px and then ends in "…" (with
+ * `wordmark`, Home's "Usugami" in headlineMedium), an optional second line, actions and an overflow
+ * menu. An action with an icon is an icon button named by its label; one with a label and no icon
+ * is a quiet button (Recent files' "Clear list"). A hairline along its foot: `line` 'scroll' (the
+ * default: it shows as content scrolls 12 px under the bar), 'always' (the reader) or 'never'.
+ * Returns the <header>; el.setTitle(text), el.setSubtitle(text|null), el.actions (the buttons, in
+ * order), el.back.
  */
-export function topBar({ title, subtitle, onBack, backLabel, actions = [], menu: items, backDisabled } = {}) {
-  const bar = el('header', { class: 'ui-topbar' });
+export function topBar({ title, subtitle, onBack, backLabel, actions = [], menu: items, backDisabled, line = 'scroll', wordmark = false } = {}) {
+  const bar = el('header', { class: 'ui-topbar' + (line === 'always' ? ' ui-topbar--line' : line === 'never' ? ' ui-topbar--no-line' : '') + (wordmark ? ' ui-topbar--wordmark' : '') });
   let back = null;
   if (onBack) {
     back = iconButton({ icon: 'arrow_back', label: backLabel ?? t('back'), onClick: onBack, cls: 'ui-topbar-nav', disabled: backDisabled });
@@ -225,19 +377,20 @@ export function topBar({ title, subtitle, onBack, backLabel, actions = [], menu:
   bar.actions = buttons;
   bar.back = back;
 
-  // Tinted while whatever scrolls it (an ancestor, or the page) is scrolled down: one listener for
-  // all bars, which finds them as the page scrolls (one per bar kept every bar, and its screen).
+  // The line follows whatever scrolls it (an ancestor, or the page): one listener for all bars,
+  // which finds them as the page scrolls (one per bar kept every bar, and its screen).
   topBars.add(bar);
   if (!barScrollListening) {
     barScrollListening = true;
     document.addEventListener('scroll', onBarScroll, { capture: true, passive: true });
   }
-  // A bar put on a page already scrolled starts tinted.
+  // A bar put on a page already scrolled starts with its line.
   requestAnimationFrame(() => {
     for (let n = bar.parentElement; n; n = n.parentElement) {
-      if (n.scrollTop > 0 && n.scrollHeight > n.clientHeight) { bar.classList.add('is-scrolled'); return; }
+      if (n.scrollTop > 0 && n.scrollHeight > n.clientHeight) { barLine(bar, n.scrollTop); return; }
     }
-    if ((document.scrollingElement?.scrollTop ?? 0) > 0) bar.classList.add('is-scrolled');
+    const y = document.scrollingElement?.scrollTop ?? 0;
+    if (y > 0) barLine(bar, y);
   });
   return bar;
 }
@@ -245,8 +398,11 @@ export function topBar({ title, subtitle, onBack, backLabel, actions = [], menu:
 // ---------------------------------------------------------------------------------------------
 // Choosing one of several: segmented buttons, filter chips (radio groups), and dropdown chips.
 
-/** Wires up a radio group of buttons: roving focus, arrow keys choose (as radio buttons do). */
-function radioGroup(group, options, buttons, value, onChange) {
+/**
+ * Wires up a radio group of buttons: roving focus, arrow keys choose (as radio buttons do).
+ * onRender(index of the chosen one, or -1) follows every change, the first included.
+ */
+function radioGroup(group, options, buttons, value, onChange, onRender) {
   let current = value;
   const enabled = () => buttons.filter((b) => !b.disabled);
   const render = () => {
@@ -257,6 +413,7 @@ function radioGroup(group, options, buttons, value, onChange) {
       b.classList.toggle('is-selected', checked);
       b.tabIndex = checked || (!anyChecked && b === enabled()[0]) ? 0 : -1;
     });
+    onRender?.(options.findIndex((o) => o.value === current));
   };
   const choose = (i, notify) => {
     const v = options[i].value;
@@ -299,14 +456,17 @@ function radioGroup(group, options, buttons, value, onChange) {
 }
 
 /**
- * Segmented buttons: options share the row's width, the chosen one filled. As in the app there is
- * no check mark, and a label too long for its segment shrinks to fit (down to 8 px) before it ends
- * in "…". A radio group: arrow keys choose. el.setValue(v), el.value.
+ * The segmented track (SegmentedTrack): a well the row's width with a white thumb under the chosen
+ * option, which slides to the next one chosen; no thumb while no option is the value (a batch whose
+ * files have different levels). As in the app there is no check mark, and a label too long for its
+ * segment shrinks to fit (down to 8 px) before it ends in "…". A radio group: arrow keys choose.
+ * el.setValue(v), el.value.
  * @param {{ options: { value: any, label: string, icon?: string, disabled?: boolean }[], value: any, onChange?: (v: any) => void, label?: string }} o
  */
 export function segmented({ options, value, onChange, label, labelledBy } = {}) {
   const group = el('div', { class: 'ui-segmented', role: 'radiogroup', 'aria-label': label, 'aria-labelledby': labelledBy });
   group.style.setProperty('--segments', String(options.length));
+  const thumb = el('span', { class: 'ui-segmented-thumb', 'aria-hidden': 'true' });
   const buttons = options.map((o) => {
     const text = el('span', { class: 'ui-segment-label' }, o.label);
     const b = el('button', { type: 'button', role: 'radio', class: 'ui-segment' }, o.icon ? icon(o.icon, { size: 18 }) : null, text);
@@ -314,20 +474,32 @@ export function segmented({ options, value, onChange, label, labelledBy } = {}) 
     fitText(text, 8);
     return b;
   });
-  group.append(...buttons);
-  radioGroup(group, options, buttons, value, onChange);
+  group.append(thumb, ...buttons);
+  let at = -1;
+  const place = (i) => {
+    group.classList.toggle('is-empty', i < 0);
+    if (i < 0) { at = -1; return; }
+    if (at < 0) {
+      // From no thumb (or at first) it is simply there; from one place to another it slides.
+      group.classList.add('is-placing');
+      requestAnimationFrame(() => requestAnimationFrame(() => group.classList.remove('is-placing')));
+    }
+    group.style.setProperty('--ui-at', String(i));
+    at = i;
+  };
+  radioGroup(group, options, buttons, value, onChange, place);
   return group;
 }
 
 /**
- * Single-choice filter chips: the chosen one is filled and shows a check mark. They wrap onto
- * more lines when they don't fit. A radio group: arrow keys choose. el.setValue(v), el.value.
+ * Choice chips (ChoiceChip), one of them chosen: paper pills, the chosen one lilac with a primary
+ * edge, 40 px tall in a 48 px touch box. They wrap onto more lines when they don't fit. A radio
+ * group: arrow keys choose. el.setValue(v), el.value.
  */
 export function chips({ options, value, onChange, label, labelledBy } = {}) {
   const group = el('div', { class: 'ui-chips', role: 'radiogroup', 'aria-label': label, 'aria-labelledby': labelledBy });
   const buttons = options.map((o) => {
     const b = el('button', { type: 'button', role: 'radio', class: 'ui-chip ui-chip--filter' },
-      el('span', { class: 'ui-chip-check', 'aria-hidden': 'true' }, icon('check', { size: 18 })),
       o.icon ? icon(o.icon, { size: 18 }) : null,
       el('span', { class: 'ui-chip-label' }, o.label));
     b.disabled = !!o.disabled;
@@ -338,12 +510,37 @@ export function chips({ options, value, onChange, label, labelledBy } = {}) {
   return group;
 }
 
+/** A motion of tokens.css: its duration in ms (0 when the system asks for no animation) and curve. */
+function motion(name, curve = '--u-spring') {
+  const css = getComputedStyle(document.documentElement);
+  const ms = parseFloat(css.getPropertyValue(`--u-dur-${name}`)) || 0;
+  return { duration: reducedMotion() ? 0 : ms, easing: css.getPropertyValue(curve).trim() || 'ease' };
+}
+
+/** Animates `node`'s width from `from` px to what it is now (a chip whose text changed). */
+function resizeFrom(node, from) {
+  const to = node.getBoundingClientRect().width;
+  const { duration, easing } = motion('ui');
+  if (!duration || Math.abs(to - from) < 0.5 || typeof node.animate !== 'function') return;
+  node.classList.add('is-sizing');
+  let run;
+  try {
+    run = node.animate([{ width: from + 'px' }, { width: to + 'px' }], { duration, easing });
+  } catch {
+    // A browser without linear() curves.
+    run = node.animate([{ width: from + 'px' }, { width: to + 'px' }], { duration, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+  }
+  run.finished.catch(() => {}).finally(() => node.classList.remove('is-sizing'));
+}
+
 /**
- * A chip showing "Label: Value" with a ▾ that opens a menu of the options (Options.kt OptionChip):
- * the chosen one has a check mark and is announced as checked. An option's `short` text, when it
- * has one, is what the chip shows ("Fit" for "Fit (same as image)").
- * el.setValue(v); el.setDisabled(disabled, shownText?) turns it off, showing shownText as its value
- * meanwhile (the orientation chip says "Same as image" while the page size is Fit).
+ * A chip showing "Label: Value" with a ▾ that opens a menu of the options (Options.kt OptionChip,
+ * DropdownChip): a paper pill 40 px tall in a 48 px box; the chosen option has a check mark and is
+ * announced as checked. An option's `short` text, when it has one, is what the chip shows ("Fit"
+ * for "Fit (same as image)"). When its text changes length the chip changes width smoothly, and the
+ * chips after it move along. el.setValue(v); el.setDisabled(disabled, shownText?) turns it off,
+ * showing shownText as its value meanwhile (the orientation chip says "Same as image" while the
+ * page size is Fit).
  */
 export function dropdown({ label, options, value, onChange, disabled } = {}) {
   let current = value;
@@ -353,7 +550,11 @@ export function dropdown({ label, options, value, onChange, disabled } = {}) {
     text, el('span', { class: 'ui-chip-trailing', 'aria-hidden': 'true' }, icon('arrow_drop_down', { size: 18 })));
   const render = () => {
     const o = options.find((x) => x.value === current);
-    text.textContent = t('option_value', label, note ?? (o ? (o.short ?? o.label) : ''));
+    const shown = t('option_value', label, note ?? (o ? (o.short ?? o.label) : ''));
+    if (text.textContent === shown) return;
+    const from = chip.isConnected ? chip.getBoundingClientRect().width : null;
+    text.textContent = shown;
+    if (from) resizeFrom(chip, from);
   };
   chip.addEventListener('click', () => {
     menu(chip, options.map((o) => ({
@@ -377,21 +578,49 @@ export function dropdown({ label, options, value, onChange, disabled } = {}) {
   return chip;
 }
 
+/**
+ * Makes `row` (an element that scrolls sideways: the options' chips, a row of pages, the looks)
+ * fade at a side where more of it lies beyond the edge, over min(48 px, 15 % of its width): nothing
+ * at rest at its start, or when it all shows. It gets the class ui-fade-edges, which also gives it
+ * 16 px of room above and below (taken back with margins), so focus rings and page edges show.
+ * Returns a function that stops it.
+ */
+export function fadeEdges(row) {
+  row.classList.add('ui-fade-edges');
+  const update = () => {
+    const room = row.scrollWidth - row.clientWidth;
+    // The start is the right-hand side in a right-to-left row, where scrollLeft runs negative.
+    const done = Math.abs(row.scrollLeft);
+    row.style.setProperty('--fade-start', room > 1 && done > 1 ? '1' : '0');
+    row.style.setProperty('--fade-end', room > 1 && done < room - 1 ? '1' : '0');
+  };
+  row.addEventListener('scroll', update, { passive: true });
+  const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+  watch?.observe(row);
+  for (const child of row.children) watch?.observe(child);
+  update();
+  return () => {
+    row.removeEventListener('scroll', update);
+    watch?.disconnect();
+    row.classList.remove('ui-fade-edges');
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
-// Switches, sliders and text fields
+// Switches, check boxes, radio buttons, sliders and text fields
 
 /**
- * A row with a label (and a detail line under it) and a switch at its end; tapping anywhere on the
- * row flips it. The switch is role=switch, named by the label and described by the detail.
- * el.setChecked(b), el.setDisabled(b), el.setLabel(text), el.setDetail(text), el.checked,
- * el.switch (the button).
+ * A row with a label (and a detail line under it) and a switch at its end (SwitchRow); tapping
+ * anywhere on the row flips it. At least 56 px tall, 16 px at the sides. The switch is
+ * role=switch, named by the label and described by the detail. el.setChecked(b), el.setDisabled(b),
+ * el.setLabel(text), el.setDetail(text), el.checked, el.switch (the button).
  */
 export function switchRow({ label, detail, checked, onChange, disabled } = {}) {
   const id = uid('switch');
   const sw = el('button', {
     type: 'button', role: 'switch', class: 'ui-switch',
     'aria-labelledby': id + '-label', 'aria-describedby': detail ? id + '-detail' : null,
-  }, el('span', { class: 'ui-switch-thumb' }, icon('check', { size: 16 })));
+  }, el('span', { class: 'ui-switch-thumb' }));
   const labelEl = el('span', { class: 'ui-switch-label', id: id + '-label' }, label);
   const detailEl = detail ? el('span', { class: 'ui-switch-detail', id: id + '-detail' }, detail) : null;
   const row = el('div', { class: 'ui-switch-row' }, el('div', { class: 'ui-switch-text' }, labelEl, detailEl), sw);
@@ -422,19 +651,68 @@ export function switchRow({ label, detail, checked, onChange, disabled } = {}) {
 }
 
 /**
- * A labelled slider (<input type=range>) showing its value as `format(value)` beside the label,
- * which a screen reader hears too. onChange follows the thumb as it moves; onCommit gets the value
- * once it is let go. el.setValue(v), el.value, el.input.
+ * A check box in a row that is the control ("Apply to all pages"): Material's 18 px box, then 12 px,
+ * then the label in bodyLarge. A real <input type=checkbox> inside a <label>.
+ * el.setChecked(b), el.setDisabled(b), el.checked, el.input.
  */
-export function slider({ label, min = 0, max = 100, step = 1, value = min, onChange, onCommit, format = (v) => String(v), disabled } = {}) {
+export function checkboxRow({ label, checked, onChange, disabled } = {}) {
+  const input = el('input', { type: 'checkbox', class: 'ui-check-input' });
+  input.checked = !!checked;
+  input.disabled = !!disabled;
+  const row = el('label', { class: 'ui-check-row' }, input, el('span', { class: 'ui-checkbox', 'aria-hidden': 'true' }), el('span', { class: 'ui-check-label' }, label));
+  input.addEventListener('change', () => onChange?.(input.checked));
+  row.setChecked = (b) => { input.checked = !!b; };
+  row.setDisabled = (b) => { input.disabled = !!b; };
+  Object.defineProperty(row, 'checked', { get: () => input.checked, configurable: true });
+  row.input = input;
+  return row;
+}
+
+/**
+ * Radio rows, one of them chosen (the Language and Appearance dialogs): each a full-width row at
+ * least 48 px tall, a 20 px ring, 16 px, the label in bodyLarge. A `role=radiogroup` named by
+ * `label` (or `labelledBy`) of real radio inputs in labels; an option's `lang` marks its label's
+ * language ("Français" lang="fr"). onChange(value) as one is chosen. el.setValue(v), el.value.
+ */
+export function radioRows({ options, value, onChange, label, labelledBy } = {}) {
+  const name = uid('radio');
+  let current = value;
+  const group = el('div', { class: 'ui-radio-rows', role: 'radiogroup', 'aria-label': label, 'aria-labelledby': labelledBy });
+  const inputs = options.map((o) => {
+    const input = el('input', { type: 'radio', class: 'ui-radio-input', name });
+    input.checked = o.value === current;
+    input.disabled = !!o.disabled;
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      current = o.value;
+      onChange?.(o.value);
+    });
+    group.append(el('label', { class: 'ui-radio-row' }, input, el('span', { class: 'ui-radio', 'aria-hidden': 'true' }), el('span', { class: 'ui-radio-label', lang: o.lang }, o.label)));
+    return input;
+  });
+  group.setValue = (v) => { current = v; inputs.forEach((input, i) => { input.checked = options[i].value === v; }); };
+  Object.defineProperty(group, 'value', { get: () => current, configurable: true });
+  group.inputs = inputs;
+  return group;
+}
+
+/**
+ * A labelled slider (UsugamiSlider, an <input type=range>) showing its value as `format(value)`
+ * beside the label, which a screen reader hears too: a 6 px track, filled in primary from its start
+ * (or, `centered`, from the middle of the range) to the thumb, which grows while held or focused.
+ * onChange follows the thumb as it moves; onCommit gets the value once it is let go.
+ * el.setValue(v), el.value, el.input, el.setDisabled(b).
+ */
+export function slider({ label, min = 0, max = 100, step = 1, value = min, onChange, onCommit, format = (v) => String(v), disabled, centered = false } = {}) {
   const id = uid('slider');
   const input = el('input', { type: 'range', class: 'ui-slider-input', id, min: String(min), max: String(max), step: String(step) });
   input.value = String(value);
   input.disabled = !!disabled;
   const shown = el('span', { class: 'ui-slider-value', 'aria-hidden': 'true' });
-  const wrap = el('div', { class: 'ui-slider' },
+  const fill = el('span', { class: 'ui-slider-fill' });
+  const wrap = el('div', { class: 'ui-slider' + (centered ? ' is-centered' : '') },
     el('div', { class: 'ui-slider-head' }, el('label', { class: 'ui-slider-label', for: id }, label), shown),
-    input);
+    el('div', { class: 'ui-slider-control' }, el('span', { class: 'ui-slider-rail', 'aria-hidden': 'true' }, fill), input));
   const render = () => {
     const v = Number(input.value);
     const text = format(v);
@@ -443,28 +721,34 @@ export function slider({ label, min = 0, max = 100, step = 1, value = min, onCha
     // From the input, not from the options: a screen may change its min and max afterwards.
     const lo = Number(input.min);
     const span = Number(input.max) - lo;
-    input.style.setProperty('--fill', (span > 0 ? ((v - lo) / span) * 100 : 0) + '%');
+    const f = span > 0 ? Math.min(1, Math.max(0, (v - lo) / span)) : 0;
+    wrap.style.setProperty('--ui-from', String(centered ? Math.min(f, 0.5) : 0));
+    wrap.style.setProperty('--ui-to', String(centered ? Math.max(f, 0.5) : f));
+    wrap.classList.toggle('is-disabled', input.disabled);
   };
   input.addEventListener('input', () => { render(); onChange?.(Number(input.value)); });
   input.addEventListener('change', () => onCommit?.(Number(input.value)));
   render();
   wrap.setValue = (v) => { input.value = String(v); render(); };
-  wrap.setDisabled = (b) => { input.disabled = !!b; };
+  wrap.setDisabled = (b) => { input.disabled = !!b; render(); };
   Object.defineProperty(wrap, 'value', { get: () => Number(input.value), configurable: true });
   wrap.input = input;
   return wrap;
 }
 
 /**
- * An outlined text field with a floating label, as the app's OutlinedTextField: an optional suffix
- * (".pdf"), helper text under it, or an error in its place (announced as it appears).
+ * A text field cut into the paper as a well (WellField), with a label that floats above the value
+ * once it is focused or filled: an optional suffix (".pdf"), helper text under it, or an error in
+ * its place (its edge and label in the error colour; announced as it appears).
  * More options: type ('text', 'password', 'number', ...), autocomplete, maxLength, multiline (a
- * <textarea>), disabled, spellcheck, onChange (on blur after a change).
- * el.setValue(v), el.setError(text|null), el.setHelper(text), el.setLabel(text), el.value, el.input.
+ * <textarea>), disabled, spellcheck, onChange (on blur after a change), compact (44 px, keeping its
+ * resting edge while focused: the reader's Find).
+ * el.setValue(v), el.setError(text|null), el.setHelper(text), el.setLabel(text), el.setDisabled(b),
+ * el.focus(), el.value, el.input.
  */
 export function textField({
   label, value = '', suffix, prefix, helper, error, placeholder, inputmode, onInput, onEnter, onChange,
-  type = 'text', autocomplete, maxLength, multiline, disabled, spellcheck, rows = 3,
+  type = 'text', autocomplete, maxLength, multiline, disabled, spellcheck, rows = 3, compact = false,
 } = {}) {
   const id = uid('field');
   const supportId = id + '-support';
@@ -487,19 +771,22 @@ export function textField({
   input.value = value ?? '';
   input.disabled = !!disabled;
   const labelEl = el('label', { class: 'ui-field-label', for: id }, label ?? '');
-  const legendText = el('span', {}, label ?? '');
-  const outline = el('fieldset', { class: 'ui-field-outline', 'aria-hidden': 'true' }, el('legend', {}, legendText));
+  // The well's edge, drawn over it.
+  const outline = el('span', { class: 'ui-field-outline', 'aria-hidden': 'true' });
   const box = el('div', { class: 'ui-field-box' },
     prefix ? el('span', { class: 'ui-field-prefix' }, prefix) : null,
     input,
     suffix ? el('span', { class: 'ui-field-suffix', id: suffixId }, suffix) : null,
     labelEl, outline);
   const support = el('div', { class: 'ui-field-support', id: supportId, 'aria-live': 'polite' });
-  const field = el('div', { class: 'ui-field' + (multiline ? ' ui-field--multiline' : '') + (label ? '' : ' ui-field--nolabel') }, box, support);
+  const field = el('div', { class: 'ui-field' + (multiline ? ' ui-field--multiline' : '') + (label ? '' : ' ui-field--nolabel') + (compact ? ' ui-field--compact' : '') }, box, support);
+  field.classList.toggle('is-disabled', !!disabled);
   let helperText = helper ?? '';
   let errorText = error ?? null;
   const render = () => {
-    field.classList.toggle('is-filled', input.value !== '' || !!placeholder);
+    // The label rests in the value's place while the field is empty and not focused (the
+    // placeholder shows once it is focused).
+    field.classList.toggle('is-filled', input.value !== '');
     field.classList.toggle('is-error', !!errorText);
     if (errorText) input.setAttribute('aria-invalid', 'true');
     else input.removeAttribute('aria-invalid');
@@ -521,10 +808,8 @@ export function textField({
   field.setValue = (v) => { input.value = v ?? ''; render(); };
   field.setError = (s) => { errorText = s || null; render(); };
   field.setHelper = (s) => { helperText = s ?? ''; render(); };
-  // The floating label and the gap the outline leaves for it change together.
   field.setLabel = (s) => {
     labelEl.textContent = s ?? '';
-    legendText.textContent = s ?? '';
     field.classList.toggle('ui-field--nolabel', !s);
   };
   field.setDisabled = (b) => { input.disabled = !!b; field.classList.toggle('is-disabled', !!b); };
@@ -532,6 +817,57 @@ export function textField({
   Object.defineProperty(field, 'value', { get: () => input.value, configurable: true });
   field.input = input;
   return field;
+}
+
+/**
+ * The search field (Home's): a well with a 24 px search glyph, the placeholder, one line, and a
+ * Clear button (named `clearLabel`) while there is text. An <input type=search> named by `label`
+ * (by default the placeholder); the keyboard's search key only closes the keyboard.
+ * onInput(text) as it is typed (and cleared). el.setValue(v), el.value, el.input, el.clearButton.
+ */
+export function searchField({ placeholder, label, value = '', onInput, clearLabel, id } = {}) {
+  const input = el('input', { type: 'search', class: 'ui-field-input', id, placeholder, 'aria-label': label ?? placeholder, enterkeyhint: 'search', autocomplete: 'off' });
+  input.value = value ?? '';
+  const clearBtn = iconButton({ icon: 'close', label: clearLabel ?? '' });
+  const box = el('div', { class: 'ui-field-box' },
+    el('span', { class: 'ui-field-lead', 'aria-hidden': 'true' }, icon('search', { size: 24 })),
+    input, clearBtn, el('span', { class: 'ui-field-outline', 'aria-hidden': 'true' }));
+  const field = el('div', { class: 'ui-field ui-field--nolabel ui-field--search' }, box);
+  const render = () => {
+    clearBtn.hidden = input.value === '';
+    field.classList.toggle('is-filled', input.value !== '');
+  };
+  input.addEventListener('input', () => { render(); onInput?.(input.value); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); input.blur(); } });
+  clearBtn.addEventListener('click', () => { input.value = ''; render(); onInput?.(''); input.focus(); });
+  box.addEventListener('mousedown', (e) => {
+    if (e.target === box || e.target.closest('.ui-field-lead')) { e.preventDefault(); input.focus(); }
+  });
+  render();
+  field.setValue = (v) => { input.value = v ?? ''; render(); };
+  Object.defineProperty(field, 'value', { get: () => input.value, configurable: true });
+  field.input = input;
+  field.clearButton = clearBtn;
+  return field;
+}
+
+/**
+ * A busy ring (CircularProgress): 40 px, a 2.5 px primary stroke with round ends, no track; with
+ * `onPaper`, ink purple, for over a white page or a photo (the dark theme's lilac doesn't show on
+ * white). A `role=status` named by `label`.
+ */
+export function busyRing({ label, size = 40, onPaper = false } = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 40 40');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const circle = document.createElementNS(ns, 'circle');
+  for (const [k, v] of Object.entries({ cx: '20', cy: '20', r: '18.75', 'stroke-width': '2.5' })) circle.setAttribute(k, v);
+  svg.append(circle);
+  return el('span', { class: 'ui-busy' + (onPaper ? ' ui-busy--paper' : ''), role: 'status', 'aria-label': label }, svg);
 }
 
 /** A linear progress indicator; fraction null for one that runs without end. el.setValue(f|null). */
@@ -554,17 +890,58 @@ export function linearProgress({ value = null, label } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Cards and lists
+// Sheets, rows and notes
 
 /**
- * A tool card as on Home: icon, title and detail; the whole card is one button (or a link, with
- * href). `trailing` is a node at the end, outside the button. Returns the card.
+ * A sheet (Sheet.kt): paper lying on the ground holding one group of related controls or rows,
+ * 16 px corners and a hairline edge, its content clipped to its shape. `variant` 'plain' or
+ * 'lilac' (the brand level: the Scan block, something chosen; one a screen) or 'lifted' (a row held
+ * to be moved). With `onClick` (or `href`) the whole sheet is one button (or link) with no other
+ * role, tinted while pressed; else a plain <div> with no role, or `role=group` with `group` (named
+ * by `label`). `divided`: a hairline over each child after the first, from 56 px (or `inset`).
+ * `padded`: 16 px inside. `content` is a node or nodes.
+ */
+export function sheet({ content, onClick, href, variant = 'plain', group = false, label, divided = false, inset, padded = false, disabled, cls } = {}) {
+  const classes = ['ui-surface', variant !== 'plain' ? `ui-surface--${variant}` : '', onClick || href ? 'ui-surface--clickable' : '',
+    divided ? 'ui-divided' : '', padded ? 'ui-surface--padded' : '', cls ?? ''].filter(Boolean).join(' ');
+  const parts = [].concat(content ?? []);
+  let root;
+  if (href) root = el('a', { class: classes, href }, ...parts);
+  else if (onClick) {
+    root = el('button', { type: 'button', class: classes }, ...parts);
+    root.disabled = !!disabled;
+  } else root = el('div', { class: classes, role: group ? 'group' : null, 'aria-label': group ? label : null }, ...parts);
+  if (inset != null) root.style.setProperty('--ui-divider-inset', inset + 'px');
+  on(root, 'click', onClick);
+  return root;
+}
+
+/** A hairline across a sheet from `inset` px (0: between unlike blocks of one sheet), hidden from screen readers. */
+export function divider({ inset = 0 } = {}) {
+  const line = el('div', { class: 'ui-divider', 'aria-hidden': 'true' });
+  if (inset) line.style.setProperty('--ui-divider-inset', inset + 'px');
+  return line;
+}
+
+/** A note on the ground (bodySmall, the secondary text colour, 8 px in): a <p>. Give it an id to describe a control with it. */
+export function note(text, { id } = {}) {
+  return el('p', { class: 'ui-note', id }, text);
+}
+
+/** A note set into the paper as a well (Document info): a `role=group` named by `label` when given. */
+export function wellNote(content, { label } = {}) {
+  return el('div', { class: 'ui-well-note', role: 'group', 'aria-label': label }, ...[].concat(content ?? []));
+}
+
+/**
+ * A tool card as on Home: a sheet holding one row, its icon, title and detail; the whole row is one
+ * button (or a link, with href). `trailing` is a node at the end, outside the button. Returns the card.
  */
 export function card({ icon: name, title, detail, onClick, href, trailing } = {}) {
   const text = el('span', { class: 'ui-card-text' },
     el('span', { class: 'ui-card-title' }, title),
     detail ? el('span', { class: 'ui-card-detail' }, detail) : null);
-  const lead = name ? el('span', { class: 'ui-card-icon', 'aria-hidden': 'true' }, icon(name, { size: 26 })) : null;
+  const lead = name ? el('span', { class: 'ui-card-icon', 'aria-hidden': 'true' }, icon(name, { size: 24 })) : null;
   const main = href
     ? el('a', { class: 'ui-card-main', href }, lead, text)
     : onClick ? el('button', { type: 'button', class: 'ui-card-main' }, lead, text) : el('div', { class: 'ui-card-main' }, lead, text);
@@ -616,10 +993,14 @@ export function fileCard({ name, detail, thumbnail, onRemove, actions, options, 
 }
 
 /**
- * A Material list item: a leading icon (or any `leading` node), title, detail line and a trailing
- * node. With onClick (or href) the item is one button, the trailing node outside it.
+ * A row of a sheet (SheetRow): a 24 px leading icon in primary (or any `leading` node), the title
+ * and a detail line, and a trailing node; at least 56 px tall. With onClick (or href) the row is
+ * one button (or link) named by its title and detail, the trailing node outside it; its press tint
+ * and focus ring cover the whole row. Put rows in a sheet({ divided: true }) for the hairlines
+ * between them. `action`: an action row ("Add PDFs", the result's rows): its words in one line of
+ * bodyLarge, 52 px tall at least; 'primary' also draws them in primary.
  */
-export function listItem({ icon: name, leading, title, detail, trailing, onClick, href } = {}) {
+export function listItem({ icon: name, leading, title, detail, trailing, onClick, href, action } = {}) {
   const lead = leading ?? (name ? el('span', { class: 'ui-list-icon', 'aria-hidden': 'true' }, icon(name, { size: 24 })) : null);
   const text = el('span', { class: 'ui-list-text' },
     el('span', { class: 'ui-list-title' }, title),
@@ -628,10 +1009,11 @@ export function listItem({ icon: name, leading, title, detail, trailing, onClick
     ? el('a', { class: 'ui-list-main', href }, lead, text)
     : onClick ? el('button', { type: 'button', class: 'ui-list-main' }, lead, text) : el('div', { class: 'ui-list-main' }, lead, text);
   on(main, 'click', onClick);
-  return el('div', { class: 'ui-list-item' + (onClick || href ? ' is-clickable' : '') }, main, trailing ? el('div', { class: 'ui-list-trailing' }, trailing) : null);
+  const cls = ['ui-list-item', onClick || href ? 'is-clickable' : '', action ? 'ui-list-item--action' : '', action === 'primary' ? 'ui-list-item--primary' : ''].filter(Boolean).join(' ');
+  return el('div', { class: cls }, main, trailing ? el('div', { class: 'ui-list-trailing' }, trailing) : null);
 }
 
-/** A section heading over a group of items (Home's "Create PDF", say). level: heading level (2). */
+/** A section heading on the ground over a group (Home's "Create PDF", say): a real heading, `level` (2) its level. */
 export function sectionHeading(text, { level = 2 } = {}) {
   return el(`h${Math.min(6, Math.max(2, level))}`, { class: 'ui-section-heading' }, text);
 }
@@ -960,10 +1342,11 @@ export function passwordDialog({ fileName, wrong = false, check, signal } = {}) 
 }
 
 /**
- * A modal bottom sheet: from the bottom of the screen on phones (with a handle; swiping it down
- * closes the sheet), a dialog in the middle on wide screens. `content` is a node (or nodes),
- * `actions` buttons along its bottom. Escape or a tap outside closes it (dismissible), then
- * onClose() is called. Returns { el (the surface), dialog, close(), closed }.
+ * A modal bottom sheet (UsugamiBottomSheet): up from the bottom of the screen at every width, at
+ * most 640 px wide and centred, its top corners round, with a handle (swiping it down closes the
+ * sheet). `content` is a node (or nodes), `actions` buttons along its bottom. Escape or a tap on
+ * the scrim closes it (dismissible), then onClose() is called. Returns { el (the surface), dialog,
+ * body, close(), closed }.
  */
 export function bottomSheet({ title, content, actions, onClose, dismissible = true, cls } = {}) {
   const id = uid('sheet');
@@ -994,13 +1377,17 @@ export function bottomSheet({ title, content, actions, onClose, dismissible = tr
   head.addEventListener('pointermove', (e) => {
     if (startY == null) return;
     dy = Math.max(0, e.clientY - startY);
+    // Under the finger; it settles back on Material's spring when let go.
+    surface.style.transition = 'none';
     surface.style.transform = dy ? `translateY(${dy}px)` : '';
   });
   const end = () => {
     if (startY == null) return;
     startY = null;
-    surface.style.transform = '';
+    surface.style.transition = '';
+    // Far enough: it goes on down from where it is.
     if (dy > Math.min(160, surface.offsetHeight / 3)) modal.close(null);
+    else surface.style.transform = '';
   };
   head.addEventListener('pointerup', end);
   head.addEventListener('pointercancel', end);
@@ -1150,16 +1537,26 @@ export function menu(anchorEl, items, { radio = false } = {}) {
     const r = anchorEl.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
-    list.style.maxHeight = Math.max(120, vh - 16) + 'px';
+    // Kept 48 px from the window's top and bottom, as Material's menus (8 px in a very short window).
+    const edge = vh >= 240 ? 48 : 8;
+    list.style.maxHeight = Math.max(120, vh - 2 * edge) + 'px';
     const mw = list.offsetWidth;
-    const mh = Math.min(list.scrollHeight, vh - 16);
+    const mh = Math.min(list.scrollHeight, vh - 2 * edge);
     const rtl = isRtl(anchorEl);
     let left = rtl ? r.right - mw : r.left;
     left = Math.max(8, Math.min(left, vw - mw - 8));
-    let top = r.bottom + 2;
-    if (top + mh > vh - 8) top = r.top - mh - 2 >= 8 ? r.top - mh - 2 : Math.max(8, vh - mh - 8);
+    // A chip's 40 px pill lies in its 48 px box, which the menu opens from.
+    const box = anchorEl.matches('.ui-chip') ? 4 : 0;
+    let top = r.bottom + box;
+    let below = true;
+    if (top + mh > vh - edge) {
+      below = false;
+      top = r.top - box - mh >= edge ? r.top - box - mh : Math.max(edge, vh - mh - edge);
+    }
     list.style.left = left + 'px';
     list.style.top = top + 'px';
+    // It grows from the corner it opens from.
+    list.style.setProperty('--ui-menu-origin', `${below ? 'top' : 'bottom'} ${rtl ? 'right' : 'left'}`);
   };
   const onResize = () => place();
   window.addEventListener('resize', onResize);

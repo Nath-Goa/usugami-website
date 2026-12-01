@@ -1133,12 +1133,13 @@ async function resultScreenTests(browser, label, viewport) {
     let s = await state(page);
     assert(s.card && !s.on && !s.open && s.expanded === 'false', `${tag}: the switch, off, closed ${JSON.stringify(s)}`);
     eq([s.carries, s.same], [[false], [true]], `${tag}: nothing added while off`);
-    // At the top of the result screen, above the PDF and Open, Share and Save.
+    // Under the one PDF it changes, above Open, Share and Save (as the app's ResultScreen: above the
+    // files only when there are several).
     const order = await page.evaluate(() => {
       const y = (sel) => document.querySelector(sel).getBoundingClientRect().top;
-      return [y('.ui-result-heading'), y('.ui-mark'), y('.ui-result-files'), y('.ui-result-actions')];
+      return [y('.ui-result-heading'), y('.ui-result-files'), y('.ui-mark'), y('.ui-result-actions')];
     });
-    assert(order.every((v, i) => i === 0 || v > order[i - 1]), `${tag}: heading, switch, files, buttons ${order}`);
+    assert(order.every((v, i) => i === 0 || v > order[i - 1]), `${tag}: heading, file, switch, buttons ${order}`);
     eq(await page.evaluate(() => [document.querySelector('.ui-mark .ui-switch-label').textContent, document.querySelector('.ui-mark .ui-switch-detail').textContent,
       document.querySelector('.ui-mark-arrow').getAttribute('aria-label')]), [markStrings.mark_title, markStrings.mark_detail, markStrings.mark_adjust], `${tag}: its words`);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tag}: no sideways scrolling`);
@@ -1238,6 +1239,12 @@ async function resultScreenTests(browser, label, viewport) {
     await until(page, () => log.some((l) => l.startsWith('ready:')));
     s = await state(page);
     assert(s.on && s.carries.every(Boolean) && !s.saved, `${tag}: remembered, both marked at once ${JSON.stringify(s)}`);
+    // Above several files, in reach however many there are.
+    const above = await page.evaluate(() => {
+      const y = (sel) => document.querySelector(sel).getBoundingClientRect().top;
+      return [y('.ui-result-heading'), y('.ui-mark'), y('.ui-result-files'), y('.ui-result-actions')];
+    });
+    assert(above.every((v, i) => i === 0 || v > above[i - 1]), `${tag}: heading, switch, files, buttons ${above}`);
     eq(await page.evaluate(() => [...document.querySelectorAll('.ui-mark .ui-slider-value')].map((e) => e.textContent)), ['25%', '100%'], `${tag}: sliders remembered`);
     eq(await marksIn(await shownBytes(page, 1)), [1, 1, 1, 1], `${tag}: every page of the second`);
     // The ZIP file holds the PDFs as they show.

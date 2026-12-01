@@ -160,7 +160,7 @@ const TEST_PAGE = `<!doctype html>
   const { initI18n, loadStrings } = await import('./js/core/i18n.js');
   await initI18n();
   await loadStrings('kit');
-  const names = ['ui', 'files', 'pdfdoc', 'pagegrid', 'output', 'batch', 'errors', 'dom', 'i18n'];
+  const names = ['ui', 'files', 'pdfdoc', 'pagegrid', 'output', 'batch', 'errors', 'dom', 'i18n', 'icons'];
   const mods = await Promise.all(names.map((n) => import('./js/core/' + n + '.js')));
   window.kit = Object.fromEntries(names.map((n, i) => [n, mods[i]]));
   window.fx = {};
@@ -446,15 +446,17 @@ async function testControls(page) {
   s = await page.evaluate(() => ({ shown: sw.querySelector('.ui-switch-label').textContent, name: document.getElementById(sw.switch.getAttribute('aria-labelledby')).textContent, c: sw.checked }));
   check('switch row setLabel renames the switch', s.shown === 'One PDF per image' && s.name === 'One PDF per image' && s.c, JSON.stringify(s));
 
-  // 48 px to tap: a segment just above and below its 40 px, and chips on wrapped rows each their own.
+  // 48 px to tap: the segments fill the 48 px track (the thumb is 40 of it), and chips (40 px pills
+  // 8 px apart) on wrapped rows each their own 48 px.
   s = await page.evaluate(() => {
     const at = (x, y) => document.elementFromPoint(x, y)?.closest('.ui-segment, .ui-chip');
     // Room around it, as a screen leaves (here the chips under it would reach up to it).
     seg.style.margin = '16px 0';
     const b = seg.querySelector('.ui-segment');
     const r = b.getBoundingClientRect();
+    const track = seg.getBoundingClientRect();
     const cx = r.left + r.width / 2;
-    const segTaps = [at(cx, r.top - 3) === b, at(cx, r.bottom + 3) === b, r.height];
+    const segTaps = [at(cx, track.top + 1.5) === b, at(cx, track.bottom - 1.5) === b, track.height];
     seg.style.margin = '';
     const narrow = kit.ui.chips({ label: 'Mode', value: 'a', options: ['Every page', 'Page ranges', 'Odd and even pages', 'Every N pages', 'Size'].map((label, i) => ({ value: 'abcde'[i], label })) });
     narrow.style.width = '220px';
@@ -466,14 +468,14 @@ async function testControls(page) {
     const sr = second.getBoundingClientRect();
     const out = {
       seg: segTaps,
-      rows: rows.length, gap: Math.round(sr.top - first.bottom),
-      chipTaps: [at(first.left + 8, first.bottom + 7) === list[0], at(sr.left + 8, sr.top - 7) === second],
+      rows: rows.length, gap: Math.round(sr.top - first.bottom), pill: Math.round(first.height),
+      chipTaps: [at(first.left + 8, first.bottom + 3) === list[0], at(sr.left + 8, sr.top - 3) === second],
     };
     narrow.remove();
     return out;
   });
-  check('segmented buttons are 48 px to tap', s.seg[0] && s.seg[1] && s.seg[2] >= 40, JSON.stringify(s));
-  check('wrapped chip rows are 48 px apart, each chip tapped on its own', s.rows >= 2 && s.gap === 16 && s.chipTaps.every(Boolean), JSON.stringify(s));
+  check('segmented buttons are 48 px to tap', s.seg[0] && s.seg[1] && s.seg[2] >= 48, JSON.stringify(s));
+  check('wrapped chip rows are 48 px apart, each chip tapped on its own', s.rows >= 2 && s.pill === 40 && s.gap === 8 && s.chipTaps.every(Boolean), JSON.stringify(s));
 
   // Slider: keys move it, and a screen reader hears the formatted value.
   await page.focus('#controls .ui-slider-input');
@@ -539,7 +541,7 @@ async function testDialogs(page, { wide }) {
   check('closeTopOverlay dismisses the dialog on top, then finds nothing', d.closed === true && d.answer === false && d.again === false, JSON.stringify(d));
   await page.waitForTimeout(250);
 
-  // Bottom sheet: from the bottom on phones, in the middle on wide screens.
+  // Bottom sheet: from the bottom at every width, at most 640 px wide and centred.
   await page.evaluate(() => {
     const { bottomSheet, button, switchRow } = kit.ui;
     window.sheet = bottomSheet({
@@ -553,7 +555,7 @@ async function testDialogs(page, { wide }) {
   await page.evaluate(() => Promise.all(sheet.el.getAnimations({ subtree: true }).map((a) => a.finished)));
   await page.waitForTimeout(100);
   const box = await page.evaluate(() => { const r = sheet.el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vw: innerWidth, vh: innerHeight, handle: getComputedStyle(sheet.el.querySelector('.ui-sheet-handle')).display }; });
-  if (wide) check('sheet is a centred dialog on wide screens', Math.abs((box.top + box.bottom) / 2 - box.vh / 2) < 4 && box.handle === 'none', JSON.stringify(box));
+  if (wide) check('on wide screens the sheet is at the bottom too, 640 px wide and centred', Math.abs(box.bottom - box.vh) < 2 && Math.round(box.right - box.left) === 640 && Math.abs((box.left + box.right) / 2 - box.vw / 2) < 2 && box.handle !== 'none', JSON.stringify(box));
   else check('sheet comes from the bottom on phones', Math.abs(box.bottom - box.vh) < 2 && box.left === 0 && box.handle !== 'none', JSON.stringify(box));
   await page.screenshot({ path: join(shots, `sheet-${wide ? 'desktop' : 'phone'}.png`) });
   await page.keyboard.press('Escape');
@@ -1059,14 +1061,14 @@ async function testKitMore(page, { wide, timing = false }) {
   await page.click('.ui-topbar-text', { force: true });
   check('its click, and off when disabled', (await page.evaluate(() => log.join())) === 'clear');
 
-  // textField.setLabel: the floating label and the outline's gap change, the text stays.
+  // textField.setLabel: the floating label changes, the text stays.
   r = await page.evaluate(() => {
     const f = kit.ui.textField({ label: 'Pages', value: '1-3' });
     mount(f);
     f.setLabel('Page ranges');
-    return { label: f.querySelector('.ui-field-label').textContent, legend: f.querySelector('legend').textContent, value: f.value, labelFor: document.querySelector(`label[for="${f.input.id}"]`).textContent };
+    return { label: f.querySelector('.ui-field-label').textContent, value: f.value, labelFor: document.querySelector(`label[for="${f.input.id}"]`).textContent };
   });
-  check('textField setLabel', r.label === 'Page ranges' && r.legend === 'Page ranges' && r.value === '1-3' && r.labelFor === 'Page ranges', JSON.stringify(r));
+  check('textField setLabel', r.label === 'Page ranges' && r.value === '1-3' && r.labelFor === 'Page ranges', JSON.stringify(r));
 
   // Snackbars show above a bottom bar on screen, without the screen doing anything, and come down
   // when it goes.
@@ -1101,7 +1103,7 @@ async function testKitMore(page, { wide, timing = false }) {
   await page.evaluate(() => document.documentElement.style.setProperty('--snackbar-offset', '120px'));
   await page.waitForTimeout(100);
   r = await place();
-  check('--snackbar-offset still works', Math.abs(r.vh - 16 - 120 - r.snack) <= 2, JSON.stringify(r));
+  check('--snackbar-offset still works', Math.abs(r.vh - 12 - 120 - r.snack) <= 2, JSON.stringify(r));
   await page.evaluate(() => { document.documentElement.style.removeProperty('--snackbar-offset'); liftSnack.dismiss(); });
   await page.waitForTimeout(250);
 
@@ -1550,7 +1552,8 @@ async function testOutput(page, fx, { wide }) {
   r = await page.evaluate(() => ({
     title: document.querySelector('.ui-topbar-title').textContent, back: document.querySelector('.ui-topbar [aria-label="Back to editing"]') != null,
     heading: document.querySelector('.ui-result-heading').textContent, focus: document.activeElement.className,
-    buttons: [...document.querySelectorAll('.ui-result-actions .ui-btn')].map((b) => b.textContent),
+    // Open and Share, then the rows of the sheet of ways to save.
+    buttons: [...document.querySelectorAll('.ui-result-actions .ui-btn, .ui-result-actions .ui-list-main')].map((b) => b.textContent),
     details: document.querySelector('.ui-result-details').textContent, extra: document.querySelector('.ui-result-extra')?.textContent,
     note: document.querySelector('.ui-result-note')?.textContent, unsaved: document.querySelector('.ui-result-unsaved').textContent,
     start: document.querySelector('.ui-result-startover')?.textContent,
@@ -1562,6 +1565,30 @@ async function testOutput(page, fx, { wide }) {
     && r.buttons.join('|') === 'Open|Share|Save to Downloads|Save as…' && r.start === 'Start over', JSON.stringify(r));
   check('its details', /^3 pages · \d/.test(r.details) && /^Compressed from .+ \(75% smaller\)$/.test(r.extra) && r.note === 'The new PDF has no password.'
     && r.unsaved.startsWith('Not saved yet.'), JSON.stringify(r));
+  // The look (ResultScreen.kt): the file on a top sheet lying on its three pages, the seal across
+  // its top edge (16 px in from its end, 22 px above it, 44 px, for the eye only), the watermark's
+  // card under the one file, the ways to save as rows of one sheet, each 52 px at least. Once
+  // its arrival is over.
+  await page.waitForFunction(() => !document.querySelector('.ui-result.is-arriving'));
+  r = await page.evaluate(() => {
+    const li = document.querySelector('.ui-result-file');
+    const seal = li.querySelector('.ui-result-seal');
+    const rows = [...document.querySelectorAll('.ui-result-actions .ui-list-item')];
+    const fan = (which) => getComputedStyle(li, which);
+    return {
+      sheets: li.dataset.sheets, stack: li.classList.contains('ui-stack'),
+      fanned: [fan('::before'), fan('::after')].map((s) => s.content !== 'none' && s.rotate !== 'none' && parseFloat(s.rotate) < 0),
+      seal: [li.clientWidth - seal.offsetLeft - seal.offsetWidth, -seal.offsetTop, seal.offsetWidth, seal.querySelector('svg').getAttribute('aria-hidden')],
+      fill: getComputedStyle(li.querySelector('.ui-result-sheet')).backgroundColor,
+      markAfter: !!(document.querySelector('.ui-result-files').compareDocumentPosition(document.querySelector('.ui-mark')) & Node.DOCUMENT_POSITION_FOLLOWING),
+      rows: rows.map((n) => n.getBoundingClientRect().height >= 52),
+      oneSheet: rows.every((n) => n.parentElement === rows[0].parentElement) && rows[0].parentElement.matches('.ui-surface.ui-divided'),
+      clear: parseFloat(getComputedStyle(li.querySelector('.ui-result-text')).paddingInlineEnd),
+    };
+  });
+  check('the file on its pages, the seal, the card under it, rows of one sheet', r.sheets === '2' && r.stack && r.fanned.every(Boolean)
+    && JSON.stringify(r.seal) === JSON.stringify([16, 22, 44, 'true']) && r.fill === 'rgb(255, 255, 255)' && r.markAfter
+    && r.rows.length === 2 && r.rows.every(Boolean) && r.oneSheet && r.clear === 44, JSON.stringify(r));
   await page.screenshot({ path: join(shots, `result-one-${wide ? 'desktop' : 'phone'}.png`), fullPage: true });
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('.ui-result-actions >> text=Open')]);
   await popup.close();
@@ -1578,15 +1605,15 @@ async function testOutput(page, fx, { wide }) {
   check('Start over asks while unsaved', (await page.textContent('dialog[open] .ui-dialog-title')) === 'Start over?');
   await page.click('dialog[open] .ui-btn:has-text("Cancel")');
   await page.waitForTimeout(200);
-  // Pressed with the keyboard: the button is off while it saves, and the focus comes back to it.
-  await page.focus('.ui-result-actions .ui-btn:has-text("Save to Downloads")');
+  // Pressed with the keyboard: the row is off while it saves, and the focus comes back to it.
+  await page.focus('.ui-result-actions .ui-list-main:has-text("Save to Downloads")');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
   const got = await readDownload(dl);
   check('Save to Downloads: right name and bytes', dl.suggestedFilename() === 'Report_compressed.pdf' && Buffer.compare(Buffer.from(got), Buffer.from(fx.plain)) === 0, dl.suggestedFilename());
   // A PDF tool's wording (PdfToolsViewModel.saveToDownloads), for one PDF too.
   await snackWith(page, 'Saved to Downloads');
   check('Save to Downloads says so as the PDF tools do', (await page.evaluate(() => window.snacks())).includes('Saved to Downloads'), JSON.stringify(await page.evaluate(() => window.snacks())));
-  await page.waitForFunction(() => [...document.querySelectorAll('.ui-result-actions .ui-btn')].some((b) => b.textContent === 'Save to Downloads' && !b.disabled), null, { timeout: 5000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.ui-result-actions .ui-list-main')].some((b) => b.textContent === 'Save to Downloads' && !b.disabled), null, { timeout: 5000 });
   await page.waitForTimeout(300);
   r = await page.evaluate(() => ({ focus: document.activeElement?.textContent, tag: document.activeElement?.tagName }));
   check('the focus stays on Save to Downloads while and after it saves', r.focus === 'Save to Downloads' && r.tag === 'BUTTON', JSON.stringify(r));
@@ -1604,6 +1631,36 @@ async function testOutput(page, fx, { wide }) {
   check('Back', await page.evaluate(() => log.includes('back')));
   await clearSnacks(page);
 
+  // The arrival plays once per result, as it first shows (the headline, the file, its pages, the
+  // seal); the same result shown again is at rest at once, and so is every result with reduced
+  // motion. Its controls are there from the first frame.
+  r = await page.evaluate(async () => {
+    const files = [{ name: 'Arrives.pdf', bytes: fx.plain, type: 'application/pdf', pageCount: 3 }];
+    const one = kit.output.showResult(document.getElementById('root'), { files, onStartOver: () => {} });
+    const first = one.classList.contains('is-arriving');
+    const names = ['.ui-result-heading', '.ui-result-file', '.ui-result-seal'].map((s) => getComputedStyle(one.querySelector(s)).animationName);
+    const tick = getComputedStyle(one.querySelector('.ui-seal-tick')).animationName;
+    const usable = [...one.querySelectorAll('.ui-result-actions button, .ui-result-startover')].every((b) => !b.disabled && b.getClientRects().length);
+    await new Promise((res) => setTimeout(res, 900));
+    const after = one.classList.contains('is-arriving');
+    one.destroy();
+    const again = kit.output.showResult(document.getElementById('root'), { files });
+    const second = again.classList.contains('is-arriving');
+    again.destroy();
+    return { first, names, tick, usable, after, second };
+  });
+  check('the arrival plays once per result', r.first && r.names[0].includes('ui-arrive-rise') && r.names[1].includes('ui-arrive-land') && r.names[2].includes('ui-arrive-seal')
+    && r.tick === 'ui-arrive-tick' && r.usable && !r.after && !r.second, JSON.stringify(r));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  r = await page.evaluate(() => {
+    const s = kit.output.showResult(document.getElementById('root'), { files: [{ name: 'Still.pdf', bytes: fx.plain, type: 'application/pdf', pageCount: 3 }] });
+    const out = { arriving: s.classList.contains('is-arriving'), seal: getComputedStyle(s.querySelector('.ui-result-seal')).opacity, fan: getComputedStyle(s.querySelector('.ui-result-file'), '::after').animationName };
+    s.destroy();
+    return out;
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  check('with reduced motion the result shows at rest at once', !r.arriving && r.seal === '1' && r.fan === 'none', JSON.stringify(r));
+
   // Several PDFs: Share all, Save to Downloads, Save to folder…, ZIP, and each its own buttons.
   const parts = await page.evaluate(() => [1, 2, 3].map((n) => ({ name: `Report_split_${n}.pdf`, bytes: fx.plain.slice(), type: 'application/pdf', pageCount: n })));
   await page.evaluate((parts) => {
@@ -1613,12 +1670,27 @@ async function testOutput(page, fx, { wide }) {
   }, parts);
   r = await page.evaluate(() => ({
     heading: document.querySelector('.ui-result-heading').textContent,
-    buttons: [...document.querySelectorAll('.ui-result-actions .ui-btn')].map((b) => b.textContent),
+    buttons: [...document.querySelectorAll('.ui-result-actions .ui-btn, .ui-result-actions .ui-list-main')].map((b) => b.textContent),
     rows: [...document.querySelectorAll('.ui-result-file')].map((li) => [...li.querySelectorAll('.ui-result-row-buttons .ui-btn')].map((b) => b.getAttribute('aria-label')).join('/')),
     details: [...document.querySelectorAll('.ui-result-details')].map((d) => d.textContent.split(' · ')[0]),
   }));
   check('result screen for several PDFs', r.heading === 'Your PDFs are ready' && r.buttons.join('|') === 'Share all|Save to Downloads|Save to folder…|Share or save as ZIP'
     && r.rows[0] === 'Open Report_split_1.pdf/Share Report_split_1.pdf/Save Report_split_1.pdf' && r.details.join() === '1 page,2 pages,3 pages', JSON.stringify(r));
+  // Slices of one top sheet: round only at the top of the first and the bottom of the last; the
+  // first lies on two sheets and carries the seal; the watermark's card above them.
+  r = await page.evaluate(() => {
+    const sheets = [...document.querySelectorAll('.ui-result-sheet')].map((s) => getComputedStyle(s));
+    const lis = [...document.querySelectorAll('.ui-result-file')];
+    return {
+      corners: sheets.map((s) => [s.borderTopLeftRadius, s.borderBottomLeftRadius].join(' ')),
+      tops: sheets.map((s) => s.borderTopWidth),
+      sheets: lis.map((li) => li.dataset.sheets ?? '-').join(),
+      seals: lis.map((li) => li.querySelectorAll('.ui-result-seal').length).join(),
+      markFirst: !!(document.querySelector('.ui-mark').compareDocumentPosition(document.querySelector('.ui-result-files')) & Node.DOCUMENT_POSITION_FOLLOWING),
+    };
+  });
+  check('several: slices of one sheet, the first on two sheets with the seal, the card above', r.corners.join('|') === '16px 0px|0px 0px|0px 16px'
+    && r.tops.every((w) => w === '1px') && r.sheets === '2,-,-' && r.seals === '1,0,0' && r.markFirst, JSON.stringify(r));
   await page.screenshot({ path: join(shots, `result-many-${wide ? 'desktop' : 'phone'}.png`), fullPage: true });
   // One file on its own: Save offers Downloads and Save as.
   await page.click('[aria-label="Save Report_split_2.pdf"]');
@@ -1659,6 +1731,9 @@ async function testOutput(page, fx, { wide }) {
     window.folderFiles = {};
     window.result = kit.output.showResult(document.getElementById('root'), { files: window.parts.map((p) => ({ ...p })), zipName: 'Images', wording: 'images' });
   });
+  // Each of its PDFs has an Open button of its own at the end of its row (FileRow), no Share or Save.
+  r = await page.evaluate(() => [...document.querySelectorAll('.ui-result-file')].map((li) => [...li.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).join('/')));
+  check('Images to PDF: each PDF its Open', r.join('|') === 'Open Report_split_1.pdf|Open Report_split_2.pdf|Open Report_split_3.pdf', JSON.stringify(r));
   await Promise.all([page.waitForEvent('download'), page.click('.ui-result-actions >> text=Save to Downloads')]);
   await snackWith(page, 'Saved 3 PDFs to Downloads');
   await clearSnacks(page);
@@ -1674,8 +1749,13 @@ async function testOutput(page, fx, { wide }) {
     window.showSaveFilePicker = undefined; window.showDirectoryPicker = undefined;
     kit.output.showResult(document.getElementById('root'), { files: window.parts, zipName: 'Report_split' });
   });
-  r = await page.evaluate(() => ({ buttons: [...document.querySelectorAll('.ui-result-actions .ui-btn')].map((b) => b.textContent + ':' + b.className.match(/ui-btn--\w+/)[0]), rows: [...document.querySelectorAll('.ui-result-file')][0].querySelectorAll('.ui-result-row-buttons .ui-btn').length }));
-  check('only what the browser can do', r.buttons.join('|') === 'Save to Downloads:ui-btn--filled|Share or save as ZIP:ui-btn--outlined' && r.rows === 2, JSON.stringify(r));
+  r = await page.evaluate(() => ({
+    buttons: [...document.querySelectorAll('.ui-result-actions .ui-btn')].map((b) => b.textContent),
+    saves: [...document.querySelectorAll('.ui-result-actions .ui-list-main')].map((b) => b.textContent),
+    rows: [...document.querySelectorAll('.ui-result-file')][0].querySelectorAll('.ui-result-row-buttons .ui-btn').length,
+  }));
+  // No Share all (nothing to share with), so no main button: the rows alone.
+  check('only what the browser can do', !r.buttons.length && r.saves.join('|') === 'Save to Downloads|Share or save as ZIP' && r.rows === 2, JSON.stringify(r));
   const [direct] = await Promise.all([page.waitForEvent('download'), page.click('[aria-label="Save Report_split_1.pdf"]')]);
   check('Save goes straight to Downloads without a picker', direct.suggestedFilename() === 'Report_split_1.pdf');
   await clearSnacks(page);
@@ -1931,8 +2011,9 @@ async function testFocusClear(page) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Desktops: the main button ends where the screen's content column ends (--ui-column), and the
-// empty state has one width whatever the column a tool gives it.
+// Desktops: the action bar's content is centred and at most 480 px wide (as the app's ActionBar;
+// --ui-column is no longer read), and the empty state has one width whatever the column a tool
+// gives it.
 
 async function testDesktopColumns(page) {
   const r = await page.evaluate(() => {
@@ -1941,18 +2022,16 @@ async function testDesktopColumns(page) {
     const wide = document.createElement('div');
     wide.style.width = '1056px';
     wide.append(kit.ui.emptyState({ title: 'Choose PDF', onClick: () => {} }));
-    const bare = kit.ui.bottomBar(kit.ui.button({ label: 'Split PDF' }));
     const set = kit.ui.bottomBar(kit.ui.button({ label: 'Compress PDF' }));
     screen.append(wide, set);
-    const other = document.createElement('div');
-    other.append(screen, bare);
-    mount(other);
-    const right = (bar) => bar.querySelector('.ui-btn').getBoundingClientRect().right;
+    mount(screen);
     const box = (el) => el.getBoundingClientRect();
-    return { set: right(set), setBar: [box(set).left, box(set).right], bare: right(bare), bareEdge: box(bare).right - 32, empty: box(wide.querySelector('.ui-empty')).width };
+    const b = box(set.querySelector('.ui-btn'));
+    return { button: [b.left, b.right, b.height], bar: [box(set).left, box(set).right, box(set).height], empty: box(wide.querySelector('.ui-empty')).width };
   });
-  const middle = (r.setBar[0] + r.setBar[1]) / 2;
-  check('the main button ends at the content column (--ui-column)', Math.abs(r.set - (middle + 320)) <= 1 && Math.abs(r.bare - r.bareEdge) <= 1, JSON.stringify(r));
+  const middle = (r.bar[0] + r.bar[1]) / 2;
+  check('the main button is centred in the action bar, 480 px wide at most', Math.abs(r.button[1] - r.button[0] - 480) <= 1 && Math.abs((r.button[0] + r.button[1]) / 2 - middle) <= 1
+    && r.button[2] === 52 && r.bar[2] === 76, JSON.stringify(r));
   check('the empty state is 640 px wide at most on desktops', r.empty <= 640.5, JSON.stringify(r));
 }
 
@@ -2009,40 +2088,430 @@ async function testMemory(page) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Screens to look at: the components together, light and dark.
+// The kit's newer parts: sheets, rows and notes, the tool button, check boxes, radio rows, the
+// search field, the busy ring, the edge fade, the centred slider, the press feedback, the sizes.
+
+async function testParts(page) {
+  let r = await page.evaluate(() => {
+    window.log = [];
+    const { sheet, divider, note, wellNote, listItem, toolButton, checkboxRow, radioRows, searchField, busyRing } = kit.ui;
+    const wrap = document.createElement('div');
+    wrap.id = 'parts';
+    window.plain = sheet({ divided: true, content: [listItem({ icon: 'language', title: 'Language', detail: 'English', onClick: () => log.push('row') }), listItem({ icon: 'brightness_medium', title: 'Appearance', detail: 'System default', onClick: () => {} })] });
+    window.grouped = sheet({ group: true, label: 'Watermark', padded: true, content: note('A note') });
+    window.press = sheet({ variant: 'lilac', onClick: () => log.push('sheet'), content: 'Scan document' });
+    window.line = divider({ inset: 56 });
+    window.well = wellNote('Title: Report', { label: 'Document info' });
+    window.draw = toolButton({ icon: 'edit', label: 'Draw', toggle: true, onClick: () => log.push('draw') });
+    window.copy = toolButton({ icon: 'content_copy', label: 'Copy', onClick: () => log.push('copy') });
+    window.box = checkboxRow({ label: 'Apply to all pages', checked: false, onChange: (v) => log.push('box:' + v) });
+    window.radios = radioRows({ label: 'Appearance', value: 'system', options: [{ value: 'system', label: 'System default' }, { value: 'light', label: 'Light' }, { value: 'fr', label: 'Français', lang: 'fr' }], onChange: (v) => log.push('radio:' + v) });
+    window.search = searchField({ placeholder: 'Search tools', clearLabel: 'Clear search', onInput: (v) => log.push('search:' + v) });
+    window.busy = busyRing({ label: 'Working' });
+    wrap.append(plain, grouped, press, line, well, draw, copy, box, radios, search, busy);
+    mount(wrap);
+    const role = (n) => n.getAttribute('role');
+    return {
+      plain: [plain.tagName, role(plain), plain.querySelectorAll('.ui-list-main').length],
+      grouped: [role(grouped), grouped.getAttribute('aria-label')],
+      press: [press.tagName, press.type, role(press), press.classList.contains('ui-surface--lilac')],
+      line: [line.getAttribute('aria-hidden'), line.tagName],
+      well: [role(well), well.getAttribute('aria-label')],
+      tools: [draw.getAttribute('aria-pressed'), copy.hasAttribute('aria-pressed'), draw.textContent],
+      box: [box.tagName, box.input.type, box.checked],
+      radios: [role(radios), [...radios.querySelectorAll('input')].map((i) => i.type + ':' + i.checked).join(), radios.querySelector('[lang="fr"]')?.textContent],
+      search: [search.input.type, search.input.getAttribute('aria-label'), search.clearButton.hidden, search.clearButton.getAttribute('aria-label')],
+      busy: [role(busy), busy.getAttribute('aria-label')],
+    };
+  });
+  const want = {
+    plain: ['DIV', null, 2], grouped: ['group', 'Watermark'], press: ['BUTTON', 'button', null, true], line: ['true', 'DIV'], well: ['group', 'Document info'],
+    tools: ['false', false, 'Draw'], box: ['LABEL', 'checkbox', false], radios: ['radiogroup', 'radio:true,radio:false,radio:false', 'Français'],
+    search: ['search', 'Search tools', true, 'Clear search'], busy: ['status', 'Working'],
+  };
+  check('sheets, notes, tool buttons, check box, radio rows, search field and busy ring: roles and names', JSON.stringify(r) === JSON.stringify(want), JSON.stringify(r));
+
+  // Using them.
+  await page.click('#parts .ui-check-row');
+  await page.click('#parts .ui-tool-btn >> nth=0');
+  await page.evaluate(() => draw.setPressed(true));
+  await page.click('#parts .ui-radio-row >> nth=1');
+  await page.focus('#parts .ui-radio-input >> nth=1');
+  await page.keyboard.press('ArrowDown');
+  await page.click('#parts .ui-surface--clickable');
+  await page.click('#parts .ui-field--search input');
+  await page.keyboard.type('pdf');
+  r = await page.evaluate(() => ({ log: log.join(), box: box.checked, value: radios.value, draw: draw.getAttribute('aria-pressed'), clear: search.clearButton.hidden }));
+  check('the check box, a tool, the radio rows (arrow keys too), a clickable sheet, the search field', r.log === 'box:true,draw,radio:light,radio:fr,sheet,search:p,search:pd,search:pdf' && r.box && r.value === 'fr' && r.draw === 'true' && !r.clear, JSON.stringify(r));
+  await page.click('#parts [aria-label="Clear search"]');
+  r = await page.evaluate(() => ({ last: log.at(-1), value: search.value, hidden: search.clearButton.hidden, focus: document.activeElement === search.input }));
+  check('Clear search empties the field and keeps the focus in it', r.last === 'search:' && r.value === '' && r.hidden && r.focus, JSON.stringify(r));
+
+  // The press feedback: there at once; a button keeps it until its scale has landed (140 ms), a
+  // row lets go as the finger lifts; nothing for what is off.
+  r = await page.evaluate(() => {
+    const { button, listItem } = kit.ui;
+    window.pb = button({ label: 'Press me' });
+    window.off = button({ label: 'Off', disabled: true });
+    window.prow = listItem({ title: 'Row', onClick: () => {} });
+    document.getElementById('parts').append(pb, off, prow);
+    return true;
+  });
+  const centre = async (sel) => page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, sel);
+  let p = await centre('#parts > .ui-btn:not(:disabled)');
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  const down = await page.evaluate(() => pb.classList.contains('is-pressed'));
+  await page.mouse.up();
+  const justAfter = await page.evaluate(() => pb.classList.contains('is-pressed'));
+  await page.waitForTimeout(200);
+  const later = await page.evaluate(() => pb.classList.contains('is-pressed'));
+  p = await centre('#parts > .ui-list-item .ui-list-main');
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  const rowDown = await page.evaluate(() => prow.querySelector('.ui-list-main').classList.contains('is-pressed'));
+  await page.mouse.up();
+  const rowUp = await page.evaluate(() => prow.querySelector('.ui-list-main').classList.contains('is-pressed'));
+  p = await centre('#parts > .ui-btn:disabled');
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  const offDown = await page.evaluate(() => off.classList.contains('is-pressed'));
+  await page.mouse.up();
+  check('press: at once, a button held until its scale lands, a row let go at once, nothing when off', down && justAfter && !later && rowDown && !rowUp && !offDown, JSON.stringify({ down, justAfter, later, rowDown, rowUp, offDown }));
+
+  // The edge fade: only at a side with more beyond it.
+  r = await page.evaluate(async () => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;overflow-x:auto;width:300px';
+    for (let i = 0; i < 6; i++) row.append(kit.ui.dropdown({ label: 'Page size', value: 'a4', options: [{ value: 'a4', label: 'A4' }] }));
+    document.getElementById('parts').append(row);
+    const stop = kit.ui.fadeEdges(row);
+    const read = () => [row.style.getPropertyValue('--fade-start'), row.style.getPropertyValue('--fade-end')].join();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const atStart = read();
+    row.scrollLeft = 40;
+    await frame();
+    const middle = read();
+    row.scrollLeft = row.scrollWidth;
+    await frame();
+    const atEnd = read();
+    row.style.width = '4000px';
+    await frame();
+    const fits = read();
+    stop();
+    return { atStart, middle, atEnd, fits, mask: getComputedStyle(row).maskImage !== 'none' || getComputedStyle(row).webkitMaskImage !== 'none' };
+  });
+  check('the edge fade shows only where more lies beyond', r.atStart === '0,1' && r.middle === '1,1' && r.atEnd === '1,0' && r.fits === '0,0', JSON.stringify(r));
+
+  // The centred slider fills from the middle to the thumb, either way.
+  r = await page.evaluate(() => {
+    const s = kit.ui.slider({ label: 'Brightness', min: -100, max: 100, value: -50, centered: true });
+    document.getElementById('parts').append(s);
+    const read = () => [s.style.getPropertyValue('--ui-from'), s.style.getPropertyValue('--ui-to')].join();
+    const left = read();
+    s.setValue(50);
+    const right = read();
+    s.setValue(0);
+    return { left, right, middle: read(), fill: s.querySelector('.ui-slider-fill').getBoundingClientRect().width };
+  });
+  check('the centred slider', r.left === '0.25,0.5' && r.right === '0.5,0.75' && r.middle === '0.5,0.5' && r.fill === 0, JSON.stringify(r));
+
+  // The sizes of the app's parts (dp as px).
+  r = await page.evaluate(() => {
+    const { button, iconButton, segmented, chips, dropdown, switchRow, textField, topBar, bottomBar, slider } = kit.ui;
+    const parts = {
+      primary: button({ label: 'Merge PDFs' }), paper: button({ label: 'Add PDFs', variant: 'outlined' }), quiet: button({ label: 'Cancel', variant: 'text' }),
+      icon: iconButton({ icon: 'close', label: 'Remove' }), seg: segmented({ label: 'L', value: 0, options: [{ value: 0, label: 'Less' }, { value: 1, label: 'More' }] }),
+      chip: chips({ label: 'Mode', value: 0, options: [{ value: 0, label: 'Every page' }] }), drop: dropdown({ label: 'Page size', value: 0, options: [{ value: 0, label: 'A4' }] }),
+      sw: switchRow({ label: 'Black and white', detail: 'Turn colors into shades of gray' }), field: textField({ label: 'File name', value: 'x', suffix: '.pdf' }),
+      bar: topBar({ title: 'Merge PDF', onBack: () => {} }), foot: bottomBar(button({ label: 'Merge PDFs' })), sl: slider({ label: 'Size', value: 0 }),
+    };
+    const box = document.createElement('div');
+    box.append(...Object.values(parts));
+    document.getElementById('parts').append(box);
+    const h = (n) => Math.round(n.getBoundingClientRect().height);
+    const w = (n) => Math.round(n.getBoundingClientRect().width);
+    const thumb = parts.seg.querySelector('.ui-segmented-thumb').getBoundingClientRect();
+    const segBox = parts.seg.getBoundingClientRect();
+    const title = parts.bar.querySelector('.ui-topbar-title').getBoundingClientRect();
+    return {
+      primary: h(parts.primary), paper: h(parts.paper), quiet: [h(parts.quiet), h(parts.quiet.querySelector('.ui-btn-pill'))], icon: [w(parts.icon), h(parts.icon)],
+      seg: [h(parts.seg), Math.round(thumb.height), Math.round(thumb.top - segBox.top)], chip: h(parts.chip.querySelector('.ui-chip')), drop: h(parts.drop),
+      sw: [h(parts.sw) >= 56, w(parts.sw.switch), h(parts.sw.switch)], field: h(parts.field.querySelector('.ui-field-box')),
+      bar: [h(parts.bar), Math.round(title.left - parts.bar.getBoundingClientRect().left)], foot: h(parts.foot), sl: h(parts.sl.querySelector('.ui-slider-input')),
+    };
+  });
+  const sizes = { primary: 52, paper: 52, quiet: [48, 40], icon: [48, 48], seg: [48, 40, 4], chip: 40, drop: 40, sw: [true, 52, 32], field: 56, bar: [60, 56], foot: 76, sl: 48 };
+  check('the parts are the app\'s sizes', JSON.stringify(r) === JSON.stringify(sizes), JSON.stringify(r));
+
+  // The top bar's hairline follows the scroll over the first 12 px; 'always' and 'never'.
+  r = await page.evaluate(async () => {
+    const box = document.createElement('div');
+    box.style.cssText = 'height:200px;overflow:auto';
+    const bar = kit.ui.topBar({ title: 'Recent files' });
+    const tall = document.createElement('div');
+    tall.style.height = '1000px';
+    box.append(bar, tall);
+    document.getElementById('parts').append(box);
+    const frame = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const line = () => getComputedStyle(bar, '::after').opacity;
+    await frame();
+    const rest = line();
+    box.scrollTop = 6;
+    box.dispatchEvent(new Event('scroll'));
+    await frame();
+    const half = line();
+    box.scrollTop = 40;
+    box.dispatchEvent(new Event('scroll'));
+    await frame();
+    const full = line();
+    const always = kit.ui.topBar({ title: 'Reader', line: 'always' });
+    const never = kit.ui.topBar({ title: 'Crop', line: 'never' });
+    document.getElementById('parts').append(always, never);
+    return { rest, half, full, always: getComputedStyle(always, '::after').opacity, never: getComputedStyle(never, '::after').display };
+  });
+  check('the top bar\'s hairline', r.rest === '0' && r.half === '0.5' && r.full === '1' && r.always === '1' && r.never === 'none', JSON.stringify(r));
+
+  // The segmented track's thumb: under the choice, gone with no choice.
+  r = await page.evaluate(async () => {
+    const s = kit.ui.segmented({ label: 'Level', value: 2, options: [0, 1, 2].map((v) => ({ value: v, label: 'L' + v })) });
+    document.getElementById('parts').append(s);
+    const frame = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const thumb = s.querySelector('.ui-segmented-thumb');
+    await frame();
+    await new Promise((res) => setTimeout(res, 300));
+    const under = (i) => Math.abs(thumb.getBoundingClientRect().left - s.querySelectorAll('.ui-segment')[i].getBoundingClientRect().left) < 1.5;
+    const first = under(2);
+    s.setValue(null);
+    await frame();
+    const none = s.classList.contains('is-empty');
+    s.setValue(0);
+    await frame();
+    await new Promise((res) => setTimeout(res, 300));
+    return { first, none, back: under(0) && !s.classList.contains('is-empty') };
+  });
+  check('the segmented thumb', r.first && r.none && r.back, JSON.stringify(r));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Paper and its ornaments (Sheet.kt, Stack.kt, PageGrids.kt): the seal, the page-number badge, a
+// tile at rest, chosen and lifted, real paper, a file thumbnail with its pages fanned under it, the
+// fanned stack under a sheet, the dashed blank sheet, colour swatches and the page pill.
+
+async function testPaper(page) {
+  let r = await page.evaluate(() => {
+    const { seal, pageNumberBadge, stackCount } = kit.pagegrid;
+    const s = seal({ size: 44 });
+    const b = pageNumberBadge(3);
+    mount(document.createElement('div')).append(s, b);
+    const tick = s.querySelector('.ui-seal-tick');
+    b.setNumber(12);
+    return {
+      seal: [s.getAttribute('aria-hidden'), Math.round(s.getBoundingClientRect().width), getComputedStyle(tick).strokeLinecap, getComputedStyle(tick).strokeLinejoin, tick.getAttribute('d'),
+        getComputedStyle(s.querySelector('.ui-seal-disc')).fill, getComputedStyle(tick).stroke],
+      badge: [b.querySelector('[aria-hidden="true"]').textContent, b.querySelector('.ui-visually-hidden').textContent, Math.round(b.getBoundingClientRect().height),
+        getComputedStyle(b).backgroundColor, getComputedStyle(b).color, getComputedStyle(b).fontVariantNumeric],
+      counts: [0, 1, 2, 3, 40, null].map(stackCount).join(),
+    };
+  });
+  check('the seal and the page-number badge', JSON.stringify(r.seal) === JSON.stringify(['true', 44, 'round', 'round', 'M29 52 L44 67 L72 36', 'rgb(74, 63, 107)', 'rgb(255, 255, 255)'])
+    && JSON.stringify(r.badge) === JSON.stringify(['12', 'Page 12', 20, 'rgb(74, 63, 107)', 'rgb(244, 239, 252)', 'tabular-nums']) && r.counts === '0,0,1,2,2,0', JSON.stringify(r));
+
+  // A grid's tiles: sheet with a hairline at rest; chosen, lilac with a 2 px primary edge, its
+  // number in primary and the seal in its page's corner; the page as real paper 6 px in; 8 px apart.
+  r = await page.evaluate(async () => {
+    window.sel2 = new Set([1]);
+    window.pg = kit.pagegrid.pageGrid({
+      count: 4, thumbnail: () => new Promise(() => {}), selectable: true, selected: sel2, seal: true, ariaLabel: 'Pages',
+      onToggle: (i) => (sel2.has(i) ? sel2.delete(i) : sel2.add(i)), reorderable: true, moveButtons: false,
+    });
+    mount(pg);
+    await new Promise((res) => setTimeout(res, 300));
+    const tiles = [...pg.querySelectorAll('.ui-page-tile')];
+    const look = (t) => { const p = t.querySelector('.ui-page'); return [getComputedStyle(p).backgroundColor, getComputedStyle(p, '::after').boxShadow]; };
+    const pic = tiles[0].querySelector('.ui-page-picture');
+    const tile = tiles[0].getBoundingClientRect();
+    const pr = pic.getBoundingClientRect();
+    const sealBox = tiles[1].querySelector('.ui-page-seal').getBoundingClientRect();
+    const pic1 = tiles[1].querySelector('.ui-page-picture').getBoundingClientRect();
+    return {
+      rest: look(tiles[0]), chosen: look(tiles[1]),
+      seals: tiles.map((t) => (t.querySelector('.ui-page-seal') ? getComputedStyle(t.querySelector('.ui-page-seal')).opacity : '-')).join(),
+      sealAt: [Math.round(pic1.right - sealBox.right), Math.round(sealBox.top - pic1.top), Math.round(sealBox.width)],
+      paper: [getComputedStyle(pic).backgroundColor, getComputedStyle(pic).boxShadow.includes('0px 0px 0px 1px'), Math.round(pr.left - tile.left), Math.round(pr.top - tile.top), getComputedStyle(pic).borderTopLeftRadius],
+      gap: Math.round(tiles[1].getBoundingClientRect().left - tile.right),
+      radius: getComputedStyle(tiles[0].querySelector('.ui-page')).borderTopLeftRadius,
+      shadow: getComputedStyle(tiles[0]).boxShadow,
+      labels: [getComputedStyle(tiles[0].querySelector('.ui-page-label')).color, getComputedStyle(tiles[1].querySelector('.ui-page-label')).color],
+    };
+  });
+  check('tiles: at rest, chosen with the seal, the page as paper', r.rest[0] === 'rgb(251, 250, 254)' && /1px inset/.test(r.rest[1]) && r.chosen[0] === 'rgb(232, 222, 248)'
+    && r.chosen[1].startsWith('rgb(74, 63, 107)') && /2px inset/.test(r.chosen[1]) && r.seals === '-,1,-,-' && JSON.stringify(r.sealAt) === '[4,4,20]'
+    && JSON.stringify(r.paper) === JSON.stringify(['rgb(255, 255, 255)', true, 6, 6, '2px']) && r.gap === 8 && r.radius === '12px' && r.shadow === 'none'
+    && r.labels.join('|') === 'rgb(27, 25, 36)|rgb(74, 63, 107)', JSON.stringify(r));
+  // The focus ring lies 2 px further in than the chosen edge.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Tab');
+  r = await page.evaluate(() => ({ name: document.activeElement.getAttribute('aria-label'), offset: getComputedStyle(document.activeElement).outlineOffset, style: getComputedStyle(document.activeElement).outlineStyle }));
+  check('a tile\'s focus ring, just inside the chosen edge', r.name === 'Page 1' && r.offset === '-4px' && r.style === 'solid', JSON.stringify(r));
+  // Lifted while dragged: larger, the top sheet, the lift's shadow; let go, at rest again.
+  const t3 = await page.evaluate(() => { const b = pg.querySelectorAll('.ui-page-tile')[2].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  await page.mouse.move(t3.x, t3.y);
+  await page.mouse.down();
+  await page.mouse.move(t3.x + 12, t3.y + 4, { steps: 3 });
+  await page.waitForTimeout(400);
+  const lifted = await page.evaluate(() => {
+    const t = pg.querySelector('.ui-page-tile.is-dragging');
+    return t && { scale: getComputedStyle(t).scale, shadow: getComputedStyle(t).boxShadow !== 'none', fill: getComputedStyle(t.querySelector('.ui-page')).backgroundColor };
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const settled = await page.evaluate(() => { const t = pg.querySelectorAll('.ui-page-tile')[2]; return { scale: getComputedStyle(t).scale, shadow: getComputedStyle(t).boxShadow }; });
+  check('a tile held to be moved lifts, and settles once let go', lifted?.scale === '1.04' && lifted.shadow && lifted.fill === 'rgb(255, 255, 255)'
+    && (settled.scale === 'none' || settled.scale === '1') && settled.shadow === 'none', JSON.stringify({ lifted, settled }));
+  await page.evaluate(() => pg.destroy());
+
+  // A file thumbnail: its first page as real paper, 44 x 58, white in both themes, its other pages
+  // fanned under it (one sheet for two pages, two for more), rising 4.5 and 9 px.
+  r = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 44, height: 58 });
+    const items = [{ id: 1, name: 'three.pdf', detail: '3 pages · 2 kB', pages: 3, thumbnail: canvas }, { id: 2, name: 'two.pdf', detail: '2 pages · 1 kB', pages: 2 }, { id: 3, name: 'one.pdf', detail: '1 page · 1 kB', pages: 1 }];
+    const list = kit.batch.batchList({ items, nameOf: () => 'x', onRename: () => {}, onRemove: () => {} });
+    mount(list);
+    const thumbs = [...list.querySelectorAll('.ui-file-thumb')];
+    const box = thumbs[0].getBoundingClientRect();
+    const turn = (n, w) => parseFloat(getComputedStyle(n, w).rotate);
+    const before = thumbs.map((n) => n.dataset.sheets ?? '-').join();
+    const angles = [turn(thumbs[0], '::after'), turn(thumbs[0], '::before')];
+    const card = getComputedStyle(list.querySelector('.ui-file-card'));
+    list.setItems(items.map((i) => (i.id === 1 ? { ...i, pages: 2 } : i)));
+    return { size: [box.width, box.height], fill: getComputedStyle(thumbs[0]).backgroundColor, before, after: thumbs.map((n) => n.dataset.sheets ?? '-').join(), angles,
+      card: [card.paddingTop, card.borderTopLeftRadius, card.isolation, card.rowGap] };
+  });
+  const want = [Math.atan2(-4.5, 44), Math.atan2(-9, 44)].map((a) => (a * 180) / Math.PI);
+  check('a file thumbnail on its pages', JSON.stringify(r.size) === '[44,58]' && r.fill === 'rgb(255, 255, 255)' && r.before === '2,1,-' && r.after === '1,1,-'
+    && r.angles.every((a, i) => Math.abs(a - want[i]) < 0.05) && JSON.stringify(r.card) === JSON.stringify(['16px', '16px', 'isolate', '8px']), JSON.stringify(r));
+
+  // The fanned stack under a sheet: turned by atan(rise / width) for rises of 8 and 16 px.
+  r = await page.evaluate(() => {
+    const stack = document.createElement('div');
+    stack.className = 'ui-stack';
+    stack.style.cssText = 'width:300px;margin-top:24px';
+    stack.append(kit.ui.sheet({ variant: 'lilac', padded: true, content: 'Scan document' }));
+    mount(stack);
+    const one = parseFloat(getComputedStyle(stack, '::after').rotate);
+    const two = parseFloat(getComputedStyle(stack, '::before').rotate);
+    stack.dataset.sheets = '1';
+    return { one, two, single: getComputedStyle(stack, '::before').content, z: getComputedStyle(stack, '::after').zIndex };
+  });
+  check('the fanned stack under a sheet', Math.abs(r.one - (Math.atan2(-8, 300) * 180) / Math.PI) < 0.05 && Math.abs(r.two - (Math.atan2(-16, 300) * 180) / Math.PI) < 0.05
+    && r.single === 'none' && r.z === '-1', JSON.stringify(r));
+
+  // The dashed blank sheet, the swatches and the page pill.
+  r = await page.evaluate(() => {
+    const box = document.createElement('div');
+    const blank = Object.assign(document.createElement('button'), { className: 'ui-blank', type: 'button' });
+    blank.style.cssText = 'width:150px;aspect-ratio:0.85';
+    blank.append(kit.icons.icon('add', { size: 32 }), Object.assign(document.createElement('span'), { className: 'ui-blank-label', textContent: 'Add more' }));
+    const pic = Object.assign(document.createElement('div'), { className: 'ui-blank ui-blank--picture' });
+    const group = Object.assign(document.createElement('div'), { className: 'ui-swatches' });
+    group.setAttribute('role', 'radiogroup');
+    for (const [name, c, on] of [['Gray', '#808080', false], ['Red', '#e53935', true]]) {
+      const b = Object.assign(document.createElement('button'), { className: 'ui-swatch', type: 'button' });
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(on));
+      b.setAttribute('aria-label', name);
+      b.style.setProperty('--ui-swatch', c);
+      b.append(Object.assign(document.createElement('span'), { className: 'ui-swatch-disc' }));
+      b.firstChild.append(kit.icons.icon('check', { size: 24 }));
+      group.append(b);
+    }
+    const pill = Object.assign(document.createElement('button'), { className: 'ui-page-pill', type: 'button', textContent: '3 of 12' });
+    box.append(blank, pic, group, pill);
+    mount(box);
+    const dash = getComputedStyle(blank, '::after');
+    const mask = dash.maskImage && dash.maskImage !== 'none' ? dash.maskImage : dash.webkitMaskImage;
+    const sw = [...group.children];
+    const size = (n) => [Math.round(n.getBoundingClientRect().width), Math.round(n.getBoundingClientRect().height)].join('x');
+    return {
+      blank: [getComputedStyle(blank).backgroundColor, getComputedStyle(blank).borderTopLeftRadius, /data:image\/svg\+xml/.test(mask), dash.backgroundColor, size(pic)],
+      swatch: [size(sw[0]), size(sw[0].firstChild), getComputedStyle(sw[0].firstChild).backgroundColor, /2px inset/.test(getComputedStyle(sw[1], '::before').boxShadow),
+        getComputedStyle(sw[0], '::before').boxShadow.startsWith('rgba(0, 0, 0, 0)'), Math.round(sw[1].getBoundingClientRect().left - sw[0].getBoundingClientRect().right)],
+      pill: [Math.round(pill.getBoundingClientRect().height), getComputedStyle(pill).backgroundColor, getComputedStyle(pill).fontVariantNumeric],
+    };
+  });
+  check('the dashed blank sheet, colour swatches and the page pill', r.blank[0] === 'rgba(0, 0, 0, 0)' && r.blank[1] === '16px' && r.blank[2] && /^rgba\(74, 63, 107, 0\.2[34]/.test(r.blank[3]) && r.blank[4] === '88x112'
+    && JSON.stringify(r.swatch) === JSON.stringify(['52x52', '38x38', 'rgb(128, 128, 128)', true, true, 4]) && JSON.stringify(r.pill) === JSON.stringify([36, 'rgb(74, 63, 107)', 'tabular-nums']), JSON.stringify(r));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The kit's demo page, to look at beside the app's pictures, light and dark: a Compress PDF screen
+// as the app lays it out, Settings' sheet, then every other part.
 
 async function gallery(page, name) {
   await page.evaluate(() => {
-    const { topBar, segmented, chips, dropdown, switchRow, slider, textField, button, fab, card, fileCard, emptyState, sectionHeading, listItem, linearProgress, iconButton, bottomBar } = kit.ui;
+    const { topBar, segmented, chips, dropdown, switchRow, slider, textField, button, card, fileCard, emptyState, sectionHeading, listItem, linearProgress, iconButton, bottomBar,
+      sheet, divider, note, wellNote, toolButton, checkboxRow, radioRows, searchField, busyRing, fadeEdges } = kit.ui;
+    // A screen of its own, as the app's screens are laid out: the full width, content at most 560 px.
+    document.getElementById('root').className = '';
     const g = document.createElement('div');
-    g.style.display = 'flex';
-    g.style.flexDirection = 'column';
-    g.style.gap = '16px';
+    g.style.cssText = 'display:flex;flex-direction:column;gap:12px;box-sizing:border-box;max-width:592px;margin:0 auto;padding:8px 16px 16px';
     const row = (...n) => { const d = document.createElement('div'); d.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center'; d.append(...n); return d; };
     const thumb = document.createElement('canvas');
     thumb.width = 116; thumb.height = 156;
     const c = thumb.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 116, 156); c.fillStyle = '#b3261e'; c.fillRect(14, 20, 88, 10); c.fillStyle = '#888'; for (let y = 40; y < 140; y += 12) c.fillRect(14, y, 88, 4);
+    const heading = sectionHeading('Compression');
+    heading.style.margin = '12px 0 -2px';
+    const options = row(...['Page size: A4', 'Orientation: Portrait', 'Margin: No margin'].map((s) => {
+      const [label, value] = s.split(': ');
+      return dropdown({ label, value, options: [{ value, label: value }] });
+    }));
+    options.style.flexWrap = 'nowrap';
+    options.style.overflowX = 'auto';
+    options.style.marginInline = '-16px';
+    options.style.paddingInline = '16px';
+    fadeEdges(options);
+    const inside = (...n) => { const d = document.createElement('div'); d.style.padding = '16px 16px 12px'; d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.gap = '12px'; d.append(...n); return d; };
+    const hint = note('Text and drawings stay sharp. Images are reduced where it saves space.');
+    hint.style.padding = '0';
     g.append(
-      emptyState({ icon: 'add', title: 'Choose PDFs', detail: 'You can choose several at once.', onClick: () => {}, onFiles: () => {}, accept: 'pdf' }),
-      sectionHeading('Organize'),
-      card({ icon: 'splitscreen', title: 'Split PDF', detail: 'Extract pages or split into smaller files', onClick: () => {} }),
-      fileCard({ name: 'Quarterly report with a long name.pdf', detail: '12 pages · 2.4 MB', thumbnail: thumb, onRemove: () => {} }),
-      segmented({ label: 'Compression', value: 1, options: [{ value: 0, label: 'Less' }, { value: 1, label: 'Recommended' }, { value: 2, label: 'Extreme' }] }),
-      row(...[dropdown({ label: 'Page size', value: 'a4', options: [{ value: 'a4', label: 'A4' }] }), dropdown({ label: 'Margin', value: 's', options: [{ value: 's', label: 'Small' }] })]),
-      chips({ label: 'Look', value: 'b', options: [{ value: 'a', label: 'Original' }, { value: 'b', label: 'Enhanced' }, { value: 'c', label: 'Grayscale' }, { value: 'd', label: 'Black & white' }] }),
-      switchRow({ label: 'Merge all images into one PDF', detail: 'One PDF with a page for each image', checked: true }),
-      switchRow({ label: 'Arrange individual pages', checked: false }),
-      slider({ label: 'Opacity', min: 10, max: 100, value: 40, format: (v) => v + '%' }),
-      textField({ label: 'File name', value: 'Usugami_20261109_101500', suffix: '.pdf' }),
+      sheet({ divided: true, inset: 0, content: [
+        listItem({ leading: Object.assign(thumb.cloneNode(), { style: 'width:44px;height:58px;background:#fff;box-shadow:0 0 0 1px rgb(0 0 0 / 0.129);border-radius:2px' }), title: 'annual-report.pdf', detail: '6 pages · 708 kB', trailing: iconButton({ icon: 'close', label: 'Remove annual-report.pdf' }) }),
+        listItem({ icon: 'add', title: 'Add PDFs', action: 'primary', onClick: () => {} }),
+      ] }),
+      heading,
+      sheet({ content: [inside(segmented({ label: 'Compression', value: 1, options: [{ value: 0, label: 'Less' }, { value: 1, label: 'Recommended' }, { value: 2, label: 'Extreme' }] }), hint), divider(), switchRow({ label: 'Black and white', detail: 'Turn colors into shades of gray' })] }),
+      textField({ label: 'File name', value: 'annual-report_compressed', suffix: '.pdf' }),
+      sectionHeading('Settings'),
+      sheet({ divided: true, content: [
+        listItem({ icon: 'language', title: 'Language', detail: 'English', onClick: () => {} }),
+        listItem({ icon: 'brightness_medium', title: 'Appearance', detail: 'System default', onClick: () => {} }),
+        listItem({ icon: 'code', title: 'Source code on GitHub', detail: 'github.com/Nath-Goa/usugami', onClick: () => {}, trailing: (() => { const g = iconButton({ icon: 'open_in_new', label: '' }).querySelector('svg'); g.setAttribute('width', '20'); g.setAttribute('height', '20'); return g; })() }),
+        listItem({ icon: 'info_outline', title: 'About Usugami', detail: 'Version, privacy policy and licenses', onClick: () => {} }),
+      ] }),
+      sectionHeading('Everything else'),
+      searchField({ placeholder: 'Search tools', clearLabel: 'Clear search' }),
+      options,
+      note('Long-press a page and drag to reorder'),
+      sheet({ variant: 'lilac', padded: true, content: 'A lilac sheet: the Scan block, something chosen.' }),
+      sheet({ padded: true, content: [chips({ label: 'Mode', value: 'b', options: [{ value: 'a', label: 'Selected pages' }, { value: 'b', label: 'Custom ranges' }, { value: 'c', label: 'Fixed chunks' }, { value: 'd', label: 'Every page' }] })] }),
+      sheet({ content: [switchRow({ label: 'Merge all images into one PDF', detail: 'One PDF with a page for each image', checked: true }), checkboxRow({ label: 'Apply to all pages', checked: true }), checkboxRow({ label: 'Not chosen' })] }),
+      sheet({ padded: true, content: [slider({ label: 'Opacity', min: 10, max: 100, value: 40, format: (v) => v + '%' }), slider({ label: 'Brightness', min: -100, max: 100, value: 30, centered: true, format: (v) => String(v) })] }),
+      sheet({ padded: true, content: radioRows({ label: 'Appearance', value: 'system', options: [{ value: 'system', label: 'System default' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] }) }),
       textField({ label: 'Pages', value: '1,3-', error: 'Use page numbers such as 1,3-5.' }),
+      textField({ label: 'Password', type: 'password', helper: 'A helper line under the well' }),
+      wellNote('Title: Annual report 2026'),
       linearProgress({ value: 0.4 }),
-      row(button({ label: 'Split PDF' }), button({ label: 'Tonal', variant: 'tonal', icon: 'share' }), button({ label: 'Add PDFs', variant: 'outlined' }), button({ label: 'Start over', variant: 'text', icon: 'restart_alt' }), button({ label: 'Off', disabled: true })),
-      row(iconButton({ icon: 'undo', label: 'Undo' }), iconButton({ icon: 'delete', label: 'Delete', variant: 'tonal' }), fab({ label: 'Add images', icon: 'add' })),
-      listItem({ icon: 'language', title: 'Language', detail: 'English', onClick: () => {} }),
-      bottomBar(button({ label: 'Compress 3 PDFs' })),
+      linearProgress({ value: null }),
+      row(busyRing({ label: 'Working' }), toolButton({ icon: 'edit', label: 'Draw', toggle: true, pressed: true }), toolButton({ icon: 'title', label: 'Text' }), iconButton({ icon: 'undo', label: 'Undo' }), iconButton({ icon: 'crop', label: 'Crop', variant: 'paper' })),
+      row(button({ label: 'Tonal', variant: 'tonal', icon: 'share' }), button({ label: 'Add PDFs', variant: 'outlined' }), button({ label: 'Start over', variant: 'text', icon: 'restart_alt' }), button({ label: 'Clear list', variant: 'text', tone: 'danger' }), button({ label: 'Off', disabled: true }), button({ label: 'Off', variant: 'outlined', disabled: true })),
+      card({ icon: 'splitscreen', title: 'Split PDF', detail: 'Extract pages or split into smaller files', onClick: () => {} }),
+      (() => { const ul = document.createElement('ul'); ul.className = 'ui-slices'; for (const n of ['One.pdf', 'Two.pdf', 'Three.pdf']) { const li = document.createElement('li'); li.append(listItem({ icon: 'picture_as_pdf', title: n, detail: '6:56 PM · 567 kB', onClick: () => {} })); ul.append(li); } return ul; })(),
+      emptyState({ icon: 'add', title: 'Choose PDFs', detail: 'You can choose several at once.', onClick: () => {}, onFiles: () => {}, accept: 'pdf' }),
+      fileCard({ name: 'Quarterly report with a long name.pdf', detail: '12 pages · 2.4 MB', thumbnail: thumb.cloneNode(), onRemove: () => {} }),
     );
     const screen = document.createElement('div');
-    screen.append(topBar({ title: 'Compress PDF', onBack: () => {}, actions: [{ icon: 'undo', label: 'Undo' }], menu: [{ label: 'x' }] }), g);
+    screen.append(topBar({ title: 'Compress PDF', onBack: () => {}, actions: [{ icon: 'undo', label: 'Undo' }], menu: [{ label: 'x' }] }), g, bottomBar(button({ label: 'Compress PDF' })));
     mount(screen);
   });
   for (const scheme of ['light', 'dark']) {
@@ -2059,8 +2528,21 @@ async function gallery(page, name) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check(`no sideways scroll at ${name}`, overflow <= 0, String(overflow));
   // Touch targets: buttons are at least 48 px to tap (40 px drawn, 4 px more each side).
-  const small = await page.evaluate(() => [...document.querySelectorAll('.ui-icon-btn')].filter((b) => b.getBoundingClientRect().height < 48).length);
+  const small = await page.evaluate(() => [...document.querySelectorAll('.ui-icon-btn')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < 48).length);
   check('icon buttons are 48 px', small === 0, String(small));
+
+  // No animation when the system asks for none: every transition of the kit is 0, and what runs
+  // without end stands still.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const still = await page.evaluate(() => {
+    const longest = (n) => Math.max(0, ...getComputedStyle(n).transitionDuration.split(',').map((d) => parseFloat(d) || 0));
+    const sels = ['.ui-btn', '.ui-icon-btn > .icon', '.ui-segmented-thumb', '.ui-segment', '.ui-chip', '.ui-switch-thumb', '.ui-switch', '.ui-field-label', '.ui-fade-edges', '.ui-progress-bar', '.ui-tool-pill', '.ui-radio', '.ui-checkbox'];
+    const moving = sels.filter((s) => document.querySelector(s) && longest(document.querySelector(s)) > 0);
+    const endless = [...document.querySelectorAll('.ui-progress.is-indeterminate .ui-progress-bar, .ui-busy > svg, .ui-busy circle')].filter((n) => getComputedStyle(n).animationName !== 'none').length;
+    return { moving, endless };
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  check('reduced motion: nothing moves', still.moving.length === 0 && still.endless === 0, JSON.stringify(still));
 
   // Windows contrast themes drop shadows and fills: outlines and the choice are drawn another way.
   if (page.context().browser().browserType().name() === 'chromium') {
@@ -2104,6 +2586,7 @@ await withPage(async (page, url) => {
   await put(page, fx);
   await step('files', () => testFiles(page, fx));
   await step('controls', () => testControls(page));
+  await step('sheets, rows and the newer parts', () => testParts(page));
   await step('dialogs', () => testDialogs(page, { wide: false }));
   await step('cards and drop', () => testCardsAndDrop(page));
   await step('pdfdoc', () => testPdfDoc(page, fx));
@@ -2111,6 +2594,7 @@ await withPage(async (page, url) => {
   await step('kit additions', () => testKitMore(page, { wide: false, timing: true }));
   await step('page grid', () => testPageGrid(page, { wide: false }));
   await step('touch reordering', () => testTouchReorder(page));
+  await step('paper, tiles, the stack and the seal', () => testPaper(page));
   await step('output', () => testOutput(page, fx, { wide: false }));
   await step('memory', () => testMemory(page));
   await step('focus clear of the bars', () => testFocusClear(page));
@@ -2137,6 +2621,7 @@ for (const browser of ['firefox', 'webkit']) {
     await openKit(page, url);
     await put(page, fx);
     await step(`${browser}: controls`, () => testControls(page));
+    await step(`${browser}: sheets, rows and the newer parts`, () => testParts(page));
     // Firefox (as Playwright drives it) sends cancel before change when files are chosen.
     await step(`${browser}: picking files`, () => testPick(page, fx, { cancel: browser === 'firefox' }));
     await step(`${browser}: dialogs`, () => testDialogs(page, { wide: false }));
@@ -2144,6 +2629,7 @@ for (const browser of ['firefox', 'webkit']) {
     await step(`${browser}: pdfdoc: view, passwords, close`, () => testPdfDocMore(page, fx));
     await step(`${browser}: kit additions`, () => testKitMore(page, { wide: false }));
     await step(`${browser}: page grid`, () => testPageGrid(page, { wide: false }));
+    await step(`${browser}: paper, tiles, the stack and the seal`, () => testPaper(page));
     await step(`${browser}: gallery`, () => gallery(page, `phone-${browser}`));
     if (browser === 'firefox') await step(`${browser}: focus clear of the bars`, () => testFocusClear(page));
   }, { browser, viewport: PHONE });
