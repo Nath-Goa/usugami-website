@@ -31,10 +31,12 @@ export default {
   scan_detail: 'Take photos or upload images, then crop and clean them up',
   scan_upload: 'Upload images',
   add_from_camera: 'Take photo',
+  home_section_view: 'View',
   home_section_create: 'Create PDF',
   home_section_organize: 'Organize',
   home_section_edit: 'Edit and sign',
   home_section_optimize: 'Optimize and protect',
+  home_section_from_pdf: 'Convert from PDF',
   home_search_hint: 'Search tools',
   home_search_clear: 'Clear search',
   home_search_results: { one: '{1} tool found', other: '{1} tools found' },
@@ -43,6 +45,8 @@ export default {
   // Tools: names and what they do (Home, Choose a tool, each tool's top bar)
   tool_images: 'Images to PDF',
   tool_images_detail: 'Camera scans and images to PDF, with text recognition',
+  tool_documents: 'Documents to PDF',
+  tool_documents_detail: 'Word, PowerPoint, Excel and EPUB files, converted on this phone',
   tool_word: 'Word to PDF',
   tool_word_detail: 'Documents (.docx), converted on this phone',
   tool_powerpoint: 'PowerPoint to PDF',
@@ -253,6 +257,7 @@ export default {
 
   // Home, and the tools' lines where the app says "phone"
   web_home_subtitle: 'Your files stay on this device. No ads, account, or uploads.',
+  web_tool_documents_detail: 'Word, PowerPoint, Excel and EPUB files, converted on this device',
   web_tool_word_detail: 'Documents (.docx), converted on this device',
   // Compress PDF's search words without the Android app's "black and white" ones: the web app's
   // Compress PDF has no Black and white switch yet (drop this line when it gets one).

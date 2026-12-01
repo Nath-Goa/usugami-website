@@ -1,18 +1,21 @@
 // Home (HomeScreen.kt): Scan document at the top, whose buttons take a photo or pick images to
 // make pages of, then the files saved last (if any), a search field, and the tools in their
-// sections. While something is typed, what it finds (Scan document too) shows in one list
-// instead, and Scan document and the files leave the top. On wider screens the cards make a
-// grid, "/" goes to the search field, and files dropped or pasted open as shared files do.
+// sections, in the app's order (core/tools.js). Documents to PDF picks files at once and opens
+// their converter. While something is typed, what it finds shows in one list instead, Scan
+// document first when it is found, and Scan document and the files leave the top. On wider
+// screens the cards make a grid, "/" goes to the search field, and files dropped or pasted open
+// as shared files do.
 import { h } from '../core/dom.js';
 import { t, tp, tWeb } from '../core/i18n.js';
 import { icon } from '../core/icons.js';
-import { TOOLS, SECTIONS } from '../core/tools.js';
+import { TOOLS, CONVERTERS, SHOWN_SECTIONS } from '../core/tools.js';
 import { search } from '../core/search.js';
 import { listRecent, onRecentChange } from '../core/recent.js';
-import { topBar, button, card, iconButton, dropZone } from '../core/ui.js';
+import { topBar, button, card, iconButton, dropZone, snackbar } from '../core/ui.js';
 // Imported up front (ui.js loads it anyway), so the picker opens within the tap: mobile Safari
 // doesn't open one after an await, as the tap no longer counts.
-import { pickFiles } from '../core/files.js';
+import { pickFiles, fileKind, ACCEPT } from '../core/files.js';
+import { listOfNames } from '../core/names.js';
 import { recentRow, keepRowFocus } from './recent.js';
 
 /** How many of the files saved last Home shows. */
@@ -24,16 +27,42 @@ let savedQuery = '';
 let lastOpened = null;
 
 /** Every card the search looks through, Scan document first, as on Home. */
-const CARDS = ['scan', ...SECTIONS.flatMap((s) => s.tools)];
+const CARDS = ['scan', ...SHOWN_SECTIONS.flatMap((s) => s.tools)];
 
-/** A card's name, then what it does and its hidden keywords; the tools for several files also answer to "batch". */
+/**
+ * A card's name, then what it does and its hidden keywords (SearchResults): with those of the
+ * tools it stands for (Documents to PDF: the four converters'), and the words that also find it.
+ * The tools for several files also answer to "batch".
+ */
 function cardName(id) {
-  return t(TOOLS[id].title);
+  const tool = TOOLS[id];
+  return [tool.title, ...(tool.alsoFoundAs ?? []).map((c) => CONVERTERS[c].title)].map((key) => t(key)).join(' ');
 }
 
 function cardMore(id) {
   const tool = TOOLS[id];
-  return `${tWeb(tool.detail)} ${tWeb(tool.keywords)}${tool.batch ? ' ' + t('search_keywords_batch') : ''}`;
+  const texts = [
+    tWeb(tool.detail),
+    tWeb(tool.keywords),
+    ...(tool.alsoFoundAs ?? []).flatMap((c) => [tWeb(CONVERTERS[c].detail), tWeb(CONVERTERS[c].keywords)]),
+    ...(tool.alsoFoundBy ?? []).map((key) => tWeb(key)),
+  ];
+  if (tool.batch) texts.push(t('search_keywords_batch'));
+  return texts.join(' ');
+}
+
+/** The kinds of file Documents to PDF takes (core/files.js's kinds). */
+const DOCUMENT_KINDS = ['docx', 'pptx', 'xlsx', 'epub'];
+
+/**
+ * What Documents to PDF's picker offers: the four converters' types together, and on Android
+ * "binary data" as for EPUB files (as tools/office/documents.js's documentsAccept, which the tool's
+ * own screen picks with; that module is a tool's, not kept with Home for offline use).
+ */
+function documentsAccept() {
+  const types = DOCUMENT_KINDS.map((kind) => ACCEPT[kind]);
+  if (/Android/i.test(globalThis.navigator?.userAgent ?? '')) types.push('application/octet-stream');
+  return types.join(',');
 }
 
 /** Renders Home. */
@@ -42,6 +71,7 @@ export async function mount(ctx) {
   let step = ctx.step;
   let query = step === 'search' ? savedQuery : '';
   savedQuery = query;
+  let mounted = true;
   /** Set while Home goes back a history step itself (the search emptied), not the user. */
   let popping = false;
 
@@ -61,6 +91,24 @@ export async function mount(ctx) {
     if (!files.length) return;
     if (camera) navigate('/tool/scan', { files, params: { camera: '1' } });
     else navigate('/tool/scan', { files });
+  };
+
+  /**
+   * Documents to PDF (onDocuments): picks Word, PowerPoint, Excel and EPUB files together, several
+   * at once, then opens the converter of the kind most of them are, which names those left out.
+   * With none of these kinds Home stays, saying so, as in the app; nor does it open once Home has
+   * gone while the picker showed.
+   */
+  const pickDocuments = async () => {
+    const files = await pickFiles({ accept: documentsAccept(), multiple: true });
+    if (!files.length || !mounted) return;
+    if (!files.some((f) => DOCUMENT_KINDS.includes(fileKind(f)))) {
+      const names = files.map((f) => f.name);
+      snackbar(tp('share_unsupported', names.length, names.length, listOfNames(names)));
+      return;
+    }
+    lastOpened = 'documents';
+    navigate('/tool/documents', { files });
   };
 
   /** Scan document: the theme's main colour, a button that takes a photo and one that picks images. */
@@ -83,7 +131,7 @@ export async function mount(ctx) {
       icon: TOOLS[id].icon,
       title: t(TOOLS[id].title),
       detail: tWeb(TOOLS[id].detail),
-      onClick: () => openTool(id),
+      onClick: () => (id === 'documents' ? pickDocuments() : openTool(id)),
     });
     el.dataset.toolCard = id;
     return el;
@@ -151,8 +199,8 @@ export async function mount(ctx) {
   const found = h('div', { class: 'home-grid' });
   const results = h('div', { class: 'home-results' }, count, found);
 
-  // The tools in their sections.
-  const sections = h('div', { class: 'home-sections' }, SECTIONS.map((s) => {
+  // The tools in their sections (a section with none yet doesn't show).
+  const sections = h('div', { class: 'home-sections' }, SHOWN_SECTIONS.map((s) => {
     const id = 'home-section-' + s.id;
     return h('section', { 'aria-labelledby': id, dataset: { section: s.id } },
       h('h2', { class: 'home-section-heading', id }, t(s.heading)),
@@ -171,7 +219,9 @@ export async function mount(ctx) {
       count.textContent = '';
       return;
     }
-    const hits = search(CARDS, query, cardName, cardMore);
+    const ranked = search(CARDS, query, cardName, cardMore);
+    // Scan document is a block of its own, not a row: it comes first, whatever its rank.
+    const hits = ranked.includes('scan') ? ['scan', ...ranked.filter((id) => id !== 'scan')] : ranked;
     count.classList.toggle('is-none', hits.length === 0);
     count.textContent = hits.length ? tp('home_search_results', hits.length) : t('home_search_none', query.trim());
     found.replaceChildren(...hits.map((id) => (id === 'scan' ? scanCard() : toolCard(id))));
@@ -239,6 +289,7 @@ export async function mount(ctx) {
 
   return {
     unmount() {
+      mounted = false;
       document.removeEventListener('keydown', onKey);
       stopRecent();
       stopDrop();

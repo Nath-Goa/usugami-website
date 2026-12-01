@@ -8,11 +8,16 @@
 //             stands in where the web app differs from the Android app (web_search_keywords_compress)
 //   icon      icon name in core/icons.js
 //   module    the tool's screen module, relative to site/app/js/
-//   accepts   the kind of file the tool opens: 'pdf', 'image', 'docx', 'pptx', 'xlsx', 'epub'
+//   accepts   the kind of file the tool opens: 'pdf', 'image', or 'documents' (Word, PowerPoint,
+//             Excel and EPUB files)
 //   multiple  takes several files at once
 //   batch     makes a PDF of each file, one after another (Compress, Page numbers, Watermark,
-//             Flatten, and the four converters): each file gets its own name, "PDF 2 of 5" progress
-//   params    passed to the module's mount() as ctx.params (the converters share one module)
+//             Flatten, Documents to PDF): each file gets its own name, "PDF 2 of 5" progress
+//   params    passed to the module's mount() as ctx.params
+//   alsoFoundAs   tools it stands for (keys of CONVERTERS): Home's search also finds it by their
+//             names, as its name, and by their details and keywords, as its other text
+//             (HomeCard.alsoFoundAs)
+//   alsoFoundBy   string keys that also find it, as its other text, never its name (HomeCard.alsoFoundBy)
 
 export const TOOLS = {
   scan: {
@@ -24,25 +29,13 @@ export const TOOLS = {
     id: 'images', title: 'tool_images', detail: 'tool_images_detail', keywords: 'search_keywords_images',
     icon: 'picture_as_pdf', module: 'tools/images/index.js', accepts: 'image', multiple: true,
   },
-  word: {
-    id: 'word', title: 'tool_word', detail: 'tool_word_detail', keywords: 'search_keywords_word',
-    icon: 'description', module: 'tools/office/index.js', accepts: 'docx', multiple: true, batch: true,
-    params: { kind: 'word' },
-  },
-  powerpoint: {
-    id: 'powerpoint', title: 'tool_powerpoint', detail: 'tool_powerpoint_detail', keywords: 'search_keywords_powerpoint',
-    icon: 'slideshow', module: 'tools/office/index.js', accepts: 'pptx', multiple: true, batch: true,
-    params: { kind: 'powerpoint' },
-  },
-  excel: {
-    id: 'excel', title: 'tool_excel', detail: 'tool_excel_detail', keywords: 'search_keywords_excel',
-    icon: 'table_chart', module: 'tools/office/index.js', accepts: 'xlsx', multiple: true, batch: true,
-    params: { kind: 'excel' },
-  },
-  epub: {
-    id: 'epub', title: 'tool_epub', detail: 'tool_epub_detail', keywords: 'search_keywords_epub',
-    icon: 'auto_stories', module: 'tools/office/index.js', accepts: 'epub', multiple: true, batch: true,
-    params: { kind: 'epub' },
+  // One card for the Word, PowerPoint, Excel and EPUB converters (DocumentsCard): Home's card picks
+  // files of the four kinds together, and the converter of the kind most of them are takes them.
+  // Its own keywords are Word to PDF's, as in the app.
+  documents: {
+    id: 'documents', title: 'tool_documents', detail: 'tool_documents_detail', keywords: 'search_keywords_word',
+    icon: 'description', module: 'tools/office/index.js', accepts: 'documents', multiple: true, batch: true,
+    alsoFoundAs: ['word', 'powerpoint', 'excel', 'epub'],
   },
   merge: {
     id: 'merge', title: 'tool_merge', detail: 'tool_merge_detail', keywords: 'search_keywords_merge',
@@ -56,6 +49,8 @@ export const TOOLS = {
     id: 'reorganize', title: 'tool_reorganize', detail: 'tool_reorganize_detail', keywords: 'search_keywords_reorganize',
     icon: 'grid_view', module: 'tools/reorganize/index.js', accepts: 'pdf',
   },
+  // Edit PDF stays a tool of its own until Read and annotate takes it over, as in the app; then its
+  // name, detail and keywords go to the reader's alsoFoundBy (the app's EditPdfWords).
   edit: {
     id: 'edit', title: 'tool_edit', detail: 'tool_edit_detail', keywords: 'search_keywords_edit',
     icon: 'edit_note', module: 'tools/edit/index.js', accepts: 'pdf',
@@ -86,20 +81,50 @@ export const TOOLS = {
   },
 };
 
-/** Home's sections in order, each a heading over its tools (Scan document sits above them). */
+/**
+ * The four converters behind Documents to PDF (tools/office/), one for each kind of document: the
+ * name its screen shows once files of its kind are in ("Word to PDF"), and the words Home's search
+ * finds Documents to PDF by. They are no longer tools of their own on Home, as in the app.
+ */
+export const CONVERTERS = {
+  word: { kind: 'word', title: 'tool_word', detail: 'tool_word_detail', keywords: 'search_keywords_word' },
+  powerpoint: { kind: 'powerpoint', title: 'tool_powerpoint', detail: 'tool_powerpoint_detail', keywords: 'search_keywords_powerpoint' },
+  excel: { kind: 'excel', title: 'tool_excel', detail: 'tool_excel_detail', keywords: 'search_keywords_excel' },
+  epub: { kind: 'epub', title: 'tool_epub', detail: 'tool_epub_detail', keywords: 'search_keywords_epub' },
+};
+
+/**
+ * Home's sections in order, each a heading over its tools (Scan document sits above them), as the
+ * app's HomeSections. A section without a tool doesn't show: View waits for Read and annotate
+ * ('reader'), and Convert from PDF for PDF to images or text. The app also has Page layout after
+ * Reorganize PDF, and Document info after Flatten PDF.
+ */
 export const SECTIONS = [
-  { id: 'create', heading: 'home_section_create', tools: ['images', 'word', 'powerpoint', 'excel', 'epub'] },
+  { id: 'view', heading: 'home_section_view', tools: [] },
+  { id: 'create', heading: 'home_section_create', tools: ['images', 'documents'] },
   { id: 'organize', heading: 'home_section_organize', tools: ['merge', 'split', 'reorganize'] },
   { id: 'edit', heading: 'home_section_edit', tools: ['edit', 'sign', 'page-numbers', 'watermark'] },
   { id: 'optimize', heading: 'home_section_optimize', tools: ['compress', 'redact', 'flatten'] },
+  { id: 'from-pdf', heading: 'home_section_from_pdf', tools: [] },
 ];
+
+/** Home's sections that have tools, in order: the ones it shows. */
+export const SHOWN_SECTIONS = SECTIONS.filter((s) => s.tools.length > 0);
 
 /**
  * Tools the web app had under another id: their old addresses (#/tool/rotate, kept in bookmarks and
  * linked from older pages) lead to the tool that does their work now. Rotate PDF and Delete pages
- * became part of Reorganize PDF, as in the Android app.
+ * became part of Reorganize PDF, and Word, PowerPoint, Excel and EPUB to PDF one Documents to PDF,
+ * as in the Android app.
  */
-export const MOVED_TOOLS = { rotate: 'reorganize', 'delete-pages': 'reorganize' };
+export const MOVED_TOOLS = {
+  rotate: 'reorganize',
+  'delete-pages': 'reorganize',
+  word: 'documents',
+  powerpoint: 'documents',
+  excel: 'documents',
+  epub: 'documents',
+};
 
 /** The tools that work on PDFs, for "Choose a tool" (PDFs shared to or opened with the app). */
 export const PDF_TOOLS = SECTIONS.flatMap((s) => s.tools).filter((id) => TOOLS[id].accepts === 'pdf');

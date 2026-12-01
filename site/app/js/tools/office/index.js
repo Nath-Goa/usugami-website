@@ -1,12 +1,18 @@
-// Word, PowerPoint, Excel and EPUB to PDF: one screen for the four tools (ctx.params.kind), ported
-// from the office parts of the app's PdfToolScreen.kt, OfficeOptions.kt (DocumentInputCard,
-// OfficeNote, BookPageOptions, SheetPageOptions, OfficeProgressDialog) and PdfToolsViewModel.kt
-// (addDocuments, addShared, removeDocument, runConvertAll, processEach, reportFailures).
-// Pick one or several files (or share them to the app), add more or remove one at any time, the
-// choices for all of them (a book's page size; a workbook's paper, orientation, Fit columns to page
-// width and Gridlines), the name each PDF gets, then "Convert 3 files to PDF", "PDF 2 of 5" while
-// they are made one after another, and the result screen. One that can't be converted is named
-// with the reason and the others are still made.
+// Documents to PDF (#/tool/documents): one screen for the Word, PowerPoint, Excel and EPUB to PDF
+// converters, ported from the office parts of the app's PdfToolScreen.kt, OfficeOptions.kt
+// (DocumentInputCard, OfficeNote, BookPageOptions, SheetPageOptions, OfficeProgressDialog),
+// PdfToolsViewModel.kt (addDocuments, addShared, removeDocument, runConvertAll, processEach,
+// reportFailures) and the sorting of the files Home's Documents to PDF card picks
+// (MainViewModel.pickDocuments, DocumentSorter). Files of the four kinds come together (picked
+// here or on Home, dropped, or shared to the app): the kind most of them are takes them, the
+// others are named and left out, and the screen is that kind's converter from then on ("Word to
+// PDF"), as the app opens it. ctx.params.kind ('word', 'powerpoint', 'excel', 'epub') opens a
+// converter straight away.
+// In a converter: add more files or remove one at any time, the choices for all of them (a book's
+// page size; a workbook's paper, orientation, Fit columns to page width and Gridlines), the name
+// each PDF gets, then "Convert 3 files to PDF", "PDF 2 of 5" while they are made one after
+// another, and the result screen. One that can't be converted is named with the reason and the
+// others are still made.
 // Its classes start with "office-".
 import { h, ensureCss, yieldToUI } from '../../core/dom.js';
 import { t, tp, tWeb, hasString, formatSize, loadStrings } from '../../core/i18n.js';
@@ -29,6 +35,7 @@ import {
 } from '../../engine/office/kinds.js';
 import { OfficeNotRecognized } from '../../engine/office/problems.js';
 import { officeProgressDialog } from './progress.js';
+import { documentsAccept, sortDocuments, sayLeftOut } from './documents.js';
 
 /** The office engine (engine/office/index.js), loaded once, again after a failure (offline). */
 let engineLoading = null;
@@ -40,13 +47,19 @@ function loadEngine() {
   return engineLoading;
 }
 
-/** What each kind of file is called and shown with (OfficeOptions.kt, PdfToolScreen.kt). */
+/**
+ * What each converter is called (its screen's title) and what its files are called and shown with
+ * (OfficeOptions.kt, PdfToolScreen.kt).
+ */
 export const OFFICE_SCREENS = Object.freeze({
-  word: Object.freeze({ pick: 'pick_word', add: 'add_word', document: 'document_word', note: 'office_note_word', icon: 'description' }),
-  powerpoint: Object.freeze({ pick: 'pick_powerpoint', add: 'add_powerpoint', document: 'document_powerpoint', note: 'office_note_powerpoint', icon: 'slideshow' }),
-  excel: Object.freeze({ pick: 'pick_excel', add: 'add_excel', document: 'document_excel', note: 'office_note_excel', icon: 'table_chart' }),
-  epub: Object.freeze({ pick: 'pick_epub', add: 'add_epub', document: 'document_epub', note: 'office_note_epub', icon: 'auto_stories' }),
+  word: Object.freeze({ title: 'tool_word', pick: 'pick_word', add: 'add_word', document: 'document_word', note: 'office_note_word', icon: 'description' }),
+  powerpoint: Object.freeze({ title: 'tool_powerpoint', pick: 'pick_powerpoint', add: 'add_powerpoint', document: 'document_powerpoint', note: 'office_note_powerpoint', icon: 'slideshow' }),
+  excel: Object.freeze({ title: 'tool_excel', pick: 'pick_excel', add: 'add_excel', document: 'document_excel', note: 'office_note_excel', icon: 'table_chart' }),
+  epub: Object.freeze({ title: 'tool_epub', pick: 'pick_epub', add: 'add_epub', document: 'document_epub', note: 'office_note_epub', icon: 'auto_stories' }),
 });
+
+/** Documents to PDF before files have come, when no converter is chosen yet. */
+const DOCUMENTS_SCREEN = Object.freeze({ title: 'tool_documents', pick: 'web_pick_documents', icon: 'description' });
 
 /** What several PDFs made together are called, as a ZIP file of them is (runConvertAll). */
 export const BATCH_NAME = 'Converted_PDFs';
@@ -105,14 +118,16 @@ function documentIcon(kind) {
 }
 
 /**
- * Renders Word, PowerPoint, Excel or EPUB to PDF into ctx.root (ctx.params.kind: 'word',
- * 'powerpoint', 'excel' or 'epub') and returns the router's handle.
+ * Renders Documents to PDF into ctx.root and returns the router's handle. With ctx.params.kind
+ * ('word', 'powerpoint', 'excel' or 'epub') it opens as that converter; without, it waits for files
+ * to say which.
  */
 export async function mount(ctx) {
-  const kind = ctx.params?.kind ?? ctx.tool?.params?.kind;
-  const info = OFFICE_SCREENS[kind];
-  const officeKind = OFFICE_KINDS[kind];
-  if (!info || !officeKind) throw new RangeError(`Unknown kind of document: ${kind}`);
+  const asked = ctx.params?.kind ?? ctx.tool?.params?.kind;
+  /** The converter showing ('word', 'powerpoint', 'excel', 'epub'), or null before files have come. */
+  let kind = Object.prototype.hasOwnProperty.call(OFFICE_SCREENS, asked) ? asked : null;
+  let info = kind ? OFFICE_SCREENS[kind] : DOCUMENTS_SCREEN;
+  let officeKind = kind ? OFFICE_KINDS[kind] : null;
   await Promise.all([loadStrings('office'), ensureCss(new URL('./office.css', import.meta.url))]);
 
   /** The files picked, in order: { id, item (a FileItem), name, size }. */
@@ -120,8 +135,8 @@ export async function mount(ctx) {
   let nextId = 1;
   // The names typed for them, by id (BatchChoices: its choice isn't used here).
   let choices = new BatchChoices([], 0);
-  // The choices for all of them, for as long as the screen shows (rememberSaveable in the app).
-  const options = defaultOfficeOptions(kind);
+  // The choices for all of them, for as long as the converter shows (rememberSaveable in the app).
+  let options = kind ? defaultOfficeOptions(kind) : {};
   let importing = 0;
   let adding = Promise.resolve();
   // Starting over abandons the files still being checked (PdfToolsViewModel's importGeneration).
@@ -141,9 +156,11 @@ export async function mount(ctx) {
   // The engine and the kind's converter are loaded while files are picked, so they are there
   // when a file is checked and the button is pressed (convertOffice imports the same module); the
   // empty screen shows without waiting for them. Failing to load (offline before they were saved
-  // for offline use) is said as such, not as a problem with the file.
+  // for offline use) is said as such, not as a problem with the file. Before files have said which
+  // converter they are for, only the engine is loaded.
   let converter = null;
   const loadConverter = () => {
+    if (!officeKind) return Promise.resolve(null);
     converter ??= import(new URL(officeKind.module, new URL('../../engine/office/', import.meta.url)).href).catch((e) => {
       converter = null;
       throw e;
@@ -152,7 +169,7 @@ export async function mount(ctx) {
   };
   loadEngine().catch(() => { /* tried again when a file is added */ });
   loadConverter().catch(() => { /* tried again when the button is pressed */ });
-  const toolName = () => t(ctx.tool?.title ?? `tool_${kind}`);
+  const toolName = () => t(info.title);
 
   const documentOf = (id) => documents.find((d) => d.id === id);
   const nameOf = (id) => choices.nameOf(id) ?? baseName(documentOf(id)?.name ?? '');
@@ -161,7 +178,7 @@ export async function mount(ctx) {
 
   // ---- The editing screen's parts, made once and put in place as the files come and go ----
 
-  const bar = topBar({ title: t(ctx.tool?.title ?? `tool_${kind}`), onBack: () => ctx.back() });
+  const bar = topBar({ title: t(info.title), onBack: () => ctx.back() });
   const progress = linearProgress({ value: null, label: t('web_opening_files') });
   progress.classList.add('office-progress');
   const content = h('div', { class: 'office-content' });
@@ -172,7 +189,9 @@ export async function mount(ctx) {
 
   // Every file is taken and checked: one of another kind is named with the reason, as when picked.
   const takeAll = () => true;
-  const empty = emptyState({
+  // "Choose Word files", or before a converter is chosen "Choose documents": made again for the
+  // converter files choose.
+  const emptyFor = () => emptyState({
     icon: 'add',
     title: t(info.pick),
     detail: t('pick_several_hint'),
@@ -180,65 +199,71 @@ export async function mount(ctx) {
     onFiles: (items) => add(items),
     accept: takeAll,
   });
+  let empty = emptyFor();
   // One "Add Word files" button, under the card of one file and after the list of several, so it
   // keeps the focus when a second file turns the card into the list.
-  const addButton = button({ label: t(info.add), variant: 'outlined', cls: 'office-add', onClick: () => pick() });
+  const addButton = button({ label: kind ? t(info.add) : '', variant: 'outlined', cls: 'office-add', onClick: () => pick() });
 
   // What converts, and what changes (OfficeNote), then the kind's choices for all files.
-  const note = h('p', { class: 'office-note' }, tWeb(info.note));
-  const optionParts = [];
+  const note = h('p', { class: 'office-note' }, kind ? tWeb(info.note) : '');
+  let optionParts = [];
   let refreshOptions = () => {};
-  if (kind === 'epub') {
-    // BookPageOptions: "Page size", A5 or A4, and what each suits.
-    const headingId = uid('office-page');
-    const heading = h('h2', { class: 'office-heading', id: headingId }, t('option_page_size'));
-    const sizes = segmented({
-      options: BOOK_PAGES.map((p) => ({ value: p.value, label: t(p.label) })),
-      value: options.bookPage,
-      labelledBy: headingId,
-      onChange: (v) => { options.bookPage = v; },
-    });
-    sizes.classList.add('office-book-page');
-    optionParts.push(heading, sizes, h('p', { class: 'office-detail' }, t('book_page_note')));
-  } else if (kind === 'excel') {
-    // SheetPageOptions: paper and orientation chips (as each sheet says, or one for all), then the two switches.
-    const asFile = t('sheet_as_file');
-    const paper = dropdown({
-      label: t('option_page_size'),
-      options: SHEET_PAPERS.map((p) => ({ value: p.value, label: t(p.label) })),
-      value: options.paper,
-      onChange: (v) => { options.paper = v; },
-    });
-    const orientation = dropdown({
-      label: t('option_orientation'),
-      options: SHEET_ORIENTATIONS.map((o) => ({ value: o.value, label: o.value == null ? asFile : t(o.label) })),
-      value: options.landscape,
-      onChange: (v) => { options.landscape = v; },
-    });
-    const fit = switchRow({
-      label: t('sheet_fit_width'),
-      detail: t(options.fitWidth ? 'sheet_fit_width_on' : 'sheet_fit_width_off'),
-      checked: options.fitWidth,
-      onChange: (b) => {
-        options.fitWidth = b;
-        fit.setDetail(t(b ? 'sheet_fit_width_on' : 'sheet_fit_width_off'));
-      },
-    });
-    const grid = switchRow({
-      label: t('sheet_gridlines'),
-      detail: t('sheet_gridlines_detail'),
-      checked: options.gridlines,
-      onChange: (b) => { options.gridlines = b; },
-    });
-    optionParts.push(h('div', { class: 'office-sheet' }, h('div', { class: 'office-chips' }, paper, orientation), fit, grid));
-    refreshOptions = () => {
-      paper.setValue(options.paper);
-      orientation.setValue(options.landscape);
-      fit.setChecked(options.fitWidth);
-      fit.setDetail(t(options.fitWidth ? 'sheet_fit_width_on' : 'sheet_fit_width_off'));
-      grid.setChecked(options.gridlines);
-    };
-  }
+  const makeOptions = () => {
+    optionParts = [];
+    refreshOptions = () => {};
+    if (kind === 'epub') {
+      // BookPageOptions: "Page size", A5 or A4, and what each suits.
+      const headingId = uid('office-page');
+      const heading = h('h2', { class: 'office-heading', id: headingId }, t('option_page_size'));
+      const sizes = segmented({
+        options: BOOK_PAGES.map((p) => ({ value: p.value, label: t(p.label) })),
+        value: options.bookPage,
+        labelledBy: headingId,
+        onChange: (v) => { options.bookPage = v; },
+      });
+      sizes.classList.add('office-book-page');
+      optionParts.push(heading, sizes, h('p', { class: 'office-detail' }, t('book_page_note')));
+    } else if (kind === 'excel') {
+      // SheetPageOptions: paper and orientation chips (as each sheet says, or one for all), then the two switches.
+      const asFile = t('sheet_as_file');
+      const paper = dropdown({
+        label: t('option_page_size'),
+        options: SHEET_PAPERS.map((p) => ({ value: p.value, label: t(p.label) })),
+        value: options.paper,
+        onChange: (v) => { options.paper = v; },
+      });
+      const orientation = dropdown({
+        label: t('option_orientation'),
+        options: SHEET_ORIENTATIONS.map((o) => ({ value: o.value, label: o.value == null ? asFile : t(o.label) })),
+        value: options.landscape,
+        onChange: (v) => { options.landscape = v; },
+      });
+      const fit = switchRow({
+        label: t('sheet_fit_width'),
+        detail: t(options.fitWidth ? 'sheet_fit_width_on' : 'sheet_fit_width_off'),
+        checked: options.fitWidth,
+        onChange: (b) => {
+          options.fitWidth = b;
+          fit.setDetail(t(b ? 'sheet_fit_width_on' : 'sheet_fit_width_off'));
+        },
+      });
+      const grid = switchRow({
+        label: t('sheet_gridlines'),
+        detail: t('sheet_gridlines_detail'),
+        checked: options.gridlines,
+        onChange: (b) => { options.gridlines = b; },
+      });
+      optionParts.push(h('div', { class: 'office-sheet' }, h('div', { class: 'office-chips' }, paper, orientation), fit, grid));
+      refreshOptions = () => {
+        paper.setValue(options.paper);
+        orientation.setValue(options.landscape);
+        fit.setChecked(options.fitWidth);
+        fit.setDetail(t(options.fitWidth ? 'sheet_fit_width_on' : 'sheet_fit_width_off'));
+        grid.setChecked(options.gridlines);
+      };
+    }
+  };
+  makeOptions();
 
   // One file: its card (Remove starts over) and the name its PDF gets, made for each file anew.
   let single = null;
@@ -385,7 +410,51 @@ export async function mount(ctx) {
     if (waiting.length && !processing) {
       const files = waiting;
       waiting = [];
+      switchFor(files);
       add(files);
+    }
+  };
+
+  /**
+   * Makes the screen the converter of `next` ('word', 'powerpoint', 'excel', 'epub'), or Documents
+   * to PDF's own before files have come (null): its title, what it picks and adds, what converts,
+   * and its choices, which start as the app's for that kind. Only while no file is listed.
+   */
+  const useKind = (next) => {
+    if (next === kind || closed) return;
+    kind = next;
+    info = kind ? OFFICE_SCREENS[kind] : DOCUMENTS_SCREEN;
+    officeKind = kind ? OFFICE_KINDS[kind] : null;
+    options = kind ? defaultOfficeOptions(kind) : {};
+    converter = null;
+    loadConverter().catch(() => { /* tried again when the button is pressed */ });
+    bar.setTitle(t(info.title));
+    document.title = t('web_page_title', t(info.title));
+    const old = empty;
+    const hadFocus = old.contains(document.activeElement);
+    empty = emptyFor();
+    old.detachDrop?.();
+    if (old.isConnected) old.replaceWith(empty);
+    if (hadFocus && empty.isConnected) empty.focus({ preventScroll: true });
+    addButton.setLabel(kind ? t(info.add) : '');
+    note.textContent = kind ? tWeb(info.note) : '';
+    for (const part of optionParts) part.remove();
+    makeOptions();
+    single = null;
+    listItems.clear();
+    arrange();
+  };
+
+  /**
+   * Files for another converter than the one showing: it gives way to theirs, as the app opens that
+   * converter in its place (the files listed go with it; a result not saved yet is asked about
+   * before this).
+   */
+  const switchFor = (files) => {
+    const next = sortDocuments(files).kind;
+    if (kind && next && next !== kind) {
+      startOver();
+      useKind(null);
     }
   };
 
@@ -393,7 +462,8 @@ export async function mount(ctx) {
 
   const pick = async () => {
     if (importing || processing) return;
-    const items = await pickFiles({ accept: officeKind.accept, multiple: true });
+    // Before a converter is chosen, the four kinds together, as Home's Documents to PDF picks them.
+    const items = await pickFiles({ accept: officeKind ? officeKind.accept : documentsAccept(), multiple: true });
     if (items.length) await add(items);
   };
 
@@ -414,11 +484,21 @@ export async function mount(ctx) {
    * Checks `items` one after another, as the app does when files are picked (OfficeConverter.verify),
    * each joining the list once it passes. Those that can't be converted are left out and named
    * once all are tried, those with the same reason together; one picked alone is told about
-   * without its name (addDocuments).
+   * without its name (addDocuments). Before a converter is chosen, the files are sorted first, as
+   * those Home's Documents to PDF picks (MainViewModel.pickDocuments): the kind most of them are
+   * chooses it, and the others are named and left out.
    */
   const addNow = async (items, mine) => {
     const failed = [];
     const abandoned = () => closed || mine !== generation;
+    if (abandoned()) return;
+    if (!kind) {
+      const sorted = sortDocuments(items);
+      sayLeftOut(sorted);
+      if (!sorted.kind) return;
+      useKind(sorted.kind);
+      items = sorted.taken;
+    }
     let engine;
     try {
       engine = await loadEngine();
@@ -477,8 +557,10 @@ export async function mount(ctx) {
     if (processing || importing || !documents.length || closed) return;
     const taken = documents.slice();
     const many = taken.length > 1;
+    // The converter of the files listed (files shared meanwhile wait, so it stays this one).
+    const runKind = kind;
     // Each into a PDF of its own name, two asking for one told apart: "Report" and "Report (2)".
-    const names = officeNames(taken, kind, taken.map((d) => choices.nameOf(d.id)));
+    const names = officeNames(taken, runKind, taken.map((d) => choices.nameOf(d.id)));
     const chosen = { ...options };
     processing = true;
     refreshButton();
@@ -495,7 +577,7 @@ export async function mount(ctx) {
     if (closed) return;
     leaving = new AbortController();
     const stop = leaving.signal;
-    const dialog = officeProgressDialog({ kind, many, onCancel: () => leaving?.abort() });
+    const dialog = officeProgressDialog({ kind: runKind, many, onCancel: () => leaving?.abort() });
     const outputs = [];
     const failures = [];
     let cancelled = false;
@@ -504,7 +586,7 @@ export async function mount(ctx) {
         if (stop.aborted) throw new CancelledError();
         if (many) dialog.next(i + 1, taken.length, taken[i].name);
         try {
-          const out = await engine.convertOffice(kind, taken[i].item, { ...chosen, name: names[i] }, {
+          const out = await engine.convertOffice(runKind, taken[i].item, { ...chosen, name: names[i] }, {
             signal: stop,
             onProgress: (done, total, more) => dialog.progress(done, total, more),
           });
@@ -512,7 +594,7 @@ export async function mount(ctx) {
           outputs.push(out);
         } catch (error) {
           if (error instanceof CancelledError || error?.name === 'CancelledError' || stop.aborted) throw new CancelledError();
-          failures.push({ item: { name: taken[i].name }, error: reportable(error, kind) });
+          failures.push({ item: { name: taken[i].name }, error: reportable(error, runKind) });
         }
         await yieldToUI();
       }
@@ -571,7 +653,7 @@ export async function mount(ctx) {
    * As the app takes files shared while its tool shows: added to the list; while converting, they
    * wait ("The files you shared will open once this is done."); over a result, the tool starts
    * afresh with them, asking first while the result isn't saved (Keep: they wait until the result
-   * has gone).
+   * has gone). Files for another converter than the one showing open theirs in its place.
    */
   const receive = async (files) => {
     if (closed || !files?.length) return;
@@ -581,6 +663,7 @@ export async function mount(ctx) {
       return;
     }
     if (!resultEl) {
+      switchFor(files);
       await add(files);
       return;
     }
@@ -595,12 +678,16 @@ export async function mount(ctx) {
       if (closed) return;
       if (!discard || !resultEl) {
         if (resultEl) waiting.push(...files);
-        else await add(files);
+        else {
+          switchFor(files);
+          await add(files);
+        }
         return;
       }
     }
     startOver();
     backToEditing();
+    switchFor(files);
     await add(files);
   };
 
@@ -616,6 +703,10 @@ export async function mount(ctx) {
   // Opened on the result's step (a reload there): the result is gone, so its history step goes too.
   if (ctx.step) ctx.popStep?.();
   if (ctx.files?.length) add(ctx.files);
+  // The tab is named after the screen as it is by then (Documents to PDF's own, or the converter the
+  // files chose, whether they came with the screen or from Home's card, a drop or a share), once the
+  // router has named it after the tool. A converter chosen later names it itself (useKind).
+  setTimeout(() => { if (!closed) document.title = t('web_page_title', t(info.title)); }, 0);
 
   return {
     unmount() {

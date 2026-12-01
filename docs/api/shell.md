@@ -107,9 +107,10 @@ throw (no storage: the values hold for the visit). The website pages read `appea
 
 ## core/router.js
 
-Routes (hash): `#/` Home, `#/tool/<id>` (any id in `core/tools.js`; an id in its `MOVED_TOOLS`,
-`rotate` and `delete-pages`, leads to the tool that does that work now, Reorganize PDF, and the
-address bar is put right in the same history entry; followed while Reorganize PDF already shows,
+Routes (hash): `#/` Home, `#/tool/<id>` (any id in `core/tools.js`'s `TOOLS`; an id in its
+`MOVED_TOOLS` leads to the tool that does that work now: `rotate` and `delete-pages` to
+Reorganize PDF, `word`, `powerpoint`, `excel` and `epub` to Documents to PDF; the address bar is
+put right in the same history entry, and its `?a=b` kept; followed while that tool already shows,
 the router steps back over the new entry, so the screen and its work stay and one Back leaves),
 `#/recent`, `#/settings`,
 `#/settings/about`, `#/settings/about/licenses`, `#/settings/donate` (Donate),
@@ -296,7 +297,8 @@ Files shared to the installed app (share target, via sw.js) or opened with it (f
   `fileKind`. Takes the kind most of them are (ties: PDF, image, Word, PowerPoint, EPUB, Excel);
   snackbars name the files left out (`share_unsupported`, `share_other_kind`) and count those that
   couldn't be read (`msg_share_unreadable`). PDFs open Choose a tool; images `/tool/images`; Word,
-  PowerPoint, Excel, EPUB `/tool/word|powerpoint|excel|epub`, with the files as `ctx.files`, in
+  PowerPoint, Excel and EPUB files Documents to PDF (`/tool/documents`, in `SHARE_TARGETS`), which
+  takes the converter of the kind most of them are, with the files as `ctx.files`, in
   place of the screen showing (`replaceScreen`: Back then leads Home, as in the app). PDFs shared
   while Choose a tool shows join those listed. When the screen showing has unsaved work it asks
   first, as the app: on a result not saved (`step` 'result') "Discard this PDF?"
@@ -390,6 +392,18 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   version from icons.js's `ICON_SET`.
 - `recent.js`'s Recent files screen has Clear list as a text button in its top bar, as the app
   (a topBar action with a label and no icon).
+- `home.js`: the sections of `core/tools.js`'s `SECTIONS` that have tools (`SHOWN_SECTIONS`), in
+  the app's order: View (empty until Read and annotate), Create PDF (Images to PDF, Documents to
+  PDF), Organize, Edit and sign, Optimize and protect, Convert from PDF (empty until PDF to images
+  or text). The search looks through Scan document and those tools, each by its name, then its
+  detail and keywords (`tWeb`), with the names, details and keywords of the tools it stands for
+  (`alsoFoundAs`: Documents to PDF's four converters, `CONVERTERS`) and the words that also find
+  it (`alsoFoundBy`), and `search_keywords_batch` for the tools for several files; Scan document
+  comes first whatever its rank (SearchResults). Documents to PDF's card picks Word, PowerPoint,
+  Excel and EPUB files together, several at once (the four converters' accept lists, and
+  `application/octet-stream` on Android as for EPUB), then opens `/tool/documents` with them,
+  which sorts them; with none of these kinds Home stays and says `share_unsupported` (the app's
+  onDocuments and pickDocuments).
 - `home.js`: "/" goes to the search field only while no control has the focus (the page, or the
   heading the router focused): a "/" typed or spoken on a card stays there (WCAG 2.1.4). Back from
   a tool opened from a card focuses that card (`restoreFocus`). Take photo opens the camera (a picker on computers) and goes to
@@ -400,7 +414,8 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   an await).
 - `choose.js`: opens the shared PDFs with a `signal` its unmount aborts, so leaving takes a password
   question with it; PDFs opened for a list since replaced are closed. `takesShared(id, count)` (ShareScreen.takesShared: any PDF tool for one PDF;
-  Merge PDF and the batch tools for several), `toolsForShared(count)`.
+  Merge PDF and the batch tools for several), `toolsForShared(count)`: under Home's headings in the
+  app's order (PdfToolSections), those with no tool for PDFs left out.
 
 ## CSS (css/app.css)
 
@@ -421,7 +436,8 @@ Shared by every screen; don't redefine these keys in another namespace. Copied f
 (same keys and English): `app_name back cancel cancelling ok open open_file share share_file
 share_all save save_file keep discard undo redo`; Home (`home_title home_subtitle settings
 scan_title scan_detail scan_upload add_from_camera home_section_* home_search_*`); every tool's
-`tool_*`, `tool_*_detail`, `search_keywords_*` and `search_keywords_batch`; Recent files
+and converter's `tool_*`, `tool_*_detail`, `search_keywords_*` and `search_keywords_batch`
+(`tool_documents`, `tool_documents_detail` for Documents to PDF); Recent files
 (`recent_*`); Settings, Donate and About (`language_* settings_* appearance_* donate_* about*`); sharing
 (`share_title share_several_hint share_unsupported share_other_kind msg_share_unreadable
 share_waits tool_discard_title pdf_discard_title share_discard_* pdf_discard_shared_*`); picking
@@ -435,7 +451,8 @@ msg_not_saved msg_save_failed`); errors (`msg_convert_failed msg_image_unreadabl
 msg_out_of_memory msg_out_of_space msg_unknown_error pdf_import_failed`). Web-only keys start with
 `web_` (`web_more_options` "More options", `web_more_options_for`, `web_try_again`, `web_page_title` "{1} –
 Usugami", `web_home_title`, `web_recent_open_failed`, `web_recent_share_ready`,
-`web_opens_elsewhere`, `web_size_*`, `web_home_subtitle`, `web_tool_word_detail`,
+`web_opens_elsewhere`, `web_size_*`, `web_home_subtitle`, `web_tool_documents_detail` and
+`web_tool_word_detail` (their lines on a device, where the app says phone),
 `web_search_keywords_compress` (Compress PDF's search words without the app's "black and white,
 grayscale...", which the web app's Compress PDF can't do yet: Home shows a tool's detail and
 reads its keywords through `tWeb`, so a `web_` twin stands in for the app's string in English
@@ -498,8 +515,11 @@ me a coffee" (the button's words), `web_licenses_notices`,
 
 `node tests/shell.test.mjs` (`--quick`: Chromium only, no screenshots). Covers the ported unit
 tests (ToolSearch, FileNames, SharedFiles), common.js against strings.xml, Home in Chromium,
-Firefox and WebKit at 360 and 1366 px (every tool in its section, no outside requests, no
-sideways scroll), search, routes and Back with the unsaved-work question and steps, missing tool
+Firefox and WebKit at 360 and 1366 px (every tool in its section, in the app's order, no outside
+requests, no sideways scroll), search (Scan document first whatever its rank, Documents to PDF
+found by its converters' words, Edit PDF by its own), routes and Back with the unsaved-work
+question and steps, Documents to PDF's picker on Home (the four kinds, several at once; none of
+them: Home stays), the old addresses of the converters, Rotate PDF and Delete pages, missing tool
 modules, Settings (appearance applied and kept, language, About links, licenses), Donate and
 GitHub Sponsors (steps, the two links, Back), the floating "Buy me a coffee" button (where it
 shows and hides, its place, size and words at 360, 768 and 1366 px, the room under each screen's

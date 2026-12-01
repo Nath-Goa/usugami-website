@@ -22,7 +22,9 @@ site/                   the website as it is served
   index.html            Home
   download/             Download
   privacy/              Privacy
-  merge-pdf/ ...        one page per tool (17), three for kinds of image (jpg-to-pdf/,
+  merge-pdf/ ...        one page per tool (17; word-to-pdf/, powerpoint-to-pdf/,
+                        excel-to-pdf/ and epub-to-pdf/ open Documents to PDF, which took over
+                        the four converters), three for kinds of image (jpg-to-pdf/,
                         png-to-pdf/, heic-to-pdf/) and two for jobs of Reorganize PDF
                         (rotate-pdf/, delete-pdf-pages/), written by tools/build-tool-pages.mjs
   404.html              page for addresses that don't exist

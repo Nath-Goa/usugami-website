@@ -248,10 +248,14 @@ const PAGES = [
     ],
   },
   {
+    // Word to PDF was a tool of its own until Documents to PDF took over the four converters (as in
+    // the Android app): the button opens Documents to PDF, by this tool's old address (core/tools.js's
+    // MOVED_TOOLS), and the files picked there open the Word converter, as this page describes it.
     id: 'word',
     slug: 'word-to-pdf',
     card: 'word',
     opens: 'word',
+    button: 'Open Documents to PDF',
     name: 'Word to PDF',
     title: 'Word to PDF in your browser, no uploads: Usugami',
     description: 'Convert Word to PDF for free in your browser. Styles, tables, pictures, headers and footers carry over, and links stay clickable. Nothing is uploaded.',
@@ -259,7 +263,7 @@ const PAGES = [
     lead: 'Turn Word documents (.docx) into PDFs in your browser. Styles, tables, pictures, headers and footers carry over, and links stay clickable.',
     howToHeading: 'How to convert Word to PDF',
     steps: [
-      { title: 'Choose your Word files', html: 'Press <strong>Choose Word files</strong> and pick one or more .docx documents. On a computer, you can also drop the files there.' },
+      { title: 'Choose your Word files', html: 'Press <strong>Choose documents</strong> and pick one or more .docx documents. On a computer, you can also drop the files there.' },
       { title: 'Name your PDFs', html: 'Each document gets a <strong>File name</strong> box, filled in with its own name, which you can change. To add more documents, press <strong>Add Word files</strong>.' },
       { title: 'Convert to PDF', html: 'Press <strong>Convert to PDF</strong>. With several documents the button says how many, such as <strong>Convert 3 files to PDF</strong>, and each one becomes a PDF of its own.' },
       { title: 'Save your PDF', html: 'On the result screen, press <strong>Open</strong> or <strong>Save to Downloads</strong>, or <strong>Share</strong> and <strong>Save as…</strong> where your browser offers them. Several PDFs can also go into one ZIP file with <strong>Share or save as ZIP</strong>.' },
@@ -282,10 +286,12 @@ const PAGES = [
     ],
   },
   {
+    // A converter behind Documents to PDF, as Word to PDF is.
     id: 'powerpoint',
     slug: 'powerpoint-to-pdf',
     card: 'powerpoint',
     opens: 'powerpoint',
+    button: 'Open Documents to PDF',
     name: 'PowerPoint to PDF',
     title: 'PowerPoint to PDF in your browser, no uploads: Usugami',
     description: 'Convert PowerPoint to PDF for free in your browser: one page per slide, with backgrounds, shapes, pictures and tables. Nothing is uploaded.',
@@ -293,7 +299,7 @@ const PAGES = [
     lead: 'Turn PowerPoint presentations (.pptx) into PDFs in your browser, one page per slide at the size of the slides. Hidden slides are left out.',
     howToHeading: 'How to convert PowerPoint to PDF',
     steps: [
-      { title: 'Choose your presentations', html: 'Press <strong>Choose PowerPoint files</strong> and pick one or more .pptx presentations. On a computer, you can also drop the files there.' },
+      { title: 'Choose your presentations', html: 'Press <strong>Choose documents</strong> and pick one or more .pptx presentations. On a computer, you can also drop the files there.' },
       { title: 'Name your PDFs', html: 'Each presentation gets a <strong>File name</strong> box, filled in with its own name, which you can change. To add more presentations, press <strong>Add PowerPoint files</strong>.' },
       { title: 'Convert to PDF', html: 'Press <strong>Convert to PDF</strong>. With several presentations the button says how many, such as <strong>Convert 3 files to PDF</strong>, and each one becomes a PDF of its own.' },
       { title: 'Save your PDF', html: 'On the result screen, press <strong>Open</strong> or <strong>Save to Downloads</strong>, or <strong>Share</strong> and <strong>Save as…</strong> where your browser offers them. Several PDFs can also go into one ZIP file with <strong>Share or save as ZIP</strong>.' },
@@ -316,10 +322,12 @@ const PAGES = [
     ],
   },
   {
+    // A converter behind Documents to PDF, as Word to PDF is.
     id: 'excel',
     slug: 'excel-to-pdf',
     card: 'excel',
     opens: 'excel',
+    button: 'Open Documents to PDF',
     name: 'Excel to PDF',
     title: 'Excel to PDF in your browser, no uploads: Usugami',
     description: 'Convert Excel to PDF for free in your browser, sheet by sheet as Excel prints them, with page size and gridline options. Nothing is uploaded.',
@@ -327,7 +335,7 @@ const PAGES = [
     lead: 'Turn Excel workbooks (.xlsx) into PDFs in your browser. Each visible sheet goes onto pages the way Excel prints it, with its print area, page breaks, and headers and footers.',
     howToHeading: 'How to convert Excel to PDF',
     steps: [
-      { title: 'Choose your workbooks', html: 'Press <strong>Choose Excel files</strong> and pick one or more .xlsx workbooks. On a computer, you can also drop the files there.' },
+      { title: 'Choose your workbooks', html: 'Press <strong>Choose documents</strong> and pick one or more .xlsx workbooks. On a computer, you can also drop the files there.' },
       { title: 'Set up the pages', html: 'Leave <strong>Page size</strong> and <strong>Orientation</strong> at <strong>As in the file</strong> to keep each sheet’s own setup, or choose one for every sheet. Turn <strong>Fit columns to page width</strong> and <strong>Gridlines</strong> on or off.' },
       { title: 'Convert to PDF', html: 'Check the <strong>File name</strong> of each workbook, then press <strong>Convert to PDF</strong>. With several workbooks the button says how many, and each one becomes a PDF of its own.' },
       { title: 'Save your PDF', html: 'On the result screen, press <strong>Open</strong> or <strong>Save to Downloads</strong>, or <strong>Share</strong> and <strong>Save as…</strong> where your browser offers them. Several PDFs can also go into one ZIP file with <strong>Share or save as ZIP</strong>.' },
@@ -350,10 +358,12 @@ const PAGES = [
     ],
   },
   {
+    // A converter behind Documents to PDF, as Word to PDF is.
     id: 'epub',
     slug: 'epub-to-pdf',
     card: 'epub',
     opens: 'epub',
+    button: 'Open Documents to PDF',
     name: 'EPUB to PDF',
     title: 'EPUB to PDF in your browser, no uploads: Usugami',
     description: 'Convert EPUB to PDF for free in your browser, on A5 or A4 pages, with the cover first and the table of contents as bookmarks. Nothing is uploaded.',
@@ -361,7 +371,7 @@ const PAGES = [
     lead: 'Turn EPUB e-books into PDFs in your browser, laid out on A5 or A4 pages with the cover first and the chapters in reading order.',
     howToHeading: 'How to convert EPUB to PDF',
     steps: [
-      { title: 'Choose your e-books', html: 'Press <strong>Choose EPUB files</strong> and pick one or more .epub books. On a computer, you can also drop the files there.' },
+      { title: 'Choose your e-books', html: 'Press <strong>Choose documents</strong> and pick one or more .epub books. On a computer, you can also drop the files there.' },
       { title: 'Pick a page size', html: 'Under <strong>Page size</strong>, keep <strong>A5</strong>, about the size of a paperback, or choose <strong>A4</strong>, which suits printing.' },
       { title: 'Convert to PDF', html: 'Check the <strong>File name</strong> of each book, then press <strong>Convert to PDF</strong>. With several books the button says how many, and each one becomes a PDF of its own.' },
       { title: 'Save your PDF', html: 'On the result screen, press <strong>Open</strong> or <strong>Save to Downloads</strong>, or <strong>Share</strong> and <strong>Save as…</strong> where your browser offers them. Several PDFs can also go into one ZIP file with <strong>Share or save as ZIP</strong>.' },
@@ -825,7 +835,7 @@ export const SHARED = {
   privacyLink: 'How the web app handles your files',
   faq: [
     { q: 'Is Usugami free?', a: 'Yes. Usugami is free and open source, with no ads, no account and nothing to buy.' },
-    { q: 'Does Usugami put its name on my PDFs?', a: 'Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. The PDFs it makes do name Usugami in their document properties, as the program that made them.' },
+    { q: 'Does Usugami put its name on my PDFs?', a: 'Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” with the app’s logo in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. The PDFs it makes do name Usugami in their document properties, as the program that made them.' },
     { q: 'Which browsers does it work in?', a: 'Current Chrome, Edge, Firefox and Safari, on phones, tablets and computers. Some buttons, such as <strong>Share</strong> and <strong>Save as…</strong>, show only in browsers that support them. On an Android phone you can also install the Usugami app.' },
   ],
   toolsHeading: 'More PDF tools',

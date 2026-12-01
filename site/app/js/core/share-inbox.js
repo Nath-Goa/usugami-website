@@ -1,7 +1,7 @@
 // Files shared to the installed app (Web Share Target, received by sw.js) or opened with it
 // (manifest file_handlers, window.launchQueue), routed as the Android app routes files shared to
 // it (MainActivity, MainViewModel.share, SharedFiles.kt): images open Images to PDF; Word,
-// PowerPoint, Excel and EPUB files their converter; PDFs Choose a tool. Files of several kinds:
+// PowerPoint, Excel and EPUB files Documents to PDF; PDFs Choose a tool. Files of several kinds:
 // the kind most of them are (PDFs first on a tie), naming the files left out and those that
 // can't be opened.
 import { t, tp } from './i18n.js';
@@ -15,10 +15,10 @@ export const SHARED_KINDS = ['pdf', 'image', 'docx', 'pptx', 'epub', 'xlsx'];
 export const SHARE_TARGETS = {
   pdf: '/choose',
   image: '/tool/images',
-  docx: '/tool/word',
-  pptx: '/tool/powerpoint',
-  epub: '/tool/epub',
-  xlsx: '/tool/excel',
+  docx: '/tool/documents',
+  pptx: '/tool/documents',
+  epub: '/tool/documents',
+  xlsx: '/tool/documents',
 };
 
 // The old binary formats are taken too: the converter then says how to make them into ones it reads.

@@ -1,23 +1,45 @@
-# Word, PowerPoint, Excel and EPUB to PDF screen (`site/app/js/tools/office/`)
+# Documents to PDF screen (`site/app/js/tools/office/`)
 
-One screen module for the four converters (`core/tools.js` gives each `params: { kind }`:
-`'word'`, `'powerpoint'`, `'excel'`, `'epub'`), ported from the office parts of the app's
-`PdfToolScreen.kt`, `OfficeOptions.kt` (DocumentInputCard, DocumentIcon, OfficeNote,
-BookPageOptions, SheetPageOptions, OfficeProgressDialog) and `PdfToolsViewModel.kt`
-(addDocuments, addShared, removeDocument, runConvertAll, processEach, reportFailures). The
-conversion is office-core's dispatcher (`convertOffice`, `verifyOfficeFile`: docs/api/office-core.md);
-the parts on screen are the kit's (docs/api/kit.md).
+Documents to PDF (`core/tools.js`'s `documents`, `#/tool/documents`): one screen for the Word,
+PowerPoint, Excel and EPUB converters, as the app has one Home card for them since 2.0.0. Files of
+the four kinds come together; the kind most of them are chooses the converter, and the screen is
+that converter from then on ("Word to PDF"), as the app's card opens it. Ported from the office
+parts of the app's `PdfToolScreen.kt`, `OfficeOptions.kt` (DocumentInputCard, DocumentIcon,
+OfficeNote, BookPageOptions, SheetPageOptions, OfficeProgressDialog), `PdfToolsViewModel.kt`
+(addDocuments, addShared, removeDocument, runConvertAll, processEach, reportFailures) and the
+sorting of the files the card picks (`MainViewModel.pickDocuments`, `DocumentSorter`,
+`DocumentPicks`). The conversion is office-core's dispatcher (`convertOffice`,
+`verifyOfficeFile`: docs/api/office-core.md); the parts on screen are the kit's (docs/api/kit.md).
+The converters' old addresses (`#/tool/word`, `#/tool/powerpoint`, `#/tool/excel`, `#/tool/epub`)
+lead here (`MOVED_TOOLS`).
 
 | File | What it is |
 |---|---|
 | `js/tools/office/index.js` | `mount(ctx)` and the helpers below |
+| `js/tools/office/documents.js` | picking and sorting Documents to PDF's files: `documentsAccept`, `sortDocuments`, `sayLeftOut` |
 | `js/tools/office/progress.js` | the conversion dialog: `officeProgressDialog`, `officeProgressView` |
 | `js/tools/office/office.css` | its styles (classes `office-*`), loaded by `mount` |
 | `locales/en/office.js` | its strings |
-| `tests/office-ui.test.mjs` | the tests (`node tests/office-ui.test.mjs`, `--quick`: Chromium only, no screenshots); also: each tool's empty screen within 3 s with every library held back, one main landmark and Skip to content, Back and Forward and a reload on the result, the progress dialog's spacing and colours, in Chromium, Firefox and WebKit |
+| `tests/office-ui.test.mjs` | the tests (`node tests/office-ui.test.mjs`, `--quick`: Chromium only, no screenshots): Documents to PDF's own screen and Home's card (the picker, the kind chosen, the files left out named, ties, a share for another converter, the old addresses), then each converter; also: each empty screen within 3 s with every library held back, one main landmark and Skip to content, Back and Forward and a reload on the result, the progress dialog's spacing and colours, in Chromium, Firefox and WebKit |
 
 ## What the screen does
 
+- **Documents to PDF** (no converter yet: opened by its address, `#/tool/documents`, or with files
+  none of which it takes): the title "Documents to PDF" and the empty card "Choose documents"
+  (`web_pick_documents`), "You can choose several at once."; its picker offers the four kinds
+  together (`documentsAccept`, the types the four converters' pickers offer, as
+  DocumentSorter.pickerTypes; "binary data" too on Android, as for EPUB files). Home's Documents to
+  PDF card opens the same picker at once, as the app's does, and opens this screen with the files.
+- **Sorting** (DocumentSorter.sort, `sortDocuments`): of the files picked, dropped or handed over
+  before a converter is chosen, those of the kind most of them are go to its converter (as many of
+  two kinds: Word before PowerPoint before EPUB before Excel); the others are named, in this order:
+  "Usugami can't open notes.txt, so it was left out." (`share_unsupported`: none of the four kinds,
+  PDFs and images too) and "deck.pptx was left out: Usugami opens files of one kind at a time."
+  (`share_other_kind`). The screen becomes that converter: its title ("PowerPoint to PDF", the
+  tab's too), its picker and Add button for its kind, its note and choices; it stays that
+  converter when its files are removed, as the app's does ("Choose PowerPoint files"). With none
+  of the four kinds it stays Documents to PDF. `ctx.params.kind` (`#/tool/documents?kind=word`)
+  opens a converter straight away.
 - **Pick** one or several files: the empty card "Choose Word files" (PowerPoint, Excel, EPUB),
   "You can choose several at once."; then **Add Word files** and each file's **Remove** at any
   time. On computers files can also be dropped or pasted on the empty card or anywhere on the
@@ -66,6 +88,8 @@ the parts on screen are the kit's (docs/api/kit.md).
   file and free storage."; a single file's own message without its name ("Couldn't convert this
   file. Check the file and free storage.").
 - **Files shared while the screen shows** (the app's addShared and UsugamiApp's share handling):
+  for another converter than the one showing, that converter takes its place with them (the files
+  listed go; over a result not saved yet it asks first, as below), as the app opens it; else
   added to the list; while converting they wait ("The files you shared will open once this is
   done.") and are taken once it is done; over a result the tool starts afresh with them, asking
   first while the result isn't saved ("Discard this PDF?" / "The files you shared are ready to open,
@@ -95,15 +119,15 @@ the parts on screen are the kit's (docs/api/kit.md).
 
 ### `index.js`
 
-**`mount(ctx)`** → `Promise<handle>` — renders the tool into `ctx.root`. The kind is
-`ctx.params.kind` (or `ctx.tool.params.kind`); any other throws `RangeError` (the router then shows
-its "couldn't be opened" screen). The handle: `unmount()`, `hasUnsavedWork()`, `onStep(step)` (the
+**`mount(ctx)`** → `Promise<handle>` — renders Documents to PDF into `ctx.root`: as the converter
+`ctx.params.kind` (or `ctx.tool.params.kind`) names, `'word'`, `'powerpoint'`, `'excel'` or
+`'epub'`; with none of these, as its own screen until files choose one. The handle: `unmount()`, `hasUnsavedWork()`, `onStep(step)` (the
 router's; `'result'` or null), `receiveFiles(fileItems)` (files shared while it shows), and `state`
-(a getter, for tests): `{ kind, documents: [{ id, name, outputName }], options, importing, processing, result }`.
+(a getter, for tests): `{ kind (null before files have chosen a converter), documents: [{ id, name, outputName }], options, importing, processing, result }`.
 
-**`OFFICE_SCREENS`** — per kind: the string keys `pick` ("Choose Word files"), `add` ("Add Word
-files"), `document` ("Word document"), `note` (what converts) and the `icon`
-(`description`, `slideshow`, `table_chart`, `auto_stories`).
+**`OFFICE_SCREENS`** — per kind: the string keys `title` ("Word to PDF"), `pick` ("Choose Word
+files"), `add` ("Add Word files"), `document` ("Word document"), `note` (what converts) and the
+`icon` (`description`, `slideshow`, `table_chart`, `auto_stories`).
 
 **`BATCH_NAME`** → `'Converted_PDFs'`: what several PDFs are called together (their ZIP file).
 
@@ -122,6 +146,27 @@ a phone").
 ```js
 snackbar(t(messageKey(error, 'excel')));
 ```
+
+### `documents.js`
+
+**`CONVERTER_OF`** — core/files.js's kinds to the converters: `{ docx: 'word', pptx: 'powerpoint', xlsx: 'excel', epub: 'epub' }`.
+
+**`documentsAccept(userAgent?)`** → string — the picker's accept list: the four kinds' (core/files.js's
+`ACCEPT`), and `application/octet-stream` on Android. Home's card builds the same list itself
+(screens/home.js), as this module is a tool's, not kept with Home for offline use.
+
+**`converterOf(item)`** → `'word' | 'powerpoint' | 'excel' | 'epub' | null` — by the kit's `fileKind`
+(content, then name, then type; the old .doc, .ppt and .xls count as their kind, and their
+converter says how to make them readable).
+
+**`sortDocuments(items, nameOf?)`** → `{ kind, taken, unsupported, otherKind }` — DocumentSorter.sort:
+`kind` the converter for the kind most items are (ties: Word, PowerPoint, EPUB, Excel; null for
+none), `taken` its items in order, `unsupported` and `otherKind` the names of those left out.
+```js
+sortDocuments([deck, notes, garden, talk])   // { kind: 'powerpoint', taken: [deck, talk], unsupported: ['notes.txt'], otherKind: ['Garden report.docx'] }
+```
+
+**`sayLeftOut({ unsupported, otherKind })`** — the snackbars `share_unsupported` then `share_other_kind`, as the app says them.
 
 ### `progress.js`
 
@@ -170,12 +215,15 @@ strings.xml (keys and English texts as the app's): `pick_word`, `pick_powerpoint
 `office_no_sheets`, `epub_empty`, `office_embedded_content`, `office_too_large`), and
 `office_convert_failed`.
 
-Web: `web_office_note_word|powerpoint|excel|epub` (the notes saying "Usugami's own fonts" where the
+Web: `web_pick_documents` ("Choose documents", Documents to PDF's own empty card, which the app
+doesn't have: its card opens the picker at once), `web_office_note_word|powerpoint|excel|epub` (the notes saying "Usugami's own fonts" where the
 app says "your phone's fonts": the web app draws with its own bundled fonts; shown through
 `tWeb`), `web_office_too_large` / `_many`, and `web_opening_files` ("Opening the files…", the
 checking bar's name).
 
-The screen also uses, from `common.js`: the tool names, `option_page_size`, `option_orientation`,
+The screen also uses, from `common.js`: the tool names (`tool_documents`, `tool_word`,
+`tool_powerpoint`, `tool_excel`, `tool_epub`), `web_page_title` (the tab's title),
+`share_unsupported`, `share_other_kind`, `option_page_size`, `option_orientation`,
 `size_a4`, `size_letter`, `size_legal`, `size_a3`, `size_a5`, `orientation_portrait`,
 `orientation_landscape`, `convert`, `creating_pdf`, `pick_several_hint`, `remove_file`,
 `result_details`, `progress_pages`, `batch_progress`, `batch_failed`, `file_problem`,
@@ -186,6 +234,15 @@ are never copied into `office.js`.
 
 ## Differences from the app
 
+- Documents to PDF has a screen of its own at its address, "Choose documents" with the four kinds'
+  picker (opened by the converters' old addresses and the website's pages): the app's card has
+  none, it opens the picker at once. Home's card does that here too. Files dropped on it, or
+  handed over, are sorted as picked ones are.
+- The converter's screen keeps Documents to PDF's address (`#/tool/documents`); a reload there
+  shows Documents to PDF again (with `?kind=`, that converter).
+- Files of another of the four kinds dropped on a converter are checked by it, and named with its
+  reason ("This isn't a Word document (.docx), or it's damaged."), as the app's converter checks
+  what its own picker gives it; files shared for another converter open that one in its place.
 - The files picked are kept in memory for as long as the screen shows: a reload loses them (the
   app keeps copies that survive Android stopping it, and says so when the system clears them).
 - Files can also be dropped or pasted (computers). Every file dropped is checked, as picked ones are.

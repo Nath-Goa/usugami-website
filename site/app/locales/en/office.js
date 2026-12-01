@@ -1,4 +1,4 @@
-// Word, PowerPoint, Excel and EPUB to PDF (js/tools/office/): one screen for the four tools.
+// Documents to PDF (js/tools/office/): one screen for the Word, PowerPoint, Excel and EPUB converters.
 // Keys and English texts are the Android app's (app/src/main/res/values/strings.xml), so other
 // languages can be copied from its values-fr, values-es and values-hi. Strings the app doesn't
 // have start with web_. Also used, from common.js and kit.js: the tool names, pick_several_hint,
@@ -85,4 +85,7 @@ export default {
   web_office_too_large_many: 'These workbooks are too big to convert on this device. Set a print area for the part you need in Excel or another app, then try again.',
   // The bar under the top bar while picked files are checked.
   web_opening_files: 'Opening the files…',
+  // Documents to PDF's own screen, opened by its address before files have chosen a converter: picks
+  // Word, PowerPoint, Excel and EPUB files together (the app's Home card opens that picker at once).
+  web_pick_documents: 'Choose documents',
 };

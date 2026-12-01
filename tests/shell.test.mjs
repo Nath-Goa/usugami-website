@@ -12,7 +12,7 @@ import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
 import { words, matches, search } from '../site/app/js/core/search.js';
 import * as names from '../site/app/js/core/names.js';
 import { kindOfShared, chosenKind, sortShared, SHARE_TARGETS } from '../site/app/js/core/share-inbox.js';
-import { TOOLS, SECTIONS } from '../site/app/js/core/tools.js';
+import { TOOLS, SECTIONS, SHOWN_SECTIONS, CONVERTERS, MOVED_TOOLS } from '../site/app/js/core/tools.js';
 import common from '../site/app/locales/en/common.js';
 import kit from '../site/app/locales/en/kit.js';
 
@@ -208,14 +208,29 @@ await test('shared files are routed as SharedFiles.kt routes them', async () => 
   const files = ['a.pdf', 'b.jpg', 'c.pdf', 'notes.txt', 'd.docx'];
   const sorted = sortShared(files, files.map((n) => k(null, n)), (n) => n);
   eq(sorted, { kind: 'pdf', taken: ['a.pdf', 'c.pdf'], unsupported: ['notes.txt'], otherKind: ['b.jpg', 'd.docx'], target: '/choose' }, 'sortShared');
-  eq(SHARE_TARGETS, { pdf: '/choose', image: '/tool/images', docx: '/tool/word', pptx: '/tool/powerpoint', epub: '/tool/epub', xlsx: '/tool/excel' }, 'targets');
+  // Where each kind opens: Word, PowerPoint, EPUB and Excel files Documents to PDF's own address, not
+  // a converter's old one: the screen showing is told by its address, so files shared while Documents
+  // to PDF shows join its list (receiveFiles) instead of opening the screen afresh.
+  eq(SHARE_TARGETS, { pdf: '/choose', image: '/tool/images', docx: '/tool/documents', pptx: '/tool/documents', epub: '/tool/documents', xlsx: '/tool/documents' }, 'targets');
+  assert(Object.values(SHARE_TARGETS).every((path) => path === '/choose' || TOOLS[path.replace('/tool/', '')]), 'every target is a tool or Choose a tool');
 });
 
 await test('common strings hold every tool, section and Home string', async () => {
   for (const tool of Object.values(TOOLS)) {
     for (const key of [tool.title, tool.detail, tool.keywords]) assert(typeof common[key] === 'string', `${key} in common.js`);
   }
+  for (const c of Object.values(CONVERTERS)) {
+    for (const key of [c.title, c.detail, c.keywords]) assert(typeof common[key] === 'string', `${key} in common.js`);
+  }
+  for (const tool of Object.values(TOOLS)) {
+    for (const c of tool.alsoFoundAs ?? []) assert(CONVERTERS[c], `${tool.id} stands for ${c}, a converter`);
+    for (const key of tool.alsoFoundBy ?? []) assert(typeof common[key] === 'string', `${key} in common.js`);
+  }
   for (const s of SECTIONS) assert(common[s.heading], `${s.heading} in common.js`);
+  // In the app's order (HomeScreen.kt's HomeSections), View first and Convert from PDF last.
+  eq(SECTIONS.map((s) => s.heading), ['home_section_view', 'home_section_create', 'home_section_organize', 'home_section_edit', 'home_section_optimize', 'home_section_from_pdf'], 'sections in the app\'s order');
+  eq(SECTIONS.find((s) => s.id === 'create').tools, ['images', 'documents'], 'Create PDF: Images to PDF, then Documents to PDF');
+  for (const old of ['word', 'powerpoint', 'excel', 'epub']) eq([TOOLS[old], MOVED_TOOLS[old]], [undefined, 'documents'], `${old} is a converter behind Documents to PDF`);
   for (const key of ['pdf_import_failed', 'search_keywords_batch', 'web_home_subtitle', 'home_search_none', 'tool_discard_title', 'recent_clear_body', 'share_several_hint']) assert(common[key], key);
   eq(common.home_search_results, { one: '{1} tool found', other: '{1} tools found' }, 'plural');
   // Copied from strings.xml exactly.
@@ -388,7 +403,8 @@ for (const browser of browsers) {
           heading: s.querySelector('h2').textContent,
           tools: Array.from(s.querySelectorAll('.ui-card-title'), (c) => c.textContent),
         })));
-        eq(sections, SECTIONS.map((s) => ({ heading: common[s.heading], tools: s.tools.map((id) => common[TOOLS[id].title]) })), 'sections');
+        // A section with no tool yet (View, Convert from PDF) doesn't show.
+        eq(sections, SHOWN_SECTIONS.map((s) => ({ heading: common[s.heading], tools: s.tools.map((id) => common[TOOLS[id].title]) })), 'sections');
         assert(await page.isVisible('.scan-card'), 'scan card');
         eq(await page.textContent('.home-subtitle'), common.web_home_subtitle, 'subtitle');
         eq(await page.$eval('h1', (e) => e.textContent), 'Usugami', 'title');
@@ -434,10 +450,27 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     await type('scan');
     eq(await results(), ['Scan document', 'Images to PDF'], 'scan card first, found by name');
     assert(await page.isVisible('.home-results .scan-card button'), 'scan card with its buttons');
+    // Scan document is a block of its own: it comes first whatever its rank, as in the app (here
+    // Images to PDF is found by its name, Scan document by its line).
+    await type('images');
+    eq(await results(), ['Scan document', 'Images to PDF', 'Compress PDF'], 'scan card first, whatever its rank');
+    await type('document');
+    eq(await results(), ['Scan document', 'Documents to PDF', 'Images to PDF'], 'by name, then by keyword, Scan document first');
+    // The tools for several files, Documents to PDF among them (its converters are).
     await type('batch');
-    eq(await results(), ['Word to PDF', 'PowerPoint to PDF', 'Excel to PDF', 'EPUB to PDF', 'Add page numbers', 'Add watermark', 'Compress PDF', 'Flatten PDF'], 'batch');
+    eq(await results(), ['Documents to PDF', 'Add page numbers', 'Add watermark', 'Compress PDF', 'Flatten PDF'], 'batch');
     await type('several');
-    eq((await results()).length, 8, 'several');
+    eq((await results()).length, 5, 'several');
+    // Documents to PDF stands for the four converters: their names, lines and keywords find it.
+    for (const q of ['word', 'PowerPoint to PDF', 'excel', 'epub', 'docx', 'slides', 'spreadsheet', 'ebook', 'novel', 'office']) {
+      await type(q);
+      eq(await results(), ['Documents to PDF'], `"${q}" finds Documents to PDF`);
+    }
+    // Edit PDF's words find Edit PDF, a tool of its own until Read and annotate takes it over.
+    for (const q of ['edit', 'annotate', 'highlight', 'markup']) {
+      await type(q);
+      eq(await results(), ['Edit PDF'], `"${q}" finds Edit PDF`);
+    }
     await type('zebra');
     eq(await page.textContent('.home-results-count'), 'No tools match "zebra"', 'none');
     // A tool opened from the results, then Back: the results are as they were.
@@ -475,15 +508,44 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
   await withPage(async (page, url, context) => {
     await fakeTools(page);
     await openApp(page, url);
-    // A tool card opens the tool's module with its params.
-    await page.click('.home-sections .ui-card-main:has-text("Word to PDF")');
-    await onScreen(page, 'tool', 'word');
-    eq(await hashOf(page), '#/tool/word', 'hash');
-    eq(await page.evaluate(() => window.__tool), { id: 'word', params: { kind: 'word' }, files: null, from: null, mounted: 1 }, 'ctx');
-    eq(await page.evaluate(() => document.activeElement?.textContent), 'Fake word', 'focus on the heading');
+    // A tool card opens the tool's module.
+    await page.click('.home-sections .ui-card-main:has-text("Images to PDF")');
+    await onScreen(page, 'tool', 'images');
+    eq(await hashOf(page), '#/tool/images', 'hash');
+    eq(await page.evaluate(() => window.__tool), { id: 'images', params: {}, files: null, from: null, mounted: 1 }, 'ctx');
+    eq(await page.evaluate(() => document.activeElement?.textContent), 'Fake images', 'focus on the heading');
     await page.goBack();
     await onScreen(page, 'home');
     eq(await page.evaluate(() => window.__unmounts), 1, 'unmounted');
+    // Documents to PDF picks Word, PowerPoint, Excel and EPUB files together, several at once, and
+    // opens with them (the tool sorts them by kind), as the app's card does.
+    const documentsCard = '.home-sections [data-tool-card="documents"] .ui-card-main';
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(documentsCard)]);
+    eq(chooser.isMultiple(), true, 'several at once');
+    const accept = await chooser.element().getAttribute('accept');
+    for (const a of ['.docx', '.pptx', '.xlsx', '.epub', DOCX, 'application/epub+zip']) assert(accept.includes(a), `the picker offers ${a}: ${accept}`);
+    assert(!accept.includes('application/pdf') && !accept.includes('image/'), `no PDFs or images: ${accept}`);
+    await chooser.setFiles([{ name: 'Letter.docx', mimeType: DOCX, buffer: Buffer.from(ZIP_HEAD) }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }]);
+    await onScreen(page, 'tool', 'documents');
+    eq(await hashOf(page), '#/tool/documents', 'Documents to PDF');
+    eq(await page.evaluate(() => [window.__tool.id, window.__tool.files]), ['documents', ['Letter.docx', 'notes.txt']], 'the files picked, for the tool to sort');
+    await page.goBack();
+    await onScreen(page, 'home');
+    eq(await page.evaluate(() => document.activeElement?.closest('[data-tool-card]')?.dataset.toolCard), 'documents', 'back on its card');
+    // None of these kinds: Home stays, and says so.
+    const [none] = await Promise.all([page.waitForEvent('filechooser'), page.click(documentsCard)]);
+    const mounted = await page.evaluate(() => window.__tool.mounted);
+    await none.setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }]);
+    const unsupported = common.share_unsupported.one.replace('{2}', 'notes.txt');
+    await page.waitForFunction((text) => [...document.querySelectorAll('.ui-snackbar-text')].some((e) => e.textContent === text), unsupported);
+    await page.waitForTimeout(200);
+    eq([['', '#/'].includes(await hashOf(page)), await page.evaluate(() => window.__tool.mounted)], [true, mounted], 'Home stays');
+    await page.evaluate(() => document.querySelectorAll('.ui-snackbar').forEach((n) => n.dismiss?.()));
+    // Cancelled: nothing happens.
+    const [cancelled] = await Promise.all([page.waitForEvent('filechooser'), page.click(documentsCard)]);
+    await cancelled.setFiles([]);
+    await page.waitForTimeout(300);
+    eq([['', '#/'].includes(await hashOf(page)), await page.evaluate(() => window.__tool.mounted)], [true, mounted], 'nothing picked: Home stays');
     // Home's scroll position comes back.
     await page.evaluate(() => window.scrollTo(0, 400));
     const y = await page.evaluate(() => window.scrollY);
@@ -531,25 +593,29 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
     await onScreen(page, 'home');
     eq(await hashOf(page), '#/', 'unknown address');
     // The addresses of Rotate PDF and Delete pages, whose work Reorganize PDF took over, lead to
-    // it, and Back from there doesn't come round to it again.
-    for (const old of ['rotate', 'delete-pages']) {
+    // it, and those of Word, PowerPoint, Excel and EPUB to PDF to Documents to PDF; Back from there
+    // doesn't come round to it again.
+    for (const [old, other, now] of [['rotate', 'delete-pages', 'reorganize'], ['delete-pages', 'rotate', 'reorganize'], ['word', 'excel', 'documents'], ['epub', 'powerpoint', 'documents']]) {
       await page.goto(url + 'app/#/tool/' + old + '?x=1');
-      await onScreen(page, 'tool', 'reorganize');
-      eq(await hashOf(page), '#/tool/reorganize?x=1', `#/tool/${old} leads to Reorganize PDF`);
-      eq(await page.evaluate(() => [window.__tool.id, window.__tool.params.x]), ['reorganize', '1'], 'the tool opened, with the address\'s parameters');
-      // Followed again while Reorganize PDF shows (a bookmark): no second entry of the same screen.
+      await onScreen(page, 'tool', now);
+      eq(await hashOf(page), `#/tool/${now}?x=1`, `#/tool/${old} leads to ${now}`);
+      eq(await page.evaluate(() => [window.__tool.id, window.__tool.params.x]), [now, '1'], 'the tool opened, with the address\'s parameters');
+      // Followed again while that tool shows (a bookmark): no second entry of the same screen.
       const mounted = await page.evaluate(() => window.__tool.mounted);
       const length = await page.evaluate(() => history.length);
-      await page.goto(url + 'app/#/tool/' + (old === 'rotate' ? 'delete-pages' : 'rotate'));
-      await page.waitForFunction(() => location.hash === '#/tool/reorganize?x=1');
+      await page.goto(url + 'app/#/tool/' + other);
+      await page.waitForFunction((hash) => location.hash === hash, `#/tool/${now}?x=1`);
       await page.waitForTimeout(300);
-      eq([await hashOf(page), await page.evaluate(() => window.__tool.mounted)], ['#/tool/reorganize?x=1', mounted], 'the same screen, under its own address');
+      eq([await hashOf(page), await page.evaluate(() => window.__tool.mounted)], [`#/tool/${now}?x=1`, mounted], 'the same screen, under its own address');
       // The entry gone back over stays ahead (Forward); Back from the screen's own leaves it.
       eq(await page.evaluate(() => history.length), length + 1, 'one entry gone back over');
       await page.goBack();
       await onScreen(page, 'home');
     }
-    eq(await page.evaluate(async () => { const { parsePath } = await import('./js/core/router.js'); return [parsePath('/tool/rotate')?.path, parsePath('/tool/delete-pages')?.id, parsePath('/tool/nothing')]; }), ['/tool/reorganize', 'reorganize', null], 'parsePath');
+    eq(await page.evaluate(async () => {
+      const { parsePath } = await import('./js/core/router.js');
+      return [parsePath('/tool/rotate')?.path, parsePath('/tool/delete-pages')?.id, parsePath('/tool/nothing'), parsePath('/tool/powerpoint')?.path, parsePath('/tool/excel')?.id];
+    }), ['/tool/reorganize', 'reorganize', null, '/tool/documents', 'documents'], 'parsePath');
     // Opened straight at an address (a new tab), the back arrow leads up.
     const tab = await context.newPage();
     await tab.goto(url + 'app/#/settings/about/licenses');
@@ -1017,13 +1083,13 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     eq(await page.textContent('.ui-file-name'), 'Dropped.pdf', 'dropped PDF');
     await page.click('.ui-topbar-nav');
     await onScreen(page, 'home');
-    // Images open Images to PDF; Word files their converter.
+    // Images open Images to PDF; Word files Documents to PDF.
     await receive([{ name: 'p.png', type: 'image/png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]) }]);
     await onScreen(page, 'tool', 'images');
     eq(await page.evaluate(() => window.__tool.files), ['p.png'], 'images');
     await receive([{ name: 'Letter.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]) }]);
-    await onScreen(page, 'tool', 'word');
-    eq(await page.evaluate(() => [window.__tool.files, window.__tool.params]), [['Letter.docx'], { kind: 'word' }], 'word');
+    await onScreen(page, 'tool', 'documents');
+    eq(await page.evaluate(() => [window.__tool.files, window.__tool.params, location.hash]), [['Letter.docx'], {}, '#/tool/documents'], 'documents');
     // A tool with unsaved work asks first; Keep makes the files wait until the user leaves.
     await page.evaluate(() => { window.__toolState.unsaved = true; });
     const pending = receive([{ name: 'Talk.pptx', type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04]) }]);
@@ -1031,10 +1097,12 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     eq(await page.textContent('dialog[open] .ui-dialog-body'), common.share_discard_changes, 'asks');
     await page.click('dialog[open] button:has-text("Keep")');
     await pending;
-    assert(await page.isVisible('#app .screen[data-tool="word"]'), 'stays');
+    assert(await page.isVisible('#app .screen[data-tool="documents"]'), 'stays');
+    eq(await page.evaluate(() => window.__tool.files), ['Letter.docx'], 'with its files');
     await page.evaluate(() => { window.__toolState.unsaved = false; });
     await page.click('.fake-back');
-    await onScreen(page, 'tool', 'powerpoint');
+    await page.waitForFunction(() => window.__tool?.files?.[0] === 'Talk.pptx');
+    await onScreen(page, 'tool', 'documents');
     eq(await page.evaluate(() => window.__tool.files), ['Talk.pptx'], 'opened once the user left');
   }, { browser: BROWSER });
 });
@@ -1106,7 +1174,7 @@ await test('the service worker registers, serves the app offline, and receives s
       await context.setOffline(true);
       await page.reload();
       await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
-      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), 15, 'Home offline in Firefox');
+      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline in Firefox');
     } finally {
       await browser.close();
       await server.close();
@@ -1123,7 +1191,7 @@ await test('the service worker registers, serves the app offline, and receives s
     await page.reload();
     await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
     await onScreen(page, 'home');
-    eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), 15, 'Home offline');
+    eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline');
     await page.click('.ui-topbar button[aria-label="Settings"]');
     await onScreen(page, 'settings');
     await context.setOffline(false);
@@ -1599,7 +1667,7 @@ await test('the service worker keeps what is fetched on first use: text recognit
       await context.setOffline(true);
       await page.reload();
       await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
-      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), 15, 'Home offline after one visit');
+      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline after one visit');
     }, { serviceWorkers: 'allow', browser: BROWSER });
     return;
   }
@@ -1711,11 +1779,11 @@ await test('files shared open in place of the screen showing, worded as the app 
   await withPage(async (page, url) => {
     await fakeTools(page);
     await openApp(page, url);
-    // From an empty tool: Word to PDF opens in its place, and Back leads Home.
+    // From an empty tool: Documents to PDF opens in its place, and Back leads Home.
     await go(page, '/tool/split');
     await onScreen(page, 'tool', 'split');
     await receiveOn(page, [{ name: 'Letter.docx', type: DOCX, bytes: ZIP_HEAD }]);
-    await onScreen(page, 'tool', 'word');
+    await onScreen(page, 'tool', 'documents');
     await page.click('.fake-back');
     await onScreen(page, 'home');
     // From Settings, PDFs: Choose a tool, then Back: Home.
@@ -1748,7 +1816,7 @@ await test('files shared open in place of the screen showing, worded as the app 
     eq(await page.$('dialog[open]'), null, 'no second question');
     await page.evaluate(() => { window.__toolState.unsaved = false; });
     await page.click('.fake-back');
-    await onScreen(page, 'tool', 'word');
+    await onScreen(page, 'tool', 'documents');
     eq(await page.evaluate(() => window.__tool.files), ['Letter.docx', 'Memo.docx'], 'both open together');
     // Images shared over a result: the app's own words for images.
     await page.evaluate(() => { window.__toolState.unsaved = true; });
@@ -1759,7 +1827,7 @@ await test('files shared open in place of the screen showing, worded as the app 
     await page.click('dialog[open] button:has-text("Discard")');
     await images;
     await onScreen(page, 'tool', 'images');
-    // Opened in place of Word to PDF and its result step: Back is Home.
+    // Opened in place of Documents to PDF and its result step: Back is Home.
     await page.click('.fake-back');
     await onScreen(page, 'home');
   }, { browser: BROWSER });
@@ -1776,7 +1844,7 @@ await test('a second language: first launch asks, then goes on to the address an
     // The app's translations only (no web_ strings yet), as the importer writes them.
     await page.route('**/app/locales/fr/*.js', (route) => route.fulfill({
       status: 200, contentType: 'text/javascript',
-      body: route.request().url().endsWith('/common.js') ? "export default { home_subtitle: 'Vos fichiers restent sur ce téléphone.', tool_word_detail: 'Documents (.docx), convertis sur ce téléphone' };" : 'export default {};',
+      body: route.request().url().endsWith('/common.js') ? "export default { home_subtitle: 'Vos fichiers restent sur ce téléphone.', tool_documents_detail: 'Fichiers Word, PowerPoint, Excel et EPUB, convertis sur ce téléphone' };" : 'export default {};',
     }));
     await page.goto(url + 'app/#/tool/split');
     await page.waitForSelector('html[data-ready="true"]');
@@ -1793,7 +1861,7 @@ await test('a second language: first launch asks, then goes on to the address an
     // In French: the app's translation of the lines the web words for itself, as long as their
     // web_ string isn't translated yet. English keeps the web's wording.
     eq(await page.textContent('.home-subtitle'), 'Vos fichiers restent sur ce téléphone.', 'Home subtitle from the app\'s translation');
-    assert((await page.textContent('.home-sections')).includes('convertis sur ce téléphone'), 'Word to PDF\'s line from the app\'s translation');
+    assert((await page.textContent('.home-sections')).includes('convertis sur ce téléphone'), 'Documents to PDF\'s line from the app\'s translation');
     await page.evaluate(async () => (await import('./js/core/i18n.js')).setLanguage('en'));
     await onScreen(page, 'home');
     eq(await page.textContent('.home-subtitle'), common.web_home_subtitle, 'English: the web wording');

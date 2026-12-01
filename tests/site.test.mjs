@@ -25,6 +25,8 @@ import { checkSite, stripJsComments } from '../tools/check-site.mjs';
 import { startServer } from '../tools/serve.mjs';
 import { buildToolPages, buttonLabel } from '../tools/build-tool-pages.mjs';
 import { TOOL_PAGES } from '../tools/tool-pages.mjs';
+import { TOOLS, MOVED_TOOLS } from '../site/app/js/core/tools.js';
+import common from '../site/app/locales/en/common.js';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -732,12 +734,14 @@ function checkContent() {
   }
 
   // Each tool's feature card on Home leads to its page (the name is the link), and each tool page
-  // opens a tool the web app has, first thing in its hero, and links to Download and Privacy. A
-  // page about one kind of file a tool takes (variantOf: JPG to PDF, of Images to PDF) has no card
-  // on Home: it opens the tool that tool's page opens, and every tool page links to it.
+  // opens a tool the web app has, first thing in its hero, and links to Download and Privacy: by
+  // the tool's address, or by the old address of a tool another took over (core/tools.js's
+  // MOVED_TOOLS: Word to PDF's leads to Documents to PDF), whose button then names the tool it
+  // opens. A page about one kind of file a tool takes (variantOf: JPG to PDF, of Images to PDF) has
+  // no card on Home: it opens the tool that tool's page opens, and every tool page links to it.
   {
-    const toolIds = new Set([...readFileSync(join(root, 'site', 'app', 'js', 'core', 'tools.js'), 'utf8').matchAll(/^\s*id: '([a-z-]+)'/gm)].map((m) => m[1]));
-    check(toolIds.has('merge') && toolIds.size >= 16, `tool pages: couldn't read the web app's tools (${[...toolIds].join(', ')})`);
+    const toolIds = new Set([...Object.keys(TOOLS), ...Object.keys(MOVED_TOOLS)]);
+    check(toolIds.has('merge') && toolIds.has('documents') && Object.keys(TOOLS).length >= 13, `tool pages: couldn't read the web app's tools (${[...toolIds].join(', ')})`);
     for (const t of Object.values(TOOL_PAGES)) {
       if (t.variantOf === undefined) {
         check(pages.home.includes(`<h4 id="f-${t.card}"><a class="feature-link" href="${t.slug}/">`), `home: the feature card f-${t.card} should link to ${t.slug}/`);
@@ -750,6 +754,12 @@ function checkContent() {
         check(before?.id === t.variantOf, `${t.slug}: should follow ${of?.slug} in the sitemap and More PDF tools, not ${before?.slug}`);
       }
       check(toolIds.has(t.opens), `${t.slug}: opens #/tool/${t.opens}, which the web app doesn't have`);
+      // A page whose tool another took over opens that one, and its button names it.
+      const takenOver = TOOLS[MOVED_TOOLS[t.opens]];
+      if (takenOver && t.variantOf === undefined) {
+        const open = `Open ${common[takenOver.title]}`;
+        check(buttonLabel(t) === open, `${t.slug}: opens #/tool/${t.opens}, which leads to ${common[takenOver.title]}: its button should say "${open}", not "${buttonLabel(t)}"`);
+      }
       const html = pages[t.slug];
       if (!html) continue;
       const main = part(html, /<main[\s\S]*?<\/main>/);

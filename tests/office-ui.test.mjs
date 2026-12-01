@@ -1,5 +1,7 @@
-// Word, PowerPoint, Excel and EPUB to PDF (js/tools/office): the one screen of the four tools driven
-// in the app as a person would, by touch at phone size and by mouse and keyboard at desktop size.
+// Documents to PDF (js/tools/office): the one screen of the Word, PowerPoint, Excel and EPUB
+// converters driven in the app as a person would, by touch at phone size and by mouse and keyboard
+// at desktop size: Documents to PDF's own picker (here and on Home), which sorts the files by kind
+// and opens the converter of the kind most of them are, and each converter.
 // Documents are made here with fflate: good ones, old binary files, password-protected ones, files
 // of another kind, a book with DRM, and files that pass the check but can't be converted. Every PDF
 // made is read back with pdf.js (names, page counts, page sizes, text, bookmarks, gridline pixels).
@@ -181,6 +183,8 @@ const FX = {
   stories: file('Short Stories.epub', epub('Short Stories', { heading: 'Short Stories' }), EPUB_TYPE),
   drm: file('locked.epub', epub('Locked', { drm: true }), EPUB_TYPE),
   notBook: file('notes.epub', Buffer.from('Not a book at all'), EPUB_TYPE),
+  talk: file('Talk.pptx', pptx([{ text: 'A short talk' }]), PPT_TYPE),
+  text: file('notes.txt', Buffer.from('just some notes'), 'text/plain'),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -239,17 +243,23 @@ async function arrive(page, selector) {
   await page.waitForSelector(selector, { timeout: 20000 });
 }
 
-/** Opens the tool afresh: by way of Home when the app already shows, so it mounts anew. */
+/** Where Documents to PDF opens as the converter of `kind` ('word', ...), or as itself ('documents'). */
+const toolHash = (kind) => (kind === 'documents' ? '#/tool/documents' : `#/tool/documents?kind=${kind}`);
+
+/**
+ * Opens Documents to PDF afresh, as the converter of `tool` ('word', 'powerpoint', 'excel', 'epub')
+ * or, with 'documents', as its own screen: by way of Home when the app already shows, so it mounts anew.
+ */
 async function openTool(page, url, tool) {
   if (page.url().includes('/app/')) {
     await page.evaluate(() => { location.hash = '#/'; });
     await arrive(page, '#app .screen[data-route="home"]:not([aria-busy])');
-    await page.evaluate((id) => { location.hash = '#/tool/' + id; }, tool);
+    await page.evaluate((hash) => { location.hash = hash; }, toolHash(tool));
   } else {
-    await page.goto(url + 'app/#/tool/' + tool);
+    await page.goto(url + 'app/' + toolHash(tool));
     await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
   }
-  await arrive(page, `#app .screen[data-tool="${tool}"]:not([aria-busy]) .office-content`);
+  await arrive(page, '#app .screen[data-tool="documents"]:not([aria-busy]) .office-content');
   await snackbarsGone(page);
 }
 
@@ -438,7 +448,8 @@ async function testStrings() {
   for (const key of Object.keys(office)) ok(!(key in common), `office.js doesn't redefine common.js's ${key}`);
   for (const key of Object.keys(office)) ok(!(key in kit), `office.js doesn't redefine kit.js's ${key}`);
   // Every key the screen and its engines can say is defined.
-  const said = ['pick_word', 'pick_powerpoint', 'pick_excel', 'pick_epub', 'add_word', 'add_powerpoint', 'add_excel', 'add_epub',
+  const said = ['tool_documents', 'web_pick_documents', 'share_unsupported', 'share_other_kind', 'tool_word', 'tool_powerpoint', 'tool_excel', 'tool_epub',
+    'pick_word', 'pick_powerpoint', 'pick_excel', 'pick_epub', 'add_word', 'add_powerpoint', 'add_excel', 'add_epub',
     'document_word', 'document_powerpoint', 'document_excel', 'document_epub', 'office_note_word', 'office_note_powerpoint',
     'office_note_excel', 'office_note_epub', 'book_page_note', 'sheet_as_file', 'convert', 'convert_many', 'creating_pdf', 'creating_pdfs',
     'progress_slides', 'progress_chapter', 'office_convert_failed', 'web_fonts_unavailable'];
@@ -575,6 +586,125 @@ async function testHelpers(page, url) {
     { title: say('creating_pdf'), step: say('pdf_page_number', 2), label: null, indeterminate: true },
     { title: say('creating_pdf'), step: null, label: null, indeterminate: true },
   ], 'one Word file: "Creating and compressing PDF…", "Page 2", the bar without end');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Documents to PDF: one picker for the four kinds, then the converter of the kind most files are
+
+const title = (page) => page.textContent('.ui-topbar h1');
+const tabTitle = (page) => page.evaluate(() => document.title);
+/**
+ * The tab's title, once the router has named the tool and the screen has named itself after what the
+ * files chose (it does so a moment after the screen opens): "<name> – Usugami".
+ */
+async function tabIs(page, name, message) {
+  const expected = say('web_page_title', name);
+  await page.waitForFunction((t) => document.title === t, expected, { timeout: 3000 }).catch(() => {});
+  eq(await tabTitle(page), expected, message);
+}
+
+async function testDocuments(page, url, { touch, label }) {
+  const at = `documents ${label}`;
+  // Its own screen, before files have said which converter: the four kinds together.
+  await openTool(page, url, 'documents');
+  eq(await title(page), say('tool_documents'), `${at}: the title`);
+  eq(await tabTitle(page), say('web_page_title', say('tool_documents')), `${at}: the tab's title`);
+  eq(await page.textContent('.ui-empty-title'), say('web_pick_documents'), `${at}: "Choose documents"`);
+  eq(await page.textContent('.ui-empty-detail'), say('pick_several_hint'), `${at}: several can be chosen`);
+  ok(await page.$eval('.office-run', (b) => b.disabled), `${at}: nothing to convert yet`);
+  eq((await handleState(page)).kind, null, `${at}: no converter yet`);
+  await checkNoSideways(page, `${at} empty`);
+  await themes(page, `documents-${label}-empty`);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, '.ui-empty', { touch })]);
+  ok(chooser.isMultiple(), `${at}: several at once`);
+  const accept = await chooser.element().getAttribute('accept');
+  for (const a of ['.docx', '.pptx', '.xlsx', '.epub', WORD_TYPE, PPT_TYPE, XLS_TYPE, EPUB_TYPE]) ok(accept.includes(a), `${at}: the picker offers ${a}`);
+  ok(!accept.includes('application/pdf') && !accept.includes('image/'), `${at}: no PDFs or images (${accept})`);
+
+  // Two presentations, a Word document and a text file: PowerPoint to PDF takes the presentations,
+  // and the others are named, as the app says them (MainViewModel.pickDocuments).
+  await chooser.setFiles([FX.garden, FX.deck, FX.text, FX.talk]);
+  await snack(page, sayN('share_unsupported', 1, 1, 'notes.txt'), `${at}: a file of none of its kinds is named`);
+  await snack(page, sayN('share_other_kind', 1, 1, 'Garden report.docx'), `${at}: one of another kind is left out`);
+  await listed(page, 2);
+  eq(await title(page), say('tool_powerpoint'), `${at}: PowerPoint to PDF, the kind most of them are`);
+  await tabIs(page, say('tool_powerpoint'), `${at}: the tab says so too`);
+  eq(await page.evaluate(() => location.hash), '#/tool/documents', `${at}: at Documents to PDF's address`);
+  eq(await cardNames(page), ['deck.pptx', 'Talk.pptx'], `${at}: the presentations, in the order picked`);
+  eq(await page.textContent('.office-add'), say('add_powerpoint'), `${at}: "Add PowerPoint files"`);
+  eq(await page.textContent('.office-note'), say('web_office_note_powerpoint'), `${at}: what converts`);
+  eq(await runLabel(page), sayN('convert_many', 2), `${at}: "Convert 2 files to PDF"`);
+  eq((await handleState(page)).kind, 'powerpoint', `${at}: the converter`);
+  await checkNoSideways(page, `${at} many`);
+  // Added there: PowerPoint files, as its own picker offers them.
+  const [more] = await Promise.all([page.waitForEvent('filechooser'), press(page, '.office-add', { touch })]);
+  const moreAccept = await more.element().getAttribute('accept');
+  ok(moreAccept.includes('.pptx') && !moreAccept.includes('.docx'), `${at}: "Add PowerPoint files" picks presentations (${moreAccept})`);
+  await more.setFiles([]);
+
+  // A workbook shared now opens Excel to PDF in its place, as the app opens that converter.
+  await share(page, [FX.budget]);
+  await page.waitForFunction((t) => document.querySelector('.ui-topbar h1')?.textContent === t, say('tool_excel'));
+  await listed(page, 1);
+  eq(await cardNames(page), ['Budget.xlsx'], `${at}: Excel to PDF with the workbook, the presentations gone`);
+  eq(await layout(page), ['card', 'add', 'note', 'sheet', 'name'], `${at}: Excel to PDF's screen, its choices too`);
+  await tabIs(page, say('tool_excel'), `${at}: the tab says Excel to PDF too`);
+  // Removed, the converter stays, as the app's: "Choose Excel files".
+  await press(page, '.office-card .ui-file-head .ui-icon-btn', { touch });
+  await listed(page, 0);
+  eq([await title(page), await page.textContent('.ui-empty-title')], [say('tool_excel'), say('pick_excel')], `${at}: the empty converter`);
+
+  // As many of two kinds: Word before PowerPoint, EPUB before Excel (DocumentPicks.chosen).
+  await openTool(page, url, 'documents');
+  await pickWith(page, '.ui-empty', [FX.deck, FX.second], { touch });
+  await snack(page, sayN('share_other_kind', 1, 1, 'deck.pptx'), `${at}: Word before PowerPoint`);
+  await listed(page, 1);
+  eq([await title(page), await cardNames(page)], [say('tool_word'), ['Second.docx']], `${at}: Word to PDF`);
+  await openTool(page, url, 'documents');
+  await pickWith(page, '.ui-empty', [FX.budget, FX.tiny], { touch });
+  await snack(page, sayN('share_other_kind', 1, 1, 'Budget.xlsx'), `${at}: EPUB before Excel`);
+  await listed(page, 1);
+  eq([await title(page), await cardNames(page)], [say('tool_epub'), ['Tiny Tales.epub']], `${at}: EPUB to PDF`);
+  // Of its kinds, one that can't be converted is named as its converter names it.
+  await openTool(page, url, 'documents');
+  await pickWith(page, '.ui-empty', [FX.minutes], { touch });
+  await snack(page, say('office_legacy_word'), `${at}: an old .doc says what to do`);
+  await listed(page, 0);
+  eq([await title(page), await page.textContent('.ui-empty-title')], [say('tool_word'), say('pick_word')], `${at}: Word to PDF, empty`);
+  // None of its kinds: named, and the screen waits for documents.
+  await openTool(page, url, 'documents');
+  await pickWith(page, '.ui-empty', [FX.text], { touch });
+  await snack(page, sayN('share_unsupported', 1, 1, 'notes.txt'), `${at}: none of its kinds`);
+  await listed(page, 0);
+  eq([await title(page), (await handleState(page)).kind], [say('tool_documents'), null], `${at}: still Documents to PDF`);
+
+  // The old addresses of Word, PowerPoint, Excel and EPUB to PDF lead here.
+  for (const old of ['word', 'powerpoint', 'excel', 'epub']) {
+    await page.evaluate(() => { location.hash = '#/'; });
+    await arrive(page, '#app .screen[data-route="home"]:not([aria-busy])');
+    await page.evaluate((id) => { location.hash = '#/tool/' + id; }, old);
+    await arrive(page, '#app .screen[data-tool="documents"]:not([aria-busy]) .office-content--empty');
+    eq([await page.evaluate(() => location.hash), await title(page)], ['#/tool/documents', say('tool_documents')], `${at}: #/tool/${old} leads to Documents to PDF`);
+  }
+
+  // Home's card picks the four kinds at once, and the converter of the kind most of them are opens.
+  await page.evaluate(() => { location.hash = '#/'; });
+  await arrive(page, '#app .screen[data-route="home"]:not([aria-busy])');
+  const card = '.home-sections [data-tool-card="documents"] .ui-card-main';
+  eq(await page.textContent('.home-sections [data-tool-card="documents"] .ui-card-title'), say('tool_documents'), `${at}: Home's card`);
+  const [fromHome] = await Promise.all([page.waitForEvent('filechooser'), press(page, card, { touch })]);
+  ok(fromHome.isMultiple() && (await fromHome.element().getAttribute('accept')) === accept, `${at}: Home picks as Documents to PDF does`);
+  await fromHome.setFiles([FX.text, FX.second]);
+  await arrive(page, '#app .screen[data-tool="documents"]:not([aria-busy]) .office-content');
+  await snack(page, sayN('share_unsupported', 1, 1, 'notes.txt'), `${at}: from Home, the one left out is named`);
+  await listed(page, 1);
+  eq([await title(page), await cardNames(page)], [say('tool_word'), ['Second.docx']], `${at}: from Home, Word to PDF with the document`);
+  await tabIs(page, say('tool_word'), `${at}: from Home, the tab says Word to PDF too`);
+  // Back: Home, the focus on the card.
+  await page.goBack();
+  await arrive(page, '#app .screen[data-route="home"]:not([aria-busy])');
+  await page.waitForFunction(() => document.activeElement?.closest('[data-tool-card]')?.dataset.toolCard === 'documents');
+  ok(true, `${at}: back on Home's card`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -906,13 +1036,17 @@ async function testEpub(page, url, { touch, label, browser = 'chromium' }) {
 // ---------------------------------------------------------------------------------------------
 // Files shared to the app, progress while converting, leaving
 
-/** A FileItem made in the page from a fixture, as the share inbox hands them over. */
+/**
+ * Files shared to the app, as the share inbox takes them (share-inbox.js's receiveFiles: it sorts
+ * them, and opens the screen they belong to or hands them to the one showing). Not waited for: it
+ * may be asking about unsaved work.
+ */
 async function share(page, fx) {
   return page.evaluate(async (list) => {
     const { fileItem } = await import(new URL('js/core/files.js', location.href).href);
-    const { currentHandle } = await import(new URL('js/core/router.js', location.href).href);
+    const { receiveFiles } = await import(new URL('js/core/share-inbox.js', location.href).href);
     const items = list.map(({ name, type, b64 }) => fileItem(name, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), type));
-    currentHandle().receiveFiles(items);
+    receiveFiles(items);
   }, fx.map((f) => ({ name: f.name, type: f.mimeType, b64: f.buffer.toString('base64') })));
 }
 
@@ -920,24 +1054,51 @@ async function share(page, fx) {
 const LONG = file('Long.docx', docx(Array.from({ length: 8000 }, (_, i) => (i % 40 === 39 ? '\f' : `Paragraph ${i + 1} of a long report about the garden, with enough words to wrap onto a second line of the page.`))), WORD_TYPE);
 
 /**
+ * Watches the progress dialog from now on, in the page: the first time it shows a page, slide or
+ * chapter line with a number while its file line says `label` (any, when null), that line and
+ * where the dialog's parts are are kept (window.__progressSeen), as `progressSeen` returns them.
+ * A conversion can move on between two looks a test takes, or while the page is too busy for one,
+ * so what is checked is taken at the moment it shows.
+ */
+async function watchProgress(page, label = null) {
+  await page.evaluate((label) => {
+    window.__progressSeen = null;
+    window.__progressWatch?.disconnect();
+    const look = () => {
+      if (window.__progressSeen) return;
+      const dialog = document.querySelector('dialog.ui-dialog--progress');
+      const step = dialog?.querySelector('.office-progress-step:not([hidden])');
+      if (!step || !/\d/.test(step.textContent)) return;
+      if (label != null && dialog.querySelector('.ui-progress-label')?.textContent !== label) return;
+      const body = dialog.querySelector('.ui-dialog-body');
+      // Layout positions (the parts share one offset parent), not the screen's: the dialog may still
+      // be growing in as it opens (a transform).
+      const box = (el) => (el && getComputedStyle(el).display !== 'none' ? { top: el.offsetTop, bottom: el.offsetTop + el.offsetHeight } : null);
+      const bar = box(body.querySelector('.ui-progress'));
+      const text = box(body.querySelector('.ui-progress-text'));
+      window.__progressSeen = {
+        text: step.textContent,
+        geometry: {
+          bar: bar && { top: bar.top, bottom: bar.bottom }, text: text && { top: text.top, bottom: text.bottom }, step: box(step)?.top ?? null,
+          stepColor: getComputedStyle(step).color, bodyColor: getComputedStyle(body).color,
+        },
+      };
+      window.__progressWatch.disconnect();
+    };
+    window.__progressWatch = new MutationObserver(look);
+    window.__progressWatch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  }, label);
+}
+
+/** What `watchProgress` kept, once the dialog has shown it: { text, geometry }. */
+const progressSeen = (page) => page.waitForFunction(() => window.__progressSeen, null, { timeout: 60000 }).then((h) => h.jsonValue());
+
+/**
  * The progress dialog laid out as the app's OfficeProgressDialog: its parts 12 px apart (one
  * file: the bar, then the page; several: the bar, "PDF 2 of 5" and the name, then the page), the
- * page in the dialog's own text colour.
+ * page in the dialog's own text colour. `g`: where they were (`progressSeen`'s geometry).
  */
-async function checkProgressLayout(page, { many }) {
-  const g = await page.evaluate(() => {
-    const body = document.querySelector('dialog.ui-dialog--progress .ui-dialog-body');
-    // Layout positions (the parts share one offset parent), not the screen's: the dialog may still
-    // be growing in as it opens (a transform).
-    const box = (el) => (el && getComputedStyle(el).display !== 'none' ? { top: el.offsetTop, bottom: el.offsetTop + el.offsetHeight } : null);
-    const bar = box(body.querySelector('.ui-progress'));
-    const text = box(body.querySelector('.ui-progress-text'));
-    const step = body.querySelector('.office-progress-step');
-    return {
-      bar: bar && { top: bar.top, bottom: bar.bottom }, text: text && { top: text.top, bottom: text.bottom }, step: box(step)?.top ?? null,
-      stepColor: getComputedStyle(step).color, bodyColor: getComputedStyle(body).color,
-    };
-  });
+function checkProgressLayout(g, { many }) {
   ok(g.bar && g.step != null, `progress${many ? ' (several)' : ''}: the bar and the page show (${JSON.stringify(g)})`);
   if (many) {
     ok(g.text && near(g.text.top - g.bar.bottom, 12, 1) && near(g.step - g.text.bottom, 12, 1), `progress (several): "PDF 3 of 3", its name and the page 12 px apart (${JSON.stringify(g)})`);
@@ -948,7 +1109,8 @@ async function checkProgressLayout(page, { many }) {
 }
 
 async function testSharedAndProgress(page, url, { touch }) {
-  // Files handed over (shared to the app, or opened with it) are checked as picked ones are.
+  // Files handed over (shared to the app, or opened with it) are checked as picked ones are; here
+  // by Word to PDF's old address, which leads to Documents to PDF.
   await page.evaluate(() => { location.hash = '#/'; });
   await arrive(page, '#app .screen[data-route="home"]:not([aria-busy])');
   await page.evaluate(async (list) => {
@@ -957,31 +1119,37 @@ async function testSharedAndProgress(page, url, { touch }) {
     const items = list.map(({ name, type, b64 }) => fileItem(name, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), type));
     await navigate('/tool/word', { files: items });
   }, [FX.garden, FX.notes].map((f) => ({ name: f.name, type: f.mimeType, b64: f.buffer.toString('base64') })));
-  await arrive(page, '#app .screen[data-tool="word"]:not([aria-busy]) .office-content');
+  await arrive(page, '#app .screen[data-tool="documents"]:not([aria-busy]) .office-content');
   await listed(page, 1);
+  eq([await page.evaluate(() => location.hash), await page.textContent('.ui-topbar h1')], ['#/tool/documents', say('tool_word')], 'shared: Word to PDF, in Documents to PDF');
   await snack(page, say('file_problem', 'notes.docx', say('office_not_word')), 'shared: the one left out is named');
-  // Shared while the tool shows: added to the list.
+  // Shared while the tool shows: added to the list, on the same screen (not opened afresh).
+  await page.evaluate(() => { document.querySelector('#app .screen').dataset.mounted = 'first'; });
   await share(page, [FX.second]);
   await listed(page, 2);
   eq(await cardNames(page), ['Garden report.docx', 'Second.docx'], 'shared while it shows: added');
+  eq(await page.evaluate(() => document.querySelector('#app .screen').dataset.mounted ?? null), 'first', 'shared while it shows: the screen stays, the files join the list');
+  await share(page, [FX.garden]);
+  await listed(page, 3);
+  eq(await cardNames(page), ['Garden report.docx', 'Second.docx', 'Garden report.docx'], 'shared again: they join too');
+  await press(page, '.ui-batch-item:nth-child(3) .ui-file-head .ui-icon-btn', { touch });
+  await listed(page, 2);
 
   // While converting, shared files wait, and are added once it is done. A long document shows
   // the progress dialog: "PDF 1 of 2", its name, and the page being drawn.
   await share(page, [LONG]);
   await listed(page, 3);
+  await watchProgress(page, say('batch_progress', 3, 3));
   await press(page, '.office-run', { touch });
   await page.waitForSelector('dialog.ui-dialog--progress.is-shown', { timeout: 20000 });
   eq(await page.textContent('dialog.ui-dialog--progress .ui-dialog-title'), say('creating_pdfs'), 'progress: "Creating and compressing PDFs…"');
   await page.waitForFunction((label) => document.querySelector('dialog.ui-dialog--progress .ui-progress-label')?.textContent === label, say('batch_progress', 3, 3), { timeout: 60000, polling: 50 });
   eq(await page.textContent('dialog.ui-dialog--progress .ui-progress-detail'), 'Long.docx', 'progress: the file being converted');
-  // The text checked is the one waited for: read again, it may already have moved on.
-  const step = await page.waitForFunction(() => {
-    const text = document.querySelector('dialog.ui-dialog--progress .office-progress-step:not([hidden])')?.textContent ?? '';
-    return /\d/.test(text) && text;
-  }, null, { timeout: 60000, polling: 50 });
-  const stepText = await step.jsonValue();
-  ok(/^Page \d+$/.test(stepText), `progress: the page being drawn ("${stepText}")`);
-  await checkProgressLayout(page, { many: true });
+  // The line and the layout checked are those seen as the page shows: read again, they may
+  // already have moved on.
+  const seen = await progressSeen(page);
+  ok(/^Page \d+$/.test(seen.text), `progress: the page being drawn ("${seen.text}")`);
+  checkProgressLayout(seen.geometry, { many: true });
   if (!QUICK) await page.screenshot({ path: join(shots, `progress-${touch ? 'phone' : 'desktop'}.png`) });
   eq((await handleState(page)).processing, true, 'converting');
   await share(page, [FX.garden]);
@@ -1007,9 +1175,10 @@ async function testSharedAndProgress(page, url, { touch }) {
   // Cancel while converting: nothing made, nothing said, the files still there.
   await press(page, '.ui-batch-item:nth-child(4) .ui-file-head .ui-icon-btn', { touch });
   await listed(page, 3);
+  await watchProgress(page, say('batch_progress', 3, 3));
   await press(page, '.office-run', { touch });
-  await page.waitForFunction((label) => document.querySelector('dialog.ui-dialog--progress.is-shown .ui-progress-label')?.textContent === label
-    && /\d/.test(document.querySelector('dialog.ui-dialog--progress .office-progress-step:not([hidden])')?.textContent ?? ''), say('batch_progress', 3, 3), { timeout: 60000, polling: 50 });
+  await progressSeen(page);
+  await page.waitForSelector('dialog.ui-dialog--progress.is-shown', { timeout: 20000 });
   await press(page, 'dialog.ui-dialog--progress .ui-btn', { touch });
   eq(await page.evaluate(() => document.querySelector('dialog.ui-dialog--progress .ui-btn')?.textContent ?? null), say('cancelling'), 'Cancel: "Cancelling…"');
   await page.waitForSelector('dialog.ui-dialog--progress', { state: 'detached', timeout: 30000 });
@@ -1053,10 +1222,10 @@ async function testOpensWithoutLibraries(page, url, { touch, browser }) {
   await page.waitForSelector('#app .screen[data-route="home"]:not([aria-busy])', { timeout: 20000 });
   const held = [];
   await page.route('**/vendor/**', (route) => { held.push(route); });
-  for (const tool of ['word', 'powerpoint', 'excel', 'epub']) {
+  for (const tool of ['documents', 'word', 'powerpoint', 'excel', 'epub']) {
     const start = Date.now();
-    await page.evaluate((id) => { location.hash = '#/tool/' + id; }, tool);
-    await page.waitForSelector(`#app .screen[data-tool="${tool}"]:not([aria-busy]) .office-content .ui-empty`, { timeout: 3000 });
+    await page.evaluate((hash) => { location.hash = hash; }, toolHash(tool));
+    await page.waitForSelector('#app .screen[data-tool="documents"]:not([aria-busy]) .office-content .ui-empty', { timeout: 3000 });
     ok(Date.now() - start < 3000, `${browser}: ${tool} shows its empty screen at once (${Date.now() - start} ms) with the libraries held back`);
     await page.evaluate(() => { location.hash = '#/'; });
     await page.waitForSelector('#app .screen[data-route="home"]:not([aria-busy])', { timeout: 20000 });
@@ -1122,7 +1291,8 @@ async function testSteps(page, url, { touch, browser }) {
   page.on('dialog', accept);
   await page.reload();
   page.off('dialog', accept);
-  await page.waitForSelector('#app .screen[data-tool="word"]:not([aria-busy]) .office-content--empty', { timeout: 20000 });
+  await page.waitForSelector('#app .screen[data-tool="documents"]:not([aria-busy]) .office-content--empty', { timeout: 20000 });
+  eq(await page.textContent('.ui-topbar h1'), say('tool_word'), `${browser}: reloaded, still Word to PDF`);
   await page.waitForFunction(() => !history.state?.step, null, { timeout: 10000 });
   ok(!(await page.$('.ui-result')), `${browser}: reloaded on the result: the files' screen, without the result's step`);
 }
@@ -1132,11 +1302,11 @@ async function testOneFileProgress(page, url, { touch, browser }) {
   await openTool(page, url, 'word');
   await pickWith(page, '.ui-empty', [LONG], { touch, browser });
   await listed(page, 1);
+  await watchProgress(page);
   await press(page, '.office-run', { touch });
   await page.waitForSelector('dialog.ui-dialog--progress.is-shown', { timeout: 20000 });
   eq(await page.textContent('dialog.ui-dialog--progress .ui-dialog-title'), say('creating_pdf'), `${browser}: one file: "Creating and compressing PDF…"`);
-  await page.waitForFunction(() => /\d/.test(document.querySelector('dialog.ui-dialog--progress .office-progress-step:not([hidden])')?.textContent ?? ''), null, { timeout: 60000, polling: 50 });
-  await checkProgressLayout(page, { many: false });
+  checkProgressLayout((await progressSeen(page)).geometry, { many: false });
   if (!QUICK && browser === 'chromium') await page.screenshot({ path: join(shots, 'progress-one.png') });
   await press(page, 'dialog.ui-dialog--progress .ui-btn', { touch });
   await page.waitForSelector('dialog.ui-dialog--progress', { state: 'detached', timeout: 30000 });
@@ -1147,6 +1317,12 @@ async function testOneFileProgress(page, url, { touch, browser }) {
 // Desktop: dropping files, and the keyboard
 
 async function testDesktopDrop(page, url) {
+  // Dropped on Documents to PDF's screen: the converter of the kind most of them are, the tab too.
+  await openTool(page, url, 'documents');
+  await drop(page, [FX.deck, FX.garden, FX.second], '.ui-empty');
+  await listed(page, 2);
+  eq([await title(page), await cardNames(page)], [say('tool_word'), ['Garden report.docx', 'Second.docx']], 'desktop: dropped on Documents to PDF: Word to PDF');
+  await tabIs(page, say('tool_word'), 'desktop: dropped on Documents to PDF: the tab says Word to PDF too');
   await openTool(page, url, 'word');
   ok(await page.isVisible('.ui-empty-drop'), 'desktop: "Or drop files here"');
   await drop(page, [FX.garden, FX.deck], '.ui-empty');
@@ -1173,6 +1349,8 @@ console.log('strings ok');
 await withPage(async (page, url) => {
   await testHelpers(page, url);
   console.log('helpers ok');
+  await testDocuments(page, url, { touch: true, label: 'phone' });
+  console.log('documents phone ok');
   await testWord(page, url, { touch: true, label: 'phone' });
   console.log('word phone ok');
   await testPowerPoint(page, url, { touch: true, label: 'phone' });
@@ -1193,6 +1371,8 @@ await withPage(async (page, url) => {
 }, { viewport: PHONE });
 
 await withPage(async (page, url) => {
+  await testDocuments(page, url, { touch: false, label: 'desktop' });
+  console.log('documents desktop ok');
   await testWord(page, url, { touch: false, label: 'desktop' });
   console.log('word desktop ok');
   await testPowerPoint(page, url, { touch: false, label: 'desktop' });
