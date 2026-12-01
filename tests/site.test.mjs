@@ -961,6 +961,26 @@ function checkAppFacts(pages, part) {
   check(download.includes('The Usugami there is the Usugami OCR edition'), 'download: should say that the Usugami on Google Play is the Usugami OCR edition');
   check(download.includes('can’t be installed over each other'), 'download: should say that Usugami from Google Play and Usugami.apk can’t be installed over each other');
   check(download.includes('Google Play and the Google Play logo are trademarks of Google LLC.'), 'download: the credits should say "Google Play and the Google Play logo are trademarks of Google LLC."');
+  // Each edition card says whether it is on Google Play (only Usugami OCR is, linked to the
+  // listing); a Google Play part (#google-play) comes first in "Google Play, GitHub, Obtainium and
+  // F-Droid"; Install starts with Google Play; Verify gives both signing certificates.
+  for (const [card, said] of [['ed-main', 'On Google Play No'], ['ed-lite', 'On Google Play No'], ['ed-ocr', 'On Google Play Yes: Usugami on Google Play is this edition, under the name Usugami']]) {
+    const html = part(pages.download, new RegExp(`<article class="card edition[^"]*" aria-labelledby="${card}">[\\s\\S]*?</article>`));
+    check(pageText(html).includes(said), `download: the ${card} card should say "${said}"`);
+    if (card === 'ed-ocr') check(hrefs(html).includes(listing), 'download: the Usugami OCR card should link to Usugami on Google Play');
+  }
+  const playPart = part(pages.download, /<article class="card source" id="google-play" aria-labelledby="google-play-title">[\s\S]*?<\/article>/);
+  check(/<div class="source-grid">\s*<article class="card source" id="google-play"/.test(pages.download), 'download: the Google Play part (#google-play) should be the first part of "Google Play, GitHub, Obtainium and F-Droid"');
+  check(/<h2 id="get-title">Google Play, GitHub, Obtainium and F-Droid<\/h2>/.test(pages.download), 'download: the section #get should be called "Google Play, GitHub, Obtainium and F-Droid"');
+  check(hrefs(playPart).includes(listing) && pageText(playPart).includes('Usugami on Google Play is Usugami OCR'), 'download: the Google Play part should say that Usugami on Google Play is Usugami OCR, and link to it');
+  check(pageText(playPart).includes('can’t be installed over each other'), 'download: the Google Play part should say that it and an APK can’t be installed over each other');
+  check(pageText(part(pages.download, /<section class="section" id="install"[\s\S]*?<\/section>/)).includes('From Google Play: open Usugami on Google Play on your phone and tap Install'), 'download: Install should start with "From Google Play: open Usugami on Google Play on your phone and tap Install."');
+  const verifyText = pageText(part(pages.download, /<section class="section section-band" id="verify"[\s\S]*?<\/section>/));
+  for (const words of ['Signing certificate SHA-256, APKs from GitHub, F-Droid and Obtainium 6F:4F:23:AD:E0:3E:63:6A:7C:C3:68:16:89:44:D0:CC:FC:81:32:EF:34:C5:0B:C5:A4:6B:0C:A4:CB:BD:F4:ED',
+    'Signing certificate SHA-256, Usugami from Google Play 7B:E5:1C:5A:67:E3:F8:12:2F:76:09:55:6B:AC:20:EE:98:A3:7C:FE:03:35:A2:87:33:B3:8F:93:BC:98:F4:5C',
+    'For Usugami from Google Play, paste these instead: io.github.nath_goa.usugami 7B:E5:1C:5A:67:E3:F8:12:2F:76:09:55:6B:AC:20:EE:98:A3:7C:FE:03:35:A2:87:33:B3:8F:93:BC:98:F4:5C']) {
+    check(verifyText.includes(words), `download: Verify your download doesn't say "${words}"`);
+  }
   const policyClause = 'and so is the edition made for Google Play (Usugami-ocr.aab):';
   for (const [name, html] of Object.entries(pages)) {
     const text = html.replace(/<!--[\s\S]*?-->/g, ' ');

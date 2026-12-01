@@ -11,7 +11,7 @@ page.
 | File | What it is |
 |---|---|
 | `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every feature grouped as on the app's Home (the Usugami watermark among them), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
-| `site/download/index.html` | Download: the latest version, the three editions compared, Translate PDF (`#translate-pdf`, with its limits), GitHub, Obtainium and F-Droid, install steps, verifying the download, the source code of the app and of this website (with their third-party notices), badge credits |
+| `site/download/index.html` | Download: the latest version, the three editions compared, Translate PDF (`#translate-pdf`, with its limits), Google Play, GitHub, Obtainium and F-Droid, install steps, verifying the download, the source code of the app and of this website (with their third-party notices), badge credits |
 | `site/privacy/index.html` | Privacy: the Android app's policy (all of `PRIVACY.md` but one clause, below), then "Usugami on the web": this website, the web app, what it downloads (text recognition, fonts), everything it stores on the device, and how to delete it |
 | `site/merge-pdf/index.html` and the other tool pages | One page per tool, written by `tools/build-tool-pages.mjs` (see [The tool pages](#the-tool-pages)) |
 | `site/404.html` | Page not found, served by GitHub Pages for any unknown address |
@@ -31,7 +31,7 @@ new edition, a new install note, a policy update), change the pages to match. Th
 the latest version and its date on Download (4.0.3, 1 December 2026, the day its GitHub release
 was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
-"developer verification" answer ("As of October 2026"), and the policies' effective dates (the
+"developer verification" answer ("As of December 2026"), and the policies' effective dates (the
 Android app's 28 November 2026, the web part's 9 November 2026). With the app's repository next
 to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
 languages and the whole policy with it, so it fails on the maintainer's PC until the pages follow
