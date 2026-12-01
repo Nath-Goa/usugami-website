@@ -310,7 +310,8 @@
       <div class="wrap narrow">
         <div class="section-head">
           <h2 id="install-title">Install</h2>
-          <p>You install the APK file yourself. It takes about a minute and works on Android 8.0 or newer; Usugami.apk and Usugami-ocr.apk need an ARM phone (virtually all phones are). Menu names differ a little between phones.</p>
+          <p><strong>From Google Play:</strong> open <a href="https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami">Usugami on Google Play</a> on your phone and tap <strong>Install</strong>. That is all: Google Play installs Usugami OCR and keeps it up to date, and you don’t need the steps below.</p>
+          <p><strong>From an APK file:</strong> for Usugami (the main edition, with Translate PDF) or Usugami Lite, or if you don’t use Google Play, you install the APK file yourself. It takes about a minute and works on Android 8.0 or newer; Usugami.apk and Usugami-ocr.apk need an ARM phone (virtually all phones are). Menu names differ a little between phones. If Usugami from Google Play is on your phone, uninstall it before you install Usugami.apk or Usugami-ocr.apk (see <a href="#google-play"><strong>Google Play</strong></a> above); Usugami Lite installs next to it.</p>
         </div>
         <ol class="steps">
           <li><strong>Download.</strong> On your phone, open this page and tap <a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami.apk"><strong>Usugami.apk</strong></a> (or <a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami-lite.apk"><strong>Usugami-lite.apk</strong></a> or <a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami-ocr.apk"><strong>Usugami-ocr.apk</strong></a>). Your browser may warn that <i>this type of file can harm your device</i>. That’s a general warning for all APK files; tap <strong>Download anyway</strong>.</li>
@@ -335,10 +336,10 @@
         </details>
 
         <h3 class="subhead" id="updating">Updating</h3>
-        <p>Download the new APK and install it over the old one, the same way. Your files and settings are kept. To get updates automatically, use <a href="#obtainium">Obtainium</a>.</p>
+        <p>Google Play updates the Usugami it installed. If you installed an APK, update it yourself: download the new APK and install it over the old one, the same way. Your files and settings are kept. To get an APK’s updates automatically, use <a href="#obtainium">Obtainium</a>.</p>
 
         <h3 class="subhead" id="switching">Switching editions</h3>
-        <p>Install Usugami.apk over Usugami OCR, or Usugami-ocr.apk over Usugami. No need to uninstall first. Usugami.apk brings Translate PDF and the internet permission. Usugami OCR keeps any language packs Translate PDF downloaded, but can’t show or delete them: delete them under Language packs first if you don’t want them. Usugami Lite is a separate app: install it next to the others, and uninstall the one you no longer want (save any PDFs you need to Downloads first).</p>
+        <p>If your Usugami came from GitHub, F-Droid or Obtainium, install Usugami.apk over Usugami OCR, or Usugami-ocr.apk over Usugami. No need to uninstall first. Usugami.apk brings Translate PDF and the internet permission. Usugami OCR keeps any language packs Translate PDF downloaded, but can’t show or delete them: delete them under Language packs first if you don’t want them. If your Usugami came from Google Play, it can’t be switched this way, because Google Play signs it with its own key: to get Usugami.apk (for Translate PDF, say), save any PDFs you need to Downloads, uninstall Usugami, then install the APK (see <a href="#google-play"><strong>Google Play</strong></a> above). Usugami Lite is a separate app: install it next to the others, and uninstall the one you no longer want (save any PDFs you need to Downloads first).</p>
 
         <details class="disclosure" id="had-lite-150">
           <summary>Had Usugami Lite 1.5.0? <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15.88 9.29 12 13.17 8.12 9.29a.996.996 0 1 0-1.41 1.41l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59a.996.996 0 0 0 0-1.41c-.39-.38-1.03-.39-1.42 0z"/></svg></summary>
@@ -362,6 +363,7 @@
           <summary>“App not installed” or “the package conflicts with an existing package” <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15.88 9.29 12 13.17 8.12 9.29a.996.996 0 1 0-1.41 1.41l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59a.996.996 0 0 0 0-1.41c-.39-.38-1.03-.39-1.42 0z"/></svg></summary>
           <div>
             <ul>
+              <li><strong>Usugami from Google Play is installed, and you’re installing an APK from this page,</strong> or the other way round. Google Play signs its Usugami with a key of its own, and Android only puts one app over another when both are signed with the same key. Save any PDFs you need to Downloads, uninstall the one you have (its settings and Recent files list go), then install the other.</li>
               <li><strong>A Usugami from somewhere else is installed.</strong> Android only updates an app with an APK signed by the same key. If you got Usugami from another site, uninstall it first (save any PDFs you need to Downloads before you do), then install the APK from this page.</li>
               <li><strong>You’re installing an older version</strong> over a newer one. Android doesn’t allow that; download the <a href="https://github.com/Nath-Goa/usugami/releases/latest">latest release</a>.</li>
               <li><strong>The download is incomplete or the phone is low on storage.</strong> Free some space, download the APK again and try once more.</li>
@@ -372,7 +374,8 @@
         <details class="disclosure" id="developer-verification">
           <summary>Will Android’s new developer verification stop me installing Usugami? <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15.88 9.29 12 13.17 8.12 9.29a.996.996 0 1 0-1.41 1.41l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59a.996.996 0 0 0 0-1.41c-.39-.38-1.03-.39-1.42 0z"/></svg></summary>
           <div>
-            <p>Google has announced that Android will check that apps come from verified developers. As of October 2026 these checks don’t apply to apps downloaded from GitHub, so you can install Usugami as described above. Google has said it plans to extend the checks to all countries in 2027. If that changes how you install Usugami, this page will be updated.</p>
+            <p>Not today. On certified phones with Android 8 or newer, Google’s developer verification checks that an app comes from a developer who has registered the app’s name and signing key with Google. As of December 2026 it is enforced only for installs from some app stores, in Brazil, Indonesia, Singapore and Thailand; it doesn’t apply to APK files downloaded from GitHub, or to installs through F-Droid or Obtainium, so you can install Usugami as described above. Usugami from Google Play isn’t held back by it either.</p>
+            <p>Google has said that from January 2027 it will extend the checks, over several months, to all countries and all the ways of installing an app. If a check ever stops an APK from this page, Android’s setting for apps from unverified developers (in Developer options: a one-time setup with a one-day wait) still lets you install it, and so does installing from a computer with adb. Google keeps the current rules at <a href="https://developer.android.com/developer-verification">developer.android.com/developer-verification</a>.</p>
           </div>
         </details>
       </div>
