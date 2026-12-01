@@ -1073,13 +1073,12 @@ li + li { margin-block-start: 0.35em; }
 .source p, .source li { color: var(--on-surface-variant); }
 .source strong { color: var(--on-surface); }
 
-/* Wide screens: Google Play across the top, then GitHub and F-Droid on the left, the longer
-   Obtainium card on the right. */
+/* Wide screens: two by two, Google Play and GitHub, then Obtainium and F-Droid. */
 @media (min-width: 960px) {
   .source-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: "play play" "github obtainium" "fdroid obtainium";
-    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "play github" "obtainium fdroid";
+    grid-template-rows: auto 1fr;
     gap: var(--space-5);
   }
   #google-play { grid-area: play; }
