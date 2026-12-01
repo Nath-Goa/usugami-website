@@ -112,7 +112,6 @@ export default {
   appearance_dark: 'Dark',
   settings_github: 'Source code on GitHub',
   settings_donate: 'Donate',
-  settings_donate_detail: 'Buy Me a Coffee',
   settings_about_detail: 'Version, privacy policy and licenses',
 
   // Donate: through Buy Me a Coffee, or (on a page of its own) GitHub Sponsors

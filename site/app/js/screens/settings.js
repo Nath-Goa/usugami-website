@@ -136,7 +136,7 @@ export async function mount(ctx) {
     listItem({ icon: 'language', title: t('settings_language'), detail: nativeName(language()), onClick: chooseLanguage }),
     appearance,
     externalRow({ icon: 'code', title: t('settings_github'), detail: t('web_source_detail'), href: WEBSITE_SOURCE_URL }),
-    listItem({ icon: 'volunteer_activism', title: t('settings_donate'), detail: t('settings_donate_detail'), onClick: () => ctx.navigate('/settings/donate') }),
+    listItem({ icon: 'volunteer_activism', title: t('settings_donate'), onClick: () => ctx.navigate('/settings/donate') }),
     listItem({ icon: 'info_outline', title: t('about'), detail: t('settings_about_detail'), onClick: () => ctx.navigate('/settings/about') }));
   ctx.root.append(
     topBar({ title: t('settings'), onBack: () => ctx.back() }),
