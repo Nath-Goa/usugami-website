@@ -107,7 +107,7 @@
             <li><a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami.apk"><img src="../assets/img/badges/get-it-on-github.png" width="646" height="250" alt="Get Usugami on GitHub"></a></li>
             <li><a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.nath_goa.usugami%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FNath-Goa%2Fusugami%22%2C%22author%22%3A%22Nath-Goa%22%2C%22name%22%3A%22Usugami%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22%5EUsugami%5C%5C%5C%5C.apk%24%5C%22%2C%5C%22autoApkFilterByArch%5C%22%3Afalse%2C%5C%22allowedSigningCertHashes%5C%22%3A%5C%226F%3A4F%3A23%3AAD%3AE0%3A3E%3A63%3A6A%3A7C%3AC3%3A68%3A16%3A89%3A44%3AD0%3ACC%3AFC%3A81%3A32%3AEF%3A34%3AC5%3A0B%3AC5%3AA4%3A6B%3A0C%3AA4%3ACB%3ABD%3AF4%3AED%5C%22%7D%22%7D"><img src="../assets/img/badges/badge_obtainium.png" width="646" height="250" alt="Get it on Obtainium"></a></li>
           </ul>
-          <p><strong>Usugami is on Google Play.</strong> On your phone, tap <strong>Get it on Google Play</strong> and install it like any other app; Google Play keeps it up to date. The Usugami there is the Usugami OCR edition: text recognition built in, no Translate PDF. If you want Translate PDF, take <strong>Usugami.apk</strong> instead: the two can’t be installed over each other, so moving from one to the other later means uninstalling first.</p>
+          <p><strong>Usugami is on Google Play.</strong> On your phone, tap <strong>Get it on Google Play</strong> and install it like any other app; Google Play keeps it up to date. The Usugami there is the Usugami OCR edition: text recognition built in, no Translate PDF. If you want Translate PDF, take <strong>Usugami.apk</strong> instead: the two can’t be installed over each other, so moving from one to the other later means uninstalling first (see <a href="#google-play"><strong>Google Play</strong></a> below).</p>
           <p>Or tap <strong>Get it on GitHub</strong> to download <strong>Usugami.apk</strong> (about 19 MB), the main edition, then follow the <a href="#install">install steps</a>. Usugami comes in three editions, <a href="#editions">compared below</a>; if you’re not sure which APK to take, take this one.</p>
           <p>The latest version is <strong>4.0.3</strong>, from 1 December 2026: small changes since 4.0.0, which brought <a href="#translate-pdf">Translate PDF</a> and a new way to scan. See <a href="https://github.com/Nath-Goa/usugami/releases/latest">what’s new</a>.</p>
           <p>Use Obtainium? Its badge adds Usugami.apk, the main edition, with automatic updates. On Android 8.0 or 8.1, <a href="#obtainium-by-hand">add it by hand</a> instead.</p>
@@ -124,7 +124,7 @@
           <ul class="toc">
             <li><a href="#editions">Editions</a></li>
             <li><a href="#translate-pdf">Translate PDF</a></li>
-            <li><a href="#get">GitHub, Obtainium and F-Droid</a></li>
+            <li><a href="#get">Google Play, GitHub, Obtainium and F-Droid</a></li>
             <li><a href="#install">Install</a></li>
             <li><a href="#verify">Verify your download</a></li>
             <li><a href="#source">Source code</a></li>
@@ -144,6 +144,7 @@
             <div class="edition-head"><h3 id="ed-main">Usugami</h3><span class="tag">Recommended</span></div>
             <p class="edition-size"><strong>Usugami.apk</strong>, about 19 MB: the translation engine is inside</p>
             <dl>
+              <div><dt>On Google Play</dt><dd>No</dd></div>
               <div><dt>Translate PDF</dt><dd>On your phone, with Google’s ML Kit. Each language’s pack (about 40 MB) downloads once; after that, translating needs no internet.</dd></div>
               <div><dt>Text recognition (OCR) for searchable PDFs and scanned pages</dt><dd>Runs on your phone through Google Play services, which downloads Google’s text-recognition model the first time you use it.</dd></div>
               <div><dt>Internet needed</dt><dd>Only to download a language pack for Translate PDF (once per language), and for text recognition the first time you use it (and the first time you use Hindi)</dd></div>
@@ -158,6 +159,7 @@
             <div class="edition-head"><h3 id="ed-lite">Usugami Lite</h3></div>
             <p class="edition-size"><strong>Usugami-lite.apk</strong>, about 4.8 MB</p>
             <dl>
+              <div><dt>On Google Play</dt><dd>No</dd></div>
               <div><dt>Translate PDF</dt><dd>Not included</dd></div>
               <div><dt>Text recognition (OCR) for searchable PDFs and scanned pages</dt><dd>Not included</dd></div>
               <div><dt>Internet needed</dt><dd>Never</dd></div>
@@ -172,13 +174,14 @@
             <div class="edition-head"><h3 id="ed-ocr">Usugami OCR</h3></div>
             <p class="edition-size"><strong>Usugami-ocr.apk</strong>, about 16 MB: the recognition engine and models are inside</p>
             <dl>
+              <div><dt>On Google Play</dt><dd>Yes: <a href="https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami">Usugami on Google Play</a> is this edition, under the name Usugami</dd></div>
               <div><dt>Translate PDF</dt><dd>Not included</dd></div>
               <div><dt>Text recognition (OCR) for searchable PDFs and scanned pages</dt><dd>Open source and built into the app (<a href="#how-usugami-ocr-reads-text">PaddleOCR</a> models). Works with no internet, forever.</dd></div>
               <div><dt>Internet needed</dt><dd>Never</dd></div>
               <div><dt>Internet permission</dt><dd>No</dd></div>
               <div><dt>Google code inside</dt><dd>None, and it doesn’t need Google Play services</dd></div>
               <div><dt>Works on</dt><dd>Android 8.0 or newer, ARM phones (virtually all phones)</dd></div>
-              <div><dt>Pick it if</dt><dd>Your phone has no Google services (for example Huawei or a de-Googled phone), or you want text recognition with no network use at all</dd></div>
+              <div><dt>Pick it if</dt><dd>Your phone has no Google services (for example Huawei or a de-Googled phone), or you want text recognition with no network use at all, or you want Usugami from Google Play or F-Droid</dd></div>
             </dl>
             <a class="btn btn-outlined" href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami-ocr.apk"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.59 9H15V4c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v5H7.41c-.89 0-1.34 1.08-.71 1.71l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59c.63-.63.19-1.71-.7-1.71zM5 19c0 .55.45 1 1 1h12c.55 0 1-.45 1-1s-.45-1-1-1H6c-.55 0-1 .45-1 1z"/></svg> <span>Download <span class="nowrap">Usugami-ocr.apk</span></span></a>
           </article></li>
@@ -186,9 +189,9 @@
 
         <div class="narrow">
           <div class="note" role="note">
-            <p><strong>About internet access:</strong> no edition uploads your files or anything made from them. Usugami Lite and Usugami OCR have <strong>no internet permission</strong>. The main <strong>Usugami.apk</strong> has it for one reason: so that Android’s download manager can fetch a language pack for <a href="#translate-pdf">Translate PDF</a> from Google, once per language, after you say yes to the download. Usugami’s own code opens no connection (see the <a href="../privacy/">privacy policy</a>). Usugami.apk also needs an internet connection for text recognition (OCR) the first time you use it: Google Play services downloads its recognition model (one model reads English, French, Spanish, German, Portuguese and Indonesian, and Hindi has a second one), and again if Play services has removed it since. Everything else works offline. If you want text recognition built in, with no download ever, get <a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami-ocr.apk"><strong>Usugami-ocr.apk</strong></a> instead. If you don’t need text recognition at all, <a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami-lite.apk"><strong>Usugami-lite.apk</strong></a> is the smallest. Neither has Translate PDF.</p>
+            <p><strong>About internet access:</strong> no edition uploads your files or anything made from them. Usugami Lite and Usugami OCR have <strong>no internet permission</strong>. The main <strong>Usugami.apk</strong> has it for one reason: so that Android’s download manager can fetch a language pack for <a href="#translate-pdf">Translate PDF</a> from Google, once per language, after you say yes to the download. Usugami’s own code opens no connection (see the <a href="../privacy/">privacy policy</a>). Usugami.apk also needs an internet connection for text recognition (OCR) the first time you use it: Google Play services downloads its recognition model (one model reads English, French, Spanish, German, Portuguese and Indonesian, and Hindi has a second one), and again if Play services has removed it since. Everything else works offline. If you want text recognition built in, with no download ever, get <a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami-ocr.apk"><strong>Usugami-ocr.apk</strong></a> instead, or Usugami from Google Play, which is that edition. If you don’t need text recognition at all, <a href="https://github.com/Nath-Goa/usugami/releases/latest/download/Usugami-lite.apk"><strong>Usugami-lite.apk</strong></a> is the smallest. None of them has Translate PDF.</p>
           </div>
-          <p>All three editions are signed with the same key. Usugami and Usugami OCR are the same app (package name <code>io.github.nath_goa.usugami</code>), so you can switch between them at any time by installing one over the other; your files and settings are kept. Usugami Lite is an app of its own (<code>io.github.nath_goa.usugami.lite</code>, since version 1.5.1), so it installs next to them. Every <a href="https://github.com/Nath-Goa/usugami/releases">release</a> also has a <code>SHA256SUMS.txt</code> file for <a href="#verify">checking your download</a>.</p>
+          <p>The three APKs are signed with the same key. Usugami.apk and Usugami-ocr.apk are the same app (package name <code>io.github.nath_goa.usugami</code>), so you can switch between them at any time by installing one over the other; your files and settings are kept. (Usugami from Google Play is signed with another key and can’t be switched this way: see <a href="#google-play"><strong>Google Play</strong></a> below.) Usugami Lite is an app of its own (<code>io.github.nath_goa.usugami.lite</code>, since version 1.5.1), so it installs next to them. Every <a href="https://github.com/Nath-Goa/usugami/releases">release</a> also has a <code>SHA256SUMS.txt</code> file for <a href="#verify">checking your download</a>.</p>
 
           <details class="disclosure" id="how-usugami-ocr-reads-text">
             <summary>How Usugami OCR reads text <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15.88 9.29 12 13.17 8.12 9.29a.996.996 0 1 0-1.41 1.41l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59a.996.996 0 0 0 0-1.41c-.39-.38-1.03-.39-1.42 0z"/></svg></summary>
@@ -241,10 +244,17 @@
     <section class="section section-band" id="get" aria-labelledby="get-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="get-title">GitHub, Obtainium and F-Droid</h2>
-          <p>The same APKs, signed with the same key, wherever you get them, so you can switch between them without reinstalling.</p>
+          <h2 id="get-title">Google Play, GitHub, Obtainium and F-Droid</h2>
+          <p>GitHub, Obtainium and F-Droid give you the same APKs, signed with the same key, so you can switch between those three without reinstalling. Google Play signs its Usugami with its own key.</p>
         </div>
         <div class="source-grid">
+          <article class="card source" id="google-play" aria-labelledby="google-play-title">
+            <h3 id="google-play-title"><span class="icon-badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 6V4c0-1.1-.9-2-2-2h-4c-1.1 0-2 .9-2 2v2H4c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-4zm-6-2h4v2h-4V4zM9 17.07V9.83c0-.38.4-.62.74-.44l6.03 3.21c.33.18.36.65.04.86l-6.03 4.02a.5.5 0 0 1-.78-.41z"/></svg></span> Google Play</h3>
+            <p>Usugami on Google Play is Usugami OCR, under the name Usugami (About, in the app, says Usugami OCR): text recognition built in, no Translate PDF, no internet permission and no Google code. Each version there is made from a release on GitHub, and can come a little later, since Google reviews it first.</p>
+            <p class="source-action"><a class="btn btn-tonal" href="https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 19H6c-.55 0-1-.45-1-1V6c0-.55.45-1 1-1h5c.55 0 1-.45 1-1s-.45-1-1-1H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-6c0-.55-.45-1-1-1s-1 .45-1 1v5c0 .55-.45 1-1 1zM14 4c0 .55.45 1 1 1h2.59l-9.13 9.13a.996.996 0 1 0 1.41 1.41L19 6.41V9c0 .55.45 1 1 1s1-.45 1-1V4c0-.55-.45-1-1-1h-5c-.55 0-1 .45-1 1z"/></svg> Usugami on Google Play</a></p>
+            <p>Google Play signs the app it delivers with its own key for Usugami, not with the key the APKs on this page are signed with. So Usugami from Google Play and an APK from GitHub, F-Droid or Obtainium can’t be installed over each other, and neither can update the other: to move from one to the other, save any PDFs you need to Downloads, uninstall the one you have, then install the other. Uninstalling removes Usugami’s settings, its Recent files list, any PDF you made but haven’t saved and, with Usugami.apk, Translate PDF’s language packs; the PDFs you saved to Downloads or another folder stay. Usugami Lite is an app of its own and installs next to either.</p>
+          </article>
+
           <article class="card source" id="github" aria-labelledby="github-title">
             <h3 id="github-title"><span class="icon-badge"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.59 9H15V4c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v5H7.41c-.89 0-1.34 1.08-.71 1.71l4.59 4.59c.39.39 1.02.39 1.41 0l4.59-4.59c.63-.63.19-1.71-.7-1.71zM5 19c0 .55.45 1 1 1h12c.55 0 1-.45 1-1s-.45-1-1-1H6c-.55 0-1 .45-1 1z"/></svg></span> GitHub</h3>
             <p>Direct downloads of the latest release:</p>
