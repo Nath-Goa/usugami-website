@@ -892,7 +892,7 @@ function checkAppFacts(pages, part) {
     check(text.includes(`About ${mb} MB`), `home: the edition card ${card} should say About ${mb} MB`);
   }
   // The hero's note on the Android app (copied into every tool page) is Usugami.apk's size.
-  check(pageText(part(pages.home, /<ul class="cta-list">[\s\S]*?<\/ul>/)).includes('Free, for Android 8.0 or newer. About 19 MB.'), 'home: the hero should say "Free, for Android 8.0 or newer. About 19 MB."');
+  check(pageText(part(pages.home, /<ul class="cta-list">[\s\S]*?<\/ul>/)).includes('Free, for Android 8.0 or newer, on Google Play or as an APK file (about 19 MB).'), 'home: the hero should say "Free, for Android 8.0 or newer, on Google Play or as an APK file (about 19 MB)."');
 
   // Usugami.apk has the internet permission, and why; Usugami Lite and Usugami OCR don't. A
   // sentence that says "no internet permission" is about Usugami Lite or Usugami OCR (or sits in
@@ -945,15 +945,27 @@ function checkAppFacts(pages, part) {
   check(!Object.values(TOOL_PAGES).some((t) => /translat/i.test(`${t.id} ${t.slug} ${t.name}`)), 'tool pages: Translate PDF has no tool page (it is not in the web app)');
   check(!/^\s*id: 'translate'/m.test(readFileSync(join(root, 'site', 'app', 'js', 'core', 'tools.js'), 'utf8')), 'the web app has a translate tool now: say so on Home and Download, and give it a tool page');
 
-  // The owner wants no store named on any page until Usugami is listed there: not "Usugami isn't
-  // on the Play Store". Google Play services (text recognition, Translate PDF) and Google Play
-  // Protect (the install steps) are not the store. The one exception is the Privacy page's copy of
-  // the app's PRIVACY.md, kept word for word, which names the edition made for Google Play.
+  // Usugami is on Google Play (the owner said so on 1 December 2026, with Usugami 4.0.3): Download
+  // and Home link to its listing and show Google's "Get it on Google Play" badge, Google's file at
+  // the size of the other badges, and on Download it is the first of them. Download says which
+  // edition the store has and that it can't be installed over an APK. The store's name is
+  // "Google Play": no page says "Play Store", and none names the app bundle (.aab), but for the
+  // clause of the app's PRIVACY.md that the Privacy page keeps word for word.
+  const listing = 'https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami';
+  for (const name of ['home', 'download']) {
+    check(hrefs(part(pages[name], /<main[\s\S]*?<\/main>/)).includes(listing), `${name}: doesn't link to Usugami on Google Play (${listing})`);
+    check(new RegExp(`<a (?:class="[^"]*" )?href="${esc(listing)}"><img src="(?:\\.\\./)?assets/img/badges/get-it-on-google-play\\.png" width="646" height="250" alt="Get it on Google Play"></a>`).test(pages[name]),
+      `${name}: no "Get it on Google Play" badge (646 by 250, as the other badges) linked to the listing`);
+  }
+  check(/<ul class="badges">\s*<li><a href="https:\/\/play\.google\.com\/store\/apps\/details\?id=io\.github\.nath_goa\.usugami">/.test(pages.download), 'download: the Google Play badge should be the first of the badges');
+  check(download.includes('The Usugami there is the Usugami OCR edition'), 'download: should say that the Usugami on Google Play is the Usugami OCR edition');
+  check(download.includes('can’t be installed over each other'), 'download: should say that Usugami from Google Play and Usugami.apk can’t be installed over each other');
+  check(download.includes('Google Play and the Google Play logo are trademarks of Google LLC.'), 'download: the credits should say "Google Play and the Google Play logo are trademarks of Google LLC."');
   const policyClause = 'and so is the edition made for Google Play (Usugami-ocr.aab):';
   for (const [name, html] of Object.entries(pages)) {
     const text = html.replace(/<!--[\s\S]*?-->/g, ' ');
-    const hit = (name === 'privacy' ? text.replace(policyClause, '') : text).match(/Play Store|Google Play(?! services| Protect)|\.aab\b/);
-    check(!hit, `${name}: names the store ("${hit?.[0]}"); no page does until the owner says Usugami is listed there`);
+    const hit = (name === 'privacy' ? text.replace(policyClause, '') : text).match(/Play Store|\.aab\b/);
+    check(!hit, `${name}: says "${hit?.[0]}"; the store is called Google Play, and no page names the app bundle`);
   }
   // The privacy policy says "no analytics of its own": Google's libraries hand usage records to
   // Google Play services, which may send them to Google. The pages never say a bare "no analytics"
@@ -965,7 +977,7 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.0.0' && latest?.[2] === '28 November 2026', `download: should say "The latest version is 4.0.0, from 28 November 2026" (says ${latest?.[0]})`);
+  check(latest?.[1] === '4.0.3' && latest?.[2] === '1 December 2026', `download: should say "The latest version is 4.0.3, from 1 December 2026" (says ${latest?.[0]})`);
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];

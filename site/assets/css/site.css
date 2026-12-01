@@ -1400,3 +1400,16 @@ li + li { margin-block-start: 0.35em; }
   .disclosure > div { display: block; }
   body { background: #fff; color: #000; }
 }
+
+/* Home's Android card: Google's "Get it on Google Play" badge beside the button to Download. The
+   badge is Google's file, unaltered, with its clear space inside it; they wrap on a narrow phone. */
+.way-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: auto;
+}
+.way-actions .btn { align-self: center; margin-block-start: 0; }
+.way-badge { display: block; flex: 0 1 200px; border-radius: var(--radius-m); }
+.way-badge img { display: block; width: 100%; height: auto; }

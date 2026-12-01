@@ -28,7 +28,7 @@ The content comes from the Android app's repository: `README.md` (features, edit
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
 version) and `fastlane/metadata/android/en-US/`. When those change (a new release, a new size, a
 new edition, a new install note, a policy update), change the pages to match. Things that date:
-the latest version and its date on Download (4.0.0, 28 November 2026, the day its GitHub release
+the latest version and its date on Download (4.0.3, 1 December 2026, the day its GitHub release
 was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of October 2026"), and the policies' effective dates (the
@@ -43,11 +43,16 @@ language packs (Usugami's own code opens no connection), and is for ARM phones l
 "no internet permission" is said only of Usugami Lite and Usugami OCR (the tests check every
 sentence). Translate PDF is in Usugami.apk only: Home and Download each have a short part on it,
 and it has no feature card, no tool page and nothing in the web app (the tests fail if a tool page
-names it). No page names the store (Google Play or the Play Store: not a listing, not that Usugami
-isn't there, not an edition made for it) until the owner says Usugami is listed there, so the
-policy's clause on "the edition made for Google Play (Usugami-ocr.aab)" is left out of the Privacy
-page, and the tests know it. Google Play services (text recognition, Translate PDF) and Google Play
-Protect (the install steps) are not the store, and stay. Of the Android app, the pages say "no
+names it). Usugami is on Google Play since 1 December 2026 (the owner said so, with Usugami 4.0.3). Download's
+first badge and Home's Android card show Google's "Get it on Google Play" badge, linked to the
+listing, `https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami`. The badge is
+Google's file, unaltered (`assets/img/badges/get-it-on-google-play.png`, with its clear space
+inside it), never shown smaller than the other badges, and Download's credits carry Google's
+trademark line. The store is called "Google Play", never "the Play Store", and no page names the
+app bundle (.aab); the tests check both. The app on Google Play is Usugami OCR, signed by Google
+Play with its own key, so it and an APK of Usugami or Usugami OCR can't be installed over each
+other: say so wherever a page tells how to get, update or switch the app. Google Play services
+(text recognition, Translate PDF) and Google Play Protect (the install steps) are not the store. Of the Android app, the pages say "no
 analytics of its own", as the policy does: Google's libraries hand usage records to Google Play
 services, which may send them to Google.
 
@@ -73,7 +78,7 @@ then run `node tools/build-tool-pages.mjs`, which copies the head, header and fo
 into the tool pages (the tests fail until you do):
 
 1. `<head>`: charset, viewport, a `Content-Security-Policy` meta (see below), a `referrer` meta
-   (`no-referrer`, so links to GitHub, Obtainium, F-Droid or Buy Me a Coffee don't tell those
+   (`no-referrer`, so links to Google Play, GitHub, Obtainium, F-Droid or Buy Me a Coffee don't tell those
    sites the visitor came from Usugami), title and description, `color-scheme`, two `theme-color` metas (light and
    dark), the theme script, favicons (`icon.svg`, `icon-32.png`, `apple-touch-icon.png`),
    `tokens.css`, `site.css`, the canonical and Open Graph tags (the page's absolute address on
