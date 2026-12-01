@@ -208,7 +208,7 @@
           </details>
 
           <h3 class="subhead" id="translate-pdf">Translate PDF (Usugami.apk only)</h3>
-          <p>New in 4.0.0: Translate PDF makes a copy of a PDF in another language, on your phone, with Google’s ML Kit. It is under Convert from PDF on Usugami’s Home, and in Choose a tool for a PDF shared to Usugami. It is only in Usugami.apk: Usugami Lite and Usugami OCR don’t have it, and neither does the Usugami in Usugami’s F-Droid repository, which is Usugami OCR. The web app doesn’t have it either.</p>
+          <p>New in 4.0.0: Translate PDF makes a copy of a PDF in another language, on your phone, with Google’s ML Kit. It is under Convert from PDF on Usugami’s Home, and in Choose a tool for a PDF shared to Usugami. It is only in Usugami.apk: Usugami Lite and Usugami OCR don’t have it, and neither does the Usugami on Google Play or in Usugami’s F-Droid repository, which is Usugami OCR. The web app doesn’t have it either.</p>
           <ul>
             <li><strong>Languages:</strong> Usugami works out the PDF’s language from its text, or you choose it when Usugami can’t tell. You choose the one to translate to, from 59: the languages Google’s ML Kit translates, among them all seven of Usugami’s, Chinese, Japanese, Korean, Arabic and Russian.</li>
             <li><strong>Language packs:</strong> each language but English, which is built in, needs its pack, about 40 MB, downloaded once, the first time a translation needs it. Usugami asks first; then Android’s download manager fetches the pack from Google’s servers, with Android’s own download notification. After that, translating needs no internet. <strong>Language packs</strong>, on the tool’s screen, lists the packs on the phone, and each can be deleted.</li>
@@ -389,13 +389,18 @@
         </div>
         <dl class="kv card">
           <div><dt>Package name</dt><dd><code>io.github.nath_goa.usugami</code> (Usugami and Usugami OCR) or <code>io.github.nath_goa.usugami.lite</code> (Usugami Lite)</dd></div>
-          <div><dt>Signing certificate SHA-256</dt><dd><code class="select-all">6F:4F:23:AD:E0:3E:63:6A:7C:C3:68:16:89:44:D0:CC:FC:81:32:EF:34:C5:0B:C5:A4:6B:0C:A4:CB:BD:F4:ED</code></dd></div>
+          <div><dt>Signing certificate SHA-256, APKs from GitHub, F-Droid and Obtainium</dt><dd><code class="select-all">6F:4F:23:AD:E0:3E:63:6A:7C:C3:68:16:89:44:D0:CC:FC:81:32:EF:34:C5:0B:C5:A4:6B:0C:A4:CB:BD:F4:ED</code></dd></div>
+          <div><dt>Signing certificate SHA-256, Usugami from Google Play</dt><dd><code class="select-all">7B:E5:1C:5A:67:E3:F8:12:2F:76:09:55:6B:AC:20:EE:98:A3:7C:FE:03:35:A2:87:33:B3:8F:93:BC:98:F4:5C</code></dd></div>
         </dl>
+        <p>The first is the certificate of the APKs from GitHub, Usugami’s F-Droid repository and Obtainium. Usugami installed from Google Play carries the second: Google Play signs that copy with its own key for Usugami, and this is the certificate Google Play’s developer console shows for it.</p>
 
         <h3 class="subhead" id="verify-phone">On your phone (Android 9 or newer)</h3>
-        <p>Install <a href="https://github.com/soupslurpr/AppVerifier">AppVerifier</a>, then paste these two lines into it after installing Usugami or Usugami OCR (for Usugami Lite, the first line is <code>io.github.nath_goa.usugami.lite</code>):</p>
+        <p>Install <a href="https://github.com/soupslurpr/AppVerifier">AppVerifier</a>, then paste these two lines into it after installing Usugami or Usugami OCR from an APK (for Usugami Lite, the first line is <code>io.github.nath_goa.usugami.lite</code>):</p>
         <pre class="select-all"><code>io.github.nath_goa.usugami
 6F:4F:23:AD:E0:3E:63:6A:7C:C3:68:16:89:44:D0:CC:FC:81:32:EF:34:C5:0B:C5:A4:6B:0C:A4:CB:BD:F4:ED</code></pre>
+        <p>For Usugami from Google Play, paste these instead:</p>
+        <pre class="select-all"><code>io.github.nath_goa.usugami
+7B:E5:1C:5A:67:E3:F8:12:2F:76:09:55:6B:AC:20:EE:98:A3:7C:FE:03:35:A2:87:33:B3:8F:93:BC:98:F4:5C</code></pre>
         <p>AppVerifier doesn’t run on Android 8.0 or 8.1; use a computer (below) instead.</p>
 
         <h3 class="subhead" id="verify-computer">On a computer: apksigner, checksums and build provenance</h3>
