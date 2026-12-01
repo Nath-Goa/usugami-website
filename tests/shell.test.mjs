@@ -326,7 +326,7 @@ await test('the service worker keeps at install every module the app starts with
       assert(shell.has(css), `SHELL has ${css} (loaded by ${rel})`);
     }
   }
-  for (const f of ['index.html', 'css/app.css', 'css/mark.css', 'locales/en/common.js', 'locales/en/kit.js', 'locales/en/mark.js', 'js/core/result-mark.js', 'js/engine/mark-layout.js']) assert(shell.has(f), 'SHELL has ' + f);
+  for (const f of ['index.html', 'css/app.css', 'css/mark.css', 'locales/en/common.js', 'locales/en/kit.js', 'locales/en/mark.js', 'js/core/result-mark.js', 'js/engine/mark-layout.js', 'js/engine/mark-glyphs.js']) assert(shell.has(f), 'SHELL has ' + f);
   // Every language the app comes in opens offline in it.
   const { LANGUAGES } = await import('../site/app/locales/languages.js');
   eq(codes, LANGUAGES.map((l) => l.code), "sw.js's LANGUAGES are locales/languages.js's");

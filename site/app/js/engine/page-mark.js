@@ -1,18 +1,20 @@
 // The small "Usugami" mark the PDFs Usugami makes can carry, to support the app (data/PageMark.kt,
 // core/MarkLayout.kt): put on every page, changed or taken off again in place, in the bottom-right
-// corner of each page as it is shown (its crop box, turned by its rotation), upright, in Helvetica
-// Bold (one of the fonts every PDF viewer has, so nothing is embedded), in a dark grey at the chosen
-// opacity.
+// corner of each page as it is shown (its crop box, turned by its rotation), upright, at the chosen
+// opacity: the word as the banners write it, in the logo's deep purple, with the logo to its right.
+// They are drawn as outlines (engine/mark-glyphs.js), filled shapes rather than text, so the PDF's
+// text search and copy, and screen readers, don't find the word.
 //
 // What it adds is all marked with /UsugamiMark, the same objects and names as the Android app's, so
 // a PDF marked by either can be unmarked by the other, leaving each page as it was:
-// - a form XObject that draws the word, with its own font and opacity, one for the whole PDF;
+// - a form XObject that draws the mark at the chosen opacity, one for the whole PDF, and in it the
+//   transparency group that paints the mark's shapes, so that the mark fades as a whole;
 // - before each page's own content, a stream that saves the graphics state (q), one for the whole PDF;
 // - after it, a stream of the page's own that restores that state (Q), so nothing the page's content
 //   leaves behind can move or recolour the mark, and draws the form at the page's corner, marked as a
 //   pagination artifact so that screen readers and other accessibility tools pass over it. Its marker
-//   keeps the style, where on the page it was drawn, the form's name, what the page's content was,
-//   and which resources were added;
+//   keeps the mark's version (VERSION), the style, where on the page it was drawn, the form's name,
+//   what the page's content was, and which resources were added;
 // - the form's name in the page's XObject resources.
 import {
   PDFDocument, PDFName, PDFDict, PDFArray, PDFStream, PDFNumber, PDFBool, EncryptedPDFError,
@@ -33,8 +35,9 @@ const nm = (s) => PDFName.of(s);
 /** In the dictionary of each stream the mark adds. */
 const MARKER = nm('UsugamiMark');
 const FORM_NAME = 'UsugamiMark';
-const FONT_NAME = 'F';
 const STATE_NAME = 'GS';
+const SHAPES_NAME = 'Shapes';
+const KEY_VERSION = nm('Version');
 const KEY_SIZE = nm('Size');
 const KEY_OPACITY = nm('Opacity');
 const KEY_MATRIX = nm('Matrix');
@@ -48,6 +51,14 @@ const XOBJECT = nm('XObject');
 const PARENT = nm('Parent');
 const KIDS = nm('Kids');
 const TYPE = nm('Type');
+
+/**
+ * The mark's version: the app's 1.6.1 and the web app before 3.0.0, without one, wrote the word as
+ * text in Helvetica Bold; 2 (the app's 1.6.2 to 4.0.0) drew its outlines in grey; 3 (the app's
+ * 4.0.1) draws the word as the banners write it, in colour, with the logo. A mark of another
+ * version is drawn anew.
+ */
+const VERSION = 3;
 
 /** How far a number of the mark's place may be from where it goes: in points, or font sizes. */
 const MATRIX_SLACK = 0.01;
@@ -274,6 +285,8 @@ function carries(ctx, page, style) {
   if (markers.length !== 1 || ours.length !== 2) return false;
   const [marker] = markers;
   if (intOf(ctx, marker.get(KEY_SIZE), -1) !== style.size || intOf(ctx, marker.get(KEY_OPACITY), -1) !== style.opacity) return false;
+  // One an earlier version drew (as text, or in grey without the logo) is drawn anew.
+  if (intOf(ctx, marker.get(KEY_VERSION), 1) !== VERSION) return false;
   // A page turned or cropped since it was marked has the mark in the wrong place.
   const drawn = ctx.lookup(marker.get(KEY_MATRIX));
   if (!(drawn instanceof PDFArray)) return false;
@@ -285,20 +298,48 @@ function carries(ctx, page, style) {
   });
 }
 
-/** The form that draws the word in `style`'s opacity, at a font size of 1, its baseline starting at the origin. */
+/**
+ * The form that draws the mark in `style`'s opacity, at a font size of 1, the word's baseline
+ * starting at the origin. Its shapes are painted in a transparency group of their own, which the
+ * opacity applies to as a whole: the logo's shapes, laid over one another, don't show through.
+ */
 function makeForm(ctx, style) {
-  const font = ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica-Bold', Encoding: 'WinAnsiEncoding' });
-  const state = ctx.obj({ Type: 'ExtGState', ca: style.alpha });
-  const resources = ctx.obj({ Font: { [FONT_NAME]: font }, ExtGState: { [STATE_NAME]: state } });
-  const content = `/${STATE_NAME} gs\n${number(MarkLayout.GRAY)} g\nBT\n/${FONT_NAME} 1 Tf\n(${MarkLayout.TEXT}) Tj\nET\n`;
-  return ctx.stream(content, {
+  const states = ctx.obj({});
+  MarkLayout.LAYERS.forEach((layer, index) => {
+    if (layer.alpha < 1) states.set(nm(MarkLayout.pdfStateName(index)), opacity(ctx, layer.alpha));
+  });
+  const shapes = ctx.flateStream(MarkLayout.pdfMark(), {
     Type: 'XObject',
     Subtype: 'Form',
-    // Round the word's letters, with room to spare: "U" and "i" reach up 0.72, "g" down 0.22.
-    BBox: [0, -0.3, Number(number(MarkLayout.TEXT_WIDTH + 0.1)), 0.8],
+    BBox: markBounds(),
+    // Painted on nothing (isolated), then onto the page.
+    Group: { Type: 'Group', S: 'Transparency', CS: 'DeviceRGB', I: true },
+    Resources: { ExtGState: states },
+    UsugamiMark: true,
+  });
+  const resources = ctx.obj({
+    ExtGState: { [STATE_NAME]: opacity(ctx, style.alpha) },
+    // A stream is an object of its own, referred to.
+    XObject: { [SHAPES_NAME]: ctx.register(shapes) },
+  });
+  return ctx.stream(`/${STATE_NAME} gs\n/${SHAPES_NAME} Do\n`, {
+    Type: 'XObject',
+    Subtype: 'Form',
+    BBox: markBounds(),
     Resources: resources,
     UsugamiMark: true,
   });
+}
+
+/** Round the mark's shapes, with room to spare: at a font size of 1, the word's baseline starting at the origin. */
+function markBounds() {
+  return [MarkLayout.INK_LEFT - 0.1, -MarkLayout.DESCENT - 0.1, MarkLayout.INK_RIGHT + 0.1, MarkLayout.INK_TOP + 0.1]
+    .map((v) => Number(number(v)));
+}
+
+/** A graphics state that fills at `alpha`. */
+function opacity(ctx, alpha) {
+  return ctx.obj({ Type: 'ExtGState', ca: alpha });
 }
 
 /** Draws `form`, the mark in `style`, in `page`'s bottom-right corner as shown, after the page's own content. */
@@ -327,6 +368,7 @@ function markPage(ctx, page, form, formRef, beforeRef, style) {
       + `${matrix.map(number).join(' ')} cm\n/${name} Do\nEMC\nQ\n`,
   );
   const marker = ctx.obj({
+    Version: VERSION,
     Size: style.size,
     Opacity: style.opacity,
     Matrix: matrix.map((v) => Number(number(v))),

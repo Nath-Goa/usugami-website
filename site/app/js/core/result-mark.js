@@ -231,16 +231,63 @@ export class ResultMarker {
 // ---------------------------------------------------------------------------------------------
 // The card
 
-/** How much of its opacity the word keeps on the preview page while the mark is off. */
+/** How much of its opacity the mark keeps on the preview page while it is off. */
 const OFF_ALPHA = 0.25;
 /** A4's size in points, for a page that couldn't be drawn. */
 const A4 = { width: 595.28, height: 841.89 };
 /** The preview page's largest size on screen, in CSS pixels. */
 const PREVIEW_MAX = { width: 150, height: 200 };
-const WORD_FONT = 'Helvetica, Arial, "Liberation Sans", "Noto Sans", sans-serif';
 
 /** The device's pixels per CSS pixel, kept to 3. */
 const density = () => Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+
+/**
+ * The mark's shapes as the PDFs draw them, `fontSize` pixels: each layer's outlines (the word's
+ * baseline starting at the origin, y down) and its colour. Made at their size, as the app's
+ * preview makes them, rather than drawn scaled.
+ * @returns {{ path: Path2D, color: string }[]}
+ */
+function markShapes(fontSize) {
+  return MarkLayout.LAYERS.map((layer) => {
+    const path = new Path2D();
+    layer.draw({
+      moveTo: (x, y) => path.moveTo(x, -y),
+      lineTo: (x, y) => path.lineTo(x, -y),
+      quadTo: (x1, y1, x, y) => path.quadraticCurveTo(x1, -y1, x, -y),
+      close: () => path.closePath(),
+    }, fontSize);
+    const rgb = [layer.red, layer.green, layer.blue].map((c) => Math.round(c * 255)).join(' ');
+    return { path, color: `rgb(${rgb} / ${layer.alpha})` };
+  });
+}
+
+/**
+ * Draws the mark on `ctx` with the word's baseline starting at (`x`, `y`) in its pixels, its shapes
+ * at `fontSize` pixels faded together to `alpha`, as the PDFs' transparency group fades them: they
+ * are painted on a canvas of their own at full opacity, which is then laid on the page at `alpha`,
+ * so the logo's shapes don't show through one another. `layer` is that canvas, kept between draws.
+ */
+function drawMark(ctx, layer, shapes, x, y, fontSize, alpha) {
+  // Round its outlines, with a pixel to spare, on whole pixels: laid on the page as they are.
+  const left = Math.floor(x + MarkLayout.INK_LEFT * fontSize) - 1;
+  const top = Math.floor(y - MarkLayout.INK_TOP * fontSize) - 1;
+  const width = Math.ceil(x + MarkLayout.INK_RIGHT * fontSize) + 1 - left;
+  const height = Math.ceil(y + MarkLayout.DESCENT * fontSize) + 1 - top;
+  if (width <= 0 || height <= 0) return;
+  if (layer.width !== width) layer.width = width;
+  if (layer.height !== height) layer.height = height;
+  const g = layer.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, width, height);
+  g.translate(x - left, y - top);
+  for (const { path, color } of shapes) {
+    g.fillStyle = color;
+    g.fill(path, 'nonzero');
+  }
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(layer, left, top);
+  ctx.globalAlpha = 1;
+}
 
 /**
  * The card at the top of the result screen (MarkCard): "Usugami watermark" and its line, the
@@ -284,8 +331,12 @@ export function markCard({ setting, onOn, onStyle, page }) {
   const bar = linearProgress({ value: null, label: t('mark_working') });
   const barSlot = h('div', { class: 'ui-mark-working', 'aria-hidden': 'true' });
 
-  // The page with the mark: the first page as made (white A4 until it is drawn), the word over it.
+  // The page with the mark: the first page as made (white A4 until it is drawn), the mark over it.
   const pageCanvas = h('canvas', { class: 'ui-mark-canvas' });
+  // The mark's shapes, painted here before the page gets them, faded as a whole; and the shapes
+  // themselves, made again only for another size.
+  const markCanvas = document.createElement('canvas');
+  let shapes = { fontSize: NaN, list: [] };
   const pageBox = h('div', { class: 'ui-mark-page', role: 'img' }, pageCanvas);
 
   const percent = (v) => t('mark_percent', v);
@@ -338,7 +389,7 @@ export function markCard({ setting, onOn, onStyle, page }) {
     pageBox.setAttribute('aria-label', current.on ? t('mark_preview_description') : t('pdf_page_number', 1));
   }
 
-  /** Draws the page and the word on it, as the PDFs will have it (faint while it is off). */
+  /** Draws the page and the mark on it, as the PDFs will have it (faint while it is off). */
   function draw() {
     if (!open) return;
     const ratio = shown.width / shown.height;
@@ -364,17 +415,11 @@ export function markCard({ setting, onOn, onStyle, page }) {
     if (shown.canvas) ctx.drawImage(shown.canvas, 0, 0, pw, ph);
     const scale = pw / shown.width;
     const place = MarkLayout.place(moving, shown.width, shown.height);
-    // The word as wide as Helvetica Bold makes it in the PDF, in the screen's own bold sans.
-    const wordWidth = MarkLayout.TEXT_WIDTH * place.fontSize * scale;
-    ctx.font = `bold 100px ${WORD_FONT}`;
-    const probe = Math.max(1, ctx.measureText(MarkLayout.TEXT).width);
-    ctx.font = `bold ${(100 * wordWidth) / probe}px ${WORD_FONT}`;
-    ctx.textBaseline = 'alphabetic';
-    const gray = Math.round(MarkLayout.GRAY * 255);
-    ctx.fillStyle = `rgb(${gray}, ${gray}, ${gray})`;
-    ctx.globalAlpha = current.on ? moving.alpha : moving.alpha * OFF_ALPHA;
-    ctx.fillText(MarkLayout.TEXT, place.x * scale, ph - place.y * scale);
-    ctx.globalAlpha = 1;
+    // The same outlines as in the PDF, at their size there.
+    const fontSize = place.fontSize * scale;
+    if (shapes.fontSize !== fontSize) shapes = { fontSize, list: markShapes(fontSize) };
+    const alpha = current.on ? moving.alpha : moving.alpha * OFF_ALPHA;
+    drawMark(ctx, markCanvas, shapes.list, place.x * scale, ph - place.y * scale, fontSize, alpha);
   }
 
   card.setSetting = (s) => {

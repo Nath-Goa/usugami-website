@@ -464,8 +464,9 @@ me a coffee" (the button's words), `web_licenses_notices`,
   they agree): each language's `common`, `kit` and `mark` strings are in `SHELL`, so the app opens
   offline in the language chosen.
 - Install: keeps the shell in `usugami-shell-<VERSION>`: index, CSS (`mark.css` too), every module
-  main.js and the shell's screens import (core, screens, the kit with output.js's result-mark.js
-  and engine/mark-layout.js, and what files.js imports from engine/images/), fflate, the common,
+  main.js and the shell's screens import (core, screens, the kit with output.js's result-mark.js,
+  engine/mark-layout.js and its outlines, engine/mark-glyphs.js, and what files.js imports from
+  engine/images/), fflate, the common,
   kit and mark strings, icons. A module added to that import graph, or imported by a module in
   `SHELL`, must be added to `SHELL` (tests/shell.test.mjs checks both, and the CSS those modules
   load), or the app can't start offline after its first visit. Each file is asked for with

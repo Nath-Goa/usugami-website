@@ -999,9 +999,9 @@ async function engineChecks(browser, { viewport, realOcr = false } = {}) {
       assert(marked, 'marked');
       const text = ok(await run(page, url, 'pdfToText', { name: 'marked.pdf', bytes: marked }), 'marked');
       eq(textOf(text.file), 'Only this\n', 'the mark isn\'t read');
-      // Read as it is (a view that kept it), the mark is text: it is the view that leaves it out.
+      // Read as it is (a view that kept it), the mark is outlines, as the app's: nothing of it is read.
       const kept = ok(await run(page, url, 'pdfToText', { name: 'marked.pdf', bytes: marked, viewBytes: marked }), 'kept');
-      assert(textOf(kept.file).includes('Usugami'), `the mark is text: ${JSON.stringify(textOf(kept.file))}`);
+      eq(textOf(kept.file), 'Only this\n', 'the mark kept is not text');
       // The mark's corner, bottom right: nothing drawn in it, where a view that kept the mark has it.
       const corner = [620, 1100, 827, 1169];
       const image = ok(await run(page, url, 'pdfToImages', { name: 'marked.pdf', bytes: marked }, { size: 'small' }), 'marked image');

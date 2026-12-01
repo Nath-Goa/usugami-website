@@ -64,6 +64,7 @@ const SHELL = [
   'js/core/result-mark.js',
   'js/core/batch.js',
   'js/engine/mark-layout.js',
+  'js/engine/mark-glyphs.js',
   // What core/files.js tells image files by (by their content) and the types it picks.
   'js/engine/images/image-type.js',
   'js/screens/home.js',

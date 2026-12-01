@@ -36,8 +36,9 @@ export const RENDER_SIDE = 2600;
  * PdfSource has it: `viewBytes`, opened with `viewPassword` (without the password, Usugami's mark
  * and a damaged page tree). A plain input ({ bytes, password }) is read as it is, unless its page
  * tree has to be mended or it carries Usugami's mark: then a copy without them, made as
- * core/pdfdoc.js makes the view. Usugami's mark is text here (the app draws it as outlines), so it
- * would be read as the word "Usugami" otherwise. Returns { bytes, password, doc }: `doc`, pdf-lib's
+ * core/pdfdoc.js makes the view. Usugami's mark is outlines, as the app draws it, but PDFs the web
+ * app marked before 3.0.0 have it as text (the word "Usugami"), which the view leaves out, as it
+ * does from the pictures. Returns { bytes, password, doc }: `doc`, pdf-lib's
  * reading of those bytes, when one was made (and `keepDoc`).
  */
 async function shownOf(input, { keepDoc = false } = {}) {

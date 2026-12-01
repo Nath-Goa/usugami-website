@@ -34,6 +34,7 @@ site/                   the website as it is served
 tools/                  serve.mjs (preview server), check-site.mjs (site checks),
                         vendor.mjs (copies libraries), build-icons.mjs (icons),
                         import-strings.mjs (the Android app's translations),
+                        import-mark-glyphs.mjs (the Android app's watermark outlines),
                         build-tool-pages.mjs and tool-pages.mjs (the tool pages: the script
                         and their words)
 tests/                  harness.mjs, run.mjs (npm test), one <area>.test.mjs per area

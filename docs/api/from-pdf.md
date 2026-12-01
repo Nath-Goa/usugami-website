@@ -140,7 +140,7 @@ when no page chosen has text, `UserError` with `recognitionFailed`:
 - From the page's own content (pdf.js's operator list with `AnnotationMode.DISABLE`, glyph by glyph
   through `engine/redact/glyphs.js`'s `pageGlyphs`): form fields' and comments' text isn't in it,
   as text extraction leaves it out (hence `formsOrComments`).
-- From the view (what the previews show), so Usugami's mark, which is text here, isn't read.
+- From the view (what the previews show), so Usugami's mark isn't read, not even as the text the web app wrote it as before 3.0.0.
 - A glyph that starts more than a point outside the crop box is left out.
 - Lines and word gaps as PDFBox 2.0.27's PDFTextStripper (the app's) finds them:
   - a glyph drawn again within a third of its width of where it was drawn (fake bold) once, the
@@ -259,9 +259,10 @@ pages", `export_pages_count` "To convert: {1} of {2}"; the plurals `export_no_te
   of many Large pages holds all of its images at once.
 - "Memory runs out" is a canvas the browser can't make, that draws nothing, or whose pixels can't
   be read or encoded, where the app catches `OutOfMemoryError`.
-- The text is read from the view (what the previews show) rather than from the PDF itself: the web
-  app's mark is Helvetica text where the app's is outlines, and the view leaves it out. The view
-  has the same pages and the same text otherwise.
+- The text is read from the view (what the previews show) rather than from the PDF itself, as the
+  app reads it: Usugami's mark is outlines in both now, but PDFs the web app marked before 3.0.0
+  have it as Helvetica text, and the view leaves it out. The view has the same pages and the same
+  text otherwise.
 - Pages are drawn by pdf.js, which draws comments and filled-in fields itself, where Android's
   renderer needs them drawn into a copy first; so a page read with text recognition always has
   them, and `formsOrComments` only names pages not read with it.

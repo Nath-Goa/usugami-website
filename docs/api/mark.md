@@ -1,9 +1,10 @@
-# The Usugami watermark (`engine/page-mark.js`, `engine/mark-layout.js`, `core/result-mark.js`)
+# The Usugami watermark (`engine/page-mark.js`, `engine/mark-layout.js`, `engine/mark-glyphs.js`, `core/result-mark.js`)
 
-The Android app's "Usugami watermark" (README: "What's new in 1.6.1", the result screen, FAQ "Does
-Usugami put a watermark on my PDFs?"), ported from `data/PageMark.kt`, `core/MarkLayout.kt`
-(`MarkStyle`, `MarkLayout`), `ui/ResultMarker.kt`, `ui/MarkCard.kt`, the result screen and its view
-models, and `PdfToolsEngine.loadUnmarked` / `previewView` / `compressTo`.
+The Android app's "Usugami watermark" (README: the result screen, FAQ "Does Usugami put a watermark
+on my PDFs?"; CHANGELOG 4.0.1: the word as the banners write it, with the logo), ported from
+`data/PageMark.kt`, `core/MarkLayout.kt` (`MarkStyle`, `MarkLayer`, `MarkLayout`),
+`core/MarkGlyphs.kt`, `ui/ResultMarker.kt`, `ui/MarkCard.kt`, the result screen and its view models,
+and `PdfToolsEngine.loadUnmarked` / `previewView` / `compressTo`, as of the app's 4.0.1.
 
 What the user gets, as in the app:
 
@@ -11,11 +12,19 @@ What the user gets, as in the app:
   and Save: "Usugami watermark" / "Adds a small "Usugami" in the corner of each page, to support the
   app.". One setting for the whole app, kept in this browser (`localStorage`, through
   `core/settings.js`): every PDF made afterwards gets the mark until it is turned off.
-- The word "Usugami" in the **bottom-right corner of every page** of the PDFs just made, **upright and
-  in the corner as the page is shown**, also on turned or cropped pages; Helvetica Bold (a standard
-  font, nothing embedded), dark grey (0.2) at 30% opacity: small and light grey unless changed.
-  Every page gets it, also pages a tool leaves as they were (the original Compress PDF keeps, pages
-  Reorganize PDF only turns).
+- The word "Usugami" **as the app's banners write it** (Segoe UI Semibold, in the logo's deep purple
+  #4A3F6B), **with the app's logo to its right** (the lilac circle, the disc and the sheet of paper,
+  as `docs/icon.svg` draws them), in the **bottom-right corner of every page** of the PDFs just
+  made, **upright and in the corner as the page is shown**, also on turned or cropped pages; at 30%
+  opacity: small and faint unless changed. It is drawn as outlines, filled shapes rather than text,
+  so a PDF's text search and copy, and screen readers, don't find the word; and no font is embedded.
+  The opacity fades the word and the logo together (a transparency group), on the page and in the
+  preview. Every page gets it, also pages a tool leaves as they were (the original Compress PDF
+  keeps, pages Reorganize PDF only turns).
+- **An earlier mark is drawn anew**: a PDF with the mark the web app wrote before 3.0.0 (the word as
+  text in grey Helvetica Bold, as the app's 1.6.1 did) or the app's grey outlines (its 1.6.2 to
+  4.0.0) gets the new one when the watermark is next changed or turned on for it, even at the same
+  size and opacity; taken off, it leaves each page as it was.
 - The **arrow** on the switch's row opens **Size** (0–100%: barely visible up to starting at the
   page's middle) and **Opacity** (10–100%: faint to solid), with the first page showing the mark as
   they move (faint while it is off). The PDFs change once a slider is let go.
@@ -70,12 +79,34 @@ import { MarkStyle, MarkLayout, markStyle, sameMark, mayCarryMark } from '../eng
 **`markStyle(style)`** — a `MarkStyle` from a `MarkStyle` or a plain `{ size, opacity }`, or `null`
 for `null`. **`sameMark(a, b)`** — both none, or the same size and opacity.
 
-**`MarkLayout`** — `TEXT` "Usugami", `TEXT_WIDTH` 4.223 (Helvetica Bold, in font sizes), `DESCENT`
-0.217, `MARGIN` 1, `MIN_WIDTH` 0.04, `MAX_WIDTH` (the word starts mid-page), `MAX_HEIGHT` 0.25,
-`GRAY` 0.2; `MarkLayout.widthShare(size)` (geometric from `MIN_WIDTH` to `MAX_WIDTH`) and
-`MarkLayout.place(style, shownWidth, shownHeight)` → `{ x, y, fontSize }`: the baseline's start on
-the page as shown (origin bottom-left, y up), one font size from the right and bottom edges. A4 at
-the default size: about a 9 pt font. A page without width or height is a `RangeError`.
+**`MarkLayout`** — sizes in font sizes (the word's), from the word's baseline's start: `TEXT`
+"Usugami", `WIDTH` 5.247 (the word, a gap and the logo), `DESCENT` 0.235 (the "g"), `INK_LEFT`,
+`INK_RIGHT`, `INK_TOP` 0.875 (the logo's circle), `MARGIN` 1, `MIN_WIDTH` (`WIDTH` × 0.0095: the
+word in about a 5.6 pt font on A4), `MAX_WIDTH` (the mark starts mid-page), `MAX_HEIGHT` 0.25,
+`LAYERS`; `MarkLayout.widthShare(size)` (geometric from `MIN_WIDTH` to `MAX_WIDTH`) and
+`MarkLayout.place(style, shownWidth, shownHeight)` → `{ x, y, fontSize }`: the word's baseline's
+start on the page as shown (origin bottom-left, y up), the mark one font size from the right and
+bottom edges. A4 at the default size: about a 9 pt font (8.7). A page without width or height is a
+`RangeError`. `MarkLayout.pdfMark()` → the PDF content that fills the layers, each in its colour
+and opacity (`/L3 gs`, `/L4 gs`: `MarkLayout.pdfStateName(index)`), at a font size of 1, in the
+font's units; its numbers are worked out in single precision, as the app's Floats are, so it is the
+app's content to the last digit (the test pins its SHA-256).
+
+**`MarkLayout.LAYERS`** — the mark's shapes (`MarkLayer`), painted in this order: the word in the
+deep purple #4A3F6B; the logo's lilac #E8DEF8 circle, the deep-purple disc, the sheet in white at
+0.55, the sheet's outline in the deep purple at 0.4. `layer.rgb`, `layer.alpha`, `layer.red` /
+`green` / `blue` (0–1), `layer.draw(pen, fontSize = 1)`: its contours to `pen` (`moveTo`, `lineTo`,
+`quadTo`, `close`; y up), to be filled by the nonzero winding rule.
+
+**`engine/mark-glyphs.js`** — the outlines: the app's `core/MarkGlyphs.kt` (made by the app's
+`tools/make_mark_glyphs.py` from Segoe UI Semibold 5.72 and `docs/icon.svg`) as JavaScript, its
+numbers and outline strings unchanged: `UNITS_PER_EM` 2048, `ADVANCE`, `CAP_HEIGHT`, `X_MIN`,
+`Y_MIN`, `X_MAX`, `Y_MAX`, `LAYERS` (`rgb`, `alpha`, `outline`: "M x y", "L x y", "Q x1 y1 x y",
+"Z"). `tools/import-mark-glyphs.mjs` writes it from the app's file; not changed by hand. When the
+app's outlines change, run `node tools/import-mark-glyphs.mjs` (`--check`: exit code 1 if the file
+isn't the app's; `--app <folder>`: the app's repository, by default `../pdfer` next to this one).
+`tests/mark.test.mjs` compares the two too when the app's repository is there. Licence: see
+THIRD_PARTY_NOTICES.md, "The Usugami watermark's outlines".
 
 **`mayCarryMark(bytes)`** — whether a PDF may have the mark, told by searching its bytes for
 `/UsugamiMark` (the mark's streams' dictionaries are never compressed): `false` means it certainly
@@ -102,16 +133,25 @@ one in about 0.2 s in Chromium).
 
 All of it is marked with `/UsugamiMark` in a stream dictionary:
 
-- one **form XObject** for the whole PDF: `/Type /XObject /Subtype /Form /BBox [0 -0.3 4.323 0.8]
-  /UsugamiMark true`, resources `/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold
-  /Encoding /WinAnsiEncoding >> >>` and `/ExtGState << /GS << /Type /ExtGState /ca alpha >> >>`,
-  content `/GS gs 0.2 g BT /F 1 Tf (Usugami) Tj ET` (a font size of 1, the baseline at the origin);
+- one **form XObject** for the whole PDF: `/Type /XObject /Subtype /Form /BBox [-0.0219 -0.3354
+  5.3471 0.9752] /UsugamiMark true`, resources `/ExtGState << /GS << /Type /ExtGState /ca alpha >>
+  >>` and `/XObject << /Shapes ... >>`, content `/GS gs /Shapes Do` (a font size of 1, the word's
+  baseline at the origin);
+- in it, **the shapes** (`/Shapes`, compressed): `/Type /XObject /Subtype /Form`, the same box,
+  `/Group << /Type /Group /S /Transparency /CS /DeviceRGB /I true >>` (painted on nothing, then
+  onto the page: the opacity fades the shapes as a whole, so the logo's shapes don't show through
+  one another), `/ExtGState << /L3 << /ca 0.55 >> /L4 << /ca 0.4 >> >>`, `/UsugamiMark true`,
+  content `MarkLayout.pdfMark()`: `0.00048828125 0 0 0.00048828125 0 0 cm`, then for each layer
+  `q [/Ln gs] r g b rg` its contours (`m`, `l`, `c`, `h`) `f Q`. No text, no font;
 - before each page's own content a stream `q` (`/UsugamiMark true`), one for the whole PDF;
 - after it a stream of the page's own: `Q q /Artifact <</Type /Pagination /Subtype /Watermark>> BDC
   a b c d e f cm /UsugamiMark Do EMC Q` (a pagination artifact, which screen readers pass over),
-  whose `/UsugamiMark` is the marker: `/Size`, `/Opacity`, `/Matrix [a b c d e f]` (where it was
-  drawn), `/Name` (the form's name in the page's resources), `/Was` (the page's `/Contents` as it
-  was, when it had one), `/MadeXObjects true` / `/MadeResources true` (when it had to add them);
+  whose `/UsugamiMark` is the marker: `/Version 3`, `/Size`, `/Opacity`, `/Matrix [a b c d e f]`
+  (where it was drawn), `/Name` (the form's name in the page's resources), `/Was` (the page's
+  `/Contents` as it was, when it had one), `/MadeXObjects true` / `/MadeResources true` (when it
+  had to add them). A marker without `/Version` (the word as text: the web app before 3.0.0, the
+  app's 1.6.1) or with another (2: the app's grey outlines, 1.6.2 to 4.0.0) isn't the mark asked
+  for (`carriesMark` is false), so it is taken off and drawn anew;
 - the form in the page's `/XObject` resources as `/UsugamiMark` (or `/UsugamiMark1`, ... when that
   name is taken by something else; pages sharing resources share the name).
 
@@ -146,7 +186,11 @@ anew, a PDF Compress kept isn't that PDF any more); without the mark it is the f
 **`markCard({ setting, onOn, onStyle, page })`** — the card (`.ui-mark`): the kit's `switchRow` with
 the arrow (`.ui-mark-arrow`, `aria-expanded`, `aria-controls`) before the switch, a 4 px slot for
 the bar, and the panel: the page (`.ui-mark-page`, `role=img`, at most 150 × 200 CSS px in the
-page's shape, white A4 until drawn) and the kit's two `slider`s. Side by side when the panel is at
+page's shape, at the screen's density up to 3, white A4 until drawn, white paper in either theme)
+with the mark drawn on it as the PDFs have it (MarkCard's MarkPage: the same outlines, made at their
+size there, painted on a canvas of their own and laid on the page at the opacity, so they fade
+together as the PDF's transparency group does; a quarter as strong while the mark is off), and the
+kit's two `slider`s. Side by side when the panel is at
 least 400 px wide (container query), else the page above the sliders. `el.setSetting(setting)`,
 `el.setWorking(b)`, `el.setEnabled(b)` (off while saving or zipping), `el.open(b)`, `el.isOpen`,
 `el.sliders`, `el.arrow`, `el.row`, `el.preview`. Styles: `site/app/css/mark.css` (loaded by
@@ -185,14 +229,25 @@ resultEl = showResult(ctx.root, { files, zipName, onBack, onStartOver, onReady: 
 
 ## Tests
 
-`node tests/mark.test.mjs` (`--quick`: Chromium only): MarkLayoutTest ported; the engine in Node
-(PageMarkDeviceTest's pages: A4, Letter turned with a crop box, a blank page without content or
-resources, shared and inherited resources, upside down, turned left; added, changed, idempotent,
-taken off leaving content and resources as they were, a page turned or cropped since, a name taken
-by another XObject, a mark as the Android app writes it, `loadPdf`, passwords, 600 pages); pdf.js
-reading the marks back in Chromium, Firefox and WebKit (once per page, upright where it goes, light
-grey, gone once off); the result screen at 412 × 915 and 1280 × 800 in the three browsers (switch,
-arrow, sliders, preview, remembered after a reload, saved, shared and zipped bytes with the mark,
-the PDFs as made once off); cancelling, a failure, a result shown again (each row's size, line
-and own Save of the marked version), a change in another tab;
-Reorganize PDF in the app turning a page with the mark on. Compress PDF's part is in `tests/batch-ui.test.mjs`.
+`node tests/mark.test.mjs` (`--quick`: Chromium only): MarkLayoutTest ported (sizes, the corner,
+the layers' colours, opacities, contours and bounds, the word's width, `pdfMark()`), and
+`mark-glyphs.js` compared with the app's `MarkGlyphs.kt` when it is next to this repository (and
+with what `tools/import-mark-glyphs.mjs` writes from it, character for character); the
+engine in Node (PageMarkDeviceTest's pages: A4, Letter turned with a crop box, a blank page without
+content or resources, shared and inherited resources, upside down, turned left; added, changed,
+idempotent, taken off leaving content and resources as they were, a page turned or cropped since,
+a mark written as text or drawn in grey drawn anew, a name taken by another XObject, a mark as the
+Android app's 4.0.1 writes it, `loadPdf`, passwords, 600 pages). Each marked page is read as a
+viewer draws it (PageMarkDeviceTest.fills: a small reader of the content streams, forms and
+transparency groups): the mark once, each shape in its colour and opacity, in a group at the
+style's opacity, reaching where its outlines go, its "U" where it starts. pdf.js draws the marks in
+Chromium, Firefox and WebKit (not text; where its outlines reach on the page as shown, in the
+purple's hue, faint; the disc faded with the rest, not showing the circle under it; solid and
+upright at the largest; gone once off; pictures in `tests/output/mark-page-*.png`); the result
+screen at 412 × 915 and 1280 × 800 in the three browsers (switch, arrow, sliders, preview,
+remembered after a reload, saved, shared and zipped bytes with the mark, the PDFs as made once
+off); the preview at a density of 3 as pdf.js draws the PDF showing, the disc faded with the rest,
+faint while off, the same in the dark theme (pictures `tests/output/mark-preview-*-light.png` and
+`-dark.png`); cancelling, a failure, a result shown again (each row's size, line and own Save of
+the marked version), a change in another tab; Reorganize PDF in the app turning a page with the
+mark on. Compress PDF's part is in `tests/batch-ui.test.mjs`.
