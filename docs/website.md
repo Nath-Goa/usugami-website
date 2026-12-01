@@ -12,7 +12,7 @@ page.
 |---|---|
 | `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every feature grouped as on the app's Home (the Usugami watermark among them), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
 | `site/download/index.html` | Download: the latest version, the three editions compared, Translate PDF (`#translate-pdf`, with its limits), Google Play, GitHub, Obtainium and F-Droid, install steps, verifying the download, the source code of the app and of this website (with their third-party notices), badge credits |
-| `site/privacy/index.html` | Privacy: the Android app's policy (all of `PRIVACY.md` but one clause, below), then "Usugami on the web": this website, the web app, what it downloads (text recognition, fonts), everything it stores on the device, and how to delete it |
+| `site/privacy/index.html` | Privacy: the Android app's policy (all of `PRIVACY.md`), then "Usugami on the web": this website, the web app, what it downloads (text recognition, fonts), everything it stores on the device, and how to delete it |
 | `site/merge-pdf/index.html` and the other tool pages | One page per tool, written by `tools/build-tool-pages.mjs` (see [The tool pages](#the-tool-pages)) |
 | `site/404.html` | Page not found, served by GitHub Pages for any unknown address |
 | `site/robots.txt` | Allows everything and names the sitemap (read only at the domain's root) |
@@ -152,8 +152,9 @@ Main components: `.btn` (`.btn-filled`, `.btn-tonal`, `.btn-outlined`, `.btn-lar
 `.pills`, `.shots` (the screenshots: a swipeable row with scroll snapping on phones, four columns
 from 840 px), `.feature-grid` and `.feature` (`.compact` for the Everywhere group), `.points`
 (Home's privacy highlights and its Translate PDF part), `.editions` (`.compare` on Download: on
-wide screens the rows of the three cards line up with CSS subgrid, ten rows: the name, the file,
-seven compared facts and the button, so a fact more needs `site.css` changed with it), `.source-grid`, `.source-pair` (two cards side by side from 840 px), `.link-list`,
+wide screens the rows of the three cards line up with CSS subgrid, eleven rows: the name, the file,
+eight compared facts and the button, so a fact more needs `site.css` changed with it), `.source-grid`
+(from 960 px its four cards sit two by two: Google Play and GitHub, then Obtainium and F-Droid), `.source-pair` (two cards side by side from 840 px), `.link-list`,
 `.steps` (numbered install steps), `.disclosure` (`<details>` blocks), `.note`, `.kv`, `.toc`,
 `.prose`, `.doc-toc` (the policy's sticky section list from 1080 px, in windows at least 660 px
 high, 740 px with a touch screen, so its last entries never lie under the Buy me a coffee button;

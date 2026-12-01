@@ -15,7 +15,7 @@
 // Open Graph tags, the structured data, the sitemap and robots.txt, the tool pages being as
 // tools/build-tool-pages.mjs makes them (Home linking to each tool's, and a page about one kind of
 // file following its tool's), the mistakes in tools/tool-pages.mjs the script refuses, what Home
-// and Download must say, what the pages say of the Android app (its 4.0.0 facts; with ../pdfer,
+// and Download must say, what the pages say of the Android app (its facts as of 4.0.3; with ../pdfer,
 // compared with its README, version, changelog, languages and PRIVACY.md), and a Privacy page that
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
@@ -856,7 +856,7 @@ function checkContent() {
 }
 
 /**
- * What the pages say of the Android app is what the app says of itself (4.0.0): the editions'
+ * What the pages say of the Android app is what the app says of itself (4.0.3): the editions'
  * sizes, Usugami.apk's internet permission and why, ARM phones, the seven languages, Translate PDF
  * on Home and Download only, the version, and the privacy policy (all of PRIVACY.md, with its
  * effective date). Old facts that 4.0.0 made untrue must not come back. With the app's repository
