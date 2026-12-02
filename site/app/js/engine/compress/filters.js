@@ -376,7 +376,12 @@ export function asciiHexDecode(data) {
 
 /** ASCII85Decode: groups of five characters '!' to 'u' for four bytes, 'z' for four zeros, up to '~>'. */
 export function ascii85Decode(data) {
-  const out = new Uint8Array(Math.ceil((data.length * 4) / 5) + 8);
+  // Five characters give four bytes, but a 'z' gives four by itself: without room for those, the
+  // end of data with runs of zeros (a JPEG's colour profile, a black picture, a palette) would be
+  // cut off, and still be called complete.
+  let zeros = 0;
+  for (let k = 0; k < data.length; k++) if (data[k] === 0x7a) zeros++;
+  const out = new Uint8Array(Math.ceil(((data.length - zeros) * 4) / 5) + zeros * 4 + 8);
   let size = 0;
   const group = new Array(5);
   let n = 0;

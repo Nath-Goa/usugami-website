@@ -184,6 +184,14 @@ function lzwEncode(data, early = true) {
   same(Buffer.from(asciiHexDecode(Buffer.from('48 65 6c\n6C 6F7>ignored'))).toString('latin1'), 'Hellop', 'ASCIIHex, odd digit');
   same(Buffer.from(ascii85Decode(Buffer.from('87cURD]i,"Ebo80~>')).bytes).toString('latin1'), 'Hello World!', 'ASCII85');
   same(Array.from(ascii85Decode(Buffer.from('<~z!!~>')).bytes), [0, 0, 0, 0, 0], 'ASCII85 z and a short group');
+  // A 'z' is one character for four bytes: data with runs of zeros (a JPEG's colour profile as
+  // ReportLab stores it, a black picture, a palette) comes out whole, not cut short and called
+  // complete.
+  const zeros = ascii85Decode(Buffer.from('@:E_WAS,Rgzzzzzzzzzz<+ohcASu$$De:,6BOr;s@<>p1~>'));
+  same([zeros.bytes.length, zeros.complete, Buffer.from(zeros.bytes.subarray(48)).toString('latin1'), zeros.bytes.subarray(8, 48).every((b) => b === 0)],
+    [68, true, 'The end of the data.', true], 'ASCII85 with ten z in a row');
+  const manyZeros = ascii85Decode(Buffer.from(`${'z'.repeat(5000)}87cURD]i,"Ebo80~>`));
+  same([manyZeros.bytes.length, manyZeros.complete, Buffer.from(manyZeros.bytes.subarray(20000)).toString('latin1')], [20012, true, 'Hello World!'], 'ASCII85 of mostly z');
 
   // PNG predictors, every row filter, through a sink fed a byte at a time.
   const doc = await PDFDocument.create();
