@@ -787,7 +787,7 @@ async function testWord(page, url, { touch, label }) {
   eq(await page.textContent('.ui-result-heading'), say('result_heading_many'), `${at}: "Your PDFs are ready"`);
   back = await readBack(page, files[1].bytes);
   ok(back.pages[0].text.includes('Seed list'), `${at}: the second is the second document`);
-  ok(await page.$('.ui-result .ui-btn:has-text("' + say('zip_button') + '")'), `${at}: several can be saved as a ZIP`);
+  ok(await page.$('.ui-result .ui-list-main:has-text("' + say('zip_button') + '")'), `${at}: several can be saved as a ZIP`);
   await themes(page, `word-${label}-result-many`);
 
   // The browser's Back returns to the files; one removed is forgotten.

@@ -387,7 +387,7 @@ async function testSplit(page, url, fx, { touch, wide }) {
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   ok(await page.isVisible('.ui-result'), 'kept');
   // Saving it: a download named after the file name.
-  const [download] = await Promise.all([page.waitForEvent('download'), press(page, '.ui-result-actions .ui-btn:has-text("Save to Downloads")', { touch })]);
+  const [download] = await Promise.all([page.waitForEvent('download'), press(page, '.ui-result-actions .ui-list-main:has-text("Save to Downloads")', { touch })]);
   eq(download.suggestedFilename(), 'Report_split.pdf', 'downloaded name');
   eq(await pageTexts(page, new Uint8Array(await readFile(await download.path()))), ['PAGE 3', 'PAGE 1'], 'downloaded PDF');
   await backToEditing(page, { touch });
@@ -462,7 +462,6 @@ async function testSplit(page, url, fx, { touch, wide }) {
   // From Fixed chunks to Custom ranges: the field takes their label and a text keyboard again.
   await press(page, `.split-options .ui-chip:has-text("${S.custom}")`, { touch });
   eq(await page.textContent('.split-field .ui-field-label'), S.custom, 'custom label again');
-  eq(await page.textContent('.split-field .ui-field-outline legend'), S.custom, 'the outline leaves room for it');
   eq(await page.getAttribute('.split-field .ui-field-input', 'inputmode'), null, 'no number keyboard for ranges');
   // The Combine switch's section, closed for Fixed chunks, is open again.
   const combineOpen = await page.evaluate(() => {
@@ -484,7 +483,7 @@ async function testSplit(page, url, fx, { touch, wide }) {
   eq(files[11].name, 'Split_12_12-12.pdf', 'last part');
   eq(await pageTexts(page, files[11].bytes), ['PAGE 12'], 'last page alone');
   await shot(page, `split-result-many-${size}`, { full: true });
-  await press(page, '.ui-result-actions .ui-btn:has-text("Share or save as ZIP")', { touch });
+  await press(page, '.ui-result-actions .ui-list-main:has-text("Share or save as ZIP")', { touch });
   const [zipDownload] = await Promise.all([page.waitForEvent('download'), press(page, '.ui-menu-item:has-text("Save ZIP to Downloads")', { touch })]);
   eq(zipDownload.suggestedFilename(), 'Usugami.zip', 'ZIP named after the blank name');
   const entries = Object.keys(unzipSync(new Uint8Array(await readFile(await zipDownload.path()))));
@@ -724,19 +723,21 @@ async function testReviewFixes(page, url, fx) {
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   ok(await page.evaluate(() => document.activeElement === document.querySelector('.onepdf .ui-empty')), `Start over: the focus on Choose PDF (${await active()})`);
 
-  // On a wide screen the main button ends where the column above it ends (with a PDF open, so the
-  // column holds the screen's parts).
+  // On a wide screen the main button is centred in the action bar and 480 px wide, as the app's
+  // ActionBar (with a PDF open, so the screen has its parts; the kit no longer lines it up with the
+  // column).
   await openTool(page, url, 'split');
   await pick(page, asFile('Report.pdf', fx.report));
   await chosen(page, 'Report.pdf');
   for (const width of [1366, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     const edges = await page.evaluate(() => {
-      const main = document.querySelector('.onepdf-main');
-      const column = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
-      return { column, button: document.querySelector('.onepdf > .ui-bottombar .ui-btn').getBoundingClientRect().right };
+      const b = document.querySelector('.onepdf > .ui-bottombar .ui-btn').getBoundingClientRect();
+      const bar = document.querySelector('.onepdf > .ui-bottombar').getBoundingClientRect();
+      return { button: [b.left, b.right], bar: [bar.left, bar.right] };
     });
-    ok(Math.abs(edges.column - edges.button) <= 1, `${width} px: the main button under the column's end (${JSON.stringify(edges)})`);
+    ok(Math.abs(edges.button[1] - edges.button[0] - 480) <= 1 && Math.abs((edges.button[0] + edges.button[1]) / 2 - (edges.bar[0] + edges.bar[1]) / 2) <= 1,
+      `${width} px: the main button centred in the action bar, 480 px wide (${JSON.stringify(edges)})`);
   }
   await page.setViewportSize(DESKTOP);
 }

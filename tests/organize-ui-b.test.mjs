@@ -2174,18 +2174,19 @@ async function cancelPassword(page, selector) {
   await page.waitForTimeout(100);
 }
 
-/** On a wide screen the main button ends where the column (`selector`'s content) ends. */
-async function buttonUnderColumn(page, selector) {
+/** On a wide screen the main button is centred in the action bar and 480 px wide, as the app's
+ *  ActionBar (the kit no longer lines it up with the column). */
+async function buttonCentredInBar(page) {
   for (const width of [1366, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    const edges = await page.evaluate((s) => {
-      const col = document.querySelector(s);
-      return {
-        column: col.getBoundingClientRect().right - parseFloat(getComputedStyle(col).paddingRight),
-        button: document.querySelector('.merge-view > .ui-bottombar .ui-btn').getBoundingClientRect().right,
-      };
-    }, selector);
-    check(Math.abs(edges.column - edges.button) <= 1, `${width} px: the main button ends where the column does`, edges);
+    const edges = await page.evaluate(() => {
+      const btn = document.querySelector('.merge-view > .ui-bottombar .ui-btn');
+      const b = btn.getBoundingClientRect();
+      const bar = btn.closest('.ui-bottombar').getBoundingClientRect();
+      return { button: [b.left, b.right], bar: [bar.left, bar.right] };
+    });
+    check(Math.abs(edges.button[1] - edges.button[0] - 480) <= 1 && Math.abs((edges.button[0] + edges.button[1]) / 2 - (edges.bar[0] + edges.bar[1]) / 2) <= 1,
+      `${width} px: the main button is centred in the action bar, 480 px wide`, edges);
   }
   await page.setViewportSize(DESKTOP);
 }
@@ -2232,7 +2233,7 @@ async function mergeReview(page, url, { wide }) {
   await dropFiles(page, '.merge-page .merge-content', [fx.gamma]);
   await waitFor(page, () => document.querySelectorAll('.merge-files .merge-file').length === 3);
   equal(await page.$$eval('#app .is-dragover', (n) => n.length), 0, 'a drop on the list adds it, nothing left marked');
-  if (wide) await buttonUnderColumn(page, '.merge-page');
+  if (wide) await buttonCentredInBar(page);
 
   // Page mode: the move buttons never cover the picture, which a press drags.
   await page.click('.merge-mode');
@@ -2305,7 +2306,7 @@ async function reorganizeReview(page, url, { wide }) {
   await page.focus('button:has-text("Reset pages")');
   await page.keyboard.press('Enter');
   equal(await focused(page), 'Add pages', 'Reset pages: the focus on Add pages');
-  if (wide) await buttonUnderColumn(page, '.reorganize-page');
+  if (wide) await buttonCentredInBar(page);
   // Reset pages leaves the page selected, as the app's now does.
   equal([await barSays(page), (await selected(page)).length], ['Page 1', 1], 'Reset pages leaves the page selected');
 

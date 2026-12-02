@@ -1211,17 +1211,20 @@ await test('chromium: the watermark preview of a landscape page stays in its col
   }
 });
 
-await test('chromium 1920 px: the main button ends where the column above it ends', async () => {
+await test('chromium 1920 px: the main button is centred in the action bar, 480 px wide', async () => {
   await withPage(async (page, url) => {
     for (const tool of ['page-numbers', 'watermark']) {
       await openTool(page, url, tool);
       await drop(page, '.ui-empty', [file('alpha.pdf', alphaPdf)]);
       await page.waitForSelector('.ui-file-card');
-      const r = await page.evaluate(() => ({
-        button: document.querySelector('.ui-bottombar .ui-btn--filled').getBoundingClientRect().right,
-        column: document.querySelector('.stamps-content').getBoundingClientRect().right,
-      }));
-      near(r.button, r.column, 1, `${tool}: the button's right edge`);
+      // The app's ActionBar: the kit no longer lines the button up with the column.
+      const r = await page.evaluate(() => {
+        const b = document.querySelector('.ui-bottombar .ui-btn--filled').getBoundingClientRect();
+        const bar = document.querySelector('.ui-bottombar').getBoundingClientRect();
+        return { button: (b.left + b.right) / 2, bar: (bar.left + bar.right) / 2, width: b.width };
+      });
+      near(r.button, r.bar, 1, `${tool}: the button's centre`);
+      near(r.width, 480, 1, `${tool}: the button's width`);
     }
   }, { viewport: { width: 1920, height: 1000 } });
 });

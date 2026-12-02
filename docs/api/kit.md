@@ -37,16 +37,29 @@ shadow. Red is for errors and deleting, never a fill.
 `.is-pressed` on what is pressed (a pointer down, or Space or Enter on what has the focus), and
 components.css draws one of four kinds: a press-tint fill over the whole row (rows, list items,
 menu items, switch, check and radio rows); the press tint inside the shape (clickable sheets,
-chips, segments, tool buttons); the button's own text colour at 10 % and the button scaled to
-0.97 (the four text buttons); a 40 px disc at 10 % behind a glyph scaled to 0.92 (icon buttons).
-The tint is there at once and fades over 150 ms once let go; a button or icon button keeps it
-until its press scale has landed (140 ms), so a quick tap is seen. Nothing on hover. Nothing for
-what is `disabled` or `aria-disabled="true"`.
+chips, segments, tool buttons, page tiles, swatches, the dashed blank sheet, a clickable empty
+state); the button's own text colour at 10 % and the button scaled to 0.97 (the four text buttons
+and the reader's page pill); a 40 px disc at 10 % behind a glyph scaled to 0.92 (icon buttons).
+The tint is there at once and fades over 150 ms once let go; a button, icon button or page pill
+keeps it until its press scale has landed (140 ms), so a quick tap is seen. Nothing on hover.
+Nothing for what is `disabled` or `aria-disabled="true"`.
 
 **Keyboard focus** (`:focus-visible` only): a 2 px solid outline in `--u-focus` that follows the
 shape: inside a row with 16 px corners; inside a sheet, chip, segment or tool button; 1–3 px
 outside a text button's pill; a 46 px circle in an icon button's box; a text field's edge turning
-1.5 px primary; a slider's thumb growing to 26 px.
+1.5 px primary; a slider's thumb growing to 26 px. A row's ring (on its `::after`) has no border at
+all until it is focused, not a transparent one, which a Windows contrast theme would paint on every
+row.
+
+**Where the web differs from the app, on purpose:**
+- A menu goes at once when it closes; it doesn't play its opening backwards (the brief: "closing
+  reverses"). A closed menu is gone from the page and from screen readers at that moment, and the
+  focus is back on its anchor, with nothing left half-faded to be tapped or read.
+- A button pressed from the keyboard while it has the focus ring scales to 0.97 with its ring
+  (Press.kt draws the ring outside the scale). The ring is an outline of the button itself, so for
+  the 140 ms of the press it is 3 % smaller too; drawing the fill on an inner layer instead would
+  change all four buttons for that moment.
+- The message bar's `action` exists for one web-only case (see `snackbar`).
 
 **Motion**: the springs and tweens of `tokens.css` (`--u-spring`, `--u-dur-*`), plus Material's
 fast spatial spring (`--ui-fast-spatial`, 160 ms: a switch's thumb, a menu growing), its default
@@ -239,6 +252,8 @@ value (bodySmall) otherwise, in primary while focused; the placeholder shows onc
 (or when there is no label). `suffix` ".pdf" at its end, `helper` under it, or `error` in its
 place (the edge, the label and the helper in the error colour; `aria-invalid`, announced
 politely). Focused, the edge is 1.5 px primary. Disabled, the well at 60 % and faint text.
+A screen reader hears the field once: the label names the input (`for=`) but is `aria-hidden` as
+text, and the suffix is drawn `aria-hidden` and said in the description instead, "(.pdf)".
 `compact`: 44 px, keeping its resting edge while focused (the reader's Find). `el.setValue(v)`,
 `el.setError(text|null)`, `el.setHelper(text)`, `el.setLabel(text)` (the field and what is typed
 stay), `el.setDisabled(b)`, `el.focus()`, `el.value`, `el.input`.
@@ -277,14 +292,18 @@ emptyState({ icon: 'add', title: t('pick_pdfs'), detail: t('pick_several_hint'),
   onFiles: add, accept: 'pdf' })
 ```
 
-**`fileCard({ name, detail?, thumbnail?, onRemove?, actions?, options?, size?, placeholderIcon? })`**
+**`fileCard({ name, detail?, thumbnail?, onRemove?, actions?, options?, pages?, size?, placeholderIcon? })`**
 A picked file as the app's BatchList card: one sheet, 16 px inside, its parts 8 px apart; at the
 top the file's first page as real paper (44 x 58, white in both themes, 2 px corners, its edge
 just outside, the PDF glyph in paperInk until the page fades in over 150 ms; `size` no longer
 changes it), 12 px, the name (titleMedium, two lines at most) and detail (bodySmall, tabular), and
-the 48 px Remove button named "Remove report.pdf". The card isolates its stacking, so pages fanned
-under its thumbnail lie on the card: set `data-sheets` (1 or 2, from `stackCount(pages)`) on its
-`.ui-file-thumb`, as `batchList` does from `item.pages`. `thumbnail: null` leaves the page out.
+the 48 px Remove button named "Remove report.pdf". With `pages` (the document's page count, once
+known) its other pages are fanned under the thumbnail, one sheet for two pages and two for more, as
+the app's input cards show a 3-page PDF; `el.setPages(n)` changes it once the pages are counted
+(`batchList` passes `item.pages`). Every screen with a PDF's card passes it: Compress, Office, Page
+numbers, Reorganize, Split. The card isolates its stacking, so the sheets lie on the card, under the
+page. `thumbnail: null` leaves the page out. Also `el.setDetail(text)`, `el.setName(text)`,
+`el.setThumbnail(node|promise)`, `el.body`.
 
 **`dropZone(target, { accept?, multiple = true, onFiles(fileItems), paste = true })`** → `detach()`
 Files dropped on `target`, or pasted while it shows (the latest drop zone on screen takes a paste;
@@ -358,7 +377,7 @@ A popup menu below (or above) the anchor, kept 48 px from the window's top and b
 sheet, 12 px corners, Material's menu shadow, 8 px above and below its items; items 48 px tall in
 labelLarge, their icons 24 px in `onSurfaceVariant`, the press tint and focus ring of a row. It
 grows from the corner it opens from (from 0.8 on the fast spatial spring, fading in over 110 ms);
-it goes at once, so a menu closed is gone from the page. Arrow keys, Home, End and a letter move through it;
+it goes at once (on purpose: see "Where the web differs"), so a menu closed is gone from the page. Arrow keys, Home, End and a letter move through it;
 Escape, Tab or a tap outside close it and the focus returns to the anchor (whose `aria-expanded`
 it keeps right). `radio`: items are `menuitemradio`, checked ones with a check mark.
 
@@ -377,8 +396,12 @@ returns true.
 One at a time at the bottom, the next once it goes (as Compose's SnackbarHost), each said to
 screen readers politely: the dark ink (`inverseSurface`), 12 px corners, Material's shadow, 12 px
 from the screen's edges, at most 600 px wide, 48 px for one line (68 for two); it grows in from
-0.8 over 150 ms and fades out over 75. The app's have no action; an `action` here is a quiet
-button in `inversePrimary`. Shown 4 s, longer for a long message (up to 10 s), 10 s with an action;
+0.8 over 150 ms and fades out over 75. The app's have no action and no close button, and neither
+should a screen's. **Web-only exception:** `action` exists for one case the app never meets: the
+browser shares a file only within a tap, so when sharing has to wait (a ZIP made on the result,
+`web_zip_ready`; a Recent file read back, `web_recent_share_ready`) and the browser refuses with
+`notAllowed`, the message offers Share for the fresh tap it needs. Use it for nothing else. It is
+a quiet button in `inversePrimary`. Shown 4 s, longer for a long message (up to 10 s), 10 s with an action;
 held while pointed at or focused. Above open dialogs where the browser has popovers.
 **Above the bottom bar**, as the app's Scaffold puts its snackbars: while one shows, the kit
 measures the `.ui-bottombar` elements (made by `bottomBar()`) that are on screen and reach the
@@ -595,7 +618,8 @@ in `--u-on-pill`, 8 x 2 px of padding (20 px tall); a screen reader says "Page 3
 number. `el.setNumber(n)`.
 
 **`stackCount(pages)`** → 0, 1 or 2 — how many sheets lie under a document's first page (none for
-one page, one for two, two for more), for `data-sheets` (see "Paper and its ornaments" below).
+one page, one for two, two for more), for `data-sheets` (see "Paper and its ornaments" below). It
+is defined in ui.js (with `fileCard`, which uses it) and exported from both modules.
 
 ---
 
@@ -830,11 +854,12 @@ not_saved_note, msg_saved*, pdf_saved_downloads, msg_save_failed.
     labelLarge tabular in `--u-on-pill`, 36 px tall; pressed as a button (0.97, onPill at 10 %),
     its ring 1 px outside. The reader places it (centred, 12 px above the bottom safe area).
   Pressable parts drawn here (`.ui-page`, `.ui-empty.is-clickable`, `button.ui-blank`,
-  `.ui-swatch`, `.ui-page-pill`) show the press tint on `.is-pressed`, or on `:active` while
-  ui.js's press list doesn't name them.
+  `.ui-swatch`, `.ui-page-pill`) are in ui.js's press list, so Enter and Space press them as a
+  pointer does; their `:active` rules are only a fallback.
 - **Pressables.** An element with a kit class of the press list (`.ui-btn`, `.ui-icon-btn`,
   `.ui-tool-btn`, `.ui-chip`, `.ui-segment`, `.ui-menu-item`, `.ui-card-main`, `.ui-list-main`,
-  `.ui-surface--clickable`, `.ui-switch-row`, `.ui-check-row`, `.ui-radio-row`) gets the press
+  `.ui-surface--clickable`, `.ui-switch-row`, `.ui-check-row`, `.ui-radio-row`, `.ui-page`,
+  `.ui-swatch`, `button.ui-blank`, `.ui-empty.is-clickable`, `.ui-page-pill`) gets the press
   feedback; a row draws its tint and focus ring on `::after`, which leaves `::before` free for a
   divider.
 - **Focus clear of the bars.** `<html>` has scroll padding while a top bar or an action bar is on

@@ -522,9 +522,9 @@ async function testCompress(page, url, fx, { touch, label }) {
     ['scan.pdf', 'compact.pdf', 'broken.pdf'].map((n) => say('remove_file', n)), 'Remove buttons name their PDFs');
 
   // Extreme for all, then Less for the scan alone: none is chosen for all while they differ.
-  await press(page, '.compress-options .ui-segment:nth-child(3)', opts);
+  await press(page, '.compress-options .ui-segment:nth-of-type(3)', opts);
   eq(await levels(page), { each: [2, 2, 2], all: 2 }, 'Extreme for all');
-  await press(page, `${itemSelector(0)} .ui-segment:nth-child(1)`, opts);
+  await press(page, `${itemSelector(0)} .ui-segment:nth-of-type(1)`, opts);
   eq(await levels(page), { each: [0, 2, 2], all: null }, 'the scan has its own level');
 
   // Another PDF added starts with the level for all.
@@ -575,7 +575,7 @@ async function testCompress(page, url, fx, { touch, label }) {
   // Save to Downloads saves them all, each as its own file.
   const downloads = [];
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
-  await press(page, `.ui-result-actions .ui-btn:has-text("${common.save_to_downloads}")`, opts);
+  await press(page, `.ui-result-actions .ui-list-main:has-text("${common.save_to_downloads}")`, opts);
   // A PDF tool's result says it in its own words (PdfToolsViewModel: pdf_saved_downloads).
   await snack(page, common.pdf_saved_downloads, 'saved');
   eq(downloads.sort(), ['scan_compressed (2).pdf', 'scan_compressed.pdf'], 'both downloaded');
@@ -593,7 +593,7 @@ async function testCompress(page, url, fx, { touch, label }) {
   await backToEditing(page, { browserBack: true });
 
   // Recommended for all sets every PDF again; down to one PDF, the screen is the one for a PDF.
-  await press(page, '.compress-options .ui-segment:nth-child(2)', opts);
+  await press(page, '.compress-options .ui-segment:nth-of-type(2)', opts);
   eq(await levels(page), { each: [1, 1, 1], all: 1 }, 'Recommended for every PDF again');
   await press(page, `${itemSelector(2)} .ui-file-head .ui-icon-btn`, opts);
   await listed(page, 2);
@@ -615,7 +615,7 @@ async function testCompress(page, url, fx, { touch, label }) {
   }
 
   // One PDF at Extreme: smaller still, and nothing to say.
-  await press(page, '.compress-options .ui-segment:nth-child(3)', opts);
+  await press(page, '.compress-options .ui-segment:nth-of-type(3)', opts);
   files = await runToResult(page, opts);
   eq(await page.textContent('.ui-result-heading'), common.result_heading_one, 'Your PDF is ready');
   eq(files.map((f) => f.name), ['scan_compressed.pdf'], 'its name');
@@ -746,7 +746,7 @@ async function testCompressMark(page, url, fx, { touch }) {
     return resultFiles(page);
   };
   const settled = () => page.waitForFunction(() => !document.querySelector('.ui-mark-working .ui-progress')
-    && !document.querySelector('.ui-result-actions .ui-btn').disabled, null, { timeout: 30000 });
+    && !document.querySelector('.ui-result-saves .ui-list-main').disabled, null, { timeout: 30000 });
   const startOver = async () => {
     await press(page, '.ui-result-startover', opts);
     await press(page, `dialog[open] .ui-btn:has-text("${common.start_over}")`, opts);
@@ -1103,7 +1103,7 @@ if (!QUICK) {
       await openTool(page, url, 'compress');
       await pickWith(page, '.ui-empty', [fx.scan, fx.compact, fx.broken], opts);
       await listed(page, 3);
-      await press(page, `${itemSelector(0)} .ui-segment:nth-child(3)`, opts);
+      await press(page, `${itemSelector(0)} .ui-segment:nth-of-type(3)`, opts);
       eq(await levels(page), { each: [2, 1, 1], all: null }, `${browser}: a level of its own`);
       let files = await runToResult(page, opts);
       await snack(page, sayN('batch_failed', 1, 1, 'broken.pdf'), `${browser}: the damaged one named`);
@@ -1137,7 +1137,7 @@ if (!QUICK) {
       ok(columns >= 2, `${browser} desktop: cards side by side (${columns})`);
       await checkNoSideways(page, `${browser} desktop`);
       await shot(page, `compress-${browser}-desktop-many`, { full: false });
-      await page.click('.compress-options .ui-segment:nth-child(1)');
+      await page.click('.compress-options .ui-segment:nth-of-type(1)');
       eq(await levels(page), { each: [0, 0, 0], all: 0 }, `${browser} desktop: Less for all`);
       const files = await runToResult(page, { touch: false });
       eq(files.map((f) => f.name), ['scan_compressed.pdf', 'compact_compressed.pdf', 'scan2_compressed.pdf'], `${browser} desktop: made`);

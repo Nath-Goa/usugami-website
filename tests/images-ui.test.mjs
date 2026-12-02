@@ -1532,12 +1532,14 @@ await test('a HEIC photo: upright, as a JPEG page; Back from the result to editi
 // the first pages start at the top with the keyboard's focus on the first; the Create PDF sheet is
 // a history step; a failed PDF is said once the progress dialog has gone.
 
-/** Whether points 4 px above and below `selector`'s element (the first) still reach it. */
+/** Whether points within 4 px above and below `selector`'s element (the first) still reach it: the
+ *  kit's chip is a 40 px pill in a 48 px box, which ends exactly 4 px beyond its edge, so the points
+ *  are 3.5 px out. */
 const tapReach = (page, selector) => page.$eval(selector, (el) => {
   const r = el.getBoundingClientRect();
   const x = r.left + r.width / 2;
   const hits = (y) => document.elementFromPoint(x, y)?.closest('.ui-chip') === el;
-  return { above: hits(r.top - 4), below: hits(r.bottom + 4), height: r.height };
+  return { above: hits(r.top - 3.5), below: hits(r.bottom + 3.5), height: r.height };
 });
 
 await test('editor: the chips stay over the scrolled pages, 48 px to tap; new pages start at the top, focused', () => withPage(async (page, url) => {

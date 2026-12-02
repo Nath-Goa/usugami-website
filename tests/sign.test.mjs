@@ -1160,24 +1160,26 @@ async function reviewTests() {
     check(gone, 'the Sign screen is let go once left');
   }, { viewport: { width: 412, height: 915 }, mobile: false });
 
-  // On a large monitor the main button ends where the column above it ends, before and after the
-  // preview shows.
+  // On a large monitor the main button is centred in the action bar, 480 px wide (the app's
+  // ActionBar; the kit no longer lines it up with the column), before and after the preview shows.
   await withPage(async (page, url) => {
     await openTool(page, url);
     await pickPdf(page, 'in.pdf', bytes);
-    const edges = () => page.evaluate(() => ({
-      button: document.querySelector('.sign-run').getBoundingClientRect().right,
-      column: document.querySelector('.sign-layout').getBoundingClientRect().right,
-    }));
+    const edges = () => page.evaluate(() => {
+      const b = document.querySelector('.sign-run').getBoundingClientRect();
+      const bar = document.querySelector('.sign-run').closest('.ui-bottombar').getBoundingClientRect();
+      return { button: (b.left + b.right) / 2, column: (bar.left + bar.right) / 2, width: b.width };
+    });
     let r = await edges();
-    near(r.button, r.column, 1, 'Sign PDF lines up with the column');
+    near(r.button, r.column, 1, 'Sign PDF is centred in the action bar');
+    near(r.width, 480, 1, 'and 480 px wide');
     await page.click('.sign-card--draw');
     const box = await padBox(page);
     await mouseStroke(page, box, wavePoints());
     await page.click('.sign-pad-done');
     await page.waitForSelector('.sign-size input');
     r = await edges();
-    near(r.button, r.column, 1, 'and with the wider column once the preview shows');
+    near(r.button, r.column, 1, 'and still once the preview shows');
   }, { viewport: { width: 1920, height: 1000 } });
 
   // Leaving while a large PDF is signed: the progress dialog goes with the screen.

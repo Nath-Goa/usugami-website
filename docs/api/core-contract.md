@@ -87,7 +87,6 @@ topBar({ title, subtitle?, onBack?, actions?: [{ icon?, label, onClick, disabled
                                                     // (Recent files' "Clear list")
 button({ label, icon?, variant = 'filled' | 'tonal' | 'outlined' | 'text', onClick, disabled?, type? })
 iconButton({ icon, label, onClick, disabled?, selected? })
-fab({ label, icon, onClick })                       // extended floating action button (the app's main buttons)
 segmented({ options: [{ value, label }], value, onChange, label? })   // el.setValue(v)
 chips({ options: [{ value, label }], value, onChange, label? })       // single-choice filter chips; el.setValue(v)
 dropdown({ label, options: [{ value, label }], value, onChange })     // "Page size: A4 ▾"; el.setValue(v)
@@ -96,7 +95,8 @@ slider({ label, min, max, step, value, onChange, format? })           // el.setV
 textField({ label, value, suffix?, helper?, error?, placeholder?, inputmode?, onInput, onEnter? })
                                                     // el.setValue(v), el.setError(text|null), el.setLabel(text), el.input
 card({ icon, title, detail?, onClick, trailing? })  // a tool card as on Home
-fileCard({ name, detail?, thumbnail?: Node | Promise<Node>, onRemove?, actions? })
+fileCard({ name, detail?, thumbnail?: Node | Promise<Node>, onRemove?, actions?, pages? })
+                                                    // el.setPages(n): the file's other pages fanned under its thumbnail
 emptyState({ icon, title, detail?, actions: Node[] })   // "Choose a PDF" etc.; on desktop it is also a drop zone
 dropZone(target, { accept, multiple, onFiles(fileItems) })  // drag-and-drop and paste of files onto target
 progressDialog({ title, cancellable = true, onCancel })  // returns { update(fraction|null, label?), close() }

@@ -9,19 +9,13 @@
 import { h, announce } from './dom.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
-import { iconButton, uid } from './ui.js';
+import { iconButton, uid, stackCount } from './ui.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/**
- * How many sheets lie under a document's first page (Stack.kt's stackCount): none for one page,
- * one for two, two for more. components.css draws them from `data-sheets` (see kit.md, "The fanned
- * stack").
- */
-export function stackCount(pages) {
-  if (!(pages > 1)) return 0;
-  return pages === 2 ? 1 : 2;
-}
+// How many sheets lie under a document's first page (Stack.kt's stackCount): it lives in ui.js,
+// with the file card that draws it, and is still exported from here.
+export { stackCount };
 
 /**
  * The seal (Stack.kt's Seal): a disc in primary with a tick in onPrimary, its stroke the size / 14.5

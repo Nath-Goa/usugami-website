@@ -35,12 +35,14 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
 // ---------------------------------------------------------------------------------------------
 // The one press feedback (Press.kt): what is pressed carries .is-pressed (components.css draws the
 // tint, and the scale of buttons), at once as a pointer goes down, or Space or Enter on what has the
-// focus. A button or icon button keeps it until its press scale has landed (the press spring,
-// 140 ms), so a quick tap is seen; anything else lets go as the finger lifts. One listener for the
+// focus. A button, icon button or page pill keeps it until its press scale has landed (the press
+// spring, 140 ms), so a quick tap is seen; anything else lets go as the finger lifts. One listener for the
 // whole document; nothing to do for a screen.
 
-const PRESSABLE = '.ui-btn, .ui-icon-btn, .ui-tool-btn, .ui-chip, .ui-segment, .ui-menu-item, .ui-card-main, .ui-list-main, .ui-surface--clickable, .ui-switch-row, .ui-check-row, .ui-radio-row';
-const SCALED = '.ui-btn, .ui-icon-btn';
+// Paper parts too: page tiles, swatches, the dashed blank sheet, a clickable empty state and the
+// reader's page pill (their :active rules in components.css are only a fallback).
+const PRESSABLE = '.ui-btn, .ui-icon-btn, .ui-tool-btn, .ui-chip, .ui-segment, .ui-menu-item, .ui-card-main, .ui-list-main, .ui-surface--clickable, .ui-switch-row, .ui-check-row, .ui-radio-row, .ui-page, .ui-swatch, button.ui-blank, .ui-empty.is-clickable, .ui-page-pill';
+const SCALED = '.ui-btn, .ui-icon-btn, .ui-page-pill';
 const PRESS_LANDS = 140;
 const pressedAt = new WeakMap();
 let pointerPress = null;
@@ -770,14 +772,23 @@ export function textField({
   input.setAttribute('aria-describedby', [suffixId, supportId].filter(Boolean).join(' '));
   input.value = value ?? '';
   input.disabled = !!disabled;
-  const labelEl = el('label', { class: 'ui-field-label', for: id }, label ?? '');
+  // The label names the input (for=) and is drawn over the well by components.css; as text it is
+  // hidden from screen readers, so browse mode says it once, as the field's name, not again after it.
+  const labelEl = el('label', { class: 'ui-field-label', for: id, 'aria-hidden': 'true' }, label ?? '');
   // The well's edge, drawn over it.
   const outline = el('span', { class: 'ui-field-outline', 'aria-hidden': 'true' });
+  // The suffix is for the eye; a screen reader hears it in the field's description, "(.pdf)".
+  let suffixSaid = null;
+  if (suffix) {
+    suffixSaid = el('span', { id: suffixId }, `(${suffix})`);
+    suffixSaid.hidden = true;
+  }
   const box = el('div', { class: 'ui-field-box' },
+    labelEl,
     prefix ? el('span', { class: 'ui-field-prefix' }, prefix) : null,
     input,
-    suffix ? el('span', { class: 'ui-field-suffix', id: suffixId }, suffix) : null,
-    labelEl, outline);
+    suffix ? el('span', { class: 'ui-field-suffix', 'aria-hidden': 'true' }, suffix) : null,
+    suffixSaid, outline);
   const support = el('div', { class: 'ui-field-support', id: supportId, 'aria-live': 'polite' });
   const field = el('div', { class: 'ui-field' + (multiline ? ' ui-field--multiline' : '') + (label ? '' : ' ui-field--nolabel') + (compact ? ' ui-field--compact' : '') }, box, support);
   field.classList.toggle('is-disabled', !!disabled);
@@ -950,14 +961,34 @@ export function card({ icon: name, title, detail, onClick, href, trailing } = {}
 }
 
 /**
+ * How many sheets lie under a document's first page (Stack.kt's stackCount): none for one page (or
+ * when it isn't known), one for two, two for more. components.css draws them from `data-sheets` (see
+ * kit.md, "The fanned stack"). pagegrid.js passes it on.
+ */
+export function stackCount(pages) {
+  if (!(pages > 1)) return 0;
+  return pages === 2 ? 1 : 2;
+}
+
+/**
  * A picked file as the app's input cards show it: a thumbnail (a node, or a promise of one, shown
  * as it arrives over a placeholder), its name on up to two lines, a detail line ("3 pages · 619 kB"),
  * a Remove button named after it, and optional `actions` (nodes) under it. `options` (a node) goes
  * between the name and the actions. size 'large' (58×78, the default) or 'small' (44×58).
- * el.setDetail(text), el.setName(text), el.setThumbnail(node|promise), el.body (where options go).
+ * `pages`: how many pages the document has, once known; its other pages are then fanned under the
+ * thumbnail (one sheet for two pages, two for more), as the app's input cards show a PDF.
+ * el.setDetail(text), el.setName(text), el.setThumbnail(node|promise), el.setPages(n), el.body
+ * (where options go).
  */
-export function fileCard({ name, detail, thumbnail, onRemove, actions, options, size = 'large', placeholderIcon = 'picture_as_pdf' } = {}) {
+export function fileCard({ name, detail, thumbnail, onRemove, actions, options, pages, size = 'large', placeholderIcon = 'picture_as_pdf' } = {}) {
   const thumb = el('div', { class: 'ui-file-thumb ui-file-thumb--' + size, 'aria-hidden': 'true' }, icon(placeholderIcon, { size: 24 }));
+  // The file's other pages, fanned under its thumbnail (components.css draws them from data-sheets).
+  const setPages = (n) => {
+    const sheets = stackCount(n);
+    if (sheets) thumb.dataset.sheets = String(sheets);
+    else delete thumb.dataset.sheets;
+  };
+  setPages(pages);
   const nameEl = el('span', { class: 'ui-file-name' }, name);
   const detailEl = el('span', { class: 'ui-file-detail' }, detail ?? '');
   detailEl.hidden = !detail;
@@ -987,6 +1018,7 @@ export function fileCard({ name, detail, thumbnail, onRemove, actions, options, 
   cardEl.setDetail = (s) => { detailEl.textContent = s ?? ''; detailEl.hidden = !s; };
   cardEl.setName = (s) => { nameEl.textContent = s; removeBtn?.setLabel(t('remove_file', s)); };
   cardEl.setThumbnail = setThumbnail;
+  cardEl.setPages = setPages;
   cardEl.body = body;
   cardEl.removeButton = removeBtn;
   return cardEl;

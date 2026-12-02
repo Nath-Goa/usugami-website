@@ -491,6 +491,15 @@ async function testControls(page) {
   await page.keyboard.press('Enter');
   s = await page.evaluate(() => ({ v: tf.value, log: log.slice(-2), suffix: getComputedStyle(tf.querySelector('.ui-field-suffix')).opacity, label: document.querySelector(`label[for="${tf.input.id}"]`).textContent, desc: tf.input.getAttribute('aria-describedby') }));
   check('text field typing and Enter', s.v === 'Report 2' && s.log.join() === 'tf:Report 2,enter:Report 2' && s.suffix === '1' && s.label === 'File name' && s.desc.split(' ').length === 2, JSON.stringify(s));
+  // Browse mode reads the field once: its name, no suffix or label again after it; the suffix is
+  // said in the description, "(.pdf)".
+  s = await page.evaluate(() => ({
+    hidden: tf.querySelector('.ui-field-suffix').getAttribute('aria-hidden'),
+    said: document.getElementById(tf.input.getAttribute('aria-describedby').split(' ')[0]).textContent,
+    labelFirst: !!(tf.querySelector('.ui-field-label').compareDocumentPosition(tf.input) & Node.DOCUMENT_POSITION_FOLLOWING),
+  }));
+  const snap = await page.locator('#controls .ui-field').first().ariaSnapshot();
+  check('text field: suffix and label not read again after it', s.hidden === 'true' && s.said === '(.pdf)' && s.labelFirst && !/\.pdf/.test(snap) && (snap.match(/File name/g) ?? []).length === 1, JSON.stringify({ ...s, snap }));
   await page.evaluate(() => tf.setError('Use page numbers such as 1,3-5.'));
   s = await page.evaluate(() => ({ inv: tf.input.getAttribute('aria-invalid'), support: tf.querySelector('.ui-field-support').textContent, live: tf.querySelector('.ui-field-support').getAttribute('aria-live') }));
   check('text field error', s.inv === 'true' && s.support === 'Use page numbers such as 1,3-5.' && s.live === 'polite', JSON.stringify(s));
@@ -737,12 +746,19 @@ async function testCardsAndDrop(page) {
     dt.items.add(new File(['hello'], 'notes.txt', { type: 'text/plain' }));
     empty.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
     window.over = empty.classList.contains('is-dragover');
+    // Lilac while files are held over it: its secondary text in onLilacVariant, not onSurfaceVariant.
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--u-on-lilac-variant)';
+    empty.append(probe);
+    window.overDetail = [...empty.querySelectorAll('.ui-empty-detail, .ui-empty-drop')].map((n) => getComputedStyle(n).color === getComputedStyle(probe).color);
+    probe.remove();
     empty.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
   await page.waitForFunction(() => log.some((l) => l.startsWith('dropped:')));
   await snackWith(page, "Usugami can't open notes.txt, so it was left out.");
-  r = await page.evaluate(() => ({ over: window.over, after: empty.classList.contains('is-dragover'), log: log.slice(-1)[0] }));
+  r = await page.evaluate(() => ({ over: window.over, overDetail: window.overDetail, after: empty.classList.contains('is-dragover'), log: log.slice(-1)[0] }));
   check('drop zone', r.over && !r.after && r.log === 'dropped:Good.pdf', JSON.stringify(r));
+  check('drop zone: secondary text on lilac in onLilacVariant', r.overDetail.length > 0 && r.overDetail.every(Boolean), JSON.stringify(r.overDetail));
   await clearSnacks(page);
   // Pasting a file while it shows.
   await page.evaluate(() => {
@@ -2179,6 +2195,35 @@ async function testParts(page) {
   await page.mouse.up();
   check('press: at once, a button held until its scale lands, a row let go at once, nothing when off', down && justAfter && !later && rowDown && !rowUp && !offDown, JSON.stringify({ down, justAfter, later, rowDown, rowUp, offDown }));
 
+  // Paper parts press the same way: Enter on a page tile, a swatch, the blank sheet or a clickable
+  // empty state tints it; the page pill is held, as a button, until its scale lands.
+  await page.evaluate(() => {
+    const mk = (tag, cls, text) => Object.assign(document.createElement(tag), { type: 'button', className: cls, textContent: text });
+    const holder = document.createElement('div');
+    holder.id = 'paper-press';
+    holder.append(mk('button', 'ui-page', '1'), mk('button', 'ui-swatch', 'Red'), mk('button', 'ui-blank', 'Blank'), mk('button', 'ui-page-pill', '3 / 6'),
+      kit.ui.emptyState({ icon: 'add', title: 'Choose PDFs', onClick: () => {} }));
+    document.getElementById('parts').append(holder);
+  });
+  const paperPress = {};
+  for (const sel of ['.ui-page', '.ui-swatch', '.ui-blank', '.ui-empty', '.ui-page-pill']) {
+    await page.focus(`#paper-press ${sel}`);
+    await page.keyboard.down('Enter');
+    paperPress[sel] = await page.evaluate((s) => document.querySelector(`#paper-press ${s}`).classList.contains('is-pressed'), sel);
+    await page.keyboard.up('Enter');
+  }
+  p = await centre('#paper-press .ui-page-pill');
+  await page.waitForTimeout(200);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  const pillHeld = await page.evaluate(() => document.querySelector('#paper-press .ui-page-pill').classList.contains('is-pressed'));
+  await page.waitForTimeout(200);
+  const pillLater = await page.evaluate(() => document.querySelector('#paper-press .ui-page-pill').classList.contains('is-pressed'));
+  // Gone again, and the page back at its top, for the checks after this.
+  await page.evaluate(() => { document.getElementById('paper-press').remove(); document.activeElement?.blur(); scrollTo(0, 0); });
+  check('press: paper parts too, the page pill held until its scale lands', Object.values(paperPress).every(Boolean) && pillHeld && !pillLater, JSON.stringify({ paperPress, pillHeld, pillLater }));
+
   // The edge fade: only at a side with more beyond it.
   r = await page.evaluate(async () => {
     const row = document.createElement('div');
@@ -2392,6 +2437,21 @@ async function testPaper(page) {
   check('a file thumbnail on its pages', JSON.stringify(r.size) === '[44,58]' && r.fill === 'rgb(255, 255, 255)' && r.before === '2,1,-' && r.after === '1,1,-'
     && r.angles.every((a, i) => Math.abs(a - want[i]) < 0.05) && JSON.stringify(r.card) === JSON.stringify(['16px', '16px', 'isolate', '8px']), JSON.stringify(r));
 
+  // A file card of its own (Compress, Reorganize, Split) fans the pages the same way, from `pages`
+  // or setPages(n) once they are counted; unknown or one page, no sheets.
+  r = await page.evaluate(() => {
+    const sheets = (c) => c.querySelector('.ui-file-thumb').dataset.sheets ?? '-';
+    const c = kit.ui.fileCard({ name: 'six.pdf', detail: '6 pages · 708 kB', pages: 6, size: 'small' });
+    mount(c);
+    const out = [sheets(c), parseFloat(getComputedStyle(c.querySelector('.ui-file-thumb'), '::after').rotate)];
+    c.setPages(2); out.push(sheets(c));
+    c.setPages(1); out.push(sheets(c));
+    c.setPages(undefined); out.push(sheets(c));
+    out.push(sheets(kit.ui.fileCard({ name: 'new.pdf' })));
+    return out;
+  });
+  check('a file card fans its pages', r[0] === '2' && Math.abs(r[1] - want[0]) < 0.05 && r.slice(2).join() === '1,-,-,-', JSON.stringify(r));
+
   // The fanned stack under a sheet: turned by atan(rise / width) for rises of 8 and 16 px.
   r = await page.evaluate(() => {
     const stack = document.createElement('div');
@@ -2557,11 +2617,21 @@ async function gallery(page, name) {
         on, off, filled: css('.ui-btn--filled').borderTopWidth, outlined: css('.ui-btn--outlined').borderTopWidth,
         empty: css('.ui-empty').borderTopWidth, file: css('.ui-file-card').borderTopWidth, segmented: css('.ui-segmented').borderTopWidth,
         chip: getComputedStyle(document.querySelector('.ui-chip--filter.is-selected')).backgroundColor,
+        // A contrast theme paints even a transparent border: rows and quiet buttons have none at rest.
+        rings: [...document.querySelectorAll('.ui-list-main, .ui-menu-item, .ui-card-main, .ui-switch-row, .ui-check-row, .ui-radio-row')]
+          .filter((n) => !n.matches(':focus-visible, :has(:focus-visible)')).map((n) => getComputedStyle(n, '::after').borderTopWidth),
+        quiet: css('.ui-btn--text').borderTopWidth,
       };
     });
+    // The focused row's ring is there all the same.
+    await page.locator('button.ui-list-main:visible').first().focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    f.focusedRing = await page.evaluate(() => document.activeElement.matches('.ui-list-main:focus-visible') ? getComputedStyle(document.activeElement, '::after').borderTopWidth : document.activeElement.outerHTML.slice(0, 120));
     await page.screenshot({ path: join(shots, `gallery-${name}-forced.png`), fullPage: true });
     await page.emulateMedia({ forcedColors: 'none' });
     check('forced colours: the chosen segment stands out, outlines are borders', f.on !== f.off && ['filled', 'outlined', 'empty', 'file', 'segmented'].every((k) => parseFloat(f[k]) >= 1) && f.chip === f.on, JSON.stringify(f));
+    check('forced colours: no ring at rest on rows or quiet buttons, a ring on the focused row', f.rings.length > 0 && f.rings.every((w) => w === '0px') && f.quiet === '0px' && f.focusedRing === '2px', JSON.stringify({ rings: [...new Set(f.rings)], n: f.rings.length, quiet: f.quiet, focused: f.focusedRing }));
   }
 }
 

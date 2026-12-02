@@ -92,8 +92,10 @@
   inset: 0;
   z-index: 1;
   box-sizing: border-box;
-  /* The ring's corners concentric with a sheet's 16 px corner, on every row of it. */
-  border: 2px solid transparent;
+  /* The ring's corners concentric with a sheet's 16 px corner, on every row of it. No border at
+     rest, not a transparent one: a contrast theme would paint that in the system's colour on
+     every row. */
+  border: 0 solid var(--u-focus);
   border-radius: 16px;
   background-color: transparent;
   pointer-events: none;
@@ -135,7 +137,7 @@
 .ui-switch-row:has(:focus-visible)::after,
 .ui-check-row:has(:focus-visible)::after,
 .ui-radio-row:has(:focus-visible)::after {
-  border-color: var(--u-focus);
+  border-width: 2px;
 }
 
 /* Shaped and button kinds: the tint on ::before, inside the shape. */
@@ -1990,6 +1992,11 @@ button.ui-blank:disabled,
   color: var(--u-on-lilac);
 }
 
+/* Secondary text on lilac is always onLilacVariant. */
+.is-dragover :is(.ui-empty-detail, .ui-empty-drop) {
+  color: var(--u-on-lilac-variant);
+}
+
 .ui-empty.is-dragover::after {
   display: none;
 }
@@ -3553,8 +3560,19 @@ html:has(.ui-bottombar:not([hidden])) {
     border: 1px solid ButtonText;
   }
 
+  /* No border at all: a transparent one would be painted in ButtonText here. */
   .ui-btn--text {
-    border-color: transparent;
+    border: 0;
+  }
+
+  /* A row's focus ring (its ::after has no border at rest). */
+  .ui-menu-item:focus-visible::after,
+  .ui-card-main:focus-visible::after,
+  .ui-list-main:focus-visible::after,
+  .ui-switch-row:has(:focus-visible)::after,
+  .ui-check-row:has(:focus-visible)::after,
+  .ui-radio-row:has(:focus-visible)::after {
+    border-color: Highlight;
   }
 
   .ui-icon-btn--paper::after {
@@ -3631,6 +3649,11 @@ html:has(.ui-bottombar:not([hidden])) {
     background: Highlight;
   }
 
+  .ui-check-input:checked:disabled + .ui-checkbox {
+    border-color: GrayText;
+    background: GrayText;
+  }
+
   .ui-checkbox::after {
     border-color: HighlightText;
   }
@@ -3659,7 +3682,9 @@ html:has(.ui-bottombar:not([hidden])) {
     outline-color: Highlight;
   }
 
+  /* Kept as drawn, so the gap between the thumb and its ring (a transparent border) stays clear. */
   .ui-slider-input::-moz-range-thumb {
+    forced-color-adjust: none;
     background: Canvas padding-box;
     outline-color: Highlight;
   }

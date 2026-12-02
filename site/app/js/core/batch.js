@@ -7,7 +7,6 @@ import { t, tp } from './i18n.js';
 import { fileCard, textField, segmented, button, progressDialog, snackbar, uid } from './ui.js';
 import { UserError, CancelledError } from './errors.js';
 import { listOfNames } from './names.js';
-import { stackCount } from './pagegrid.js';
 
 /**
  * The files of a tool that works on several, each in a card (BatchList.kt: one sheet per file, 12 px
@@ -74,19 +73,10 @@ export function batchList({ items, nameOf, onRename, onRemove, onAdd, addLabel, 
       options: h('div', { class: 'ui-batch-options' }, ...parts),
       size: 'small',
       placeholderIcon: item.icon ?? 'picture_as_pdf',
+      pages: item.pages,
     });
     const wrap = h('div', { class: 'ui-batch-item', role: 'listitem' }, cardEl);
-    setSheets(cardEl, item.pages);
     return { wrap, card: cardEl, field, choiceEl, item };
-  };
-
-  // The file's other pages, fanned under its thumbnail (components.css draws them).
-  const setSheets = (cardEl, pages) => {
-    const thumb = cardEl.querySelector('.ui-file-thumb');
-    if (!thumb) return;
-    const n = stackCount(pages);
-    if (n) thumb.dataset.sheets = String(n);
-    else delete thumb.dataset.sheets;
   };
 
   const setItems = (next) => {
@@ -104,7 +94,7 @@ export function batchList({ items, nameOf, onRename, onRemove, onAdd, addLabel, 
           c.field.input.setAttribute('aria-label', t('web_file_name_for', item.name));
         }
         if (c.item.detail !== item.detail) c.card.setDetail(item.detail);
-        if (c.item.pages !== item.pages) setSheets(c.card, item.pages);
+        if (c.item.pages !== item.pages) c.card.setPages(item.pages);
         if (item.thumbnail && item.thumbnail !== c.item.thumbnail) c.card.setThumbnail(item.thumbnail);
         c.item = item;
       }
