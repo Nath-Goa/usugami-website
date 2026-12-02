@@ -43,14 +43,19 @@ const ANNOTATION_SUBTYPES = new Set([
   'TrapNet', 'Watermark', '3D', 'Redact', 'Projection', 'RichMedia',
 ]);
 
-/** A form field has at least one of these: its name, type, value, or the field it belongs to. */
-const FIELD_KEYS = ['T', 'FT', 'V', 'Parent'];
+/**
+ * A form field has at least one of these: its names (one a viewer shows, one for export), type,
+ * value, default value, rich text value or choices, or the field it belongs to. A field above
+ * others may have no name of its own, and only its tooltip, default value or choices; no other
+ * object of a PDF has any of these.
+ */
+const FIELD_KEYS = ['T', 'TU', 'TM', 'FT', 'V', 'DV', 'RV', 'Opt', 'Parent'];
 
 /**
  * Whether `dict`, which a redacted page lists among its annotations or a field above one of them
- * leads to, is an annotation (a /Subtype the PDF format names) or a form field (no /Subtype, a
- * name, type, value or parent, and no /S, which an action or a tag has). A broken PDF may list
- * there what is none, such as a font, a layer or the form itself, which pages that stay use.
+ * leads to, is an annotation (a /Subtype the PDF format names) or a form field (no /Subtype, one
+ * of FIELD_KEYS, and no /S, which an action or a tag has). A broken PDF may list there what is
+ * none, such as a font, a layer or the form itself, which pages that stay use.
  */
 function annotationOrField(dict) {
   const type = getName(dict, 'Type');

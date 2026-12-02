@@ -1468,6 +1468,31 @@ async function run(browser, { viewport } = {}) {
       assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out the same');
     });
 
+    await test("a redacted page's field without a name keeps nothing a button of a page that stays could still reach", async () => {
+      // A field above a widget of page 1 has no name, type or value of its own: only its tooltip,
+      // default value and choices. A Reset button on page 2 lists it.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const p1 = doc.addPage([595, 842]);
+      const p2 = doc.addPage([595, 842]);
+      write(p2, 1, helv, 'A page that stays', 72, 760);
+      const gone = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 700, 372, 724], P: p1.ref, FT: 'Ch', T: str('choice') }));
+      const field = ctx.register(ctx.obj({ TU: str('SECRET tooltip'), DV: str('SECRET default'), Opt: [str('SECRET option')], Kids: [gone] }));
+      ctx.lookup(gone).set(PDFName.of('Parent'), field);
+      const reset = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 700, 372, 724], P: p2.ref, FT: 'Btn', Ff: 65536, T: str('reset'), A: { S: 'ResetForm', Fields: [field] } }));
+      p1.node.set(PDFName.of('Annots'), ctx.obj([gone]));
+      p2.node.set(PDFName.of('Annots'), ctx.obj([reset]));
+      doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [field, reset] }));
+      const bytes = await doc.save({ useObjectStreams: false, updateFieldAppearances: false });
+      eq(leaksOf(rawTexts(bytes), 'secret').length > 0, true, 'the source has the words');
+      const result = await call(page, url, 'redactPdf', { name: 'nameless.pdf', bytes }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
+      const leaks = [...leaksOf(await everything(result.bytes), 'secret'), ...leaksOf(rawTexts(result.bytes), 'secret')];
+      assert(!leaks.length, `still in the file: ${leaks.map((l) => l.slice(0, 120))}`);
+      const out = await load(result.bytes);
+      eq(out.getPages()[1].node.lookup(PDFName.of('Annots')).lookup(0).lookup(PDFName.of('A')).lookup(PDFName.of('S')).asString(), '/ResetForm', 'the button still resets');
+    });
+
     await test('letter-spaced words, hyphen breaks, several fonts, ligatures and fake bold are found', async () => {
       const doc = await PDFDocument.create({ updateMetadata: false });
       doc.registerFontkit(fontkit);
