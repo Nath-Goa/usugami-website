@@ -2580,9 +2580,9 @@ async function aStandardFontsDifferencesStayWhole({ call }) {
 /**
  * A /ToUnicode map that lists only a code a page left out shows, the rest of the text coming from
  * the encoding: cut, it would have no entry left, and pdf.js would make a map of its own instead
- * ("It’s Ø ‘x" for "It's é `x"). It stays whole.
+ * ("It’s Ø ‘x" for "It's é `x"). It keeps one entry, which gives the code no letter (U+FFFD).
  */
-async function aMapThatWouldBeLeftEmptyStaysWhole({ call, page, url }) {
+async function aMapThatWouldBeLeftEmptyKeepsOneEntry({ call, page, url }) {
   const doc = await newDoc();
   const ctx = doc.context;
   const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', ToUnicode: oneByteMap(ctx, [[0x80, '€']]) }));
@@ -2593,7 +2593,7 @@ async function aMapThatWouldBeLeftEmptyStaysWhole({ call, page, url }) {
   const kept = await call('reorganizePdf', pdfIn('map.pdf', bytes), pagesOf(1));
   const [part] = await call('splitPdf', pdfIn('map.pdf', bytes), { groups: [[1]] });
   for (const [what, out] of [['Page 1 removed', kept.bytes], ['The part of page 2', part.bytes]]) {
-    equal(await mapLetters(out), ['€'], `${what}: the map is whole`);
+    equal(await mapLetters(out), ['\uFFFD'], `${what}: the map keeps one entry, without the letter`);
     await looksAsBefore(page, url, bytes, out, [[0, 1]], what);
   }
 }
@@ -2810,7 +2810,7 @@ const AUDIT_TESTS = [
   whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
-  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aStandardFontsDifferencesStayWhole, aMapThatWouldBeLeftEmptyStaysWhole,
+  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aStandardFontsDifferencesStayWhole, aMapThatWouldBeLeftEmptyKeepsOneEntry,
   aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt,
   aCompositeFontsGlyphMapForgetsThePagesLeftOut, aFontOfAFormsListStaysWholeWithoutType,
   aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,

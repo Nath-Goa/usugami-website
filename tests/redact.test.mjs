@@ -1318,8 +1318,8 @@ async function run(browser, { viewport } = {}) {
       // pdf.js drops a lone last digit where the format adds a 0: each reads such an entry its own way.
       eq(await cut(`${head}1 beginbfrange\n<41> <45> <00410>\nendbfrange`, [0x42]), null, 'a range counted up from an odd number of digits');
       eq(await cut(`${head}2 beginbfchar\n<41> <0041>\n<042> <0042>\nendbfchar`, [0x41]), null, 'a code of an odd number of digits');
-      // pdf.js takes a map without entries for none, and reads the codes kept another way.
-      eq(await cut(map, [0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22]), null, 'a map that would be left without any entry');
+      // pdf.js takes a map without entries for none, and reads the codes kept another way: the lowest code stays, without its letter.
+      eq((await cut(map, [0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22])).text, `${head}1 beginbfchar\n<01> <FFFD>\nendbfchar\n\nendcmap`, 'a map that would be left without any entry');
     });
 
     await test('find text finds what comments say', async () => {

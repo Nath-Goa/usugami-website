@@ -377,14 +377,23 @@ const hexOf = (value, digits) => `<${value.toString(16).toUpperCase().padStart(d
  * the entries that stay as they were written; a range that loses a code in its middle becomes
  * two. A range that counts its letters up from one (rather than listing them) is only cut where
  * that count stays within the last byte, where every viewer agrees what it gives. A map the cut
- * would leave without any entry is null too: pdf.js takes an empty map for none, and makes one of
- * its own from the font's encoding instead, also for the codes the pages that stay show.
+ * would leave without any entry keeps one: the lowest code it drops, given U+FFFD. pdf.js takes an
+ * empty map for none, and makes one of its own from the font's encoding instead, also for the
+ * codes the pages that stay show. Not a space: PDFBox takes the code a map gives a space for the
+ * font's space. The lowest: pdf.js reads an entry of glyph 0 in a composite font's /CIDToGIDMap
+ * only for a code the map has, and takes a /CIDToGIDMap it reads no entry of for none; with the
+ * lowest code it reads one exactly where it did.
  */
 export function withoutCodes(text, dropped) {
   if (/\busecmap\b/.test(text)) return null;
   let changed = false;
   let understood = true;
   let left = 0;
+  // The lowest code dropped, as written: { code, digits }.
+  let lowest = null;
+  const drop = (code, digits) => {
+    if (!lowest || code < lowest.code) lowest = { code, digits };
+  };
   // Nothing but the sections it finds may hold a mapping.
   if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== (text.match(SECTION) ?? []).length) return null;
   const out = text.replace(SECTION, (whole, count, gap, kind, body) => {
@@ -419,8 +428,10 @@ export function withoutCodes(text, dropped) {
           understood = false;
           return whole;
         }
-        if (dropped(code)) cutHere = true;
-        else entries.push(m[0]);
+        if (dropped(code)) {
+          cutHere = true;
+          drop(code, m[1].replace(/\s/g, '').length);
+        } else entries.push(m[0]);
         continue;
       }
       const low = hexValue(m[1]);
@@ -436,7 +447,10 @@ export function withoutCodes(text, dropped) {
         return whole;
       }
       let cut = false;
-      for (let code = low; code <= high && !cut; code++) cut = dropped(code);
+      for (let code = low; code <= high && !cut; code++) {
+        cut = dropped(code);
+        if (cut) drop(code, digits);
+      }
       if (!cut) {
         entries.push(m[0]);
         continue;
@@ -475,7 +489,16 @@ export function withoutCodes(text, dropped) {
     }
     return sections;
   });
-  return understood && (left || !changed) ? { text: out, changed } : null;
+  if (!understood) return null;
+  if (left || !changed) return { text: out, changed };
+  let first = true;
+  const one = text.replace(SECTION, (whole, count, gap, kind, body) => {
+    if (!body.includes('<')) return whole;
+    if (!first) return '';
+    first = false;
+    return `1${gap}beginbfchar\n${hexOf(lowest.code, lowest.digits)} <FFFD>\nendbfchar`;
+  });
+  return { text: one, changed };
 }
 
 /**
