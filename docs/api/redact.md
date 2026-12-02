@@ -79,7 +79,8 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
 A page that stays must look and copy out exactly as before, so anything not fully understood leaves
 fonts whole: an operator with operands the PDF format doesn't give it, a resource name that leads
 nowhere, text shown in a pattern's or soft mask's own drawing without a font set there, a CMap
-other than `Identity`, a map with `usecmap` or a range that counts past its last byte, a map the
+other than `Identity`, a map with `usecmap`, a range that counts past its last byte or a string of
+an odd number of digits (pdf.js drops the last one where the format adds a 0), a map the
 cut would leave without any entry (pdf.js takes an empty map for none, and reads the codes that
 stay through the encoding instead: the map stays whole), a descriptor
 or program two fonts share, a font in the form's `/DR` or a field's, or in the own list of a look

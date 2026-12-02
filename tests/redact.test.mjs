@@ -1269,6 +1269,9 @@ async function run(browser, { viewport } = {}) {
       eq(await cut(`/Other usecmap\n${map}`, [0x01]), null, 'usecmap');
       eq(await cut(`${head}1 beginbfchar\n<01> /A\nendbfchar`, [0x01]), null, 'a name where a letter belongs');
       eq(await cut(`${head}beginbfchar\n<01> <0041>\nendbfchar`, [0x01]), null, 'a section without its count');
+      // pdf.js drops a lone last digit where the format adds a 0: each reads such an entry its own way.
+      eq(await cut(`${head}1 beginbfrange\n<41> <45> <00410>\nendbfrange`, [0x42]), null, 'a range counted up from an odd number of digits');
+      eq(await cut(`${head}2 beginbfchar\n<41> <0041>\n<042> <0042>\nendbfchar`, [0x41]), null, 'a code of an odd number of digits');
       // pdf.js takes a map without entries for none, and reads the codes kept another way.
       eq(await cut(map, [0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22]), null, 'a map that would be left without any entry');
     });

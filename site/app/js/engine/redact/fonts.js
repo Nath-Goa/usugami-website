@@ -405,6 +405,12 @@ export function withoutCodes(text, dropped) {
       }
       at += m[0].length;
       skip();
+      // A string of an odd number of digits: pdf.js drops the last one, the format says to add a
+      // 0, so viewers read the entry, and any range cut from it, each their own way.
+      if (m[0].match(/<[^>]*>/g).some((hex) => hex.replace(/[<>\s]/g, '').length % 2)) {
+        understood = false;
+        return whole;
+      }
       if (kind === 'bfchar') {
         const code = hexValue(m[1]);
         if (Number.isNaN(code)) {
