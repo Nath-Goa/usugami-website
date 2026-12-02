@@ -1501,7 +1501,7 @@ export function namedOnly(ctx, resources, named) {
  *
  * `fonts(nodes, going)`, if given, makes the fonts forget what only the pages gone showed
  * (organize.js hands in engine/redact/fonts.js's forgetFonts: every tool loads this file to open
- * a PDF, and needn't load that too). It is called first, with the pages that stay followed by
+ * a PDF, and needn't load that too). It is awaited first, with the pages that stay followed by
  * those gone (`nodes`) and the places of those gone among them (`going`): their content, their
  * resources (through /Parent, which taking them out of the page tree leaves as it was) and their
  * annotations are still there to read, and nothing they draw has been emptied yet.
@@ -1514,7 +1514,7 @@ export async function dropRemovedPages(doc, removed, tick, { fonts } = {}) {
   if (!gone.size) return;
   if (fonts) {
     const nodes = [...pages.map((p) => p.dict), ...gone];
-    fonts(nodes, new Set(nodes.map((_, i) => i).filter((i) => i >= pages.length)));
+    await fonts(nodes, new Set(nodes.map((_, i) => i).filter((i) => i >= pages.length)));
     await tick();
   }
   // Their annotations go too (unless a page that stays shows them as well): a reply to a comment,

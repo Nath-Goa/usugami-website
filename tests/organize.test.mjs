@@ -2511,6 +2511,42 @@ async function aFontDoesNotTurnFixedPitch({ call, page, url }) {
   await looksAsBefore(page, url, bytes, part.bytes, [[0, 1]], 'The part of page 2');
 }
 
+/**
+ * On a long PDF, reading every page kept for the fonts (a page left out shows a letter no other
+ * does) took more than a second at once, the screen still and Cancel unheard. forgetFonts awaits
+ * its `tick` (cleanup.js's ticker) before each page it reads: it stops there on Cancel, and lets
+ * the screen in now and then.
+ */
+async function theFontsAreReadPageByPage({ page, url }) {
+  const bytes = await spelled();
+  const result = await page.evaluate(async ({ fonts, content, common, b64 }) => {
+    const { forgetFonts } = await import(fonts);
+    const { ContentReader } = await import(content);
+    const { loadPdf } = await import(common);
+    const read = async () => {
+      const doc = await loadPdf(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      return [new ContentReader(doc), doc.getPages().map((p) => p.node)];
+    };
+    let ticks = 0;
+    const [reader, nodes] = await read();
+    const work = forgetFonts(reader, nodes, new Set([0]), async () => { ticks++; });
+    const promised = work instanceof Promise;
+    await work;
+    let stopped = 'finished';
+    try {
+      await forgetFonts(...await read(), new Set([0]), async () => { throw new Error('cancelled'); });
+    } catch (e) {
+      stopped = e.message;
+    }
+    return { promised, ticks, stopped };
+  }, {
+    fonts: new URL('app/js/engine/redact/fonts.js', url).href, content: new URL('app/js/engine/redact/content.js', url).href,
+    common: new URL('app/js/engine/pdf-common.js', url).href, b64: Buffer.from(bytes).toString('base64'),
+  });
+  check(result.promised && result.ticks >= 3, `Its tick is awaited before each of the three pages is read: ${result.ticks}`);
+  equal(result.stopped, 'cancelled', 'It stops where its tick throws');
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2519,7 +2555,7 @@ const AUDIT_TESTS = [
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
-  aFontDoesNotTurnFixedPitch,
+  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage,
 ];
 
 async function auditTests(page, url) {

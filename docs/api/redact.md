@@ -95,10 +95,14 @@ reading of each such page's content: about a millisecond a page of text (a 300-p
 0.4 to 0.65 s for one box). The pages that stay are read only until they have shown every code
 the pages that go show; when they have, no font changes.
 
-`forgetFonts(reader, nodes, going, check, { everyFont, cache })`: `reader` a `ContentReader` of the
-document, `nodes` the page dictionaries, `going` the places in `nodes` of the pages that go (the
-redacted pages that become pictures, the pages Reorganize and Merge leave out), `check()` throws
-when the work is cancelled. Call it while those pages still have their content, resources and
+`await forgetFonts(reader, nodes, going, tick, { everyFont, cache })`: `reader` a `ContentReader`
+of the document, `nodes` the page dictionaries, `going` the places in `nodes` of the pages that go
+(the redacted pages that become pictures, the pages Reorganize and Merge leave out), `tick` an
+async function awaited before each page is read and each font is cut, which throws when the work
+is cancelled and lets the screen in now and then (cleanup.js's `ticker(signal)`, which Redact,
+Split, Reorganize and Merge pass): a 2000-page PDF whose page left out has a letter no other page
+has kept the screen still for 0.3 s (Reorganize) to 0.6 s (Merge), and Cancel unheard, before it
+did. Call it while those pages still have their content, resources and
 annotations. It changes only the fonts' dictionaries, putting new streams, arrays and dictionaries
 in them: no stream's data is written into. With `everyFont`, every font the pages that stay can
 reach counts as if a page that went had shown each of its codes, so they keep only what those

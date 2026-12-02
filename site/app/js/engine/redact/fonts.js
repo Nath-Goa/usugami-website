@@ -1166,20 +1166,25 @@ function emptyFont(font) {
  * With `everyFont`, every font the pages that stay can reach counts as if a page that went had
  * shown each of its codes: they keep only what they show themselves. For a part of a split,
  * whose fonts came whole with its pages, and none of whose pages goes.
+ *
+ * `tick` is awaited before each page is read and each font cut: it throws when the work is
+ * cancelled, and lets the browser in now and then (cleanup.js's ticker), so that a long PDF
+ * doesn't hold the screen still while its pages are read.
  * @param {import('./content.js').ContentReader} reader
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
- * @param {() => void} [check] throws when the work is cancelled
+ * @param {() => Promise<void>} [tick]
  * @param {{ everyFont?: boolean, cache?: FontCache }} [options] `cache`: one FontCache for all the parts of a split
+ * @returns {Promise<void>}
  */
-export function forgetFonts(reader, nodes, pictured, check, { everyFont = false, cache = NO_CACHE } = {}) {
+export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE } = {}) {
   const { ctx, doc } = reader;
   const going = new Set([...pictured].map((index) => nodes[index]));
 
   // What the pages that go show, and with which fonts.
   const hidden = new Reading(reader);
   for (const node of going) {
-    check?.();
+    await tick?.();
     try {
       hidden.page(node);
     } catch {
@@ -1195,7 +1200,7 @@ export function forgetFonts(reader, nodes, pictured, check, { everyFont = false,
     const lists = new Set();
     for (const node of new Set(nodes)) {
       if (going.has(node)) continue;
-      check?.();
+      await tick?.();
       const reached = new Set();
       const resources = reader.resourcesOf(node);
       // Pages often share one list: it is walked once.
@@ -1223,7 +1228,7 @@ export function forgetFonts(reader, nodes, pictured, check, { everyFont = false,
   });
   for (const node of new Set(nodes)) {
     if (going.has(node)) continue;
-    check?.();
+    await tick?.();
     const resources = reader.resourcesOf(node);
     if (resources && !reaches.has(resources)) reaches.set(resources, reach(resources));
     if (!(resources && reaches.get(resources)) && !reach(get(node, 'Annots'))) continue;
@@ -1244,6 +1249,7 @@ export function forgetFonts(reader, nodes, pictured, check, { everyFont = false,
   fontsUnder(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), whole);
   for (const node of nodes) {
     if (going.has(node)) continue;
+    await tick?.();
     for (const annotation of items(ctx, get(node, 'Annots'))) {
       if (annotation instanceof PDFDict && (getName(annotation, 'Subtype') === 'Widget' || annotation.has(N('DA')))) {
         for (const look of looksOf(ctx, annotation)) fontsUnder(ctx, get(look.dict, 'Resources'), whole);
@@ -1257,7 +1263,7 @@ export function forgetFonts(reader, nodes, pictured, check, { everyFont = false,
   let users = null;
   const usersOnce = () => (users ??= usersOf(reader));
   for (const [font, codes] of hidden.shown) {
-    check?.();
+    await tick?.();
     if (whole.has(font)) continue;
     const kept = staying.shown.get(font);
     if (kept === ALL) continue;

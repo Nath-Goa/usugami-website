@@ -764,10 +764,11 @@ function turn(ctx, page, degrees) {
  * What dropRemovedPages calls (its `fonts`) to make the fonts of `doc` forget what only the pages
  * left out showed (engine/redact/fonts.js). LibreOffice gives every page of a PDF one list of
  * fonts and numbers each font's letters as the text first uses them, so a font the pages kept
- * share with those left out spelled out what those said. Stops on `signal`.
+ * share with those left out spelled out what those said. `tick` (see ticker) is awaited between
+ * the pages it reads: it stops on the signal, and lets the screen in on a long PDF.
  */
-function forgetting(doc, signal) {
-  return (nodes, going) => forgetFonts(new ContentReader(doc), nodes, going, () => checkCancelled(signal));
+function forgetting(doc, tick) {
+  return (nodes, going) => forgetFonts(new ContentReader(doc), nodes, going, tick);
 }
 
 function output(name, bytes, pageCount, inputs) {
@@ -958,7 +959,7 @@ export function splitPdf(input, options = {}, hooks = {}) {
       // part's pages show (engine/redact/fonts.js). Only the part's own objects change, never the
       // source's, whose streams' data the part shares.
       const partPages = refs.map(([, ref]) => destCtx.lookup(ref));
-      forgetFonts(new ContentReader(dest), partPages, new Set(), () => checkCancelled(hooks.signal), { everyFont: true, cache: fontCache });
+      await forgetFonts(new ContentReader(dest), partPages, new Set(), tick, { everyFont: true, cache: fontCache });
       await tick();
       outputs.push(output(name, await savePdf(dest), group.length, [input]));
       step();
@@ -1098,7 +1099,7 @@ export function mergePdfs(inputs, options = {}, hooks = {}) {
       });
       setPages(dest, order);
       // Bookmarks, links, form fields and fonts of the pages left out mustn't carry them into the file.
-      await dropRemovedPages(dest, originals.map((p) => p.dict), tick, { fonts: forgetting(dest, hooks.signal) });
+      await dropRemovedPages(dest, originals.map((p) => p.dict), tick, { fonts: forgetting(dest, tick) });
       step();
     }
     restoreLabels(dest, labels);
@@ -1151,7 +1152,7 @@ export function reorganizePdf(input, plan, extraInputs = [], hooks = {}) {
     const doc = await open(input, tick);
     const own = repairPageTree(doc).pages;
     step();
-    const fonts = forgetting(doc, hooks.signal);
+    const fonts = forgetting(doc, tick);
     if (inOwnOrder(refs, from) && eachOnce(own)) {
       await turnAndRemove(doc, own, refs, tick, fonts);
     } else {
