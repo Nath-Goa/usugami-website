@@ -873,6 +873,21 @@ export function splitPdf(input, options = {}, hooks = {}) {
         if (entries && !pageLists.has(entries)) kindLists.add(entries);
       }
     }
+    // Such lists the lists of the content pages draw hold too (a form's, a pattern cell's, a soft
+    // mask's, a glyph's or a look's own), with the pages that meet each as they are read: the forms,
+    // patterns and soft masks of several pages can share one.
+    const metBy = new Map();
+    for (const { dict } of pages) {
+      await tick();
+      for (const [resources] of namedFor(dict) ?? []) {
+        for (const kind of NAMED_KINDS) {
+          const entries = dictOf(ctx, resources.get(nm(kind)));
+          if (!entries || pageLists.has(entries)) continue;
+          if (!metBy.has(entries)) metBy.set(entries, new Set());
+          metBy.get(entries).add(dict);
+        }
+      }
+    }
     const resourcesCache = new Map();
     const resourcesFor = (page) => {
       if (!resourcesCache.has(page)) {
@@ -936,17 +951,34 @@ export function splitPdf(input, options = {}, hooks = {}) {
         }
         return listCopies.get(list);
       };
-      // So does a list of pictures, patterns or graphics states one of those lists holds, which
-      // pages with lists of their own may share and a form may name in its own: it keeps what the
-      // part's pages name of it through any list of resources that holds it, and nothing else.
+      // So does a list of pictures, patterns or graphics states that one of the page lists holds
+      // (see kindLists), or that pages outside the part meet too (see metBy): it keeps what the
+      // part's pages name of it through any list of resources that holds it, and nothing else. A
+      // list only the part's pages meet is theirs, and stays whole.
+      const inPart = new Set(group.map((p) => pages[p].dict));
+      const shared = new Map();
+      const isShared = (entries) => {
+        if (!shared.has(entries)) {
+          let outside = kindLists.has(entries);
+          for (const met of outside ? [] : metBy.get(entries) ?? []) {
+            if (!inPart.has(met)) {
+              outside = true;
+              break;
+            }
+          }
+          shared.set(entries, outside);
+        }
+        return shared.get(entries);
+      };
       const asked = new Map();
       if (certain) {
-        for (const entries of kindLists) asked.set(entries, new Set());
         for (const reading of readings) {
           for (const [resources, kinds] of reading) {
             for (const kind of NAMED_KINDS) {
-              const names = asked.get(dictOf(ctx, resources.get(nm(kind))));
-              for (const name of names ? kinds.get(kind) ?? [] : []) names.add(name);
+              const entries = dictOf(ctx, resources.get(nm(kind)));
+              if (!entries) continue;
+              if (!asked.has(entries)) asked.set(entries, new Set());
+              for (const name of kinds.get(kind) ?? []) asked.get(entries).add(name);
             }
           }
         }
@@ -954,7 +986,7 @@ export function splitPdf(input, options = {}, hooks = {}) {
       const kindCopies = new Map();
       const kindCopy = (entries) => {
         if (!kindCopies.has(entries)) {
-          const names = asked.get(entries);
+          const names = asked.get(entries) ?? new Set();
           const kept = PDFDict.withContext(ctx);
           for (const [name, value] of entries.entries()) if (names.has(name)) kept.set(name, value);
           kindCopies.set(entries, kept.keys().length === entries.keys().length ? entries : kept);
@@ -970,7 +1002,7 @@ export function splitPdf(input, options = {}, hooks = {}) {
         let copy = dict;
         for (const kind of NAMED_KINDS) {
           const entries = dictOf(ctx, dict.get(nm(kind)));
-          if (!entries || !asked.has(entries)) continue;
+          if (!entries || pageLists.has(entries) || !isShared(entries)) continue;
           const kept = kindCopy(entries);
           if (kept === entries) continue;
           if (copy === dict) copy = dict.clone(ctx);
