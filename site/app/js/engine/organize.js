@@ -16,7 +16,7 @@ import { sanitizeName as sanitize, withSuffixes, uniqueName as unique } from '..
 import {
   nm, resolve, dictOf, arrayOf, nameOf, numberOf, textOf, ticker, MAX_DEPTH,
   readPages, repairPageTree, setPages, removePages, rotationOf, boxesOf, resourcesOf, inherited, annotationsOf,
-  treePairs, withExplicitDestination, Copier, copyPage, newPage, namedBy, namedOnly, fieldsElsewhere, collectFields,
+  treePairs, withExplicitDestination, Copier, copyPage, newPage, namedBy, namedOnly, NAMED_KINDS, fieldsElsewhere, collectFields,
   dropRemovedPages, recountOutline,
 } from './cleanup.js';
 import { ContentReader } from './redact/content.js';
@@ -864,6 +864,15 @@ export function splitPdf(input, options = {}, hooks = {}) {
       const list = resourcesOf(ctx, dict);
       if (list) pageLists.add(list);
     }
+    // And the lists of pictures and forms, of patterns and of graphics states those hold: pages
+    // with lists of resources of their own can share one, and a form can name it in its own.
+    const kindLists = new Set();
+    for (const list of pageLists) {
+      for (const kind of NAMED_KINDS) {
+        const entries = dictOf(ctx, list.get(nm(kind)));
+        if (entries && !pageLists.has(entries)) kindLists.add(entries);
+      }
+    }
     const resourcesCache = new Map();
     const resourcesFor = (page) => {
       if (!resourcesCache.has(page)) {
@@ -910,8 +919,7 @@ export function splitPdf(input, options = {}, hooks = {}) {
       // A form, a pattern or a soft mask of the part's pages may name one of the PDF's page lists
       // as its own resources, and would bring all of it: the copy of such a list keeps what the
       // part's pages name of it, and no other picture, pattern or graphics state. Not when one of
-      // the pages can't be read: what it names of the list isn't known then. (The app copies
-      // such a list whole.)
+      // the pages can't be read: what it names of the list isn't known then.
       const readings = group.map((p) => namedFor(pages[p].dict));
       const certain = readings.every(Boolean);
       const listCopies = new Map();
@@ -928,6 +936,36 @@ export function splitPdf(input, options = {}, hooks = {}) {
         }
         return listCopies.get(list);
       };
+      // So does a list of pictures, patterns or graphics states one of those lists holds, which
+      // pages with lists of their own may share and a form may name in its own: it keeps what the
+      // part's pages name of it through any list of resources that holds it, and nothing else.
+      const asked = new Map();
+      if (certain) {
+        for (const entries of kindLists) asked.set(entries, new Set());
+        for (const reading of readings) {
+          for (const [resources, kinds] of reading) {
+            for (const kind of NAMED_KINDS) {
+              const names = asked.get(dictOf(ctx, resources.get(nm(kind))));
+              for (const name of names ? kinds.get(kind) ?? [] : []) names.add(name);
+            }
+          }
+        }
+      }
+      const kindCopies = new Map();
+      const kindCopy = (entries) => {
+        if (!kindCopies.has(entries)) {
+          const names = asked.get(entries);
+          const kept = PDFDict.withContext(ctx);
+          for (const [name, value] of entries.entries()) if (names.has(name)) kept.set(name, value);
+          kindCopies.set(entries, kept.keys().length === entries.keys().length ? entries : kept);
+        }
+        return kindCopies.get(entries);
+      };
+      const narrowed = (dict) => {
+        if (!certain) return dict;
+        if (pageLists.has(dict)) return listCopy(dict);
+        return asked.has(dict) ? kindCopy(dict) : dict;
+      };
       // References to the part's own pages lead to their copies; those to the other pages, their
       // annotations, the form fields of other pages and the tags are cut.
       const copier = new Copier(ctx, destCtx, {
@@ -942,7 +980,7 @@ export function splitPdf(input, options = {}, hooks = {}) {
           if ((allFields.has(obj) && !owners.has(obj)) || tags.has(obj)) return null;
           return undefined;
         },
-        transform: (dict) => withExplicitDestination(src, certain && pageLists.has(dict) ? listCopy(dict) : dict),
+        transform: (dict) => withExplicitDestination(src, narrowed(dict)),
         locked,
       });
       for (const [p, ref] of refs) {

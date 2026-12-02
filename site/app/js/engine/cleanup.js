@@ -1320,7 +1320,7 @@ export function drawnOnly(ctx, page, resources) {
  * The kinds of resources of which a part of a split keeps only what its pages name. Not the
  * fonts, of which it still gets every one a list holds.
  */
-const NAMED_KINDS = ['XObject', 'Pattern', 'ExtGState'];
+export const NAMED_KINDS = ['XObject', 'Pattern', 'ExtGState'];
 
 /** More content behind one page than this many streams is taken for unreadable. */
 const MAX_NAMED_STREAMS = 20000;

@@ -1887,6 +1887,28 @@ async function splitPartsKeepOnlyWhatTheirPagesName({ call, page, url }) {
 }
 
 /**
+ * Pages with lists of resources of their own that share one list of pictures, and a form whose
+ * own resources name that list of pictures: a part of a split took every page's pictures through
+ * the form.
+ */
+async function aPartTakesNoOtherPagesPictureThroughASharedListOfPictures({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const image = (marker) => ctx.register(ctx.flateStream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' }));
+  const pictures = ctx.nextRef();
+  const logo = ctx.register(ctx.flateStream('q 100 0 0 50 0 0 cm /LogoImg Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 50], Resources: { XObject: pictures } }));
+  ctx.assign(pictures, ctx.obj({ Logo: logo, LogoImg: image('PAGE1 LOGO IMAGE'), Photo: image('PAGE2 PHOTO') }));
+  textPage(d, 'PAGE ONE', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: pictures }), extra: 'q 1 0 0 1 100 600 cm /Logo Do Q' });
+  textPage(d, 'PAGE TWO', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: pictures }), extra: 'q 200 0 0 100 100 300 cm /Photo Do Q' });
+  const bytes = await save(d);
+  const parts = await call('splitPdf', pdfIn('shared_pictures.pdf', bytes), { groups: [[0], [1]] });
+  const [first, second] = parts.map((part) => everythingIn(part.bytes));
+  check(!holds(first, 'PAGE2 PHOTO') && holds(first, 'PAGE1 LOGO IMAGE'), 'The part of page 1 has its logo, and not page 2\'s photo');
+  equal(await inked(page, url, parts[0].bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks in its part as it did');
+  check(holds(second, 'PAGE2 PHOTO'), 'The part of page 2 has its photo');
+}
+
+/**
  * An inline image whose data runs straight into its EI (four pixels and "EI", hexadecimal ending
  * ">EI") was taken to go on to the end of the page, and what the page draws after it for not
  * drawn: a kept page lost the picture it shares with a removed page, and a removed page's own
@@ -2728,7 +2750,7 @@ async function partsShowingTheSameLettersShareTheirFontsCut({ call, page, url })
 
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
-  splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
+  splitPartsKeepOnlyWhatTheirPagesName, aPartTakesNoOtherPagesPictureThroughASharedListOfPictures, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
   aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
   whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
