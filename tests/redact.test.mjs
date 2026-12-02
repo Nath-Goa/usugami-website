@@ -1055,6 +1055,38 @@ async function run(browser, { viewport } = {}) {
       assert((await look(page, url, result.bytes, 1)).text.includes('Public'), 'page 2 keeps its text');
     });
 
+    await test("a redacted page's photo goes though what a page that stays uses names the shared list", async () => {
+      // A pattern, a soft mask and a Type 3 font of page 2 whose resources are the list both pages
+      // share (as LibreOffice writes them) made page 2 count every picture of that list as its
+      // own: page 1's photo stayed in the file. (A comment's look holding that list makes page 2 a
+      // picture too, see hidden.js, so it isn't here: Reorganize's test has one.)
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+      const image = (marker) => stream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+      const shared = ctx.nextRef();
+      const cell = stream('q 12 0 0 12 0 0 cm /Kept Do Q', { Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 12, 12], XStep: 12, YStep: 12, Resources: shared });
+      const group = stream('1 g 0 0 600 850 re f q 200 0 0 100 350 300 cm /Kept Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 850], Group: { S: 'Transparency', CS: 'DeviceGray' }, Resources: shared });
+      const type3 = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 100, 100], FontMatrix: [0.01, 0, 0, 0.01, 0, 0], CharProcs: { a: stream('100 0 d0 q 100 0 0 100 0 0 cm /Kept Do Q') }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [100], Resources: shared }));
+      ctx.assign(shared, ctx.obj({
+        Font: { T3: type3 }, XObject: { Kept: image('KEPT IMAGE'), Gone: image('GONE PHOTO') }, Pattern: { P1: cell },
+        ExtGState: { GS1: { Type: 'ExtGState', SMask: { Type: 'Mask', S: 'Luminosity', G: group } } },
+      }));
+      const contents = ['q 200 0 0 100 100 300 cm /Gone Do Q', '/Pattern cs /P1 scn 100 450 200 100 re f q /GS1 gs 0 g 350 300 100 100 re f Q BT /T3 40 Tf 100 200 Td (a) Tj ET'];
+      for (const content of contents) {
+        const p = doc.addPage([595, 842]);
+        p.node.set(PDFName.of('Resources'), shared);
+        p.node.set(PDFName.of('Contents'), stream(content));
+      }
+      const bytes = await doc.save({ useObjectStreams: false });
+      assert(leaksOf(await everything(bytes), 'gone photo').length, 'the source holds the photo');
+      const result = await call(page, url, 'redactPdf', { name: 'named-list.pdf', bytes }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
+      eq(result.picturedPages, [0], 'only page 1 becomes a picture');
+      const all = await everything(result.bytes);
+      assert(!leaksOf(all, 'gone photo').length && leaksOf(all, 'kept image').length, "page 1's photo is gone, the picture page 2 paints with stays");
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out the same');
+    });
+
     await test('fonts forget the letters only redacted pages showed', async () => {
       // A font cut down to the letters used, shared by the page redacted and a page that stays:
       // as pdf-lib embeds it (a composite font, each code a glyph of its TrueType program).

@@ -1079,14 +1079,14 @@ const MAX_FORM_DEPTH = 50;
 /**
  * Finds the images and forms a page's content draws, those inside forms included, and the patterns
  * it paints with and the soft masks of the graphics states it sets, with all they hold: those draw
- * content of their own, text too. Adds them to `drawn`, and the resources of the forms it draws to
- * `contexts`. Throws when the content can't be read.
+ * content of their own, text too. Adds them to `drawn`. For what pages that go drew: all a pattern
+ * or a soft mask holds counts, the more to empty if no page that stays names it (see usedBy).
+ * Throws when the content can't be read.
  */
 class DrawnXObjects {
-  constructor(ctx, drawn, contexts) {
+  constructor(ctx, drawn) {
     this.ctx = ctx;
     this.drawn = drawn;
-    this.contexts = contexts;
     // The patterns and graphics states already followed: a page may set the same one thousands of times.
     this.followed = new Set();
     // Each form is read once with each list of resources it is drawn with.
@@ -1110,7 +1110,6 @@ class DrawnXObjects {
         this.drawn.add(xobject);
         if (!isForm(ctx, xobject)) return;
         const own = dictOf(ctx, xobject.dict.get(nm('Resources')));
-        if (own) this.contexts.add(own);
         this.showForm(xobject, own ?? resources, depth + 1);
       } else if (op === 'scn' || op === 'SCN') {
         // A pattern is named last, after any colour it is painted in.
@@ -1155,7 +1154,7 @@ const NO_RESOURCES = {};
 export function drawnBy(ctx, page, into) {
   const found = new Set();
   try {
-    new DrawnXObjects(ctx, found, new Set()).processPage(page);
+    new DrawnXObjects(ctx, found).processPage(page);
     for (const x of found) into.add(x);
   } catch {
     collect(ctx, resourcesOf(ctx, page), into);
@@ -1180,46 +1179,45 @@ export function mayDraw(ctx, page, xobjects, known) {
 }
 
 /**
- * Adds to `into` every image, form and pattern `page` might draw: what its content draws and paints
- * with, and, to be safe, all those reachable from its fonts, shadings and marked-content properties
- * and its annotations' appearances, which aren't followed in detail. If its content can't be read,
- * everything its resources list counts. Without `readContent`, only its annotations are looked at.
+ * Adds to `into` every image, form and pattern `page` might draw: every one its content and its
+ * annotations' looks name, in each list of resources they are drawn with, and the forms, pattern
+ * cells, soft masks and Type 3 glyphs those draw, all of it read (see namedBy). Only what is named
+ * of a list counts: a pattern, a soft mask, a Type 3 font or a look whose resources are the list
+ * the page shares with others (as LibreOffice writes them) names what it draws, as the page does,
+ * and the list's other pictures (those of pages that went) aren't counted for it. The fonts of the
+ * looks of a field, or of a comment that says how its text is set (/DA), count whole: a viewer
+ * draws such a look again with them (a value typed, /NeedAppearances), whatever it shows now. If
+ * the content can't be read with certainty, everything its resources list counts, and all its
+ * looks hold.
  */
-function usedBy(ctx, page, into, readContent) {
-  if (readContent) {
-    const contexts = new Set();
-    const resources = resourcesOf(ctx, page);
-    if (resources) contexts.add(resources);
-    try {
-      new DrawnXObjects(ctx, into, contexts).processPage(page);
-      for (const context of contexts) {
-        for (const key of ['Font', 'Shading', 'Properties']) collect(ctx, context.get(nm(key)), into);
-      }
-      // And what content without resources of its own takes from the page's list by name: the
-      // glyph of a Type 3 font, an annotation's look, a form asking for a name its own list
-      // lacks. None of that is a "Do" of the page's content, and a picture a removed page drew
-      // too was emptied under the page that still shows it so. (The app has the same gap.)
-      const named = namedBy(ctx, page);
-      if (!named) throw new Error('Content not read with certainty');
-      for (const [list, kinds] of named) {
-        for (const kind of NAMED_KINDS) {
-          const entries = dictOf(ctx, list.get(nm(kind)));
-          for (const name of kinds.get(kind) ?? []) {
-            const value = resolve(ctx, entries?.get(name));
-            // An image, a form or a pattern cell itself; of a graphics state, its soft mask.
-            const stream = value instanceof PDFDict ? streamOf(ctx, dictOf(ctx, value.get(nm('SMask')))?.get(nm('G'))) : value;
-            if (stream instanceof PDFStream) into.add(stream);
-          }
-        }
-      }
-    } catch {
-      collect(ctx, resources, into);
-    }
+function usedBy(ctx, page, into) {
+  const reader = readNames(ctx, page);
+  if (!reader) {
+    collect(ctx, resourcesOf(ctx, page), into);
+    // Each look by itself: a state of a check box can be named /P, which isn't a link up there.
+    for (const look of pageLooks(ctx, page)) collect(ctx, look, into);
+    return;
   }
-  // Each look by itself: a state of a check box can be named /P, which isn't a link up there.
+  for (const x of reader.drawn) into.add(x);
   for (const annotation of annotationsOf(ctx, page, new Set())) {
-    for (const look of looksOf(ctx, annotation)) collect(ctx, look, into);
+    if (!isName(ctx, annotation.get(nm('Subtype')), 'Widget') && !annotation.has(nm('DA'))) continue;
+    for (const look of looksOf(ctx, annotation)) collect(ctx, dictOf(ctx, look.dict.get(nm('Resources')))?.get(nm('Font')), into);
   }
+}
+
+/** The looks of `page`'s annotations (see looksOf). */
+function pageLooks(ctx, page) {
+  return [...annotationsOf(ctx, page, new Set())].flatMap((annotation) => looksOf(ctx, annotation));
+}
+
+/**
+ * Adds to `into` what `page` (one that stays) may still draw of `drawn` (see usedBy): its content
+ * is read only where its resources or its annotations' looks reach one of them (see mayDraw;
+ * `reaches` keeps the answer for resources several pages share). For Redact PDF too.
+ */
+export function keptUses(ctx, page, drawn, reaches, into) {
+  const reach = (look) => [...collect(ctx, look, new Set())].some((x) => drawn.has(x));
+  if (mayDraw(ctx, page, drawn, reaches) || pageLooks(ctx, page).some(reach)) usedBy(ctx, page, into);
 }
 
 /** The streams an annotation is drawn with: its appearances, in every state, and a button's icons. */
@@ -1257,7 +1255,7 @@ export async function emptyUnused(doc, drawn, users, tick) {
   const reaches = new Map();
   for (const page of users) {
     await tick();
-    usedBy(ctx, page, used, mayDraw(ctx, page, drawn, reaches));
+    keptUses(ctx, page, drawn, reaches, used);
   }
   collect(ctx, dictOf(ctx, catalogOf(doc).get(nm('AcroForm')))?.get(nm('DR')), used);
   // What an image drawn there needs to look as it does: its soft mask, its mask, its alternates.
@@ -1296,7 +1294,7 @@ export function drawnOnly(ctx, page, resources) {
   if (!xobjects) return resources;
   const drawn = new Set();
   try {
-    new DrawnXObjects(ctx, drawn, new Set()).processPage(page);
+    new DrawnXObjects(ctx, drawn).processPage(page);
   } catch {
     return resources;
   }
@@ -1337,6 +1335,8 @@ class NamedResources {
     this.ctx = ctx;
     /** By list of resources: by kind, the names asked of it. Every list read with is in it. */
     this.named = new Map();
+    /** Every stream named (an image, a form, a pattern) and every one read (those, soft masks, glyphs, looks). */
+    this.drawn = new Set();
     // Each stream is read once with each chain of lists it is drawn with.
     this.done = new Map();
     this.ids = new Map();
@@ -1366,7 +1366,9 @@ class NamedResources {
     let names = kinds.get(kind);
     if (!names) kinds.set(kind, (names = new Set()));
     names.add(name);
-    return resolve(this.ctx, found.value);
+    const value = resolve(this.ctx, found.value);
+    if (value instanceof PDFStream) this.drawn.add(value);
+    return value;
   }
 
   read(bytes, chain, depth) {
@@ -1400,6 +1402,7 @@ class NamedResources {
   /** Reads `stream`'s content, drawn with `own` resources (its own, if not given) before those of `chain`. */
   show(stream, chain, depth, own = dictOf(this.ctx, stream.dict.get(nm('Resources')))) {
     if (depth > MAX_FORM_DEPTH) throw new Error('Forms nested too deeply');
+    this.drawn.add(stream);
     const inner = own && chain[0] !== own ? [own, ...chain.filter((resources) => resources !== own)] : chain;
     const key = inner.map((resources) => this.idOf(resources)).join(' ');
     let done = this.done.get(stream);
@@ -1449,19 +1452,22 @@ class NamedResources {
  * list in it has no end, forms nest too deeply): nothing may then be left out of what it lists.
  */
 export function namedBy(ctx, page) {
+  return readNames(ctx, page)?.named ?? null;
+}
+
+/** `page`'s content and its annotations' looks, read (see NamedResources); null if not with certainty (see namedBy). */
+function readNames(ctx, page) {
   const reader = new NamedResources(ctx);
   const resources = resourcesOf(ctx, page);
   const chain = resources ? [resources] : [];
   try {
     reader.read(pageContent(ctx, page), chain, 0);
     // PDFBox draws an annotation's look that has no resources of its own with the page's.
-    for (const annotation of annotationsOf(ctx, page, new Set())) {
-      for (const look of looksOf(ctx, annotation)) reader.show(look, chain, 1);
-    }
+    for (const look of pageLooks(ctx, page)) reader.show(look, chain, 1);
   } catch {
     return null;
   }
-  return reader.named;
+  return reader;
 }
 
 /**

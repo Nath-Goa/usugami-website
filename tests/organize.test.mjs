@@ -2114,6 +2114,37 @@ async function whatAGlyphOrALookTakesFromThePagesListStays({ call, page, url }) 
 }
 
 /**
+ * A pattern, a soft mask, a Type 3 font and a comment's look whose resources are the list the
+ * pages share (as LibreOffice writes them) made a kept page that uses them count every picture of
+ * that list as its own: a removed page's photo stayed in the file.
+ */
+async function aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+  const image = (marker) => stream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+  const shared = ctx.nextRef();
+  const cell = stream('q 12 0 0 12 0 0 cm /Kept Do Q', { Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 12, 12], XStep: 12, YStep: 12, Resources: shared });
+  const group = stream('1 g 0 0 600 850 re f q 200 0 0 100 350 300 cm /Kept Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 850], Group: { S: 'Transparency', CS: 'DeviceGray' }, Resources: shared });
+  const glyph = stream('100 0 d0 q 100 0 0 100 0 0 cm /Kept Do Q');
+  const type3 = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 100, 100], FontMatrix: [0.01, 0, 0, 0.01, 0, 0], CharProcs: { a: glyph }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [100], Resources: shared }));
+  ctx.assign(shared, ctx.obj({
+    Font: { F1: d.helv, T3: type3 }, XObject: { Kept: image('KEPT IMAGE'), Gone: image('GONE PHOTO') }, Pattern: { P1: cell },
+    ExtGState: { GS1: { Type: 'ExtGState', SMask: { Type: 'Mask', S: 'Luminosity', G: group } } },
+  }));
+  const first = textPage(d, 'PAGE ONE', { resources: shared, extra: '/Pattern cs /P1 scn 100 450 200 100 re f q /GS1 gs 0 g 350 300 100 100 re f Q BT /T3 40 Tf 100 200 Td (a) Tj ET' });
+  const look = stream('q 50 0 0 50 0 0 cm /Kept Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50], Resources: shared });
+  addAnnots(first, [ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Stamp', Rect: [100, 100, 150, 150], F: 4, P: first.ref, AP: { N: look } }))]);
+  textPage(d, 'PAGE TWO', { resources: shared, extra: 'q 200 0 0 100 100 300 cm /Gone Do Q' });
+  const bytes = await save(d);
+  check(holds(everythingIn(bytes), 'GONE PHOTO'), 'The fixture holds the photo');
+  const out = await call('reorganizePdf', pdfIn('named_list.pdf', bytes), pagesOf(0));
+  const everything = everythingIn(out.bytes);
+  check(!holds(everything, 'GONE PHOTO') && holds(everything, 'KEPT IMAGE'), 'Page 2 removed: its photo is gone, the picture page 1 paints with stays');
+  equal(await inked(page, url, out.bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks as it did');
+}
+
+/**
  * Split: a link whose action also gives a structure destination (/SD, PDF 2.0) leads into the
  * tags, and brought the whole tree into the part, with the alternate text of every page.
  */
@@ -2752,7 +2783,7 @@ const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, aPartTakesNoOtherPagesPictureThroughASharedListOfPictures, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
   aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
-  whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
+  whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,

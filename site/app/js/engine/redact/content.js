@@ -7,6 +7,7 @@ import {
   PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef,
 } from './objects.js';
 import { mapped, intersection, multiply, IDENTITY } from './boxes.js';
+import { keptUses } from '../cleanup.js';
 
 // ---- Tokens ----
 
@@ -512,10 +513,9 @@ export function mayDraw(reader, node, xobjects, known) {
 
 /**
  * Adds to `into` the images, forms, patterns and soft masks a page's content draws (those inside
- * forms included), with all they hold. Form resources met go in `contexts`. Throws if the
- * content can't be read.
+ * forms included), with all they hold. Throws if the content can't be read.
  */
-function drawnXObjects(reader, node, into, contexts) {
+function drawnXObjects(reader, node, into) {
   const followed = new Set();
   const follow = (resource) => {
     if (resource != null && !followed.has(resource)) {
@@ -533,7 +533,6 @@ function drawnXObjects(reader, node, into, contexts) {
         into.add(xobject);
         if (getName(xobject.dict, 'Subtype') !== 'Form') continue;
         const formResources = getDict(xobject.dict, 'Resources');
-        if (formResources) contexts.add(formResources);
         if (depth < MAX_DEPTH && !forms.has(xobject)) {
           forms.add(xobject);
           try {
@@ -560,45 +559,10 @@ function drawnXObjects(reader, node, into, contexts) {
 export function drawnBy(reader, node, into) {
   const found = new Set();
   try {
-    drawnXObjects(reader, node, found, new Set());
+    drawnXObjects(reader, node, found);
     for (const x of found) into.add(x);
   } catch {
     collect(reader.ctx, reader.resourcesOf(node), into);
-  }
-}
-
-/**
- * Adds to `into` every image, form and pattern a page might draw: what its content draws and
- * paints with, and, to be safe, all those reachable from its fonts, shadings and annotation
- * appearances. Without `readContent`, only its annotations' appearances are looked at.
- */
-function usedBy(reader, node, into, readContent) {
-  const { ctx } = reader;
-  if (readContent) {
-    const contexts = new Set();
-    const resources = reader.resourcesOf(node);
-    if (resources) contexts.add(resources);
-    try {
-      drawnXObjects(reader, node, into, contexts);
-      for (const context of contexts) {
-        for (const key of ['Font', 'Shading', 'Properties']) collect(ctx, get(context, key), into);
-      }
-    } catch {
-      collect(ctx, resources, into);
-    }
-  }
-  // Each look by itself: the states of a check box are names its maker chose, and one named /P
-  // isn't a link up to a page.
-  for (const annotation of items(ctx, get(node, 'Annots'))) {
-    const looks = annotation instanceof PDFDict ? get(annotation, 'AP') : null;
-    if (!(looks instanceof PDFDict)) continue;
-    for (const [key] of looks.entries()) {
-      const look = get(looks, key.decodeText());
-      if (look instanceof PDFStream) collect(ctx, look, into);
-      else if (look instanceof PDFDict) {
-        for (const [state] of look.entries()) collect(ctx, get(look, state.decodeText()), into);
-      }
-    }
   }
 }
 
@@ -613,7 +577,8 @@ export function emptyUnused(reader, drawn, users, check) {
   const reaches = new Map();
   for (const node of users) {
     check?.();
-    usedBy(reader, node, used, mayDraw(reader, node, drawn, reaches));
+    // What it names and reads, as the page tools count it (cleanup.js).
+    keptUses(ctx, node, drawn, reaches, used);
   }
   collect(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), used);
   // What an image drawn there needs to look as it does: its soft mask, its mask, its alternates.
