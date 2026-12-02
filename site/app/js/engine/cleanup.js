@@ -1350,8 +1350,8 @@ export function drawnOnly(ctx, page, resources) {
 // ---------------------------------------------------------------------------------------------
 // What a page names of its resources, for the parts of a split. The app's drawnOnly (above) keeps
 // of a page's list the images and forms it draws; a part still got every page's patterns and soft
-// masks with the list, and the whole list again through a form that names it as its own. The app
-// doesn't do this yet.
+// masks with the list, and the whole list again through a form that names it as its own. The app's
+// XObjectCleanup does this too now (namedBy, namedOnly, narrowLists: 57943f0e, 0fcedc93).
 
 /**
  * The kinds of resources of which a part of a split keeps only what its pages name. Not the
