@@ -158,9 +158,12 @@ lead nowhere, and the form fields on its pages stay fillable in a form of their 
   streams: the PDF split, whose streams' data the parts share, and the other parts stay as they
   were. The parts of one split share a `FontCache`: a font's program and map are decoded once for
   all of them, and a cut that comes out the same (a heading's few letters) is compressed once (at
-  most 64 of each kind and 32 MB are kept). It costs about a millisecond a part of one page of
-  text, half of it compressing each part's cut font programs: a 300-page PDF split into every page
-  took 0.49 s rather than 0.27 s, into parts of ten pages 0.44 s rather than 0.33 s (Chromium).
+  most 64 of each kind and 32 MB are kept). It costs about half a millisecond a part for each
+  embedded font its pages show text with, half of that compressing the part's cut program (no
+  faster with the browser's own deflate, nor at a lower level), so it grows with the fonts: a
+  300-page PDF with two embedded fonts split into every page took 0.52 s rather than 0.27 s, into
+  parts of ten pages 0.48 s rather than 0.33 s; one with three embedded fonts split into every
+  page took 0.87 s rather than 0.30 s, three times as long (Chromium).
 - Nothing a page draws may go missing for that: a page whose content can't be read to its end (it
   can't be decoded, an inline image or a list in it never closes, forms nest too deeply) keeps the
   whole list, and the lists shared through forms are then left whole for its part too.
