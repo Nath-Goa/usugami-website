@@ -1,0 +1,1063 @@
+// Fonts must not go on spelling what Redact PDF hides. A page with boxes becomes a picture, but a
+// font it shared with a page that stays is still in the file, whole: its /ToUnicode map, its
+// widths and its glyphs, also for the letters only the redacted page used. Many PDF makers number
+// a font's glyphs as the text first uses them (LibreOffice, ReportLab), so that map reads like the
+// hidden text with its repeats left out. (The app does none of this yet.)
+//
+// So, before the pages become pictures: the fonts those pages show text with are found, and what
+// the pages that stay show with them. A font no page that stays shows text with is emptied where
+// it is. One they do use loses the codes they never show: their entries in /ToUnicode, in
+// /Widths and in /Encoding /Differences, and their glyphs where a code leads to its glyph beyond
+// doubt (see blankGlyphs).
+//
+// A page that stays must look, and copy out, exactly as before. Whatever isn't fully understood
+// here is therefore left whole: an operator or an operand that isn't as the PDF format has it, a
+// resource a name doesn't lead to, text shown where it isn't clear with which font, a font kind,
+// an encoding or a map this doesn't know. If a page that stays can't be read at all, no font is
+// touched: it might show any letter of any of them.
+import {
+  N, get, getDict, getArray, getName, getNumber, resolve, items, streamBytes, dictOf,
+  PDFDict, PDFArray, PDFStream, PDFRef, PDFName, PDFNumber,
+} from './objects.js';
+import { Name, Str, tokenize, contentStreams } from './content.js';
+
+/** Every code of a font counts as shown: how its text is written isn't understood. */
+const ALL = Symbol('all');
+
+/** Text shown while it isn't known which font is set (inside a soft mask's or a pattern's own drawing). */
+const UNKNOWN = Symbol('unknown');
+
+/** A content stream that isn't as the PDF format has it, or more than this reads. */
+class NotUnderstood extends Error {}
+
+const MAX_DEPTH = 32;
+const MAX_OPERATIONS = 3_000_000;
+
+// ---- Reading what pages show ----
+
+/**
+ * What each operator takes: n a number, N a name, s a string, a an array. Anything else in a
+ * content stream means it wasn't read as a viewer reads it (damage, or bytes of an inline image
+ * taken for operators), and then nothing can be said of the text it shows.
+ */
+const OPERANDS = {
+  b: '', B: '', 'b*': '', 'B*': '', BMC: 'N', BT: '', c: 'nnnnnn', cm: 'nnnnnn', CS: 'N', cs: 'N', d: 'an', d0: 'nn', d1: 'nnnnnn', Do: 'N',
+  EMC: '', ET: '', f: '', F: '', 'f*': '', G: 'n', g: 'n', gs: 'N', h: '', i: 'n', j: 'n', J: 'n', K: 'nnnn', k: 'nnnn', l: 'nn', m: 'nn', M: 'n',
+  MP: 'N', n: '', q: '', Q: '', re: 'nnnn', RG: 'nnn', rg: 'nnn', ri: 'N', s: '', S: '', sh: 'N', 'T*': '', Tc: 'n', Td: 'nn', TD: 'nn', Tf: 'Nn',
+  Tj: 's', TJ: 'a', TL: 'n', Tm: 'nnnnnn', Tr: 'n', Ts: 'n', Tw: 'n', Tz: 'n', v: 'nnnn', w: 'n', W: '', 'W*': '', y: 'nnnn', "'": 's', '"': 'nns',
+};
+
+const isKind = (value, kind) => (kind === 'n' ? typeof value === 'number'
+  : kind === 'N' ? value instanceof Name
+    : kind === 's' ? value instanceof Str
+      : Array.isArray(value));
+
+/** Whether an operator has the operands the PDF format gives it. */
+function wellFormed(op, args) {
+  const kinds = OPERANDS[op];
+  if (kinds !== undefined) return args.length === kinds.length && args.every((a, i) => isKind(a, kinds[i]));
+  switch (op) {
+    case 'BI':
+      return args.length === 1 && args[0] instanceof Map;
+    case 'BDC': case 'DP':
+      return args.length === 2 && args[0] instanceof Name && (args[1] instanceof Name || args[1] instanceof Map);
+    case 'SC': case 'sc':
+      return args.length >= 1 && args.length <= 32 && args.every((a) => typeof a === 'number');
+    case 'SCN': case 'scn': {
+      // Colour values, and a pattern's name last.
+      const values = args[args.length - 1] instanceof Name ? args.slice(0, -1) : args;
+      return args.length >= 1 && values.length <= 32 && values.every((a) => typeof a === 'number');
+    }
+    default:
+      return false;
+  }
+}
+
+/** How many bytes of a string make one code of `font`: 1, 2, or 0 when that isn't understood. */
+function codeBytes(font) {
+  switch (getName(font, 'Subtype')) {
+    case 'Type1': case 'MMType1': case 'TrueType': case 'Type3':
+      return 1;
+    case 'Type0': {
+      // Two bytes a code, each code its CID. Another CMap may take one to four bytes for a code.
+      const encoding = get(font, 'Encoding');
+      const name = encoding instanceof PDFName ? encoding.decodeText() : null;
+      return name === 'Identity-H' || name === 'Identity-V' ? 2 : 0;
+    }
+    default:
+      return 0;
+  }
+}
+
+/** Reads content streams as a viewer runs them, and keeps which codes are shown with which font. */
+class Reading {
+  constructor(reader) {
+    this.reader = reader;
+    /** Font dictionary → the codes shown with it (a Set), or ALL. A font set but never shown has an empty Set. */
+    this.shown = new Map();
+    this.budget = MAX_OPERATIONS;
+    /** Forms, patterns and soft masks already read, with the font they were read under. */
+    this.read = new Map();
+    this.sizes = new Map();
+  }
+
+  /** Notes that `font` is set: with a Type 3 font come its glyphs' own drawings, which may show text too. */
+  select(font, resources, depth) {
+    if (!this.shown.has(font)) this.shown.set(font, new Set());
+    if (getName(font, 'Subtype') !== 'Type3' || this.read.has(font)) return;
+    this.read.set(font, true);
+    const procs = getDict(font, 'CharProcs');
+    if (!procs) return;
+    const own = getDict(font, 'Resources') ?? resources;
+    for (const [key] of procs.entries()) {
+      const proc = get(procs, key.decodeText());
+      if (!(proc instanceof PDFStream)) throw new NotUnderstood();
+      // A glyph is drawn with the graphics state of the text it is part of: its font is this one.
+      this.run(this.reader.streamOps(proc), own, font, depth + 1);
+    }
+  }
+
+  show(font, bytes) {
+    // No font set: nothing is drawn.
+    if (font === null) return;
+    if (font === UNKNOWN) throw new NotUnderstood();
+    let codes = this.shown.get(font);
+    if (codes === ALL) return;
+    if (!codes) this.shown.set(font, codes = new Set());
+    let size = this.sizes.get(font);
+    if (size === undefined) this.sizes.set(font, size = codeBytes(font));
+    if (!size || bytes.length % size) {
+      this.shown.set(font, ALL);
+      return;
+    }
+    for (let i = 0; i < bytes.length; i += size) codes.add(size === 1 ? bytes[i] : (bytes[i] << 8) | bytes[i + 1]);
+  }
+
+  /** Reads `stream` (a form, a pattern's cell, a soft mask's group) once for each font it is read under. */
+  inner(stream, resources, font, depth) {
+    if (depth >= MAX_DEPTH) throw new NotUnderstood();
+    let under = this.read.get(stream);
+    if (!under) this.read.set(stream, under = new Set());
+    // Read already, or being read (a form that draws itself).
+    if (under.has(font)) return;
+    under.add(font);
+    this.run(this.reader.streamOps(stream), getDict(stream.dict, 'Resources') ?? resources, font, depth + 1);
+  }
+
+  /** Runs `ops`, drawn with `resources`, with `font` set at their start. */
+  run(ops, resources, font, depth = 0) {
+    if ((this.budget -= ops.length) < 0) throw new NotUnderstood();
+    const { reader } = this;
+    const saved = [];
+    const named = (kind, operand) => {
+      const value = reader.resource(resources, kind, operand);
+      // A name that leads nowhere: a viewer may look further than this does.
+      if (value === null) throw new NotUnderstood();
+      return value;
+    };
+    for (const { op, args } of ops) {
+      if (!wellFormed(op, args)) throw new NotUnderstood();
+      switch (op) {
+        case 'q':
+          saved.push(font);
+          break;
+        case 'Q':
+          if (saved.length) font = saved.pop();
+          break;
+        case 'Tf': {
+          const set = named('Font', args[0]);
+          if (!(set instanceof PDFDict)) throw new NotUnderstood();
+          font = set;
+          this.select(font, resources, depth);
+          break;
+        }
+        case 'gs': {
+          const state = named('ExtGState', args[0]);
+          if (!(state instanceof PDFDict)) throw new NotUnderstood();
+          const pair = get(state, 'Font');
+          if (pair !== undefined) {
+            const set = pair instanceof PDFArray ? resolve(reader.ctx, pair.get(0)) : null;
+            if (!(set instanceof PDFDict)) throw new NotUnderstood();
+            font = set;
+            this.select(font, resources, depth);
+          }
+          const mask = get(state, 'SMask');
+          if (mask instanceof PDFDict) {
+            const group = get(mask, 'G');
+            if (!(group instanceof PDFStream)) throw new NotUnderstood();
+            this.inner(group, resources, UNKNOWN, depth);
+          }
+          break;
+        }
+        case 'Tj': case "'":
+          this.show(font, args[0].bytes);
+          break;
+        case '"':
+          this.show(font, args[2].bytes);
+          break;
+        case 'TJ':
+          for (const item of args[0]) {
+            if (item instanceof Str) this.show(font, item.bytes);
+            else if (typeof item !== 'number') throw new NotUnderstood();
+          }
+          break;
+        case 'Do': {
+          const xobject = named('XObject', args[0]);
+          if (!(xobject instanceof PDFStream)) throw new NotUnderstood();
+          // A form is drawn with the graphics state as it is, the font too.
+          if (getName(xobject.dict, 'Subtype') === 'Form') this.inner(xobject, resources, font, depth);
+          break;
+        }
+        case 'scn': case 'SCN': {
+          const last = args[args.length - 1];
+          if (!(last instanceof Name)) break;
+          const pattern = named('Pattern', last);
+          if (pattern instanceof PDFStream) this.inner(pattern, resources, UNKNOWN, depth);
+          else if (!(pattern instanceof PDFDict)) throw new NotUnderstood();
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
+
+  /** Reads a page: its content, and every look of each of its annotations. Throws NotUnderstood. */
+  page(node) {
+    const { reader } = this;
+    const { ctx } = reader;
+    const resources = reader.resourcesOf(node) ?? PDFDict.withContext(ctx);
+    try {
+      this.run(pageOps(reader, node), resources, null);
+      for (const annotation of items(ctx, get(node, 'Annots'))) {
+        if (!(annotation instanceof PDFDict)) continue;
+        for (const look of looksOf(ctx, annotation)) this.inner(look, PDFDict.withContext(ctx), null, 0);
+      }
+    } catch (e) {
+      throw e instanceof NotUnderstood ? e : new NotUnderstood();
+    }
+  }
+}
+
+/** A page's operators: those the reader has kept, or read here and not kept (a long PDF has many pages). */
+function pageOps(reader, node) {
+  const kept = reader.pages.get(node);
+  if (kept) return kept;
+  const parts = contentStreams(reader.ctx, node).map((s) => streamBytes(s));
+  const all = new Uint8Array(parts.reduce((sum, p) => sum + p.length + 1, 0));
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+    all[at++] = 10;
+  }
+  return tokenize(all);
+}
+
+/**
+ * Every stream an annotation may be drawn with: those of its /AP (its normal, rollover and down
+ * looks, in each state), and a button's icons (/MK /I, /RI, /IX), which a viewer draws the button
+ * with when it makes its look again.
+ */
+function looksOf(ctx, annotation) {
+  const out = [];
+  const ap = get(annotation, 'AP');
+  if (ap instanceof PDFDict) {
+    for (const [key] of ap.entries()) {
+      const look = get(ap, key.decodeText());
+      if (look instanceof PDFStream) out.push(look);
+      else if (look instanceof PDFDict) {
+        for (const [state] of look.entries()) {
+          const one = get(look, state.decodeText());
+          if (one instanceof PDFStream) out.push(one);
+        }
+      }
+    }
+  }
+  const more = get(annotation, 'MK');
+  if (more instanceof PDFDict) {
+    for (const key of ['I', 'RI', 'IX']) {
+      const icon = get(more, key);
+      if (icon instanceof PDFStream && getName(icon.dict, 'Subtype') === 'Form') out.push(icon);
+    }
+  }
+  return out;
+}
+
+/** Whether `object` is a font a page sets (not the font inside a composite font). */
+const isFont = (object) => object instanceof PDFDict && getName(object, 'Type') === 'Font' &&
+  !['CIDFontType0', 'CIDFontType2'].includes(getName(object, 'Subtype'));
+
+/**
+ * Walks everything reachable from `start`, calling visit(object) for each dictionary, array and
+ * stream once; stops as soon as visit returns true, and says so. A page or a node of the page
+ * tree isn't walked into (a link leads to one, an annotation's /P, a page's /Parent), unless
+ * `pages` says so.
+ *
+ * Every key is followed, /P and /Parent too. They lead up to a page or a field in an annotation,
+ * but in a list of resources they are names like any other: a page whose font is named /P shows
+ * its text with it, and to pass that name over was to take the font for one no page that stays
+ * can reach, and empty it under the page. Following them reaches more at most (a field's other
+ * widgets), which only means a page more is read, or a font more left whole.
+ */
+function walk(ctx, start, visit, pages = false) {
+  const seen = new Set();
+  const first = resolve(ctx, start);
+  const pending = [first];
+  while (pending.length) {
+    const item = pending.pop();
+    if (item == null || seen.has(item)) continue;
+    seen.add(item);
+    if (!pages && item !== first && item instanceof PDFDict && ['Page', 'Pages'].includes(getName(item, 'Type'))) continue;
+    if (visit(item) === true) return true;
+    const dict = dictOf(item);
+    if (dict) {
+      for (const [, value] of dict.entries()) {
+        const v = value instanceof PDFRef ? ctx.lookup(value) : value;
+        if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) pending.push(v);
+      }
+    } else if (item instanceof PDFArray) {
+      for (let i = 0; i < item.size(); i++) {
+        const v = resolve(ctx, item.get(i));
+        if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) pending.push(v);
+      }
+    }
+  }
+  return false;
+}
+
+/** Adds to `into` the fonts reachable from `start`. */
+function fontsUnder(ctx, start, into) {
+  walk(ctx, start, (object) => {
+    if (isFont(object)) into.add(object);
+  });
+}
+
+// ---- /ToUnicode ----
+
+const HEX = '<([0-9A-Fa-f\\s]*)>';
+const CHAR_ENTRY = new RegExp(`${HEX}\\s*${HEX}`, 'y');
+const RANGE_ENTRY = new RegExp(`${HEX}\\s*${HEX}\\s*(?:${HEX}|\\[((?:\\s*<[0-9A-Fa-f\\s]*>)*\\s*)\\])`, 'y');
+const SECTION = /(\d+)(\s+)begin(bfchar|bfrange)([\s\S]*?)end\3/g;
+
+const hexValue = (hex) => {
+  const digits = hex.replace(/\s/g, '');
+  return digits.length && digits.length <= 8 ? parseInt(digits, 16) : NaN;
+};
+const hexOf = (value, digits) => `<${value.toString(16).toUpperCase().padStart(digits, '0')}>`;
+
+/**
+ * A /ToUnicode map's text without the codes `dropped` says to drop: { text, changed }, or null
+ * when the map isn't fully understood. Only its bfchar and bfrange sections are written again,
+ * the entries that stay as they were written; a range that loses a code in its middle becomes
+ * two. A range that counts its letters up from one (rather than listing them) is only cut where
+ * that count stays within the last byte, where every viewer agrees what it gives.
+ */
+export function withoutCodes(text, dropped) {
+  if (/\busecmap\b/.test(text)) return null;
+  let changed = false;
+  let understood = true;
+  // Nothing but the sections it finds may hold a mapping.
+  if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== (text.match(SECTION) ?? []).length) return null;
+  const out = text.replace(SECTION, (whole, count, gap, kind, body) => {
+    const entries = [];
+    let cutHere = false;
+    let at = 0;
+    const skip = () => {
+      const m = /\s*/y;
+      m.lastIndex = at;
+      at += m.exec(body)[0].length;
+    };
+    skip();
+    while (at < body.length) {
+      const pattern = kind === 'bfchar' ? CHAR_ENTRY : RANGE_ENTRY;
+      pattern.lastIndex = at;
+      const m = pattern.exec(body);
+      if (!m) {
+        understood = false;
+        return whole;
+      }
+      at += m[0].length;
+      skip();
+      if (kind === 'bfchar') {
+        const code = hexValue(m[1]);
+        if (Number.isNaN(code)) {
+          understood = false;
+          return whole;
+        }
+        if (dropped(code)) cutHere = true;
+        else entries.push(m[0]);
+        continue;
+      }
+      const low = hexValue(m[1]);
+      const high = hexValue(m[2]);
+      if (Number.isNaN(low) || Number.isNaN(high) || high < low || high - low > 0xFFFF) {
+        understood = false;
+        return whole;
+      }
+      const digits = m[1].replace(/\s/g, '').length;
+      const listed = m[4] !== undefined ? m[4].match(/<[0-9A-Fa-f\s]*>/g) ?? [] : null;
+      if (listed && listed.length < high - low + 1) {
+        understood = false;
+        return whole;
+      }
+      let cut = false;
+      for (let code = low; code <= high && !cut; code++) cut = dropped(code);
+      if (!cut) {
+        entries.push(m[0]);
+        continue;
+      }
+      cutHere = true;
+      const first = listed ? null : m[3].replace(/\s/g, '');
+      // The runs of codes that stay.
+      for (let from = low; from <= high; from++) {
+        if (dropped(from)) continue;
+        let to = from;
+        while (to < high && !dropped(to + 1)) to++;
+        if (listed) {
+          entries.push(`${hexOf(from, digits)} ${hexOf(to, digits)} [${listed.slice(from - low, to - low + 1).join(' ')}]`);
+        } else {
+          // Counted up in its last byte: no further than that byte goes.
+          const last = first.length >= 2 ? parseInt(first.slice(-2), 16) : NaN;
+          if (Number.isNaN(last) || last + (high - low) > 0xFF) {
+            understood = false;
+            return whole;
+          }
+          const start = first.slice(0, -2) + (last + from - low).toString(16).toUpperCase().padStart(2, '0');
+          entries.push(`${hexOf(from, digits)} ${hexOf(to, digits)} <${start}>`);
+        }
+        from = to;
+      }
+    }
+    // A section that loses nothing stays as it was written.
+    if (!cutHere) return whole;
+    changed = true;
+    // At most a hundred entries to a section.
+    let sections = '';
+    for (let i = 0; i < entries.length; i += 100) {
+      const part = entries.slice(i, i + 100);
+      sections += `${i ? '\n' : ''}${part.length}${gap}begin${kind}\n${part.join('\n')}\nend${kind}`;
+    }
+    return sections;
+  });
+  return understood ? { text: out, changed } : null;
+}
+
+const latin1 = (bytes) => {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return text;
+};
+
+/** Gives `font` a /ToUnicode map without the codes `dropped` says to drop (a new stream: the old one may be another font's too). */
+function pruneToUnicode(ctx, font, dropped) {
+  const map = get(font, 'ToUnicode');
+  if (!(map instanceof PDFStream)) return;
+  let result;
+  try {
+    result = withoutCodes(latin1(streamBytes(map)), dropped);
+  } catch {
+    return;
+  }
+  if (!result?.changed) return;
+  font.set(N('ToUnicode'), ctx.register(ctx.flateStream(Uint8Array.from(result.text, (c) => c.charCodeAt(0) & 0xFF))));
+}
+
+// ---- Widths and encodings of one-byte fonts ----
+
+/** Sets the widths of the dropped codes to 0 (a new array: the old one may be another font's too). */
+function pruneWidths(ctx, font, dropped) {
+  const first = getNumber(font, 'FirstChar');
+  const widths = getArray(font, 'Widths');
+  if (!Number.isInteger(first) || !widths) return;
+  const values = items(ctx, widths);
+  if (!values.every((v) => v instanceof PDFNumber)) return;
+  if (!values.some((_, i) => dropped(first + i) && values[i].asNumber() !== 0)) return;
+  font.set(N('Widths'), ctx.obj(values.map((v, i) => (dropped(first + i) ? 0 : v.asNumber()))));
+}
+
+/** An /Encoding's /Differences as a Map from code to glyph name, or null when it isn't as the format has it. */
+function differencesOf(ctx, encoding) {
+  const out = new Map();
+  const list = getArray(encoding, 'Differences');
+  if (!list) return out;
+  let code = null;
+  for (const item of items(ctx, list)) {
+    if (item instanceof PDFNumber) code = item.asNumber();
+    else if (item instanceof PDFName && Number.isInteger(code) && code >= 0 && code <= 255) out.set(code++, item);
+    else return null;
+  }
+  return out;
+}
+
+/**
+ * Takes the dropped codes' glyph names out of /Encoding /Differences, which lists them code by
+ * code (in a new dictionary: the old one may be another font's too).
+ */
+function pruneDifferences(ctx, font, dropped) {
+  const encoding = getDict(font, 'Encoding');
+  if (!encoding) return;
+  const names = differencesOf(ctx, encoding);
+  if (!names || ![...names.keys()].some(dropped)) return;
+  const list = [];
+  let next = null;
+  for (const [code, name] of [...names].sort((a, b) => a[0] - b[0])) {
+    if (dropped(code)) continue;
+    if (code !== next) list.push(PDFNumber.of(code));
+    list.push(name);
+    next = code + 1;
+  }
+  const fresh = ctx.obj({});
+  for (const [key, value] of encoding.entries()) fresh.set(key, value);
+  fresh.set(N('Differences'), ctx.obj(list));
+  font.set(N('Encoding'), fresh);
+}
+
+// ---- Glyphs ----
+
+/**
+ * A TrueType font program with the glyphs `blank(gid)` says to blank made empty (no outline),
+ * or null when the program isn't fully understood. `needed` are the glyphs that must stay as
+ * they are: with them stay the glyphs they are put together from. Everything else in the
+ * program is as it was: only the glyph data and where each glyph starts (glyf, loca) are written
+ * again, and the tables' places and checksums with them. With `names` (a composite font, which
+ * needs neither), the blanked glyphs' characters and names go too: the cmap table is written
+ * without them (see cmapWithout), and a post table that names the glyphs is cut to the form
+ * that names none (version 3).
+ */
+export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 12) return null;
+  const version = view.getUint32(0);
+  // TrueType outlines only: not a collection, not an OpenType font with CFF outlines.
+  if (version !== 0x00010000 && version !== 0x74727565) return null;
+  const count = view.getUint16(4);
+  if (12 + 16 * count > bytes.length) return null;
+  const tables = [];
+  for (let i = 0; i < count; i++) {
+    const at = 12 + 16 * i;
+    const tag = String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+    const offset = view.getUint32(at + 8);
+    const length = view.getUint32(at + 12);
+    if (offset + length > bytes.length || tables.some((t) => t.tag === tag)) return null;
+    tables.push({ tag, offset, length });
+  }
+  const table = (tag) => tables.find((t) => t.tag === tag);
+  const head = table('head');
+  const maxp = table('maxp');
+  const loca = table('loca');
+  const glyf = table('glyf');
+  if (!head || !maxp || !loca || !glyf || head.length < 54 || maxp.length < 6) return null;
+  const glyphs = view.getUint16(maxp.offset + 4);
+  const long = view.getInt16(head.offset + 50);
+  if (long !== 0 && long !== 1) return null;
+  if (loca.length < (glyphs + 1) * (long ? 4 : 2)) return null;
+  const starts = [];
+  for (let i = 0; i <= glyphs; i++) starts.push(long ? view.getUint32(loca.offset + 4 * i) : 2 * view.getUint16(loca.offset + 2 * i));
+  for (let i = 0; i < glyphs; i++) if (starts[i + 1] < starts[i] || starts[i + 1] > glyf.length) return null;
+
+  // The glyphs a kept glyph is put together from are kept too; so is glyph 0, shown for a code without one.
+  const kept = new Set();
+  const pending = [0, ...needed];
+  while (pending.length) {
+    const gid = pending.pop();
+    if (!Number.isInteger(gid) || gid < 0 || gid >= glyphs) return null;
+    if (kept.has(gid)) continue;
+    kept.add(gid);
+    const from = glyf.offset + starts[gid];
+    const end = glyf.offset + starts[gid + 1];
+    if (end - from < 10 || view.getInt16(from) >= 0) continue;
+    let at = from + 10;
+    for (let more = true; more;) {
+      if (at + 4 > end) return null;
+      const flags = view.getUint16(at);
+      pending.push(view.getUint16(at + 2));
+      at += 4 + (flags & 0x0001 ? 4 : 2) + (flags & 0x0008 ? 2 : flags & 0x0040 ? 4 : flags & 0x0080 ? 8 : 0);
+      more = (flags & 0x0020) !== 0;
+    }
+    if (at > end) return null;
+  }
+
+  const lengths = [];
+  let any = false;
+  let size = 0;
+  for (let gid = 0; gid < glyphs; gid++) {
+    const length = starts[gid + 1] - starts[gid];
+    const gone = length > 0 && !kept.has(gid) && blank(gid);
+    any = any || gone;
+    lengths.push(gone ? 0 : length);
+    // Each glyph starts at a multiple of four (the short form of loca counts in twos).
+    size += gone ? 0 : (length + 3) & ~3;
+  }
+  if (!any) return bytes;
+  if (!long && size > 2 * 0xFFFF) return null;
+  const newGlyf = new Uint8Array(size);
+  const newLoca = new Uint8Array((glyphs + 1) * (long ? 4 : 2));
+  const locaView = new DataView(newLoca.buffer);
+  let at = 0;
+  for (let gid = 0; gid <= glyphs; gid++) {
+    if (long) locaView.setUint32(4 * gid, at);
+    else locaView.setUint16(2 * gid, at / 2);
+    if (gid === glyphs) break;
+    newGlyf.set(bytes.subarray(glyf.offset + starts[gid], glyf.offset + starts[gid] + lengths[gid]), at);
+    at += (lengths[gid] + 3) & ~3;
+  }
+
+  const fresh = new Map([[glyf, newGlyf], [loca, newLoca]]);
+  if (names) {
+    const gone = (gid) => gid < glyphs && lengths[gid] === 0 && starts[gid + 1] > starts[gid];
+    const cmap = table('cmap');
+    if (cmap) {
+      // A table in a form this doesn't read stays as it is: the glyphs are blanked all the same.
+      const without = cmapWithout(bytes.subarray(cmap.offset, cmap.offset + cmap.length), gone);
+      if (without) fresh.set(cmap, without);
+    }
+    const post = table('post');
+    if (post && post.length >= 32 && view.getUint32(post.offset) !== 0x00030000) {
+      const plain = bytes.slice(post.offset, post.offset + 32);
+      new DataView(plain.buffer).setUint32(0, 0x00030000);
+      fresh.set(post, plain);
+    }
+  }
+
+  // The file again: its tables in the order they were in, each at a multiple of four, then the checksums.
+  const data = (t) => fresh.get(t) ?? bytes.subarray(t.offset, t.offset + t.length);
+  const order = [...tables].sort((a, b) => a.offset - b.offset);
+  let total = 12 + 16 * count;
+  const placed = new Map();
+  for (const t of order) {
+    placed.set(t, total);
+    total += (data(t).length + 3) & ~3;
+  }
+  const out = new Uint8Array(total);
+  const outView = new DataView(out.buffer);
+  out.set(bytes.subarray(0, 12));
+  const sum = (from, length) => {
+    let s = 0;
+    for (let i = from; i < from + ((length + 3) & ~3); i += 4) s = (s + outView.getUint32(i)) >>> 0;
+    return s;
+  };
+  for (const t of tables) out.set(data(t), placed.get(t));
+  const headAt = placed.get(head);
+  outView.setUint32(headAt + 8, 0);
+  tables.forEach((t, i) => {
+    const entry = 12 + 16 * i;
+    out.set(bytes.subarray(12 + 16 * i, 12 + 16 * i + 4), entry);
+    outView.setUint32(entry + 4, sum(placed.get(t), data(t).length));
+    outView.setUint32(entry + 8, placed.get(t));
+    outView.setUint32(entry + 12, data(t).length);
+  });
+  outView.setUint32(headAt + 8, (0xB1B0AFBA - sum(0, total)) >>> 0);
+  return out;
+}
+
+/** The characters a cmap subtable (format 0, 4, 6 or 12) leads to glyphs: [[code, glyph], ...], or null. */
+function cmapPairs(view, at, end) {
+  if (at + 4 > end) return null;
+  const format = view.getUint16(at);
+  const pairs = [];
+  if (format === 0) {
+    if (at + 262 > end) return null;
+    for (let code = 0; code < 256; code++) pairs.push([code, view.getUint8(at + 6 + code)]);
+  } else if (format === 6) {
+    if (at + 10 > end) return null;
+    const first = view.getUint16(at + 6);
+    const entries = view.getUint16(at + 8);
+    if (at + 10 + 2 * entries > end) return null;
+    for (let i = 0; i < entries; i++) pairs.push([first + i, view.getUint16(at + 10 + 2 * i)]);
+  } else if (format === 4) {
+    if (at + 14 > end) return null;
+    const length = view.getUint16(at + 2);
+    const segments = view.getUint16(at + 6) / 2;
+    const ends = at + 14;
+    const starts = ends + 2 * segments + 2;
+    const deltas = starts + 2 * segments;
+    const offsets = deltas + 2 * segments;
+    if (!Number.isInteger(segments) || offsets + 2 * segments > at + length || at + length > end) return null;
+    for (let i = 0; i < segments; i++) {
+      const last = view.getUint16(ends + 2 * i);
+      const first = view.getUint16(starts + 2 * i);
+      const delta = view.getUint16(deltas + 2 * i);
+      const offset = view.getUint16(offsets + 2 * i);
+      if (last < first) return null;
+      for (let code = first; code <= last && code < 0xFFFF; code++) {
+        let glyph;
+        if (offset === 0) {
+          glyph = (code + delta) & 0xFFFF;
+        } else {
+          const where = offsets + 2 * i + offset + 2 * (code - first);
+          if (where + 2 > at + length) return null;
+          glyph = view.getUint16(where);
+          if (glyph !== 0) glyph = (glyph + delta) & 0xFFFF;
+        }
+        pairs.push([code, glyph]);
+      }
+    }
+  } else if (format === 12) {
+    if (at + 16 > end) return null;
+    const groups = view.getUint32(at + 12);
+    if (at + 16 + 12 * groups > end) return null;
+    for (let i = 0; i < groups; i++) {
+      const first = view.getUint32(at + 16 + 12 * i);
+      const last = view.getUint32(at + 20 + 12 * i);
+      const glyph = view.getUint32(at + 24 + 12 * i);
+      if (last < first || pairs.length + (last - first) > 200000) return null;
+      for (let code = first; code <= last; code++) pairs.push([code, glyph + (code - first)]);
+    }
+  } else {
+    return null;
+  }
+  return pairs.filter(([, glyph]) => glyph !== 0);
+}
+
+/** A cmap subtable of `format` for `pairs` (sorted by code, no glyph 0), with the language it had; or null. */
+function cmapSubtable(format, language, pairs) {
+  // Runs of codes whose glyphs count up with them.
+  const runs = [];
+  for (const [code, glyph] of pairs) {
+    const run = runs[runs.length - 1];
+    if (run && code === run.last + 1 && glyph - code === run.glyph - run.first) run.last = code;
+    else runs.push({ first: code, last: code, glyph });
+  }
+  if (format === 0 || format === 6) {
+    const first = format === 0 ? 0 : (pairs[0]?.[0] ?? 0);
+    const entries = format === 0 ? 256 : (pairs.length ? pairs[pairs.length - 1][0] - first + 1 : 0);
+    const out = new DataView(new ArrayBuffer(format === 0 ? 262 : 10 + 2 * entries));
+    out.setUint16(0, format);
+    out.setUint16(2, out.byteLength);
+    out.setUint16(4, language);
+    if (format === 6) {
+      out.setUint16(6, first);
+      out.setUint16(8, entries);
+    }
+    for (const [code, glyph] of pairs) {
+      if (code - first >= entries || (format === 0 && glyph > 255)) return null;
+      if (format === 0) out.setUint8(6 + code, glyph);
+      else out.setUint16(10 + 2 * (code - first), glyph);
+    }
+    return new Uint8Array(out.buffer);
+  }
+  if (format === 4) {
+    if (pairs.some(([code, glyph]) => code >= 0xFFFF || glyph > 0xFFFF)) return null;
+    const segments = [...runs, { first: 0xFFFF, last: 0xFFFF, glyph: 0 }];
+    const count = segments.length;
+    const length = 16 + 8 * count;
+    if (length > 0xFFFF) return null;
+    const out = new DataView(new ArrayBuffer(length));
+    const power = 2 ** Math.floor(Math.log2(count));
+    out.setUint16(0, 4);
+    out.setUint16(2, length);
+    out.setUint16(4, language);
+    out.setUint16(6, 2 * count);
+    out.setUint16(8, 2 * power);
+    out.setUint16(10, Math.log2(power));
+    out.setUint16(12, 2 * count - 2 * power);
+    segments.forEach((segment, i) => {
+      out.setUint16(14 + 2 * i, segment.last);
+      out.setUint16(16 + 2 * count + 2 * i, segment.first);
+      // The last segment maps its one code to glyph 0, as the format asks.
+      out.setUint16(16 + 4 * count + 2 * i, (segment.glyph - segment.first) & 0xFFFF);
+    });
+    return new Uint8Array(out.buffer);
+  }
+  const out = new DataView(new ArrayBuffer(16 + 12 * runs.length));
+  out.setUint16(0, 12);
+  out.setUint32(4, out.byteLength);
+  out.setUint32(8, language);
+  out.setUint32(12, runs.length);
+  runs.forEach((run, i) => {
+    out.setUint32(16 + 12 * i, run.first);
+    out.setUint32(20 + 12 * i, run.last);
+    out.setUint32(24 + 12 * i, run.glyph);
+  });
+  return new Uint8Array(out.buffer);
+}
+
+/**
+ * A TrueType program's cmap table without the characters that lead to the glyphs `blank(gid)`
+ * says are blanked, or null when the table isn't fully understood. That table lists the
+ * characters of the font's glyphs, the blanked ones too; a composite font's codes don't go
+ * through it (see compositeGlyphs), so nothing a page shows depends on it. Each subtable is
+ * written again in its own format, and read back to see that the characters left lead where
+ * they did.
+ */
+function cmapWithout(table, blank) {
+  const view = new DataView(table.buffer, table.byteOffset, table.byteLength);
+  if (table.length < 4 || view.getUint16(0) !== 0) return null;
+  const count = view.getUint16(2);
+  if (4 + 8 * count > table.length) return null;
+  const written = new Map();
+  const records = [];
+  let any = false;
+  for (let i = 0; i < count; i++) {
+    const offset = view.getUint32(8 + 8 * i);
+    if (!written.has(offset)) {
+      const pairs = cmapPairs(view, offset, table.length);
+      if (!pairs) return null;
+      const format = view.getUint16(offset);
+      const language = format === 12 ? view.getUint32(offset + 8) : view.getUint16(offset + 4);
+      const left = pairs.filter(([, glyph]) => !blank(glyph)).sort((a, b) => a[0] - b[0]);
+      any = any || left.length !== pairs.length;
+      const bytes = cmapSubtable(format, language, left);
+      if (!bytes) return null;
+      // Read back: the characters left, each to the glyph it led to.
+      const again = cmapPairs(new DataView(bytes.buffer), 0, bytes.length);
+      if (!again || again.length !== left.length || again.some(([code, glyph], k) => code !== left[k][0] || glyph !== left[k][1])) return null;
+      written.set(offset, bytes);
+    }
+    records.push({ platform: view.getUint16(4 + 8 * i), encoding: view.getUint16(6 + 8 * i), offset });
+  }
+  if (!any) return table;
+  const places = new Map();
+  let size = 4 + 8 * count;
+  for (const [offset, bytes] of written) {
+    places.set(offset, size);
+    size += (bytes.length + 1) & ~1;
+  }
+  const out = new Uint8Array(size);
+  const outView = new DataView(out.buffer);
+  outView.setUint16(2, count);
+  records.forEach((record, i) => {
+    outView.setUint16(4 + 8 * i, record.platform);
+    outView.setUint16(6 + 8 * i, record.encoding);
+    outView.setUint32(8 + 8 * i, places.get(record.offset));
+  });
+  for (const [offset, bytes] of written) out.set(bytes, places.get(offset));
+  return out;
+}
+
+/** The glyph each code of a one-byte TrueType font leads to, where that is beyond doubt; else null. */
+function simpleGlyphs(ctx, font, descriptor, program) {
+  // Only a font that says it has its own, symbolic encoding, and names none: its codes are then
+  // looked up in the program's own (1, 0) table, and with no other table there is no other way.
+  if (font.has(N('Encoding'))) return null;
+  const flags = getNumber(descriptor, 'Flags');
+  if (!Number.isInteger(flags) || !(flags & 4) || (flags & 32)) return null;
+  const view = new DataView(program.buffer, program.byteOffset, program.byteLength);
+  if (program.length < 12) return null;
+  const count = view.getUint16(4);
+  let cmap = null;
+  for (let i = 0; i < count && 12 + 16 * i + 16 <= program.length; i++) {
+    const at = 12 + 16 * i;
+    if (String.fromCharCode(...program.subarray(at, at + 4)) === 'cmap') cmap = { offset: view.getUint32(at + 8), length: view.getUint32(at + 12) };
+  }
+  if (!cmap || cmap.length < 12 || cmap.offset + cmap.length > program.length) return null;
+  if (view.getUint16(cmap.offset + 2) !== 1) return null;
+  if (view.getUint16(cmap.offset + 4) !== 1 || view.getUint16(cmap.offset + 6) !== 0) return null;
+  const at = cmap.offset + view.getUint32(cmap.offset + 8);
+  if (at + 6 > cmap.offset + cmap.length) return null;
+  const format = view.getUint16(at);
+  const end = cmap.offset + cmap.length;
+  const gids = new Array(256).fill(0);
+  if (format === 0) {
+    if (at + 6 + 256 > end) return null;
+    for (let code = 0; code < 256; code++) gids[code] = program[at + 6 + code];
+  } else if (format === 6) {
+    if (at + 10 > end) return null;
+    const first = view.getUint16(at + 6);
+    const entries = view.getUint16(at + 8);
+    if (at + 10 + 2 * entries > end) return null;
+    for (let i = 0; i < entries; i++) if (first + i < 256) gids[first + i] = view.getUint16(at + 10 + 2 * i);
+  } else {
+    return null;
+  }
+  return (code) => gids[code] ?? 0;
+}
+
+/** The glyph each code of a composite TrueType font leads to, where that is beyond doubt; else null. */
+function compositeGlyphs(ctx, font, descendant) {
+  // Each code its CID (see codeBytes), and each CID its glyph: by itself, or by the font's own table.
+  if (getName(descendant, 'Subtype') !== 'CIDFontType2') return null;
+  const map = get(descendant, 'CIDToGIDMap');
+  if (map === undefined || (map instanceof PDFName && map.decodeText() === 'Identity')) return (code) => code;
+  if (!(map instanceof PDFStream)) return null;
+  let table;
+  try {
+    table = streamBytes(map);
+  } catch {
+    return null;
+  }
+  return (code) => (2 * code + 1 < table.length ? (table[2 * code] << 8) | table[2 * code + 1] : 0);
+}
+
+/**
+ * How many fonts use each font descriptor, descendant font and font program of the document:
+ * one that two fonts share can't be changed for what one of them shows.
+ */
+function usersOf(reader) {
+  const { ctx, doc } = reader;
+  const users = new Map();
+  const use = (object) => {
+    if (object != null) users.set(object, (users.get(object) ?? 0) + 1);
+  };
+  walk(ctx, doc.catalog, (object) => {
+    if (!(object instanceof PDFDict)) return;
+    for (const descendant of items(ctx, get(object, 'DescendantFonts'))) use(descendant);
+    const descriptor = get(object, 'FontDescriptor');
+    if (descriptor instanceof PDFDict) use(descriptor);
+    for (const key of ['FontFile', 'FontFile2', 'FontFile3']) use(get(object, key));
+  }, true);
+  return users;
+}
+
+/**
+ * Blanks, in `font`'s TrueType program, the glyphs of the codes that are dropped and that no
+ * code that stays needs (in a new stream). Only where each code leads to its glyph beyond doubt:
+ * a composite font whose codes are its CIDs (Identity-H or -V) with TrueType outlines, or a
+ * one-byte TrueType font with its own encoding and a single (1, 0) table, as LibreOffice and
+ * ReportLab make them. Every other kind of font program is left as it is.
+ */
+function pruneProgram(reader, font, kept, dropped, users) {
+  const { ctx } = reader;
+  const subtype = getName(font, 'Subtype');
+  let holder = font;
+  if (subtype === 'Type0') {
+    const descendants = items(ctx, get(font, 'DescendantFonts'));
+    if (descendants.length !== 1 || !(descendants[0] instanceof PDFDict) || users().get(descendants[0]) !== 1) return;
+    [holder] = descendants;
+  } else if (subtype !== 'TrueType') {
+    return;
+  }
+  const descriptor = getDict(holder, 'FontDescriptor');
+  const file = get(descriptor, 'FontFile2');
+  if (!descriptor || !(file instanceof PDFStream) || users().get(descriptor) !== 1 || users().get(file) !== 1) return;
+  let program;
+  try {
+    program = streamBytes(file);
+  } catch {
+    return;
+  }
+  const glyphOf = subtype === 'Type0' ? compositeGlyphs(ctx, font, holder) : simpleGlyphs(ctx, font, descriptor, program);
+  if (!glyphOf) return;
+  const needed = new Set();
+  for (const code of kept) needed.add(glyphOf(code));
+  const blanked = new Set();
+  const last = subtype === 'Type0' ? 0xFFFF : 0xFF;
+  for (let code = 0; code <= last; code++) if (dropped(code)) blanked.add(glyphOf(code));
+  let result;
+  try {
+    result = blankGlyphs(program, needed, (gid) => blanked.has(gid), { names: subtype === 'Type0' });
+  } catch {
+    return;
+  }
+  if (!result || result === program) return;
+  const fresh = ctx.flateStream(result, { Length1: result.length });
+  descriptor.set(N('FontFile2'), ctx.register(fresh));
+}
+
+/** Empties the drawings of a Type 3 font's glyphs that only dropped codes lead to (in a new /CharProcs). */
+function pruneCharProcs(ctx, font, kept, dropped) {
+  const procs = getDict(font, 'CharProcs');
+  const names = differencesOf(ctx, getDict(font, 'Encoding'));
+  if (!procs || !names) return;
+  // A code that stays must name its glyph here: else a viewer finds it another way.
+  const needed = new Set();
+  for (const code of kept) {
+    const name = names.get(code);
+    if (!name) return;
+    needed.add(name);
+  }
+  const gone = new Set();
+  for (const [code, name] of names) if (dropped(code) && !needed.has(name) && procs.has(name)) gone.add(name);
+  if (!gone.size) return;
+  const empty = ctx.register(ctx.stream('0 0 d0'));
+  const fresh = ctx.obj({});
+  for (const [key, value] of procs.entries()) fresh.set(key, gone.has(key) ? empty : value);
+  font.set(N('CharProcs'), fresh);
+}
+
+/** A font no page that stays shows text with, made a plain one that holds nothing. */
+function emptyFont(font) {
+  for (const key of font.keys()) font.delete(key);
+  font.set(N('Type'), N('Font'));
+  font.set(N('Subtype'), N('Type1'));
+  font.set(N('BaseFont'), N('Helvetica'));
+}
+
+// ---- The whole of it ----
+
+/**
+ * Makes the document's fonts forget what only the pages about to become pictures show
+ * (`pictured`: their indices in `nodes`). Called while those pages still have their content;
+ * the pictures are drawn from another reading of the PDF, which this doesn't change.
+ * @param {import('./content.js').ContentReader} reader
+ * @param {PDFDict[]} nodes the pages' dictionaries, in order
+ * @param {Set<number>} pictured
+ * @param {() => void} [check] throws when the work is cancelled
+ */
+export function forgetFonts(reader, nodes, pictured, check) {
+  const { ctx, doc } = reader;
+  const going = new Set([...pictured].map((index) => nodes[index]));
+
+  // What the pages that go show, and with which fonts.
+  const hidden = new Reading(reader);
+  for (const node of going) {
+    check?.();
+    try {
+      hidden.page(node);
+    } catch {
+      // Not understood: any font it can reach, any letter of it.
+      const reached = new Set();
+      fontsUnder(ctx, reader.resourcesOf(node), reached);
+      fontsUnder(ctx, get(node, 'Annots'), reached);
+      for (const font of reached) hidden.shown.set(font, ALL);
+    }
+  }
+  if (!hidden.shown.size) return;
+
+  // What the pages that stay show with those fonts. A page that can't reach any of them isn't read.
+  const wanted = new Set(hidden.shown.keys());
+  const reaches = new Map();
+  const reach = (start) => walk(ctx, start, (object) => wanted.has(object));
+  const staying = new Reading(reader);
+  for (const node of new Set(nodes)) {
+    if (going.has(node)) continue;
+    check?.();
+    const resources = reader.resourcesOf(node);
+    if (resources && !reaches.has(resources)) reaches.set(resources, reach(resources));
+    if (!(resources && reaches.get(resources)) && !reach(get(node, 'Annots'))) continue;
+    try {
+      staying.page(node);
+    } catch {
+      // A page that stays can't be read: it might show any letter of any font.
+      return;
+    }
+  }
+  // A form field's text is drawn by the viewer, with a font of the form's own list: those stay whole.
+  const whole = new Set();
+  fontsUnder(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), whole);
+  for (const node of nodes) {
+    if (going.has(node)) continue;
+    for (const annotation of items(ctx, get(node, 'Annots'))) {
+      for (let field = annotation, depth = 0; field instanceof PDFDict && depth < 32; field = get(field, 'Parent'), depth++) {
+        fontsUnder(ctx, get(field, 'DR'), whole);
+      }
+    }
+  }
+
+  let users = null;
+  const usersOnce = () => (users ??= usersOf(reader));
+  for (const [font, codes] of hidden.shown) {
+    check?.();
+    if (whole.has(font)) continue;
+    const kept = staying.shown.get(font);
+    if (kept === ALL) continue;
+    if (kept === undefined) {
+      emptyFont(font);
+      continue;
+    }
+    // The codes to forget: those the pages that go show and none that stays does, or, when what
+    // the pages that go show isn't known, every code no page that stays shows.
+    const dropped = codes === ALL ? (code) => !kept.has(code) : (code) => codes.has(code) && !kept.has(code);
+    if (codes !== ALL && ![...codes].some(dropped)) continue;
+    if (!codeBytes(font)) continue;
+    const type3 = getName(font, 'Subtype') === 'Type3';
+    if (type3) pruneCharProcs(ctx, font, kept, dropped);
+    else pruneProgram(reader, font, kept, dropped, usersOnce);
+    pruneToUnicode(ctx, font, dropped);
+    if (getName(font, 'Subtype') !== 'Type0') {
+      pruneWidths(ctx, font, dropped);
+      pruneDifferences(ctx, font, dropped);
+    }
+  }
+}

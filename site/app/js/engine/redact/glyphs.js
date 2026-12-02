@@ -5,7 +5,7 @@
 // gap where the PDF has no space is told from the spacing of letter-spaced text.
 import { pdfjsLib } from '../../lib/pdfjs.js';
 import { multiply, IDENTITY, boxesFor } from './boxes.js';
-import { PageTextBuilder } from './page-text.js';
+import { PageTextBuilder, fold } from './page-text.js';
 import { readingOrder, mirror } from './bidi.js';
 
 const { OPS, AnnotationMode } = pdfjsLib;
@@ -31,7 +31,11 @@ const FONT_WAIT_MS = 15000;
 function fontExtent(font) {
   if (!font || typeof font !== 'object') return { ascent: 1, descent: -0.3, height: 0.6 };
   const fm = font.fontMatrix ?? FONT_IDENTITY;
-  const sy = Math.abs(fm[3]) || 0.001;
+  // pdf.js's box is the font descriptor's /FontBBox, in thousandths of an em whatever the font
+  // program's own matrix says (1/2048 for an OpenType font that LibreOffice embeds as Type 1):
+  // scaled by that matrix, the box of a match ended below the tops of its letters. Only a Type 3
+  // font's box is in its own glyph space. (The app scales by the font's matrix throughout.)
+  const sy = font.isType3Font ? (Math.abs(fm[3]) || 0.001) : 0.001;
   const ascents = [];
   const descents = [];
   if (typeof font.ascent === 'number') ascents.push(font.ascent);
@@ -85,8 +89,9 @@ async function loadFonts(page, opList) {
 /**
  * The glyphs pdf.js draws on a page, its annotations' appearances included, in drawing order:
  * [{ unicode, points (four corners, user space: start and end at the descent, start and end at
- * the ascent), origin, end, up (one em up, as a vector), spaceWidth, height (text extraction's
- * glyph height), chars, font (pdf.js's font object, or null), fontSize (Tf's size) }],
+ * the ascent), origin, end, up (one em up, as a vector), along (one unit along the line, as a
+ * vector), spaceWidth, height (text extraction's glyph height), chars, font (pdf.js's font
+ * object, or null), fontSize (Tf's size) }],
  * everything in the page's own coordinates (PDF user space).
  */
 export async function pageGlyphs(page) {
@@ -191,12 +196,15 @@ export async function pageGlyphs(page) {
       }
       const o = apply(local, origin[0], origin[1]);
       const u = apply(local, up[0], up[1]);
+      // The way the line runs, also for a glyph that takes no room along it (an accent set over a letter).
+      const a = vertical ? apply(local, origin[0], origin[1] + 1) : apply(local, origin[0] + 1, origin[1]);
       glyphs.push({
         unicode,
         points: points.map(([px, py]) => apply(local, px, py)),
         origin: o,
         end: apply(local, end[0], end[1]),
         up: [u[0] - o[0], u[1] - o[1]],
+        along: [a[0] - o[0], a[1] - o[1]],
         spaceWidth: (spaceEm ?? 0.25) * fontSize * alongUnit,
         height: extent.height,
         chars: Math.max(1, unicode.length),
@@ -307,9 +315,19 @@ export async function pageGlyphs(page) {
 const SPACING_TOLERANCE = 0.5;
 const AVERAGE_CHAR_TOLERANCE = 0.3;
 
+/** Directions are told apart to half a degree: 720 of them. */
+const DIRECTIONS = 720;
+const DIRECTION_STEP = (2 * Math.PI) / DIRECTIONS;
+
 /**
  * Each glyph placed on the page as shown (points from its top-left corner, y down), with text
- * extraction's measures in the direction its line runs (0, 90, 180 or 270 degrees, clockwise).
+ * extraction's measures in the direction its line runs: `dir` counts half degrees clockwise (0
+ * for a level line, 180 for one running down the page). Text extraction takes the nearest
+ * quarter turn; along a line that isn't level (a scan lying askew made searchable, a watermark
+ * written across the page) each glyph is then a little higher than the one before, and after a
+ * few words the line is taken for a new one, in the middle of a word. Measured in the line's own
+ * direction, its glyphs are all at one height. A level or upright line (within a quarter of a
+ * degree) is measured exactly as before. (The app, with PDFBox, takes the quarter turn.)
  */
 function onShownPage(glyphs, frame) {
   const sh = frame.shownHeight;
@@ -328,12 +346,20 @@ function onShownPage(glyphs, frame) {
     let bx = end[0] - origin[0];
     let by = end[1] - origin[1];
     if (Math.hypot(bx, by) < 1e-9) {
-      bx = -up[1];
-      by = up[0];
+      // No advance: the way its line runs (slanted letters lean, so not a quarter turn from "up").
+      const ahead = g.along ? shown([g.origin[0] + g.along[0], g.origin[1] + g.along[1]]) : null;
+      if (ahead && ahead.every(Number.isFinite) && Math.hypot(ahead[0] - origin[0], ahead[1] - origin[1]) > 0) {
+        bx = ahead[0] - origin[0];
+        by = ahead[1] - origin[1];
+      } else {
+        bx = -up[1];
+        by = up[0];
+      }
     }
-    const dir = ((Math.round(Math.atan2(by, bx) / (Math.PI / 2)) % 4) + 4) % 4;
-    const cos = [1, 0, -1, 0][dir];
-    const sin = [0, 1, 0, -1][dir];
+    const dir = ((Math.round(Math.atan2(by, bx) / DIRECTION_STEP) % DIRECTIONS) + DIRECTIONS) % DIRECTIONS;
+    const quarter = DIRECTIONS / 4;
+    const cos = dir % quarter === 0 ? [1, 0, -1, 0][dir / quarter] : Math.cos(dir * DIRECTION_STEP);
+    const sin = dir % quarter === 0 ? [0, 1, 0, -1][dir / quarter] : Math.sin(dir * DIRECTION_STEP);
     const along = ([x, y]) => x * cos + y * sin;
     const acrossOf = ([x, y]) => -x * sin + y * cos;
     const xs = points.map((p) => p[0]);
@@ -362,6 +388,23 @@ function onShownPage(glyphs, frame) {
   return out;
 }
 
+/**
+ * The glyphs without the spaces that take no room: a space whose place the next glyph drawn
+ * starts at. Chromium writes a character that shows nothing (a soft hyphen inside a word, a
+ * zero-width space or non-joiner, a word joiner) as its font's space with the character in an
+ * /ActualText span, which pdf.js doesn't hand over, and moves back over it: read as a space, it
+ * split the word, which was then not found. (The app reads such a space as a space, as PDFBox
+ * does.) A space the next glyph merely comes before or after, as where a line is drawn from
+ * right to left, stays.
+ */
+function withoutUnseenSpaces(glyphs) {
+  return glyphs.filter((g, i) => {
+    const next = glyphs[i + 1];
+    if (!next || !(g.width > 0) || !/^\s+$/u.test(g.unicode) || next.dir !== g.dir) return true;
+    return Math.abs(next.xAdj - g.xAdj) > 0.1 * g.width || Math.abs(next.yAdj - g.yAdj) > 0.1 * g.width;
+  });
+}
+
 /** Whether a glyph that reads as `unicode` is an accent drawn on its own (PDFBox's isDiacritic). */
 function isDiacritic(unicode) {
   if (unicode.length !== 1 || unicode === 'ー') return false;
@@ -382,8 +425,64 @@ function contains(a, b) {
 }
 
 /**
+ * Whether mark b, which takes no room along its line, is set at the end of letter a, the glyph
+ * drawn just before it: its ink reaches back over the letter. Thai and Indic vowel signs and
+ * tone marks are drawn so, after their letter, the second of two a little further on. Whether
+ * such a mark, exactly where one letter ends and the next begins, counts as over the one, over
+ * the other or over neither is otherwise down to the last digit of a sum.
+ */
+function trails(a, b) {
+  if (a.dir !== b.dir || !(a.width > 0) || b.width > 0.01 * a.width || !a.unicode.trim()) return false;
+  if (b.yAdj + b.height < a.yAdj - a.height || b.yAdj - b.height > a.yAdj) return false;
+  const past = b.xAdj - (a.xAdj + a.width);
+  return past >= -0.05 * a.width && past <= 0.25 * a.width;
+}
+
+/**
+ * The accents with a place of their own that PDFBox turns into the ones set on a letter (its
+ * DIACRITICS), of those isDiacritic lets through; the others split up that way by themselves.
+ */
+const COMBINING = new Map([
+  ['`', '\u0300'], ['\u02CB', '\u0300'], ['\u02B9', '\u0301'], ['\u02CA', '\u0301'], ['^', '\u0302'], ['\u02C6', '\u0302'], ['\u02C9', '\u0304'],
+  ['\u02BA', '\u030B'], ['\u02C7', '\u030C'], ['\u02C8', '\u030D'], ['\u02BB', '\u0312'], ['\u02BC', '\u0313'], ['\u0486', '\u0313'],
+  ['\u02BD', '\u0314'], ['\u0485', '\u0314'], ['\u0559', '\u0314'], ['\u02D4', '\u031D'], ['\u02D5', '\u031E'], ['\u02D6', '\u031F'],
+  ['\u02D7', '\u0320'], ['\u02B2', '\u0321'], ['\u02CC', '\u0329'], ['\u02B7', '\u032B'], ['\u02CD', '\u0331'],
+]);
+
+/** Hebrew, Arabic and the other right-to-left scripts' marks: points, vowel signs, the lengthening stroke. */
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+
+/**
+ * What a mark merged into its letter adds to the letter's text: the mark as it is set on a
+ * letter (PDFBox's combineDiacritic), or nothing when it doesn't count in a search anyway (the
+ * accents fold drops) or is a right-to-left script's. Thai, Devanagari and other scripts' vowel
+ * signs and tone marks are part of how a word is spelt: left out, the word typed as it is
+ * written was never found. Hebrew points and Arabic vowel marks are mostly not typed, and may be
+ * drawn before or after their letter: they are left out, as every merged mark was before, so
+ * that the word typed without them is found. (The app, with PDFBox, keeps every mark.)
+ */
+function lasting(mark) {
+  const set = COMBINING.get(mark) ?? mark.normalize('NFKC').trim();
+  return RIGHT_TO_LEFT.test(set) || !fold(set).length ? '' : set;
+}
+
+/** Merges `mark` into `letter`: its text after the letter's (see lasting), its place within the letter's. */
+function merge(letter, mark) {
+  const text = lasting(mark.unicode);
+  if (text) {
+    letter.unicode += text;
+    // As PDFBox's insertDiacritic: one more character, of no width.
+    letter.chars += 1;
+  }
+  const a = letter.box;
+  const b = mark.box;
+  letter.box = { ...a, left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) };
+}
+
+/**
  * The glyphs as text extraction keeps them: a glyph drawn twice in the same place (fake bold) once,
- * and an accent drawn on its own merged into the letter under it.
+ * and an accent drawn on its own merged into the letter under it (PDFBox's mergeDiacritic), or
+ * into the letter it is set at the end of (see trails).
  */
 function kept(glyphs) {
   const out = [];
@@ -418,8 +517,12 @@ function kept(glyphs) {
     if (!seen.has(key)) seen.set(key, []);
     seen.get(key).push([g.x, g.y]);
     const previous = out[out.length - 1];
-    if (previous && isDiacritic(g.unicode) && contains(previous, g)) continue;
-    if (previous && isDiacritic(previous.unicode) && contains(g, previous)) out.pop();
+    if (previous && isDiacritic(g.unicode) && (contains(previous, g) || trails(previous, g))) {
+      merge(previous, g);
+      continue;
+    }
+    // A mark drawn before its letter; a space is no letter to set one on.
+    if (previous && isDiacritic(previous.unicode) && g.unicode.trim() && contains(g, previous)) merge(g, out.pop());
     out.push(g);
   }
   return out;
@@ -515,7 +618,7 @@ function readText(glyphs) {
  * Matches found both ways count once.
  */
 export function findOnPage(glyphs, frame, pageIndex, query) {
-  const placed = kept(onShownPage(glyphs, frame));
+  const placed = kept(withoutUnseenSpaces(onShownPage(glyphs, frame)));
   const found = new Map();
   for (const sorted of [false, true]) {
     const list = sorted ? placed.slice().sort(compareByPosition) : placed;
@@ -532,7 +635,21 @@ export function findOnPage(glyphs, frame, pageIndex, query) {
   return [...found.values()];
 }
 
+/** U+FFFD ("no character"), or a control code that is no kind of space (Java's isISOControl without isWhitespace). */
+const NO_LETTER = /\uFFFD|(?![\t\n\u000B\f\r\u001C-\u001F])[\u0000-\u001F\u007F-\u009F]/;
+
+/**
+ * Whether any of a page's glyphs reads as no letters (the app's Redactor.readable): as nothing
+ * at all, as U+FFFD, or as a control code, which is what pdf.js gives for a glyph whose font
+ * doesn't say which letter it stands for. Find text can't find what such glyphs spell, so their
+ * page is one to look through by hand. A glyph that reads as the wrong letters can't be told:
+ * the app knows a font without a list of its letters when it sees one, pdf.js doesn't say.
+ */
+export function unreadable(glyphs) {
+  return glyphs.some((g) => !g.unicode.length || NO_LETTER.test(g.unicode));
+}
+
 /** The page's text as Find text reads it in drawing order (for tests and checks). */
 export function pageTextOf(glyphs, frame) {
-  return readText(kept(onShownPage(glyphs, frame))).text.text;
+  return readText(kept(withoutUnseenSpaces(onShownPage(glyphs, frame)))).text.text;
 }

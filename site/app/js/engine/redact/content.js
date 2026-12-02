@@ -577,8 +577,18 @@ function usedBy(reader, node, into, readContent) {
       collect(ctx, resources, into);
     }
   }
+  // Each look by itself: the states of a check box are names its maker chose, and one named /P
+  // isn't a link up to a page.
   for (const annotation of items(ctx, get(node, 'Annots'))) {
-    if (annotation instanceof PDFDict) collect(ctx, get(annotation, 'AP'), into);
+    const looks = annotation instanceof PDFDict ? get(annotation, 'AP') : null;
+    if (!(looks instanceof PDFDict)) continue;
+    for (const [key] of looks.entries()) {
+      const look = get(looks, key.decodeText());
+      if (look instanceof PDFStream) collect(ctx, look, into);
+      else if (look instanceof PDFDict) {
+        for (const [state] of look.entries()) collect(ctx, get(look, state.decodeText()), into);
+      }
+    }
   }
 }
 
@@ -635,36 +645,53 @@ function emptied(ctx, stream) {
 }
 
 /**
+ * The entries of resources whose keys are names a PDF's maker chose (/Im1, /P, /Parent...), not
+ * keys PDF gives a meaning: the lists of images and forms, of patterns and so on, and the glyphs
+ * of a Type 3 font.
+ */
+const NAME_LISTS = new Set(['/XObject', '/Pattern', '/ExtGState', '/Font', '/Shading', '/ColorSpace', '/Properties', '/CharProcs']);
+
+/**
  * Adds to `into` every image, form and (tiling) pattern stream reachable from `start`, not
- * following links up to pages (Parent, P).
+ * following links up to pages (Parent, P). In a list of resources those two are names like any
+ * other (a picture named /P): there they are followed, or the picture would be taken for one the
+ * page doesn't draw, and emptied under it. (The app's XObjectCleanup.collect passes them over
+ * there too.)
  */
 export function collect(ctx, start, into) {
   const seen = new Set();
+  // The lists of names read whole, their /P and /Parent too.
+  const whole = new Set();
   const pending = [];
   const first = resolve(ctx, start);
-  if (first != null) pending.push(first);
+  if (first != null) pending.push([first, false]);
   let steps = 0;
   while (pending.length && steps++ < 1_000_000) {
-    const item = pending.pop();
-    if (item == null || seen.has(item)) continue;
+    const [item, names] = pending.pop();
+    if (item == null) continue;
+    // Met before as something else than a list of names: only what was passed over then is read.
+    const again = seen.has(item);
+    if (again && (!names || whole.has(item))) continue;
     seen.add(item);
+    if (names) whole.add(item);
     const dict = dictOf(item);
     if (dict) {
-      if (item instanceof PDFStream) {
+      if (!again && item instanceof PDFStream) {
         const subtype = getName(dict, 'Subtype');
         if (subtype === 'Image' || subtype === 'Form' || dict.has(N('PatternType'))) into.add(item);
       }
       for (const [key, value] of dict.entries()) {
         const k = key.asString();
-        if (k === '/Parent' || k === '/P') continue;
+        const up = k === '/Parent' || k === '/P';
+        if (up ? !names : again) continue;
         const v = value instanceof PDFRef ? ctx.lookup(value) : value;
-        if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) pending.push(v);
+        if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) pending.push([v, NAME_LISTS.has(k)]);
       }
-    } else if (item instanceof PDFArray) {
+    } else if (!again && item instanceof PDFArray) {
       for (let i = 0; i < item.size(); i++) {
         const raw = item.get(i);
         const v = raw instanceof PDFRef ? ctx.lookup(raw) : raw;
-        if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) pending.push(v);
+        if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) pending.push([v, false]);
       }
     }
   }

@@ -210,6 +210,23 @@ function hexDigit(c) {
 }
 
 /**
+ * `pages` (zero-based) as a notice lists them (the app's Redaction.pageList): "3", or "2, 5-7",
+ * sorted, each once, runs as ranges. With more than `most` numbers and ranges, the first `most`
+ * and "…".
+ */
+export function pageList(pages, most = 8) {
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  const parts = [];
+  for (let start = 0; start < sorted.length;) {
+    let end = start;
+    while (end + 1 < sorted.length && sorted[end + 1] === sorted[end] + 1) end++;
+    parts.push(end === start ? `${sorted[start] + 1}` : `${sorted[start] + 1}-${sorted[end] + 1}`);
+    start = end + 1;
+  }
+  return parts.length <= most ? parts.join(', ') : `${parts.slice(0, most).join(', ')}…`;
+}
+
+/**
  * Boxes over the glyphs of one match of Find text, given in reading order on a page shownWidth ×
  * shownHeight points big: one box for each line the match is on, reaching TEXT_MARGIN of the
  * line's height beyond the letters. A glyph is { left, top, right, bottom, across } in points from

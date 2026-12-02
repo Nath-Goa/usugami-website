@@ -8,19 +8,29 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   between words or lines is one space (a phrase is found across a line break), letter-spaced words
   (`J A N E  D O E`) and words broken after a hyphen at a line's end are found, typographic quotes,
   dashes and ligatures match what a keyboard types, right-to-left text drawn left to right is read
-  in reading order. It reads the glyphs pdf.js draws, page content and annotation appearances
-  (filled-in fields, stamps) alike, glyph by glyph, so boxes hug each line of a match. It also finds
-  the query in what comments say (their text, author, subject), where links and buttons lead, and in
-  form fields that hold it where no page shows it: those get a box so their page is redacted.
+  in reading order. Chinese, Japanese and Korean are found as they are written (the app's core
+  PageText): a word wrapped onto the next line at any character, a name with or without its space,
+  writing down the page, full-width letters by plain ones. Text on a line that isn't level (a scan
+  lying askew made searchable, a watermark written across the page) is read along its own line. It
+  reads the glyphs pdf.js draws, page content and annotation appearances (filled-in fields, stamps)
+  alike, glyph by glyph, so boxes hug each line of a match. It also finds the query in what
+  comments say (their text, author, subject), where links and buttons lead, and in form fields
+  that hold it where no page shows it: those get a box so their page is redacted. The pages with
+  text it couldn't read come with what it found (`unread`), for the screen to name.
 - **Redact** replaces each page with boxes by a picture of itself at 200 dpi (at most 12 million
   pixels), drawn as viewers show it, with the boxes painted solid black. Pages without boxes stay
   exactly as they were, unless they keep, out of sight, part of what a box hides (they draw the same
   content stream, or an image or form a box covers part of, without showing that part): those become
-  pictures too, without boxes. Images, forms, patterns and soft masks only pictured pages drew are
-  emptied even where shared resources still list them. Then the document details (Info, XMP),
+  pictures too, without boxes. A page object the page tree lists twice (two pages on the screen)
+  gets the boxes drawn on either. Images, forms, patterns and soft masks only pictured pages drew are
+  emptied even where shared resources still list them, and fonts forget what only those pages
+  showed (see Fonts). Then the document details (Info, XMP),
   bookmarks, tags (structure tree), attached files, JavaScript (name tree and open action),
   application data (PieceInfo), article threads, the redacted pages' comments and form fields, named
   destinations to redacted pages, and what digital signatures say of their signers are removed.
+  A comment or field that goes is emptied where it is, and a field is found from its widget up
+  (not only through `/AcroForm /Fields`), so nothing on a page that stays keeps it in the file: a
+  button that resets or hides the fields it lists, a sibling's `/Parent`, a widget on no page.
 
 Everything runs in the page (main thread), yielding to the browser with core/dom.js's `yieldToUI()`
 between pages and inside long encodes, so the screen paints and takes input; files are never
@@ -38,6 +48,41 @@ or, when its page tree has to be mended or it carries the mark, from a copy with
 same way. So an old mark is neither found nor kept in the pictures (the result screen puts on the
 mark the setting asks for), and a page tree that loops, miscounts, has a page without its type or a
 lone page in its place is redacted like any other.
+
+**Fonts** (`redact/fonts.js`, one call from `redactPdf`; the app doesn't do this yet). A font a
+redacted page shared with a page that stays would keep its `/ToUnicode` map, widths and glyphs for
+the letters only the redacted page used, and LibreOffice, ReportLab and others number a font's
+glyphs as the text first uses them, so that the map reads like the hidden text. Before the pages
+become pictures, the fonts they show text with are found (page content, forms, patterns, Type 3
+glyph drawings, annotation looks), and the codes the pages that stay show with them:
+
+- a font no page that stays shows text with becomes a bare standard font where it is (its program,
+  widths and map go with it);
+- a font they do use loses the codes they never show: their entries in `/ToUnicode` (only the
+  `bfchar` and `bfrange` sections are written again, the entries left as they were written), in
+  `/Widths` and in `/Encoding /Differences`; and their glyphs are blanked where a code leads to its
+  glyph beyond doubt: a composite font with `Identity-H`/`-V` and TrueType outlines (`CIDFontType2`,
+  `/CIDToGIDMap` `Identity` or a stream; the program's own `cmap` and `post` tables lose the blanked
+  glyphs' characters and names too), a one-byte TrueType font that is symbolic, has no `/Encoding`
+  and whose program has a single (1, 0) `cmap` table (as LibreOffice and ReportLab make them), and
+  a Type 3 font whose `/Differences` name every code that stays. The TrueType program is written
+  again with the same tables, `glyf` and `loca` anew, checksums set;
+- every other kind keeps its program byte for byte (Type 1, CFF/`FontFile3`, TrueType fonts with a
+  named or Unicode encoding): only its map, widths and differences are cut. A composite font's `/W`
+  and the widths in a program's `hmtx` are left.
+
+A page that stays must look and copy out exactly as before, so anything not fully understood leaves
+fonts whole: an operator with operands the PDF format doesn't give it, a resource name that leads
+nowhere, text shown in a pattern's or soft mask's own drawing without a font set there, a CMap
+other than `Identity`, a map with `usecmap` or a range that counts past its last byte, a descriptor
+or program two fonts share, a font in the form's `/DR` (viewers draw field text with those). If a
+page that stays and can reach one of the fonts can't be read, no font is touched. Whether a page
+can reach a font is found by following every entry of its resources and its annotations, those
+named `/P` and `/Parent` too: in a list of resources they are names a PDF's maker chose (a font
+or a picture named `/P`), not links up to a page, and `content.js`'s `collect` follows them there
+for the same reason, as it reads each state of an annotation's look by itself. It costs the
+reading of each such page's content: about a millisecond a page of text (a 300-page PDF went from
+0.4 to 0.65 s for one box).
 
 ## Boxes and coordinates
 
@@ -63,6 +108,10 @@ the other with it.
 - Returns `Found[]`, one entry **per line of each match**, in page order:
   `{ pageIndex, rect, box, match }` — `match` numbers the matches (a match broken over two lines is two
   entries with the same `match`).
+- The array also has `unread`: the zero-based indices, in order, of the pages with text it couldn't
+  read (the app's `TextSearch.unread`): a glyph that reads as nothing, as U+FFFD or as a control
+  code, which is what pdf.js gives where a font doesn't say which letter a glyph stands for, or a
+  page pdf.js can't read at all. The screen names them (`redact_find_unread`, with `pageList`).
 - Throws `PasswordError` (`wrong` true when a password was given), `UserError('redact_find_failed')`,
   `CancelledError`.
 
@@ -153,6 +202,7 @@ All take and return boxes; none change their arguments.
 | `pixelSize(shownWidth, shownHeight)` | `[w, h]` pixels a redacted page is drawn at (200 dpi, ≤ 12 MP) |
 | `pixelBounds(box, w, h)` | `[left, top, right, bottom]` pixels a box blacks out (rounded outwards) |
 | `PageFrame` | Class: `new PageFrame(left, bottom, width, height, rotation)`, `toShown(x, y)`, `toPage(x, y)`, `shownWidth`, `shownHeight`, `matrix` |
+| `pageList(pages, most = 8)` | Zero-based pages as a notice lists them: `"3"`, `"2, 5-7"`, the first `most` and `"…"` |
 | `redactedName(fileName)` | Default file name: `withSuffix(base, '_redacted', 'Usugami')` |
 | `normalizeQuery(query)` | The query as compared (folded, trimmed, single spaces); blank means nothing to find |
 
@@ -178,7 +228,11 @@ Strings the screen shows from these results (from strings.xml, for its namespace
 matches and boxed them. Check them before saving."), `redact_find_none` ("Nothing found. Text in scans
 and pictures can't be searched: draw boxes over it instead."), `redact_find_too_many` ("Too many
 matches: Usugami keeps up to {1} boxes. Try a longer phrase."), `redact_too_many` ("Usugami keeps up
-to {1} boxes.").
+to {1} boxes."), `redact_find_unread` (one: "Find text can't read some of the text on page {1}. Check
+that page yourself and draw boxes where needed.", other: "Find text can't read some of the text on
+pages {1}. Check those pages yourself and draw boxes where needed."; {1} is `pageList(unread)`) and
+`redact_find_unread_all` ("Find text can't read some of the text in this PDF. Check every page
+yourself and draw boxes where needed."), when every page is unread.
 
 ## Helpers under `engine/redact/` (internal)
 
@@ -186,8 +240,9 @@ to {1} boxes.").
 `glyphs.js` (glyph positions from pdf.js's operator list; lines and words as PDFBox reads them),
 `content.js` (content stream tokenizer, image/form placements, emptying unused XObjects),
 `hidden.js` (pages keeping hidden content out of sight), `leaks.js` (comment search, leak removal),
-`picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, page replacement), `names.js`,
-`objects.js` (pdf-lib helpers).
+`fonts.js` (what fonts must forget: reading which codes pages show, cutting `/ToUnicode`, blanking
+glyphs), `picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, page replacement),
+`names.js`, `objects.js` (pdf-lib helpers).
 
 ## Differences from the app
 
@@ -202,7 +257,33 @@ to {1} boxes.").
   font's own widths (0.278 em for Helvetica, 0.6 for Courier), which pdf.js only hands over with
   `fontExtraProperties`; where words are drawn without a space between them, a gap may then be read
   as a word break here that PDFBox reads as letter spacing.
-- Standard 14 fonts without a font box use those fonts' published boxes (pdf.js keeps none).
+- Standard 14 fonts without a font box use those fonts' published boxes (pdf.js keeps none). A
+  font's box is its descriptor's `/FontBBox`, in thousandths of an em whatever the font program's
+  own matrix (pdf.js 6 gives no ascent or descent): the app scales by the font's matrix, which
+  for an OpenType font LibreOffice embeds as Type 1 (2048 units to the em) leaves the tops of the
+  letters outside the box.
+- A line's direction is taken to half a degree, not to the nearest quarter turn as PDFBox takes
+  it, so a tilted line stays one line; a level or upright line is measured exactly as before.
+- A space the next glyph is drawn right on top of is no space: Chromium writes a soft hyphen, a
+  zero-width space or non-joiner and a word joiner so (the character is in an `/ActualText` span,
+  which pdf.js doesn't hand over). The app reads it as a space.
+- An accent merged into its letter stays in the letter's text when it counts in a search (Thai
+  and Indic vowel signs and tone marks), as PDFBox's `mergeDiacritic` keeps it; a mark that takes
+  no room and is set at its letter's end (or a little past it) is merged too, where PDFBox leaves
+  it to chance. Hebrew points and Arabic vowel marks merged into a letter are left out (the app
+  keeps them), so the word typed without them is found; typed with them it isn't.
+- Vertical writing needs no joining of letters here (the app's `carriesOn` and
+  `Redaction.follows`): pdf.js gives a vertical font's glyphs their direction, so a column is a
+  line already. Letters set one by one down the page with a horizontal font (Chromium's vertical
+  text) are found through the breaks beside Chinese and Japanese characters.
+- `unread` has the pages with a glyph that reads as nothing, as U+FFFD or as a control code, and
+  those pdf.js can't read. The app also knows a composite font without a list of its letters;
+  pdf.js reads such glyphs as other letters without saying so, and those pages aren't named.
+- A page object the page tree lists twice gets the boxes of both places (the app paints each
+  place's own, the last picture replacing the other).
+- The comments and fields that go are emptied in place and a field is found from its removed
+  widget up; the app prunes through `/AcroForm /Fields` and cuts `/IRT`, `/Parent` and `/Popup`.
+- Fonts forget what only redacted pages showed (see Fonts); the app leaves fonts as they are.
 - The saved PDF has an Info dictionary with only `Producer: Usugami` (pdf-common's `savePdf` sets
   it); the app removes Info entirely. Nothing of the original Info stays.
 - A page with an unreadable content stream that shares resources with a redacted page keeps those
