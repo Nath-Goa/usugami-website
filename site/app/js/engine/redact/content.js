@@ -7,7 +7,7 @@ import {
   PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef,
 } from './objects.js';
 import { mapped, intersection, multiply, IDENTITY } from './boxes.js';
-import { keptUses } from '../cleanup.js';
+import { keptUses, KeptReading } from '../cleanup.js';
 
 // ---- Tokens ----
 
@@ -568,17 +568,18 @@ export function drawnBy(reader, node, into) {
 
 /**
  * Empties, in place, each of `drawn` that none of `users` (the pages that stay) nor the form's
- * default resources might still draw.
+ * default resources might still draw. `tick` is awaited before each page is read (cleanup.js's
+ * ticker): it throws when the work is cancelled, and lets the browser in now and then.
  */
-export function emptyUnused(reader, drawn, users, check) {
+export async function emptyUnused(reader, drawn, users, tick) {
   if (!drawn.size) return;
   const { ctx, doc } = reader;
   const used = new Set();
-  const reaches = new Map();
+  const reading = new KeptReading();
   for (const node of users) {
-    check?.();
+    await tick?.();
     // What it names and reads, as the page tools count it (cleanup.js).
-    keptUses(ctx, node, drawn, reaches, used);
+    keptUses(ctx, node, drawn, reading, used);
   }
   collect(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), used);
   // What an image drawn there needs to look as it does: its soft mask, its mask, its alternates.

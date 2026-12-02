@@ -1100,6 +1100,46 @@ async function run(browser, { viewport } = {}) {
       assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out the same');
     });
 
+    if (browser === 'chromium') {
+      await test('a long PDF whose pages share one list stays responsive while what its pages that stay draw is read', async () => {
+        // 600 pages share one list, with a Type 3 font of 50 glyphs whose resources are that list
+        // (LibreOffice). Its glyphs were read again for each page that stays, all in one go.
+        const doc = await PDFDocument.create({ updateMetadata: false });
+        const ctx = doc.context;
+        const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+        const shared = ctx.nextRef();
+        const glyphs = Array.from({ length: 50 }, (_, i) => `g${i}`);
+        const type3 = ctx.register(ctx.obj({
+          Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 1000, 1000], FontMatrix: [0.001, 0, 0, 0.001, 0, 0], Resources: shared,
+          CharProcs: Object.fromEntries(glyphs.map((g, i) => [g, stream(`${500 + i} 0 d0 ${i} 0 300 600 re f`)])),
+          Encoding: { Type: 'Encoding', Differences: [33, ...glyphs] }, FirstChar: 33, LastChar: 82, Widths: glyphs.map((_, i) => 500 + i),
+        }));
+        const photo = stream('GONE PHOTO'.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+        ctx.assign(shared, ctx.obj({ Font: { T3: type3 }, XObject: { Gone: photo } }));
+        for (let i = 0; i < 600; i++) {
+          const p = doc.addPage([595, 842]);
+          p.node.set(PDFName.of('Resources'), shared);
+          p.node.set(PDFName.of('Contents'), stream(`${i === 0 ? 'q 200 0 0 100 100 300 cm /Gone Do Q ' : ''}BT /T3 12 Tf 72 700 Td (!"#$%) Tj ET`));
+        }
+        const bytes = await doc.save({ useObjectStreams: true });
+        const result = await page.evaluate(async ({ src, b64 }) => {
+          const mod = await import(src);
+          let last = performance.now();
+          let worst = 0;
+          const timer = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; }, 10);
+          const started = performance.now();
+          const out = await mod.redactPdf({ name: 'long.pdf', bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }, { 0: [{ left: 0.1, top: 0.05, right: 0.6, bottom: 0.12 }] });
+          clearInterval(timer);
+          let text = '';
+          for (let i = 0; i < out.bytes.length; i += 0x8000) text += String.fromCharCode(...out.bytes.subarray(i, i + 0x8000));
+          return { seconds: (performance.now() - started) / 1000, worst, pdf: btoa(text) };
+        }, { src: new URL(ENGINE, url).href, b64: Buffer.from(bytes).toString('base64') });
+        console.log(`    600 pages redacted in ${result.seconds.toFixed(1)} s; longest pause ${Math.round(result.worst)} ms`);
+        assert(!leaksOf(await everything(new Uint8Array(Buffer.from(result.pdf, 'base64'))), 'gone photo').length, "page 1's photo is gone");
+        assert(result.worst < 1500, `the page stayed responsive (longest pause ${Math.round(result.worst)} ms)`);
+      });
+    }
+
     await test('fonts forget the letters only redacted pages showed', async () => {
       // A font cut down to the letters used, shared by the page redacted and a page that stays:
       // as pdf-lib embeds it (a composite font, each code a glyph of its TrueType program).

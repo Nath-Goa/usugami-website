@@ -1188,17 +1188,20 @@ export function mayDraw(ctx, page, xobjects, known) {
  * looks of a field, or of a comment that says how its text is set (/DA), count whole: a viewer
  * draws such a look again with them (a value typed, /NeedAppearances), whatever it shows now. If
  * the content can't be read with certainty, everything its resources list counts, and all its
- * looks hold.
+ * looks hold. `reading` (a KeptReading) is shared by the pages of one clean-up, whose `into` is
+ * the same for each.
  */
-function usedBy(ctx, page, into) {
-  const reader = readNames(ctx, page);
+function usedBy(ctx, page, into, reading) {
+  const reader = readNames(ctx, page, reading);
   if (!reader) {
     collect(ctx, resourcesOf(ctx, page), into);
     // Each look by itself: a state of a check box can be named /P, which isn't a link up there.
     for (const look of pageLooks(ctx, page)) collect(ctx, look, into);
     return;
   }
+  // What a stream read for a page before draws is in `into` already: the reader won't read it again.
   for (const x of reader.drawn) into.add(x);
+  reader.drawn.clear();
   for (const annotation of annotationsOf(ctx, page, new Set())) {
     if (!isName(ctx, annotation.get(nm('Subtype')), 'Widget') && !annotation.has(nm('DA'))) continue;
     for (const look of looksOf(ctx, annotation)) collect(ctx, dictOf(ctx, look.dict.get(nm('Resources')))?.get(nm('Font')), into);
@@ -1211,13 +1214,29 @@ function pageLooks(ctx, page) {
 }
 
 /**
- * Adds to `into` what `page` (one that stays) may still draw of `drawn` (see usedBy): its content
- * is read only where its resources or its annotations' looks reach one of them (see mayDraw;
- * `reaches` keeps the answer for resources several pages share). For Redact PDF too.
+ * What the pages that stay of one clean-up are read with (see keptUses): whether a list of
+ * resources several pages share reaches what may go, and one reader for all the pages, so that a
+ * form, a pattern cell, a soft mask or a Type 3 glyph drawn with the same lists (LibreOffice's
+ * pages share one list, which those name as their own) is read once, not again for each page.
+ * After a page that can't be read to its end, the next starts with a new reader: what that page
+ * left half read mustn't count as read.
  */
-export function keptUses(ctx, page, drawn, reaches, into) {
+export class KeptReading {
+  constructor() {
+    this.reaches = new Map();
+    this.reader = null;
+  }
+}
+
+/**
+ * Adds to `into` what `page` (one that stays) may still draw of `drawn` (see usedBy): its content
+ * is read only where its resources or its annotations' looks reach one of them (see mayDraw).
+ * `reading`: one KeptReading for all the pages of the clean-up, with the same `into`. For Redact
+ * PDF too.
+ */
+export function keptUses(ctx, page, drawn, reading, into) {
   const reach = (look) => [...collect(ctx, look, new Set())].some((x) => drawn.has(x));
-  if (mayDraw(ctx, page, drawn, reaches) || pageLooks(ctx, page).some(reach)) usedBy(ctx, page, into);
+  if (mayDraw(ctx, page, drawn, reading.reaches) || pageLooks(ctx, page).some(reach)) usedBy(ctx, page, into, reading);
 }
 
 /** The streams an annotation is drawn with: its appearances, in every state, and a button's icons. */
@@ -1252,10 +1271,10 @@ export async function emptyUnused(doc, drawn, users, tick) {
   const ctx = doc.context;
   const used = new Set();
   // Most pages' resources don't reach any of `drawn`, and their content needn't be read.
-  const reaches = new Map();
+  const reading = new KeptReading();
   for (const page of users) {
     await tick();
-    keptUses(ctx, page, drawn, reaches, used);
+    keptUses(ctx, page, drawn, reading, used);
   }
   collect(ctx, dictOf(ctx, catalogOf(doc).get(nm('AcroForm')))?.get(nm('DR')), used);
   // What an image drawn there needs to look as it does: its soft mask, its mask, its alternates.
@@ -1455,9 +1474,13 @@ export function namedBy(ctx, page) {
   return readNames(ctx, page)?.named ?? null;
 }
 
-/** `page`'s content and its annotations' looks, read (see NamedResources); null if not with certainty (see namedBy). */
-function readNames(ctx, page) {
-  const reader = new NamedResources(ctx);
+/**
+ * `page`'s content and its annotations' looks, read (see NamedResources); null if not with
+ * certainty (see namedBy). With `reading` (a KeptReading), by the reader the pages before used.
+ */
+function readNames(ctx, page, reading) {
+  const reader = reading ? (reading.reader ??= new NamedResources(ctx)) : new NamedResources(ctx);
+  reader.streams = 0;
   const resources = resourcesOf(ctx, page);
   const chain = resources ? [resources] : [];
   try {
@@ -1465,6 +1488,7 @@ function readNames(ctx, page) {
     // PDFBox draws an annotation's look that has no resources of its own with the page's.
     for (const look of pageLooks(ctx, page)) reader.show(look, chain, 1);
   } catch {
+    if (reading) reading.reader = null;
     return null;
   }
   return reader;

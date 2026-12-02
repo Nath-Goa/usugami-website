@@ -450,7 +450,7 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
     // where pages share one list of resources: they are emptied in place.
     const isPictured = new Set(pictured);
     const stay = nodes.filter((_, i) => !isPictured.has(i));
-    emptyUnused(reader, drawnThere, stay, check);
+    await emptyUnused(reader, drawnThere, stay, ticker(signal));
     check();
     removeLeaks(doc, redactedPages, removedAnnotations, searched, nodes);
     check();
