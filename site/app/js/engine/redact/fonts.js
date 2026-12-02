@@ -509,24 +509,54 @@ function hashOf(bytes) {
 
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
+/** Up to `most` values and `budget` bytes of them, the oldest going first to make room. */
+class Kept {
+  constructor(most, budget) {
+    this.most = most;
+    this.budget = budget;
+    this.entries = new Map();
+    this.held = 0;
+  }
+
+  get(key) {
+    return this.entries.get(key)?.value;
+  }
+
+  /** Keeps `value`, of `size` bytes, under `key`; one larger than the whole budget isn't kept. */
+  set(key, value, size) {
+    if (size > this.budget) return;
+    this.drop(key);
+    while (this.entries.size && (this.entries.size >= this.most || this.held + size > this.budget)) this.drop(this.entries.keys().next().value);
+    this.entries.set(key, { value, size });
+    this.held += size;
+  }
+
+  drop(key) {
+    const old = this.entries.get(key);
+    if (!old) return;
+    this.entries.delete(key);
+    this.held -= old.size;
+  }
+}
+
 /**
  * What the parts of one split share while their fonts forget (forgetFonts' `cache`). Every part's
  * copy of a font shares its program's and its map's data with the source's (cleanup.js's Copier
  * copies a stream's dictionary and shares its data): that data is decoded once for all the parts.
  * And a cut that gives bytes another part's gave (the font of a heading or of a page's foot, the
  * same few letters on every page) is compressed once. The decoded and compressed bytes are shared
- * by the parts' streams, and nothing here writes into them. At most `most` of each are kept: a
- * PDF with more fonts only does some of the work again.
+ * by the parts' streams, and nothing here writes into them. At most `most` of each kind are kept,
+ * and `budget` bytes: a PDF with more fonts, or larger ones (Chinese, Japanese, Korean), only does
+ * some of the work again.
  */
 export class FontCache {
-  constructor(most = 64) {
-    this.most = most;
+  constructor(most = 64, budget = 32 * 1024 * 1024) {
     /** A stream's data → { filters, bytes }. */
-    this.decoded = new Map();
+    this.decoded = new Kept(most, budget);
     /** Hash → { raw, packed }. */
-    this.packed = new Map();
+    this.packed = new Kept(most, budget);
     /** Decoded bytes → the same as text. */
-    this.texts = new Map();
+    this.texts = new Kept(most, budget);
   }
 
   /** The decoded bytes of `stream`; not to be written into. Throws when they can't be decoded. */
@@ -536,7 +566,7 @@ export class FontCache {
     const known = this.decoded.get(stream.contents);
     if (known?.filters === filters) return known.bytes;
     const bytes = streamBytes(stream);
-    this.keep(this.decoded, stream.contents, { filters, bytes });
+    this.decoded.set(stream.contents, { filters, bytes }, bytes.length);
     return bytes;
   }
 
@@ -546,7 +576,7 @@ export class FontCache {
     const known = this.texts.get(bytes);
     if (known !== undefined) return known;
     const text = latin1(bytes);
-    this.keep(this.texts, bytes, text);
+    this.texts.set(bytes, text, text.length);
     return text;
   }
 
@@ -556,13 +586,8 @@ export class FontCache {
     const known = this.packed.get(key);
     if (known && sameBytes(known.raw, raw)) return ctx.stream(known.packed, { ...dict, Filter: 'FlateDecode' });
     const fresh = ctx.flateStream(raw, dict);
-    this.keep(this.packed, key, { raw, packed: fresh.contents });
+    this.packed.set(key, { raw, packed: fresh.contents }, raw.length + fresh.contents.length);
     return fresh;
-  }
-
-  keep(map, key, value) {
-    if (map.size >= this.most && !map.has(key)) map.delete(map.keys().next().value);
-    map.set(key, value);
   }
 }
 
