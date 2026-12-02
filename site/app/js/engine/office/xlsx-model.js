@@ -640,6 +640,8 @@ export const SheetDates = Object.freeze({ serial });
 // ---------------------------------------------------------------------------------------------
 // Text
 
+const HEX4 = /^[0-9a-fA-F]{4}$/;
+
 /** `text` with each _xHHHH_ turned back into its character (_x005F_ is the underscore itself). */
 function unescape(text) {
   if (typeof text !== 'string') return '';
@@ -648,10 +650,11 @@ function unescape(text) {
   let i = 0;
   while (i < text.length) {
     if (text[i] === '_' && i + 6 < text.length && text[i + 1] === 'x' && text[i + 6] === '_') {
-      const code = toIntOrNull(text.slice(i + 2, i + 6), 16);
-      if (code !== null) {
-        // As Kotlin's Int.toChar(): the low 16 bits.
-        out += String.fromCharCode(code & 0xffff);
+      // Four hexadecimal digits and nothing else: a sign among them (which Kotlin's toIntOrNull(16)
+      // would take) makes plain text such as "pos_x-100_y" an escape, and loses its letters.
+      const digits = text.slice(i + 2, i + 6);
+      if (HEX4.test(digits)) {
+        out += String.fromCharCode(parseInt(digits, 16));
         i += 7;
         continue;
       }

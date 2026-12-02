@@ -14,8 +14,9 @@ plus the `CellNumbers` class of `data/office/XlsxText.kt` (numbers in the device
   line for line. Where Kotlin has named arguments with defaults, JavaScript takes an options object;
   a Kotlin `Pair` becomes a two-item array or a small object (each noted below).
 - Checked against the app's own Kotlin code: over a million random codes, values and references give
-  the same answers (`tests/xlsx-numbers.test.mjs` keeps 1,464 of them), and the app's unit tests
-  pass in Node, Chromium, Firefox and WebKit.
+  the same answers (`tests/xlsx-numbers.test.mjs` keeps 1,464 of them; 34 of its `_xHHHH_` cases,
+  worked out when the app still took a sign or another script's digits in an escape, are no longer
+  checked), and the app's unit tests pass in Node, Chromium, Firefox and WebKit.
 - **Colours** are ARGB numbers from 0 to 0xFFFFFFFF, never negative (opaque red is `0xFFFF0000`,
   where Kotlin's `Int` is negative). To draw one: `r = (c >>> 16) & 255`, `g = (c >>> 8) & 255`,
   `b = c & 255`. Header colours (`HeaderRun.color`) are RGB without alpha, as in Kotlin.
@@ -79,14 +80,21 @@ SpreadsheetNumbers.formatText('x', SpreadsheetNumbers.builtInFormat(41));   // {
 
 ### `SpreadsheetNumbers.builtInFormat(id)`
 
-The code of built-in number format `id` (0 to 49, the ids `styles.xml` doesn't spell out), or
-`null`. 5 to 8 are the dollar formats; 23 to 26 are General; 27 to 31 and 34 to 36 (East Asian
-dates) are `m/d/yyyy`; 32 is `h:mm`, 33 `h:mm:ss`. For a cell, use `CellNumbers.builtIn(id)`,
-which gives the device's short date for 14 and 22 and General for unknown ids, as the app does.
+The code of built-in number format `id` (the ids `styles.xml` doesn't spell out: 0 to 62 and 67
+to 81), or `null`. 5 to 8 are the dollar formats; 23 to 26 are General; 27 to 31, 34 to
+36 and 50 to 58 (East Asian dates and times, whose meaning depends on the language of the Excel
+that wrote them) are `m/d/yyyy`; 32 is `h:mm`, 33 `h:mm:ss`. Chinese, Japanese and Korean workbooks
+write their dates with 50 to 58 and no code of their own. Thai Excel's ids read as the formats they
+match: 59 to 62 as 1 to 4, 67 and 68 as 9 and 10, 69 and 70 as 12 and 13, 71 to 74 as 14 to 17,
+75 to 77 as 20 to 22, 78 to 80 as 45 to 47, and 81 (a date of the Buddhist era) as 14. For a cell,
+use `CellNumbers.builtIn(id)`, which gives the device's short date for 14 and 22 (and for 71, 77
+and 81, which read as them) and General for unknown ids, as the app does.
 
 ```js
 SpreadsheetNumbers.builtInFormat(4);    // '#,##0.00'
-SpreadsheetNumbers.builtInFormat(50);   // null
+SpreadsheetNumbers.builtInFormat(58);   // 'm/d/yyyy'
+SpreadsheetNumbers.builtInFormat(62);   // '#,##0.00'
+SpreadsheetNumbers.builtInFormat(63);   // null
 ```
 
 ### `SpreadsheetNumbers.isDateFormat(formatCode)`
@@ -98,19 +106,24 @@ Whether the code shows a date or time (so the number is a date serial): `true` f
 
 The locale object format() uses by default, American English as Excel's built-in formats are
 written: `{ decimal: '.', grouping: ',', months: [12 names from January], shortMonths: [...],
-days: [7 names from Sunday], shortDays: [...], am: 'AM', pm: 'PM' }`. Any object of this shape
-works as a `locale`; a missing name is taken from English.
+days: [7 names from Sunday], shortDays: [...], am: 'AM', pm: 'PM', laterGroups: 3 }`. Any object of
+this shape works as a `locale`; a missing name is taken from English. `laterGroups` is how many
+digits go together after the thousands: 3, or 2 where numbers are counted in lakhs and crores
+(`{ ...SheetLocale.ENGLISH, laterGroups: 2 }` writes 1234567.891 as `12,34,567.89`).
 
 ### `sheetLocale(lang)`
 
 The locale object for `lang` (a BCP 47 tag such as `'fr-FR'`; `undefined` for the browser's own),
 from the browser's `Intl` data, as the app takes it from Java's `DecimalFormatSymbols` and
 `DateFormatSymbols`: decimal point, grouping (French gives a narrow no-break space, U+202F),
-month names as they read in a date, day names, AM/PM. English when `Intl` doesn't know `lang`.
+`laterGroups` (2 for en-IN, hi-IN and the other languages that group in lakhs and crores, as the
+app takes ICU's secondary grouping size), month names as they read in a date, day names, AM/PM.
+English when `Intl` doesn't know `lang`.
 
 ```js
 sheetLocale('fr-FR').months[0];   // 'janvier'
 sheetLocale('de-DE').decimal;     // ','
+sheetLocale('en-IN').laterGroups; // 2: new CellNumbers('en-IN').format(1234567.891, '#,##0.00').text is '12,34,567.89'
 ```
 
 ### `shortDateCode(lang)`
@@ -124,8 +137,9 @@ sheetLocale('de-DE').decimal;     // ','
 The app's `CellNumbers` (XlsxText.kt): numbers written the way `lang` writes them.
 
 - `.locale`: `sheetLocale(lang)`; `.shortDate`: `shortDateCode(lang)`.
-- `.builtIn(id)`: the code of built-in format `id`: the short date for 14, `<short date> h:mm`
-  for 22, `builtInFormat(id)` otherwise, General for an id that doesn't exist.
+- `.builtIn(id)`: the code of built-in format `id`: the short date for 14 (and 71 and 81, which
+  read as 14), `<short date> h:mm` for 22 (and 77), `builtInFormat(id)` otherwise, General for an
+  id that doesn't exist.
 - `.format(value, code, date1904 = false, maxChars = 11)`: `SpreadsheetNumbers.format` with the
   locale (positional, as in Kotlin).
 - `.formatText(text, code)`: `SpreadsheetNumbers.formatText`.
@@ -228,6 +242,7 @@ as Excel's serial number, or `null`. `serial('1900-03-01')` → 61 (after the fa
 
 `_xHHHH_` back to characters (`_x000D_` is a carriage return, `_x005F_` the underscore), as in
 shared strings, inline strings and headers. `unescape('Line_x000D_\nnext')` → `'Line\r\nnext'`.
+Only four hexadecimal digits (0-9, a-f, A-F) make an escape: `'pos_x-100_y'` stays as it is.
 
 ### `SheetFormulas.shift(formula, rows, columns)`
 

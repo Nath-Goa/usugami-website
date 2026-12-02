@@ -18,42 +18,6 @@ const HYPHEN_BREAK = 2;
 const LINE = 3;
 const SOFT_HYPHEN = '\u{AD}';
 
-const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u;
-const HANGUL = /\p{Script=Hangul}/u;
-
-/**
- * Whether `codePoint` belongs to writing that has no spaces between words: Chinese characters,
- * kana, bopomofo, and their punctuation (the app's PageText.unspaced).
- */
-export function unspaced(codePoint) {
-  if (!(codePoint >= 0x2E80)) return false;
-  if (UNSPACED_SCRIPT.test(String.fromCodePoint(codePoint))) return true;
-  // 、。「」 and the like; the kana voiced marks; ゠ ・ ー.
-  return (codePoint >= 0x3001 && codePoint <= 0x303F) || (codePoint >= 0x3099 && codePoint <= 0x309C) ||
-    codePoint === 0x30A0 || codePoint === 0x30FB || codePoint === 0x30FC;
-}
-
-/** Whether `codePoint` is a Korean letter (or jamo). */
-export function hangul(codePoint) {
-  return codePoint >= 0x1100 && HANGUL.test(String.fromCodePoint(codePoint));
-}
-
-/** The code point that ends just before index `k` of `text` (Java's codePointBefore); -1 at the start. */
-function codePointBefore(text, k) {
-  if (k <= 0) return -1;
-  const low = text.charCodeAt(k - 1);
-  if (low >= 0xDC00 && low <= 0xDFFF && k >= 2) {
-    const high = text.charCodeAt(k - 2);
-    if (high >= 0xD800 && high <= 0xDBFF) return (high - 0xD800) * 0x400 + (low - 0xDC00) + 0x10000;
-  }
-  return low;
-}
-
-/** The code point at index `k` of `text`; -1 past the end. */
-function codePointAt(text, k) {
-  return k >= 0 && k < text.length ? text.codePointAt(k) : -1;
-}
-
 /** ‘ ’ ‚ ‛, the modifier letters apostrophe, prime and turned comma, the prime and the grave accent. */
 const APOSTROPHES = '‘’‚‛ʼʹʻ′`';
 /** Letters with a stroke, which don't split into a letter and an accent, and their plain letters. */
@@ -95,6 +59,37 @@ export function fold(text) {
   return out;
 }
 
+const CJK_SCRIPTS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u;
+const HANGUL = /\p{Script=Hangul}/u;
+
+/**
+ * Whether `codePoint` belongs to writing that has no spaces between words: Chinese characters,
+ * kana, bopomofo, and their punctuation (the app's PageText.unspaced).
+ */
+export function unspaced(codePoint) {
+  if (!(codePoint >= 0x2E80)) return false;
+  if (CJK_SCRIPTS.test(String.fromCodePoint(codePoint))) return true;
+  // 、。「」 and the like; the kana voiced marks; ゠ ・ ー.
+  return (codePoint >= 0x3001 && codePoint <= 0x303F) || (codePoint >= 0x3099 && codePoint <= 0x309C) ||
+    codePoint === 0x30A0 || codePoint === 0x30FB || codePoint === 0x30FC;
+}
+
+const hangul = (codePoint) => codePoint >= 0x1100 && HANGUL.test(String.fromCodePoint(codePoint));
+
+/** The code point that ends before index k of `text`, or -1 (Java's codePointBefore). */
+function codePointBefore(text, k) {
+  if (k <= 0) return -1;
+  const low = text.charCodeAt(k - 1);
+  if (low >= 0xDC00 && low <= 0xDFFF && k >= 2) {
+    const high = text.charCodeAt(k - 2);
+    if (high >= 0xD800 && high <= 0xDBFF) return text.codePointAt(k - 2);
+  }
+  return low;
+}
+
+/** The code point that starts at index k of `text`, or -1. */
+const codePointAt = (text, k) => (k >= 0 && k < text.length ? text.codePointAt(k) : -1);
+
 /**
  * `query` folded like page text, with its spaces trimmed and each run of them made one; a space
  * beside a Chinese or Japanese character is dropped, as a match may cross one there.
@@ -104,9 +99,8 @@ export function normalize(query) {
   if (!plain.includes(' ')) return plain;
   let out = '';
   for (let i = 0; i < plain.length; i++) {
-    const c = plain[i];
-    if (c === ' ' && (unspaced(codePointBefore(plain, i)) || unspaced(codePointAt(plain, i + 1)))) continue;
-    out += c;
+    if (plain[i] === ' ' && (unspaced(codePointBefore(plain, i)) || unspaced(codePointAt(plain, i + 1)))) continue;
+    out += plain[i];
   }
   return out;
 }
@@ -180,8 +174,8 @@ export class PageTextBuilder {
 
   /**
    * A break between lines. After a hyphen it may break a word, so a match may cross it, and the
-   * hyphen too; so may it beside a Chinese or Japanese character, and between two Korean letters.
-   * Otherwise it is a space.
+   * hyphen too; so may it beside a Chinese or Japanese character, and between two Korean
+   * letters. Otherwise it is a space.
    */
   lineBreak() {
     if (!this.chars.length) return;
@@ -198,8 +192,8 @@ export class PageTextBuilder {
 
   /**
    * The text read so far, with what a match may cross where it has none of its letters: a gap
-   * between two lone glyphs, a hyphen break with the hyphen before it, a break of any kind beside a
-   * Chinese or Japanese character, and a line break between two Korean letters.
+   * between two lone glyphs, a hyphen break with the hyphen before it, a break of any kind beside
+   * a Chinese or Japanese character, and a line break between two Korean letters.
    */
   build() {
     const { chars, owners, kinds } = this;
@@ -214,21 +208,19 @@ export class PageTextBuilder {
       }
       return k !== from;
     };
-    const before = (k) => codePointBefore(text, k);
-    const after = (k) => codePointAt(text, k + 1);
     const inWord = new Uint8Array(length);
     for (let k = 0; k < length; k++) {
-      let crossable;
-      if (chars[k] !== ' ') crossable = chars[k] === '-' && k + 1 < length && kinds[k + 1] === HYPHEN_BREAK;
-      else if (kinds[k] === HYPHEN_BREAK) crossable = true;
+      let crossed;
+      if (chars[k] !== ' ') crossed = chars[k] === '-' && k + 1 < length && chars[k + 1] === ' ' && kinds[k + 1] === HYPHEN_BREAK;
+      else if (kinds[k] === HYPHEN_BREAK) crossed = true;
       // Chinese and Japanese are written without spaces between words, and a line breaks at any
       // character: a break of any kind beside one may be inside a word.
-      else if (unspaced(before(k)) || unspaced(after(k))) crossable = true;
-      else if (kinds[k] === GAP) crossable = lone(k - 1, -1) && lone(k + 1, 1);
+      else if (unspaced(codePointBefore(text, k)) || unspaced(codePointAt(text, k + 1))) crossed = true;
+      else if (kinds[k] === GAP) crossed = lone(k - 1, -1) && lone(k + 1, 1);
       // Korean has spaces between words, but breaks a line inside a word too.
-      else if (kinds[k] === LINE) crossable = hangul(before(k)) && hangul(after(k));
-      else crossable = false;
-      inWord[k] = crossable ? 1 : 0;
+      else if (kinds[k] === LINE) crossed = hangul(codePointBefore(text, k)) && hangul(codePointAt(text, k + 1));
+      else crossed = false;
+      inWord[k] = crossed ? 1 : 0;
     }
     return new PageText(text, Int32Array.from(owners), inWord);
   }
@@ -283,9 +275,10 @@ export class PageText {
 
   /**
    * Where a match of `wanted` that starts at `start` ends, exclusive, or -1 if there is none. A gap
-   * between two lone letters, a line break after a hyphen and that hyphen, a break beside a Chinese
-   * or Japanese character and a line break between two Korean letters (see PageTextBuilder.gap,
-   * lineBreak and build) may come between two of its letters where it has none of them.
+   * between two lone letters, a line break after a hyphen and that hyphen, a break beside a
+   * Chinese or Japanese character and a line break between two Korean letters (see Builder.gap,
+   * Builder.lineBreak and Builder.build) may come between two of its letters where it has none
+   * of them.
    */
   #matchAt(start, wanted) {
     const { text, inWord } = this;

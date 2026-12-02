@@ -68,7 +68,11 @@ tests.
 - **Find text** boxes every match (`findText` + `addFound`): "Found 3 matches and boxed them…", "Nothing
   found…", "Too many matches…"; boxes already there aren't added twice; the first page with matches
   shows unless the page showing has some; the query is kept (as typed) for the redaction, until
-  Remove all or the PDF goes. On a touch screen the keyboard is put away first.
+  Remove all or the PDF goes. On a touch screen the keyboard is put away first. The pages with text
+  Find text couldn't read (`findText`'s `unread`) are named under the field, as in the app
+  (`.redact-unread`, `role="status"`, an info icon): `redact_find_unread` with the engine's
+  `pageList`, or `redact_find_unread_all` when it is every page. The notice is kept for the PDF,
+  each search adding its pages; it goes with the PDF, not with Remove all.
 - **Redact PDF** runs `redactPdf` with the boxes on the PDF's pages, what was searched, and the name
   typed, in the kit's progress dialog (with Cancel). The dialog has gone before anything else shows
   (while it is up the rest of the screen is inert): a failure's snackbar is then heard by screen
@@ -86,7 +90,7 @@ and checking from the console (`(await import('./js/core/router.js')).currentHan
 
 | Member | What it does |
 | --- | --- |
-| `state()` | A copy of `{ boxes, page, selected, searched, finding, processing, fileName, pageCount }` (boxes as the engine's `{ page, left, top, right, bottom }`). |
+| `state()` | A copy of `{ boxes, page, selected, searched, unread, finding, processing, fileName, pageCount }` (boxes as the engine's `{ page, left, top, right, bottom }`; `unread`: the pages Find text couldn't read all of). |
 | `addBox(box)` | As the app's `addRedactBox`: clamped, chosen; `false` and "Usugami keeps up to 2000 boxes." past `MAX_BOXES`. |
 | `showPage(i)` | Shows page `i` (cut to the PDF), letting the chosen box go. |
 | `selectBox(i)` | Chooses box `i` (−1: none). |
@@ -114,7 +118,8 @@ view and let go once far away.
 ## Strings (`locales/en/redact.js`)
 
 From strings.xml: `pdf_redact_action redact_note redact_find redact_find_hint redact_find_action
-redact_find_none redact_find_too_many redact_too_many redact_find_failed redact_found redact_page
+redact_find_none redact_find_too_many redact_too_many redact_find_failed redact_find_unread
+redact_find_unread_all redact_found redact_page
 redact_page_marked redact_mark redact_mark_hint redact_page_failed redact_preview_description
 redact_box_chosen redact_add_box redact_remove_all redact_remove_all_title redact_remove_all_body
 redact_move_left redact_move_up redact_move_down redact_move_right redact_width redact_height
@@ -158,7 +163,7 @@ strings.xml; the screen before and after choosing a PDF; drawing by touch (real 
 taps, reach and Add box; drawing with the mouse on turned and cropped pages, moving and resizing by
 dragging, stopping at the edge; the box buttons and the keyboard; the app's quick-tap cases (and a
 real double tap and double click on Delete box); Find text (capitals, accents, repeats, another page,
-nothing found, Remove all, 2000 boxes); redacting and checking the PDF (pdf.js text, pixels under
+nothing found, Remove all, 2000 boxes); the notice naming the pages Find text couldn't read; redacting and checking the PDF (pdf.js text, pixels under
 and beside the boxes, rotation and crop kept, the untouched page's text); the result step, Back,
 Start over, leaving and removing; damaged and dropped files and a password-protected PDF; leaving
 while its password is asked for (the dialog closes) and a reload on the result step; zoom

@@ -724,6 +724,55 @@ await test('Find text boxes every match, ignoring capitals and accents', async (
   }, { viewport: PHONE });
 });
 
+await test('Find text names the pages with text it could not read', async () => {
+  // Page 2 of 3 has a glyph its font gives no letter for (its ToUnicode map says U+FFFD).
+  const unreadable = async (pages) => {
+    const doc = await PDFDocument.create();
+    const helv = await doc.embedFont(StandardFonts.Helvetica);
+    const ctx = doc.context;
+    const toUnicode = ctx.register(ctx.stream([
+      '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def /CMapType 2 def',
+      '1 begincodespacerange <00> <FF> endcodespacerange', '1 beginbfchar', '<7a> <FFFD>', 'endbfchar endcmap end end',
+    ].join('\n')));
+    const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', ToUnicode: toUnicode }));
+    for (const unread of pages) {
+      const p = doc.addPage([595, 842]);
+      p.drawText('Jane Doe', { x: 72, y: 700, size: 24, font: helv });
+      if (!unread) continue;
+      const name = p.node.newFontDictionary('Bad', font);
+      p.node.addContentStream(ctx.register(ctx.stream(`BT /${name.decodeText()} 14 Tf 72 600 Td (z) Tj ET`)));
+    }
+    return doc.save();
+  };
+  await withPage(async (page, url) => {
+    await openHanded(page, url, await unreadable([false, true, false]));
+    await waitReady(page);
+    assert(await page.isHidden('.redact-unread'), 'no notice before a search');
+    await find(page, 'jane doe');
+    await snack(page, plural(strings.redact_found, 3));
+    await page.waitForSelector('.redact-unread:not([hidden])');
+    eq(await page.textContent('.redact-unread'), fill(strings.redact_find_unread.one, '2'), 'page 2 is named');
+    eq(await page.getAttribute('.redact-unread', 'role'), 'status', 'said as it comes');
+    eq((await state(page)).unread, [1], 'kept for the PDF');
+    // It stays when nothing is found, and when the boxes are removed.
+    await find(page, 'zebra crossing');
+    await snack(page, strings.redact_find_none);
+    await handle(page, (r) => r.clearBoxes());
+    assert(await page.isVisible('.redact-unread'), 'still there');
+    // Every page: said of the whole PDF. Another PDF starts without the notice.
+    await openHanded(page, url, await unreadable([true, true]));
+    await waitReady(page);
+    assert(await page.isHidden('.redact-unread'), 'gone with the PDF');
+    await find(page, 'zebra crossing');
+    await snack(page, strings.redact_find_none);
+    await page.waitForSelector('.redact-unread:not([hidden])');
+    eq(await page.textContent('.redact-unread'), strings.redact_find_unread_all, 'every page');
+    await find(page, 'jane');
+    await snack(page, plural(strings.redact_found, 2));
+    eq((await state(page)).unread, [0, 1], 'each page once');
+  }, { viewport: PHONE });
+});
+
 await test('redacting: the boxed words are gone, the rest stays (pdf.js text and pixels)', async () => {
   await withPage(async (page, url) => {
     await openWithPicker(page, url, sample.bytes);

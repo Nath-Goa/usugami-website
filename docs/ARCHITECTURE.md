@@ -95,6 +95,17 @@ Tools and their sections are listed in `js/core/tools.js` (done; the same as the
 - Engines open PDFs with `loadPdf(bytes, { password })` and save with `savePdf(doc)` from
   `engine/pdf-common.js`: decrypted (new PDFs have no password, as in the app), unreferenced
   objects pruned, producer "Usugami".
+- pdf-lib keeps an object it can't read as the bytes it is written with (`PDFInvalidObject`),
+  which no engine can look into. `loadPdf` reads those again with what viewers accept put the PDF
+  way (a number with an exponent or two minus signs, a stream whose data says "stream"), and
+  `lib/pdf-lib.js` has pdf-lib read each object of an object stream on its own, so one it can't
+  read doesn't lose those after it (pages, as likely as anything). An object that still can't be
+  read stays as its bytes: `savePdf` keeps what those refer to, and a PDF with an object stream
+  that can't be read at all, and with objects missing for it, is refused
+  (`UserError('pdf_import_failed')`) rather than made into a PDF without them. `lib/pdf-lib.js`
+  also keeps saving with object streams in proportion to the number of objects (pdf-lib 2.11.1
+  alone takes two minutes for 200,000). `tests/pdf-common.test.mjs` checks all of it, and fails
+  when a new pdf-lib no longer has the two methods the wrapper replaces.
 - Screens open a picked PDF with `core/pdfdoc.js`'s `openPdf(fileItem)`, which asks for the
   password when needed (and again when it's wrong) and gives a **PdfSource**
   `{ name, size, bytes, password, pageCount, pdfjs(), thumbnail(index, cssWidth), pageSize(index), close() }`.

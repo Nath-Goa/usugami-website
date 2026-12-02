@@ -100,8 +100,9 @@ export function parseRanges(text, pageCount) {
 
 /**
  * The pages in chunks of `pagesPerFile` (Split's "Fixed chunks"), the last one shorter if need be:
- * 5 pages by 2 are [[0, 1], [2, 3], [4]]. `pagesPerFile` may be the text typed ("5"); anything but a
- * whole number from 1 to `pageCount` throws PageSelectionError with 'CHUNK_SIZE'.
+ * 5 pages by 2 are [[0, 1], [2, 3], [4]]. `pagesPerFile` may be the text typed ("5", or "५": read
+ * as the app reads it, in the digits of any script); anything but a whole number from 1 to
+ * `pageCount` throws PageSelectionError with 'CHUNK_SIZE'.
  * @param {number} pageCount
  * @param {number|string} pagesPerFile
  * @returns {number[][]}
@@ -119,12 +120,42 @@ export function fixedChunks(pageCount, pagesPerFile) {
   return chunks;
 }
 
-/** "Pages per PDF" as typed: trimmed, read as a whole number (Kotlin's toIntOrNull), or 0. */
+// What Kotlin's trim() takes off both ends: the characters Char.isWhitespace() accepts, which are
+// the Unicode space, line and paragraph separators and these control characters. (JavaScript's
+// trim() also takes off U+FEFF, and leaves U+001C to U+001F.)
+const BLANK = '[\\t\\n\\x0B\\f\\r\\x1C-\\x1F\\p{Zs}\\p{Zl}\\p{Zp}]';
+const BLANK_ENDS = new RegExp(`^${BLANK}+|${BLANK}+$`, 'gu');
+// What Kotlin's toIntOrNull() reads: a plus or minus sign, if any, then decimal digits of any
+// script (Character.digit: the Unicode category Nd), "५" and "５" as well as "5".
+const WHOLE_NUMBER = /^([+-]?)(\p{Nd}+)$/u;
+const DIGIT = /^\p{Nd}$/u;
+
+/**
+ * The value of the decimal digit with UTF-16 code `code`. The digits of a script stand in a row,
+ * zero to nine: it is the digit's place in its row.
+ */
+function digitValue(code) {
+  let zero = code;
+  while (code - zero < 9 && DIGIT.test(String.fromCharCode(zero - 1))) zero--;
+  return code - zero;
+}
+
+/**
+ * "Pages per PDF" as typed, read as the app reads it (`text.trim().toIntOrNull() ?: 0`): a whole
+ * number, also in the digits of another script, or 0 for anything else and for a number that
+ * doesn't fit in an Int.
+ */
 function parseCount(text) {
-  const trimmed = text.trim();
-  if (!/^[+-]?\d+$/.test(trimmed)) return 0;
-  const value = Number(trimmed);
-  return Number.isSafeInteger(value) && Math.abs(value) <= INT_MAX ? value : 0;
+  const match = WHOLE_NUMBER.exec(text.replace(BLANK_ENDS, ''));
+  if (!match) return 0;
+  let value = 0;
+  for (const digit of match[2]) {
+    // A digit beyond U+FFFF is two characters to Kotlin, neither of them a digit.
+    if (digit.length > 1) return 0;
+    value = value * 10 + digitValue(digit.charCodeAt(0));
+    if (value > INT_MAX) return 0;
+  }
+  return match[1] === '-' ? -value : value;
 }
 
 /** Joins the zero-based pages of `pages`, in its order, as one-based numbers with runs going up as ranges. */

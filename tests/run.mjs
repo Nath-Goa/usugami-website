@@ -24,7 +24,7 @@ const SECONDS = {
   'images-detect.test.mjs': 90,
   'images-looks.test.mjs': 42, 'images-ui.test.mjs': 180, 'kit.test.mjs': 215, 'layout.test.mjs': 8, 'mark.test.mjs': 115,
   'ocr.test.mjs': 125, 'office-core.test.mjs': 68, 'office-ui.test.mjs': 135, 'organize-ui-a.test.mjs': 105,
-  'organize-ui-b.test.mjs': 180, 'organize.test.mjs': 15, 'pptx.test.mjs': 33, 'redact-ui.test.mjs': 70,
+  'organize-ui-b.test.mjs': 180, 'organize.test.mjs': 15, 'pdf-common.test.mjs': 5, 'pptx.test.mjs': 33, 'redact-ui.test.mjs': 70,
   'redact.test.mjs': 75, 'shell.test.mjs': 80, 'sign.test.mjs': 62, 'site.test.mjs': 80,
   'stamps.test.mjs': 300, 'strings.test.mjs': 2, 'text.test.mjs': 43, 'vendor.test.mjs': 12,
   'xlsx-numbers.test.mjs': 16, 'xlsx.test.mjs': 132,

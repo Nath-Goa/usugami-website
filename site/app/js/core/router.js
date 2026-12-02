@@ -76,8 +76,18 @@ export function parsePath(path) {
   return null;
 }
 
-function hashPath() {
-  return decodeURIComponent(location.hash.replace(/^#/, '')) || '/';
+/**
+ * The address after the #, decoded. One with a % that isn't a percent-escape (a link cut short,
+ * say) can't be decoded: it is taken as it is, and leads Home like any address without a screen.
+ * @param {string} [hash] location.hash unless given
+ */
+export function hashPath(hash = location.hash) {
+  const raw = hash.replace(/^#/, '');
+  try {
+    return decodeURIComponent(raw) || '/';
+  } catch {
+    return raw || '/';
+  }
 }
 
 /** Where the app's back arrow leads from `route` when there is no page of the app to go back to. */

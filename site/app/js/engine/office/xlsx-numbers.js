@@ -14,8 +14,10 @@ import {
 
 /**
  * American English, the language Excel's built-in formats are written for. A locale ({ decimal,
- * grouping, months, shortMonths, days, shortDays, am, pm }) holds the twelve months from January
- * and the seven days from Sunday; a name missing from it is taken from here.
+ * grouping, months, shortMonths, days, shortDays, am, pm, laterGroups }) holds the twelve months
+ * from January and the seven days from Sunday; a name missing from it is taken from here.
+ * `laterGroups` is how many digits go together after the thousands: 3 in most languages, and 2
+ * where numbers are counted in lakhs and crores, as in India, where a million is written 10,00,000.
  */
 const ENGLISH = Object.freeze({
   decimal: '.',
@@ -29,6 +31,7 @@ const ENGLISH = Object.freeze({
   shortDays: Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']),
   am: 'AM',
   pm: 'PM',
+  laterGroups: 3,
 });
 
 /** Symbols and names for numbers and dates; see sheetLocale() for one from a language's own. */
@@ -649,7 +652,7 @@ function decimal(x, layout, locale, out) {
   const dot = digits.indexOf('.');
   const before = dot < 0 ? digits : digits.slice(0, dot);
   const whole = before === '0' ? '' : before;
-  placeWhole(whole, layout, layout.wholeAt, layout.grouped ? locale.grouping : null, out);
+  placeWhole(whole, layout, layout.wholeAt, layout.grouped ? locale.grouping : null, out, locale.laterGroups);
   placeDecimals(dot < 0 ? '' : digits.slice(dot + 1), layout, out);
   if (layout.point >= 0) out[layout.point] = (layout.wholeAt.length ? '' : whole) + locale.decimal;
 }
@@ -756,9 +759,11 @@ function nearestFraction(f, maxDenominator) {
 /**
  * `digits` put right to left in the placeholders at `at`; the leftmost one also takes any digits left
  * over. Empty places show 0, a space or nothing as their placeholder asks, and `separator`, when
- * given, goes between thousands.
+ * given, goes after the thousands and then after every `laterGroups` digits.
  */
-function placeWhole(digits, layout, at, separator, out) {
+function placeWhole(digits, layout, at, separator, out, laterGroups = 3) {
+  const later = Math.max(1, laterGroups);
+  const endsGroup = (place) => place >= 3 && (place - 3) % later === 0;
   const n = at.length;
   const len = digits.length;
   for (let j = 0; j < n; j++) {
@@ -767,14 +772,14 @@ function placeWhole(digits, layout, at, separator, out) {
     if (j === 0) {
       for (let p = len - 1; p >= n; p--) {
         shown += digits[len - 1 - p];
-        if (separator !== null && p % 3 === 0) shown += separator;
+        if (separator !== null && endsGroup(p)) shown += separator;
       }
     }
     const kind = layout.tokens[at[j]].kind;
     const digit = place < len ? digits[len - 1 - place] : kind === '0' ? '0' : null;
     if (digit !== null) {
       shown += digit;
-      if (separator !== null && place > 0 && place % 3 === 0) shown += separator;
+      if (separator !== null && endsGroup(place)) shown += separator;
     } else if (kind === '?') {
       shown += ' ';
     }
@@ -915,14 +920,29 @@ function firstLetter(word) {
 }
 
 /**
- * The format code of built-in number format `id` (0..49, the ids Excel doesn't store in styles.xml),
- * or null. Ids 5 to 8 are Excel's dollar formats; 23 to 26 have no format of their own and are
- * General. Ids 27 to 36 are East Asian dates and times, which come out here as the short date, or
- * as times for 32 and 33.
+ * The built-in formats Thai Excel writes (59 to 62, 67 to 81) by the id of the format each shows
+ * like: the same numbers, percentages, fractions, dates and times, which Thai Excel writes in Thai
+ * digits. 81 is a date of the Buddhist era, shown as the short date.
+ */
+const SAME_AS = new Map([
+  [59, 1], [60, 2], [61, 3], [62, 4], [67, 9], [68, 10], [69, 12], [70, 13], [71, 14], [72, 15], [73, 16],
+  [74, 17], [75, 20], [76, 21], [77, 22], [78, 45], [79, 46], [80, 47], [81, 14],
+]);
+
+/**
+ * The format code of built-in number format `id` (the ids Excel doesn't store in styles.xml), or
+ * null for an id that has none. Ids 5 to 8 are Excel's dollar formats; 23 to 26 have no format of
+ * their own and are General. Ids 27 to 36 and 50 to 58 are East Asian dates and times, whose
+ * meaning depends on the language of the Excel that wrote them: they come out here as the short
+ * date, or as times for 32 and 33. A Chinese, Japanese or Korean workbook's dates are written with
+ * 50 to 58 and no code of their own, and showed as their day numbers. Ids 59 to 62 and 67 to 81
+ * are Thai Excel's, shown as the formats they match (SAME_AS).
  */
 function builtInFormat(id) {
+  const same = SAME_AS.get(id);
+  if (same !== undefined) return BUILT_IN.get(same) ?? null;
   if (id >= 23 && id <= 26) return 'General';
-  if ((id >= 27 && id <= 31) || (id >= 34 && id <= 36)) return 'm/d/yyyy';
+  if ((id >= 27 && id <= 31) || (id >= 34 && id <= 36) || (id >= 50 && id <= 58)) return 'm/d/yyyy';
   if (id === 32) return 'h:mm';
   if (id === 33) return 'h:mm:ss';
   return BUILT_IN.get(id) ?? null;
@@ -983,6 +1003,8 @@ function localeOf(locale) {
       shortDays: locale.shortDays,
       am: text(locale.am, ENGLISH.am),
       pm: text(locale.pm, ENGLISH.pm),
+      // As Kotlin's Int: a whole number (placeWhole takes one below 1 as 1); 3 when it isn't given.
+      laterGroups: Number.isInteger(locale.laterGroups) ? locale.laterGroups : ENGLISH.laterGroups,
     };
     filled.set(locale, full);
   }
@@ -1006,14 +1028,20 @@ function intlParts(lang, options, date) {
 
 /**
  * The symbols and names `lang` (a BCP 47 tag such as 'fr' or 'en-GB', or undefined for the
- * browser's) writes numbers and dates with, for format(): its decimal point, digit grouping, month
- * and day names, and AM/PM. English for a language the browser doesn't know.
+ * browser's) writes numbers and dates with, for format(): its decimal point, digit grouping (the
+ * sign, and whether the groups after the thousands have two digits, as in India), month and day
+ * names, and AM/PM. English for a language the browser doesn't know.
  */
 export function sheetLocale(lang) {
   try {
     const numberParts = new Intl.NumberFormat(lang, { useGrouping: true, numberingSystem: 'latn' }).formatToParts(1234567.5);
     const decimal = numberParts.find((p) => p.type === 'decimal')?.value || ENGLISH.decimal;
     const grouping = numberParts.find((p) => p.type === 'group')?.value || ENGLISH.grouping;
+    // Where numbers are counted in lakhs and crores (India: 12,34,56,789), the groups after the
+    // thousands have two digits: the size of the last group but one, as the app takes ICU's
+    // secondary grouping size. 3 where the language doesn't group, or groups all alike.
+    const groups = new Intl.NumberFormat(lang, { useGrouping: true, numberingSystem: 'latn' }).formatToParts(123456789).filter((p) => p.type === 'integer');
+    const laterGroups = groups.length >= 3 ? groups[groups.length - 2].value.length : ENGLISH.laterGroups;
     const part = (parts, type) => parts.find((p) => p.type === type)?.value;
     // Names as they read in a date (the genitive in some languages), as Java's DateFormatSymbols
     // gives them; alone where a date writes the month as a number (1月 in Japanese).
@@ -1042,7 +1070,7 @@ export function sheetLocale(lang) {
     }
     const am = part(intlParts(lang, { hour: 'numeric', hour12: true }, Date.UTC(2023, 0, 1, 9)), 'dayPeriod') || ENGLISH.am;
     const pm = part(intlParts(lang, { hour: 'numeric', hour12: true }, Date.UTC(2023, 0, 1, 21)), 'dayPeriod') || ENGLISH.pm;
-    return Object.freeze({ decimal, grouping, months, shortMonths, days, shortDays, am, pm });
+    return Object.freeze({ decimal, grouping, months, shortMonths, days, shortDays, am, pm, laterGroups });
   } catch {
     return ENGLISH;
   }
@@ -1098,8 +1126,10 @@ export class CellNumbers {
 
   /** The format code of built-in number format `id`: General for one that doesn't exist. */
   builtIn(id) {
-    if (id === 14) return this.shortDate;
-    if (id === 22) return `${this.shortDate} h:mm`;
+    // Thai Excel's ids for the short date (71, 81) and for the date and time (77) are `lang`'s too.
+    const same = SAME_AS.get(id) ?? id;
+    if (same === 14) return this.shortDate;
+    if (same === 22) return `${this.shortDate} h:mm`;
     return builtInFormat(id) ?? 'General';
   }
 

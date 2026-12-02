@@ -192,36 +192,53 @@ export async function inflateTo(bytes, sink, signal) {
   }
   let stopped = false;
   let ended = false;
-  let produced = 0;
+  // What is inflated waits here and goes to the sink in pieces, with pauses between them: data that
+  // compresses very well (a picture of bands, a blank page) inflates megabytes from one slice of
+  // input, and a sink that works on each row (Black and white) would otherwise hold the page still.
+  // fflate hands each piece over as a copy of its own, so it can wait.
+  const waiting = [];
   const inflater = new Inflate();
   inflater.ondata = (chunk, final) => {
     if (final) ended = true;
-    produced += chunk.length;
-    if (!stopped && chunk.length && sink.push(chunk)) stopped = true;
+    if (chunk.length) waiting.push(chunk);
   };
-  // Pieces of 1 to 32 KB: smaller while the data inflates a lot (a picture in flat colours), so what
-  // the sink does with one piece stays short and the page gets its turn; larger while it doesn't.
-  let slice = 1 << 12;
+  const slice = 1 << 15;
+  const piece = 1 << 16;
   let started = performance.now();
-  try {
-    for (let at = 0; at < body.length && !stopped && !ended;) {
-      const end = Math.min(body.length, at + slice);
-      produced = 0;
-      inflater.push(body.subarray(at, end), false);
-      at = end;
-      if (produced > 1 << 20 && slice > 1 << 10) slice >>= 1;
-      else if (produced < 1 << 18 && slice < 1 << 15) slice <<= 1;
-      if (performance.now() - started > 24) {
-        checkCancelled(signal);
-        await pause();
-        checkCancelled(signal);
-        started = performance.now();
+  const breather = async () => {
+    if (performance.now() - started <= 24) return;
+    checkCancelled(signal);
+    await pause();
+    checkCancelled(signal);
+    started = performance.now();
+  };
+  const drain = async () => {
+    while (waiting.length && !stopped) {
+      const chunk = waiting.shift();
+      for (let at = 0; at < chunk.length && !stopped; at += piece) {
+        if (sink.push(chunk.subarray(at, Math.min(chunk.length, at + piece)))) stopped = true;
+        await breather();
       }
     }
-    if (!stopped && !ended) inflater.push(new Uint8Array(0), true);
+  };
+  try {
+    for (let at = 0; at < body.length && !stopped && !ended; at += slice) {
+      inflater.push(body.subarray(at, Math.min(body.length, at + slice)), false);
+      await drain();
+      await breather();
+    }
+    if (!stopped && !ended) {
+      inflater.push(new Uint8Array(0), true);
+      await drain();
+    }
   } catch (e) {
     if (e?.name === 'CancelledError') throw e;
-    // Damaged or cut short: what was inflated has been passed on.
+    // Damaged or cut short: what was inflated is passed on.
+    try {
+      await drain();
+    } catch (e2) {
+      if (e2?.name === 'CancelledError') throw e2;
+    }
   }
   return { complete: ended || stopped };
 }
@@ -385,8 +402,12 @@ export function asciiHexDecode(data) {
 
 /** ASCII85Decode: groups of five characters '!' to 'u' for four bytes, 'z' for four zeros, up to '~>'. */
 export function ascii85Decode(data) {
-  // A 'z' is four zero bytes from one character: room for every character being one.
-  const out = new Uint8Array(data.length * 4 + 8);
+  // Five characters give four bytes, but a 'z' gives four by itself: without room for those, the
+  // end of data with runs of zeros (a JPEG's colour profile, a black picture, a palette) would be
+  // cut off, and still be called complete.
+  let zeros = 0;
+  for (let k = 0; k < data.length; k++) if (data[k] === 0x7a) zeros++;
+  const out = new Uint8Array(Math.ceil(((data.length - zeros) * 4) / 5) + zeros * 4 + 8);
   let size = 0;
   const group = new Array(5);
   let n = 0;

@@ -156,7 +156,9 @@ the router steps back over the new entry, so the screen and its work stay and on
   leaving. The router then calls `handle.onStep(step | null)` with the step now showing.
 - `currentRoute(): { path, name, id, params, step, from } | null`, `currentHandle()`,
   `onRouteChange(fn(route)): unsubscribe` *extra* (called as each new screen starts showing),
-  `parsePath(path)` *extra*, `startRouter(el)` (main.js only).
+  `parsePath(path)` *extra*, `startRouter(el)` (main.js only), `hashPath(hash?)` *extra* (the
+  address after the #, decoded; one with a % that isn't a percent-escape is taken as it is, and
+  leads Home like any address without a screen, rather than stopping the app at start).
 
 `mount(ctx)` gets, besides the contract's `root, tool, params, files, back, navigate`:
 `ctx.step` (the history step it opens on, usually null), `ctx.from` (`'/choose'` when opened from
@@ -242,7 +244,9 @@ and `recentBytes`), newest first, at most 50. Nothing here throws.
   ArrayBuffer; the bytes are copied). **Call it whenever the user saves a file** (Save to
   Downloads, Save as, Save to folder; not Share). The same name and contents saved again moves up
   instead of showing twice. When storage is full the oldest files make room; a file that still
-  doesn't fit isn't listed. Without IndexedDB, the list lives in memory for the visit.
+  doesn't fit isn't listed. Without IndexedDB, the list lives in memory for the visit. When the
+  browser closes the database (the site's data cleared while the app is open), it is opened again
+  at the next use.
 - `listRecent(): Promise<{ id, name, type, size, savedAt }[]>` (newest first).
 - `getRecentBytes(id): Promise<Uint8Array|null>` (null: gone).
 - `removeRecent(id)`, `clearRecent()`: also delete the copies.
@@ -488,8 +492,17 @@ me a coffee" (the button's words), `web_licenses_notices`,
   `SHELL`, must be added to `SHELL` (tests/shell.test.mjs checks both, and the CSS those modules
   load), or the app can't start offline after its first visit. Each file is asked for with
   `cache: 'no-cache'` (a 304 for what the page has just loaded, not a second download). A file
-  missing on the site doesn't stop the install.
-- Same-origin GET: network first. A whole good answer (200, same origin) is kept in
+  missing on the site (404, 410) doesn't stop the install. A file the network or the server
+  failed to give (the connection dropped, a 5xx), or that there was no room to keep, does, and so
+  does one of the code the last version had kept: the install fails, the last version stays in
+  charge with its whole copy (activating the new one would delete it, and the app would no longer
+  open offline), and the browser installs the new version again at the next visit.
+- Same-origin GET: network first, and for code really the network: the request is made with
+  `cache: 'no-cache'` (`asked()`), because the host lets the browser's HTTP cache answer for ten
+  minutes (GitHub Pages: `max-age=600`), which just after a deployment would give the last
+  version's modules beside the new one's. A copy that is still good costs a 304. Pages, requests
+  that already say how to use the cache (a reload) and data that is the same in every version
+  are asked as the browser asks them. A whole good answer (200, same origin) is kept in
   `usugami-runtime` as it is first fetched, not before: vendor libraries, fonts
   (`fonts/*.ttf`), text recognition's engine and language data (`vendor/tesseract/**`, 4.8–8.4 MB a
   language, fetched by the page and by Tesseract's worker), tool modules and their CSS. So text
@@ -504,7 +517,10 @@ me a coffee" (the button's words), `web_licenses_notices`,
   them fresh).
 - Share target: `POST share-target` (multipart, field `files`). The files are kept in the cache
   `usugami-share` under `share/<id>/<n>` with `share/<id>/index`, and the app opens at
-  `./?share=<id>`; share-inbox.js reads them, deletes them, and routes them.
+  `./?share=<id>`; share-inbox.js reads them, deletes them, and routes them. A POST whose `Origin`
+  header names another site (a form there, sent by itself) is answered with the app's page and
+  nothing of it is kept (`fromAnotherSite`); one with no origin, or `null`, is taken, as the
+  system's own share may come.
 - Manifest: name Usugami, start_url/scope/id `./`, standalone, colours from tokens.css, icons 192,
   512, maskable 512 and SVG, `share_target` (PDF, images, .docx, .pptx, .xlsx, .epub) and
   `file_handlers` for the same (consumed through `launchQueue`), `launch_handler`

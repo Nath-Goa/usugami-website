@@ -348,11 +348,13 @@ function collectFields(ctx, kids, into, seen) {
 /**
  * Takes out of the form the fields under `kids` whose own text has any of `searched`, and that no
  * page that stays has a widget of. Their values go with them; fields left with none under them too.
+ * Returns those fields, and all under them.
  */
 function dropFieldsHolding(doc, nodes, kids, searched) {
   const ctx = doc.context;
+  const dropped = new Set();
   const wanted = searched.map(normalize).filter((w) => w.length);
-  if (!wanted.length) return;
+  if (!wanted.length) return dropped;
   const has = (text) => {
     const t = normalize(text);
     return wanted.some((w) => containsIgnoringCase(t, w));
@@ -364,6 +366,45 @@ function dropFieldsHolding(doc, nodes, kids, searched) {
     if (fieldTexts(ctx, field).some(has)) doomed.add(field);
   });
   if (doomed.size) pruneFields(ctx, kids, doomed, new Set());
+  for (const field of doomed) {
+    dropped.add(field);
+    collectFields(ctx, get(field, 'Kids'), dropped, new Set([field]));
+  }
+  return dropped;
+}
+
+/**
+ * The annotations in `removed` (those of the pages now pictures) and the form fields that go with
+ * them: each field above a removed widget that is left with no place on a page. The form's own
+ * list (/AcroForm /Fields) needn't lead to such a field: a PDF whose pages were copied from
+ * another often has no list at all, and the field is then reached through a widget of a page
+ * that stays (/Parent, then /Kids). So the fields are walked up from the widgets, and each loses
+ * the kids that went and those that lead nowhere. A field left with nothing, or with only
+ * widgets that are on no page (their page was deleted before, and they show nothing), goes too,
+ * with those widgets: its value was shown on the redacted pages only. `placed` are the
+ * annotations of the pages that stay. (The app prunes through /AcroForm /Fields alone.)
+ */
+function withBareFields(ctx, removed, placed) {
+  const gone = new Set(removed);
+  for (const widget of removed) {
+    if (getName(widget, 'Subtype') !== 'Widget') continue;
+    let field = get(widget, 'Parent');
+    for (let depth = 0; field instanceof PDFDict && !gone.has(field) && !placed.has(field) && depth < 32; depth++) {
+      const kids = getArray(field, 'Kids');
+      if (!kids) break;
+      for (let i = kids.size() - 1; i >= 0; i--) {
+        const kid = resolve(ctx, kids.get(i));
+        if (!(kid instanceof PDFDict) || gone.has(kid)) kids.remove(i);
+      }
+      const left = items(ctx, kids);
+      // A kid with a name or kids of its own is a field, which may have a place elsewhere.
+      if (left.some((kid) => placed.has(kid) || kid.has(N('T')) || kid.has(N('Kids')))) break;
+      gone.add(field);
+      for (const kid of left) gone.add(kid);
+      field = get(field, 'Parent');
+    }
+  }
+  return gone;
 }
 
 /**
@@ -372,7 +413,9 @@ function dropFieldsHolding(doc, nodes, kids, searched) {
  * redacted pages (and those holding what was `searched` that no page that stays shows), what
  * digital signatures say of their signers, named destinations to redacted pages, attached files,
  * JavaScript, applications' private data, article threads, pages' metadata and actions, and the
- * pop-ups of annotations that were removed. The pages without boxes otherwise stay as they were.
+ * pop-ups of annotations that were removed. The annotations and fields that go are emptied where
+ * they are, so that nothing that still refers to one keeps what it held. The pages without boxes
+ * otherwise stay as they were.
  * `nodes`: the pages' dictionaries in order (default: pdf-lib's pages).
  */
 export function removeLeaks(doc, redactedPages, removedAnnotations, searched, nodes) {
@@ -406,13 +449,19 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
     for (const [key, value] of [...oldDests.entries()]) if (leadsToRedactedPage(value)) oldDests.delete(key);
   }
 
+  // What goes: the annotations of the pages now pictures (but one a page that stays lists too),
+  // and the fields left with no place on a page.
+  const placed = new Set();
+  for (const node of pages) for (const a of items(ctx, get(node, 'Annots'))) if (a instanceof PDFDict) placed.add(a);
+  const gone = withBareFields(ctx, [...removedAnnotations].filter((a) => !placed.has(a)), placed);
+
   const form = getDict(catalog, 'AcroForm');
   if (form) {
     form.delete(N('XFA'));
     const fields = getArray(form, 'Fields');
     if (fields) {
-      pruneFields(ctx, fields, removedAnnotations, new Set());
-      dropFieldsHolding(doc, pages, fields, searched);
+      pruneFields(ctx, fields, gone, new Set());
+      for (const field of dropFieldsHolding(doc, pages, fields, searched)) gone.add(field);
     }
     if (!fields || fields.size() === 0) {
       catalog.delete(N('AcroForm'));
@@ -432,7 +481,6 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
   // Attached files go from the pages that stay too; then nothing there may still lead to an
   // annotation that went: a pop-up goes with it, and a reply or a field forgets it.
   const kept = pages.filter((node) => !redactedPages.has(node));
-  const gone = new Set(removedAnnotations);
   for (const node of kept) {
     for (const key of REMOVED_PAGE_KEYS) node.delete(N(key));
     const annotations = getArray(node, 'Annots');
@@ -445,6 +493,7 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
       }
     }
   }
+  const popups = [];
   for (const node of kept) {
     const annotations = getArray(node, 'Annots');
     if (!annotations) continue;
@@ -453,10 +502,16 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
       if (!(annotation instanceof PDFDict)) continue;
       if (getName(annotation, 'Subtype') === 'Popup' && gone.has(get(annotation, 'Parent'))) {
         annotations.remove(i);
+        popups.push(annotation);
         continue;
       }
       annotation.delete(N('AF'));
       for (const key of ['IRT', 'Parent', 'Popup']) if (gone.has(get(annotation, key))) annotation.delete(N(key));
     }
   }
+  // What went is emptied where it is, so that it holds nothing whatever else still leads to it:
+  // a button on a page that stays that resets, sends or hides the fields it lists (/Fields, /T)
+  // keeps a field with its value and its look in the file, as does anything this doesn't know
+  // of. (The app cuts /IRT, /Parent and /Popup only.)
+  for (const dict of [...gone, ...popups]) for (const key of dict.keys()) dict.delete(key);
 }

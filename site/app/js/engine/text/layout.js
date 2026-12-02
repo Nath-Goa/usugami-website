@@ -869,7 +869,7 @@ function lineItems(core, line, dy) {
     } else if (p.kind === 'tab') {
       w = p.width;
       if (p.leader && w > 0) {
-        const leader = leaderRun(p, x, baseline + st.shift, w);
+        const leader = leaderRun(p, x, baseline + st.shift, w, core.breaker.layoutWidth);
         if (leader) items.fore.push(leader);
       }
     }
@@ -955,8 +955,12 @@ function glyphRun(core, p, x, y, stretch) {
   };
 }
 
-/** Leader characters filling a tab: dots or dashes up to the stop. */
-function leaderRun(p, x, y, w) {
+/**
+ * Leader characters filling a tab: dots or dashes up to the stop, and no more of them than fill a
+ * line `most` wide. A stop set millions of points away, as a crafted document can, would otherwise
+ * get millions of dots, nearly all of them far off the page.
+ */
+function leaderRun(p, x, y, w, most) {
   const st = p.style;
   const ch = LEADERS[p.leader] ?? '.';
   const entry = pickFont(st.stack, ch) ?? st.stack[0];
@@ -968,9 +972,11 @@ function leaderRun(p, x, y, w) {
   const adv = sh.adv[0] * S * st.scaleX;
   if (!(adv > 0)) return null;
   const pad = S * 0.15;
-  const count = Math.floor((w - 2 * pad) / adv);
-  if (count < 1) return null;
-  const start = x + w - pad - count * adv;
+  const fill = Math.floor((w - 2 * pad) / adv);
+  if (fill < 1) return null;
+  // They stand where they would with all of them drawn, counted back from the stop: the first ones stay.
+  const start = x + w - pad - fill * adv;
+  const count = Number.isFinite(most) ? Math.min(fill, Math.max(1, Math.floor(most / adv))) : fill;
   const run = { kind: 'glyphs', font, slant: entry.slant, size: S, scaleX: st.scaleX, color: st.color, x: start, y, gid: [], gx: [], gdx: [], gdy: [], gtext: [], gextra: [], width: count * adv, actualText: null };
   for (let i = 0; i < count; i++) {
     run.gid.push(sh.gid[0]);

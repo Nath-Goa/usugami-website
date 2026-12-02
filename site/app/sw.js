@@ -12,8 +12,9 @@
 // Code belongs to one version of the site: the shell and the code kept as it is used (modules,
 // styles, strings, libraries) are kept per version, and a new version fetches again the code the
 // last one had kept, with what that code now imports, so offline the app never mixes files of two
-// versions and a tool used before still opens. Fonts and text
-// recognition's language data don't change between versions and stay.
+// versions and a tool used before still opens. A new version takes over only once it has all of
+// that: when the connection or the server fails meanwhile, the last version stays, with its copy.
+// Fonts and text recognition's language data don't change between versions and stay.
 
 // The deploy workflow replaces 'dev' with the commit being published.
 const VERSION = 'dev';
@@ -103,9 +104,14 @@ function isData(url) {
   return rest.startsWith('fonts/') || rest.startsWith('vendor/tesseract/lang/');
 }
 
-/** Fetches `urls` into `cache`, a few at a time; one that fails is left out. */
+/**
+ * Fetches `urls` into `cache`, a few at a time, and returns how many couldn't be kept although the
+ * site has them: the network or the server failed, or there was no room for the copy. A file the
+ * site doesn't have (404, 410) is only left out.
+ */
 async function keepAll(cache, urls) {
   const queue = urls.slice();
+  let failed = 0;
   const one = async () => {
     for (let url = queue.shift(); url; url = queue.shift()) {
       try {
@@ -113,12 +119,14 @@ async function keepAll(cache, urls) {
         const request = new Request(url, { cache: 'no-cache' });
         const response = await fetch(request);
         if (response.ok && response.status === 200) await cache.put(request, response);
+        else if (response.status !== 404 && response.status !== 410) failed++;
       } catch {
-        // Kept when it is next used instead.
+        failed++;
       }
     }
   };
   await Promise.all(Array.from({ length: 6 }, one));
+  return failed;
 }
 
 /**
@@ -145,12 +153,14 @@ function linksOf(text, url) {
  * Fetches `urls` into `cache`, then what they import and load that is not in `skip` (the shell)
  * nor fetched already, and so on. A tool used before can import a module new in this version, or
  * have been taken over by another tool (TAKEN_OVER): without those it wouldn't open offline.
+ * Returns how many couldn't be kept (see keepAll).
  */
 async function keepWithImports(cache, urls, skip) {
   const base = scope();
   const seen = new Set([...skip, ...urls]);
+  let failed = 0;
   for (let batch = urls; batch.length;) {
-    await keepAll(cache, batch);
+    failed += await keepAll(cache, batch);
     const next = [];
     const add = (url) => {
       if (url.startsWith(base) && !seen.has(url)) {
@@ -167,6 +177,7 @@ async function keepWithImports(cache, urls, skip) {
     }
     batch = next;
   }
+  return failed;
 }
 
 /** The code earlier versions kept as it was used: fetched again for this version. */
@@ -188,11 +199,16 @@ self.addEventListener('install', (event) => {
     const shell = await caches.open(SHELL_CACHE);
     // One by one: a file missing from the site doesn't stop the others being kept. 'no-cache'
     // checks each with the server, so a file the page has just loaded isn't downloaded again.
-    await keepAll(shell, SHELL.map((path) => new URL(path, scope()).href));
+    let failed = await keepAll(shell, SHELL.map((path) => new URL(path, scope()).href));
     // The tools used before still open offline after an update, in this version, with any module
     // they import that is new in it.
     const shellUrls = new Set((await shell.keys()).map((r) => r.url));
-    await keepWithImports(await caches.open(CODE_CACHE), (await earlierCode()).filter((url) => !shellUrls.has(url)), shellUrls);
+    failed += await keepWithImports(await caches.open(CODE_CACHE), (await earlierCode()).filter((url) => !shellUrls.has(url)), shellUrls);
+    // The connection dropped or the server failed part-way: this version would take over with
+    // files missing, and activating it would delete the whole copy the last version kept, so the
+    // app would no longer open offline. The install fails instead: the last version and its copy
+    // stay, and the browser installs this one again at the next visit.
+    if (failed) throw new Error(`${failed} file(s) could not be kept`);
     await self.skipWaiting();
   })());
 });
@@ -217,12 +233,38 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.method === 'POST' && url.pathname === new URL('share-target', scope()).pathname) {
-    event.respondWith(receiveShare(request));
+    // Files reach the share target from the system's share sheet. A form on another site can post
+    // there too, and would open the app on files of its choosing: nothing of it is kept.
+    event.respondWith(fromAnotherSite(request) ? Response.redirect(scope(), 303) : receiveShare(request));
     return;
   }
   if (request.method !== 'GET' || request.headers.has('range')) return;
   event.respondWith(networkFirst(request, event));
 });
+
+/** Whether the browser says `request` was posted by a page of another site. */
+function fromAnotherSite(request) {
+  const origin = request.headers.get('origin');
+  return !!origin && /^https?:/i.test(origin) && origin !== self.location.origin;
+}
+
+/**
+ * `request` as it is asked of the network. Code is checked with the server (a copy that is still
+ * good costs no download, only a 304) rather than taken from the browser's HTTP cache: the host
+ * lets that cache answer for some minutes (GitHub Pages: max-age=600), so just after a deployment
+ * it would give the last version's modules beside this version's, and a tool whose module needs
+ * something new of another wouldn't open. Pages are asked as the browser asks them, and so are
+ * requests that already say how to use the cache (a reload) and data that is the same for every
+ * version.
+ */
+function asked(request) {
+  if (request.mode === 'navigate' || request.cache !== 'default' || isData(request.url)) return request;
+  try {
+    return new Request(request, { cache: 'no-cache' });
+  } catch {
+    return request;
+  }
+}
 
 /**
  * Whether to keep the answer to `request`: a whole, good answer from this site. An address of the
@@ -241,7 +283,7 @@ function keepable(request, response) {
 async function networkFirst(request, event) {
   let response;
   try {
-    response = await fetch(request);
+    response = await fetch(asked(request));
   } catch (error) {
     const kept = await fromCache(request);
     if (kept) return kept;

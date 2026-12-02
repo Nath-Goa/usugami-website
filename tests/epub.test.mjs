@@ -394,6 +394,12 @@ async function formats(page) {
       EpubPaths.resolve('a.xhtml', 'https://example.com/'), EpubPaths.resolve('a.xhtml', 'mailto:someone@example.com'), EpubPaths.resolve('a.xhtml', '  '),
       EpubPaths.resolve('a/b/c.xhtml', '../../../../x.xhtml?query=1#'), EpubPaths.resolve('a.xhtml', 'data:image/png;base64,AAAA'),
     ];
+    // A character beyond U+FFFF beside an escape stays whole; an escape is a % and two hexadecimal
+    // digits, no sign (EpubFormatsTest.kt).
+    out.escapes = [
+      EpubPaths.resolve('OEBPS/content.opf', 'Text/𠮷野家%20の朝.xhtml'), EpubPaths.resolve('a.opf', 'images/😀%20cover.png'),
+      EpubPaths.resolve('a.opf', 'images/%F0%9F%98%80%20cover.png'), EpubPaths.decode('100%-1.xhtml'), EpubPaths.decode('a%+2b%20%zz 50%'),
+    ];
     out.drm = [
       EpubProtection.isProtected(false, []),
       EpubProtection.isProtected(false, ['http://www.idpf.org/2008/embedding', ' http://ns.adobe.com/pdf/enc#RC ']),
@@ -528,6 +534,7 @@ async function formats(page) {
     ['OEBPS/text/ch2.xhtml', null], ['OEBPS/images/cover.jpg', null], ['OEBPS/text/ch2.xhtml', 'sec 1'], ['OEBPS/text/ch1.xhtml', 'note3'],
     ['text/My Chapter.xhtml', null], ['images/a.png', null], ['C++.xhtml', null], ['é.xhtml', null], null, null, null, ['x.xhtml', null], null,
   ]);
+  eq('escapes in links', r.escapes, [['OEBPS/Text/𠮷野家 の朝.xhtml', null], ['images/😀 cover.png', null], ['images/😀 cover.png', null], '100%-1.xhtml', 'a%+2b %zz 50%']);
   eq('font obfuscation is not DRM', r.drm, [false, false, true, true]);
   eq('character sets', r.charsets, ['UTF-8', 'ISO-8859-1', 'UTF-8', 'UTF-16LE', 'UTF-16BE', 'UTF-16BE', 'UTF-16LE', 'Shift_JIS']);
   eq('DOCTYPEs dropped, unfinished ones refused', r.doctype, [true, true, '<html>&b;</html>', '<html/>', '<!-- note --><html/>', null, null, null, '<_root/>']);
@@ -1302,6 +1309,49 @@ async function eastAsian(page) {
   check('the title and author in Japanese', r.info.title === '草枕' && r.info.author === '夏目漱石' && r.info.language === 'ja', r.info);
 }
 
+/**
+ * Numbers and font names that go on and on: a viewport or a width of a hundred thousand digits and
+ * a letter, and a font name with as many quotation marks inside it, are refused at once. Each held
+ * the page up for seconds (the patterns reading them tried every way of dividing the run).
+ */
+async function longNumbersAndQuotes(page) {
+  const r = await page.evaluate(async () => {
+    const E = window.E;
+    const { ktFloat, HtmlText, CssValues } = E.fmt;
+    const out = {};
+    const digits = '1'.repeat(100000) + 'x';
+    const quotes = `a${"'".repeat(150000)}b`;
+    const timed = (fn) => {
+      const t0 = performance.now();
+      const value = fn();
+      return { value, ms: performance.now() - t0 };
+    };
+    out.float = timed(() => ktFloat(digits));
+    out.viewport = timed(() => HtmlText.viewport(`width=${digits}, height=100`));
+    out.family = timed(() => CssValues.fontFamily(quotes));
+    // What they read is what they read before.
+    out.floats = ['1.5', ' 600f ', '1.', '.5', '1e3', '-.5E-2d', '+1', '1..2', '1.5.', 'e3', '.', 'x', '', '1 2', '0x10'].map((t) => ktFloat(t));
+    out.special = [Number.isNaN(ktFloat('NaN')), ktFloat('-Infinity'), ktFloat(`${'9'.repeat(400)}`)];
+    out.families = ['"Courier New", monospace', "''Georgia''", '"\'Helvetica Neue\'", sans-serif', '"', "'\"'\"", 'a"b', '"serif', 'mono"space"'].map((v) => CssValues.fontFamily(v));
+    // A whole book with all three in it.
+    const t0 = performance.now();
+    const book = await E.convert(E.oneChapter(
+      `<p>First paragraph</p><p><img src="missing.png" width="${digits}%" alt="picture"/></p><p>Last paragraph</p>`,
+      { css: `p { font-family: ${quotes} }`, head: `<meta name="viewport" content="width=${digits}, height=100"/>` },
+    ));
+    out.book = { ms: performance.now() - t0, text: book.error ?? (await E.pages(book.bytes)).map((p) => p.text).join(' ') };
+    return out;
+  });
+  check('long numbers: 100,000 digits and a letter are no number, at once', r.float.value === null && r.float.ms < 2000, r.float);
+  check('long numbers: nor a viewport', r.viewport.value === null && r.viewport.ms < 2000, r.viewport);
+  check('long quotes: a font name with 150,000 quotation marks inside is read at once', r.family.value === null && r.family.ms < 2000, r.family);
+  check('long numbers: numbers read as before', JSON.stringify(r.floats) === JSON.stringify([1.5, 600, 1, 0.5, 1000, -0.005, 1, null, null, null, null, null, null, null, null]), r.floats);
+  check('long numbers: NaN and infinities as before', r.special[0] === true && r.special[1] === -Infinity && r.special[2] === Infinity, r.special);
+  check('long quotes: font names lose the quotation marks at their ends only',
+    JSON.stringify(r.families) === JSON.stringify(['monospace', 'serif', 'sans-serif', null, null, null, 'serif', 'monospace']), r.families);
+  check('long numbers: a book with all of them converts at once', r.book.ms < 5000 && r.book.text.includes('First paragraph') && r.book.text.includes('Last paragraph'), r.book);
+}
+
 // ---------------------------------------------------------------------------------------------
 
 async function main() {
@@ -1319,6 +1369,7 @@ async function main() {
     await refused(page);
     await progressAndCancel(page);
     await eastAsian(page);
+    await longNumbersAndQuotes(page);
   });
   const chromium = passed;
   // The same core in the other engines the site supports.

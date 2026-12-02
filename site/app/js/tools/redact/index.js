@@ -8,6 +8,7 @@
 // them, and every button acts on them as they are when it is pressed, not as the screen last
 // showed them: two quick presses of Delete box delete one box, two of Move right move it twice.
 import { h, clear, ensureCss, isWide, onWideChange } from '../../core/dom.js';
+import { icon } from '../../core/icons.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, iconButton, textField, fileCard, emptyState, bottomBar, progressDialog,
@@ -35,6 +36,8 @@ export async function mount(ctx) {
     selected: -1,
     // What Find text looked for in this PDF, as typed: form fields holding it go too.
     searched: [],
+    // The pages Find text couldn't read all of, kept for the PDF: the user must look at them.
+    unread: [],
     query: '',
     fileName: '',
     opening: false,
@@ -187,6 +190,7 @@ export async function mount(ctx) {
     s.source = source;
     s.boxes = [];
     s.searched = [];
+    s.unread = [];
     s.page = 0;
     s.selected = -1;
     s.query = '';
@@ -216,6 +220,7 @@ export async function mount(ctx) {
     s.source = null;
     s.boxes = [];
     s.searched = [];
+    s.unread = [];
     s.page = 0;
     s.selected = -1;
     s.query = '';
@@ -255,6 +260,11 @@ export async function mount(ctx) {
         onProgress: (done, total) => ui?.findProgress.setValue(total ? done / total : null),
       });
       if (controller.signal.aborted || s.source !== source || unmounted) return;
+      // Whatever was found: the pages with text it couldn't read are named under the field.
+      if (found.unread?.length) {
+        s.unread = [...new Set([...s.unread, ...found.unread])].sort((a, b) => a - b);
+        updateUnread();
+      }
       const r = E.addFound(s.boxes, found);
       if (!found.length) {
         snackbar(t('redact_find_none'));
@@ -458,7 +468,11 @@ export async function mount(ctx) {
     const findBusy = h('div', { class: 'redact-find-progress', hidden: true }, findProgress);
     findField.append(findBusy);
 
-    const side = h('div', { class: 'redact-side' }, card, note, findField);
+    // The pages Find text couldn't read all of (the app's notice under Find text), said as it comes.
+    const unreadText = h('span', {});
+    const unread = h('p', { class: 'redact-unread', role: 'status', hidden: true }, icon('info', { size: 18 }), unreadText);
+
+    const side = h('div', { class: 'redact-side' }, card, note, findField, unread);
 
     const markedId = uid('redact-marked');
     const marked = h('span', { class: 'visually-hidden', id: markedId }, t('redact_page_marked'));
@@ -545,11 +559,12 @@ export async function mount(ctx) {
     const tail = h('div', { class: 'redact-tail' }, nameField);
 
     const el = h('div', { class: 'redact-layout' }, side, main, tail);
-    ui = { el, card, editor, strip, findField, findButton, stopButton, findProgress, findBusy, controls, addButton, removeAll, nameField };
+    ui = { el, card, editor, strip, findField, findButton, stopButton, findProgress, findBusy, unread, unreadText, controls, addButton, removeAll, nameField };
     renderBody();
     editor.setPdf(pdf);
     editor.showPage(s.page);
     updateFind();
+    updateUnread();
     changed();
   }
 
@@ -690,6 +705,16 @@ export async function mount(ctx) {
     else if (stopHadFocus && !s.finding) (ui.findButton.disabled ? ui.findField.input : ui.findButton).focus({ preventScroll: true });
   }
 
+  /** Names the pages with text Find text couldn't read, or says it of the whole PDF when it is every page. */
+  function updateUnread() {
+    if (!ui) return;
+    const count = s.source?.pageCount ?? 0;
+    const pages = s.unread.filter((i) => i >= 0 && i < count);
+    ui.unread.hidden = !pages.length;
+    if (!pages.length) return;
+    ui.unreadText.textContent = pages.length >= count ? t('redact_find_unread_all') : tp('redact_find_unread', pages.length, E.pageList(pages));
+  }
+
   function updateRun() {
     runButton.disabled = !(s.source && s.boxes.some(inRange) && !s.finding && !s.processing && !s.opening);
   }
@@ -735,7 +760,7 @@ export async function mount(ctx) {
     /** What the screen holds, for tests and for checking from the console. */
     redact: {
       state: () => ({
-        boxes: s.boxes.map((b) => ({ ...b })), page: s.page, selected: s.selected, searched: [...s.searched],
+        boxes: s.boxes.map((b) => ({ ...b })), page: s.page, selected: s.selected, searched: [...s.searched], unread: [...s.unread],
         finding: s.finding, processing: s.processing, fileName: s.fileName, pageCount: s.source?.pageCount ?? 0,
       }),
       addBox: (box) => addBox(box),

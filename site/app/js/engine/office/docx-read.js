@@ -825,6 +825,7 @@ export class Reader {
     let path = null;
     let css = Object.create(null);
     let veil = 0;
+    let crop = null;
     let wrap = null;
     const scan = (e, owner, outermost) => {
       for (const c of e.children()) {
@@ -842,6 +843,7 @@ export class Reader {
               path = pkg.target(this.part, c.relId() ?? c.attr('relid'));
               css = frame ?? Object.create(null);
               veil = washout(c);
+              crop = vmlCrop(c);
             }
             break;
           case 'wrap': if (wrap == null) wrap = c.attr('type') ?? 'none'; break;
@@ -855,7 +857,8 @@ export class Reader {
     const width = css.width != null ? OfficeUnits.cssLength(css.width) ?? 0 : 0;
     const height = css.height != null ? OfficeUnits.cssLength(css.height) ?? 0 : 0;
     if (!(width > 0) || !(height > 0)) return;
-    const image = new ImagePicture(images, path, width, height, null);
+    // Cropped as a DrawingML picture is: what the author cut off isn't shown, nor kept in the PDF.
+    const image = new ImagePicture(images, path, width, height, crop);
     const picture = veil > 0 ? new VeiledPicture(image, veil) : image;
     if (css.position === 'absolute') {
       // In front of or behind the text unless text wraps around it; behind when below the text's layer.
@@ -1022,21 +1025,45 @@ function vmlPosition(css, horizontal) {
 }
 
 /**
+ * A decimal number as VML writes one. The digits after the point come only with the point: were
+ * they optional on their own, a long run of digits that isn't a number after all could be split
+ * between the two parts in as many ways as it has digits, and one attribute would hold the page up
+ * for minutes.
+ */
+const VML_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/** A VML fraction: a number, or one in 65,536ths with an "f" after it ("19661f" is 0.3); null when it is neither. */
+function vmlFraction(v) {
+  if (v == null) return null;
+  const t = trim(v);
+  const number = (s) => (VML_NUMBER.test(s) ? Math.fround(Number(s)) : null);
+  if (t.endsWith('f')) {
+    const n = number(t.slice(0, -1));
+    return n == null ? null : Math.fround(n / 65536);
+  }
+  return number(t);
+}
+
+/**
+ * How much of each side of a VML picture is cut off (v:imagedata's cropleft, croptop, cropright and
+ * cropbottom), as DrawingML's a:srcRect says it: the shares [left, top, right, bottom], or null
+ * when nothing is. Word writes pictures so in documents kept in an older format.
+ */
+function vmlCrop(x) {
+  const share = (name) => {
+    const v = vmlFraction(x.attr(name));
+    return v != null && Number.isFinite(v) ? v : 0;
+  };
+  const crop = [share('cropleft'), share('croptop'), share('cropright'), share('cropbottom')];
+  return crop.some((v) => v !== 0) ? crop : null;
+}
+
+/**
  * How much lighter a VML picture is drawn, 0 to 0.9: Word's "Washout" (as for watermarks) lowers the
  * contrast ("gain") and raises the brightness ("blacklevel"), much as a white veil would.
  */
 function washout(x) {
-  const fraction = (name) => {
-    const v = x.attr(name);
-    if (v == null) return null;
-    const t = trim(v);
-    const number = (s) => (/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) ? Math.fround(Number(s)) : null);
-    if (t.endsWith('f')) {
-      const n = number(t.slice(0, -1));
-      return n == null ? null : Math.fround(n / 65536);
-    }
-    return number(t);
-  };
+  const fraction = (name) => vmlFraction(x.attr(name));
   const gain = fraction('gain');
   if (gain == null) return 0;
   const black = fraction('blacklevel');

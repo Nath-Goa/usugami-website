@@ -745,6 +745,14 @@ function lzwEncode(data, early = true) {
   // rows, as the app's english_image.pdf has them, used to be cut off there).
   same(Array.from(ascii85Decode(Buffer.from('z'.repeat(40) + '87cURD]i,"Ebo80~>')).bytes).slice(160), [...Buffer.from('Hello World!')], 'ASCII85: a long run of z');
   assert(ascii85Decode(Buffer.from('z'.repeat(40) + '~>')).bytes.length === 160, 'ASCII85: 40 z are 160 bytes');
+  // A 'z' is one character for four bytes: data with runs of zeros (a JPEG's colour profile as
+  // ReportLab stores it, a black picture, a palette) comes out whole, not cut short and called
+  // complete.
+  const zeros = ascii85Decode(Buffer.from('@:E_WAS,Rgzzzzzzzzzz<+ohcASu$$De:,6BOr;s@<>p1~>'));
+  same([zeros.bytes.length, zeros.complete, Buffer.from(zeros.bytes.subarray(48)).toString('latin1'), zeros.bytes.subarray(8, 48).every((b) => b === 0)],
+    [68, true, 'The end of the data.', true], 'ASCII85 with ten z in a row');
+  const manyZeros = ascii85Decode(Buffer.from(`${'z'.repeat(5000)}87cURD]i,"Ebo80~>`));
+  same([manyZeros.bytes.length, manyZeros.complete, Buffer.from(manyZeros.bytes.subarray(20000)).toString('latin1')], [20012, true, 'Hello World!'], 'ASCII85 of mostly z');
 
   // PNG predictors, every row filter, through a sink fed a byte at a time.
   const doc = await PDFDocument.create();
@@ -2634,8 +2642,10 @@ await withPage(async (page, url) => {
 
   // --- Usugami's own watermark: compressed without it, never kept as it was ------------------------
   {
+    // Enough lines that the mark (the word's outlines and the logo since 4.0.1) is under 1 % of the
+    // file, so taking it off doesn't make the PDF 1 % smaller.
     let content = '0 0.5 0 RG ';
-    for (let i = 0; i < 20000; i++) content += `${(random() * 595).toFixed(2)} ${(random() * 842).toFixed(2)} m ${(random() * 595).toFixed(2)} ${(random() * 842).toFixed(2)} l S `;
+    for (let i = 0; i < 60000; i++) content += `${(random() * 595).toFixed(2)} ${(random() * 842).toFixed(2)} m ${(random() * 595).toFixed(2)} ${(random() * 842).toFixed(2)} l S `;
     const plain = await onePage(async (doc, page) => {
       draw(doc, page, content);
       await caption(doc, page, 'MARKED BEFORE');

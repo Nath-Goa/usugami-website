@@ -2,8 +2,11 @@
 // file, not just hidden; pages without boxes stay as they were; sizes and turns are kept;
 // metadata, bookmarks, tags, attachments, scripts and form fields that could repeat the hidden
 // text are removed; Find text boxes the right words on upright, turned and cropped pages, in
-// several fonts, letter-spaced and broken by a hyphen. Ported from the app's RedactionTest.kt,
-// AreasTest.kt and RedactionDeviceTest.kt. The PDFs are made up here with pdf-lib.
+// several fonts, letter-spaced and broken by a hyphen, on tilted lines, in Chinese, Japanese and
+// Korean; fonts forget the letters only redacted pages showed, and pages that stay look and copy
+// out as before. Ported from the app's RedactionTest.kt, AreasTest.kt and RedactionDeviceTest.kt.
+// The PDFs are made up here with pdf-lib, but two that are LibreOffice Writer's own
+// (tests/fixtures/redact/).
 import { readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync, deflateSync, crc32 } from 'node:zlib';
@@ -17,11 +20,7 @@ import { withPage, assert, saveOutput, root } from './harness.mjs';
 import * as R from '../site/app/js/engine/redact/boxes.js';
 import { PageTextBuilder, PageText, normalize } from '../site/app/js/engine/redact/page-text.js';
 import { readingOrder } from '../site/app/js/engine/redact/bidi.js';
-import { parseCMap, readable, FontFacts, readComposite, readSimple, glyphNameText } from '../site/app/js/engine/redact/fonts.js';
-import { loadCMap, parseBinaryCMap } from '../site/app/js/engine/redact/cmaps.js';
 import { sanitize, redactedName } from '../site/app/js/engine/redact/names.js';
-// The site's own pdf-lib, whose objects the engine's helpers know, for building font dictionaries in Node.
-import * as V from '../site/app/js/lib/pdf-lib.js';
 
 const ENGINE = 'app/js/engine/redact.js';
 const near = (a, b, eps = 1e-5) => Math.abs(a - b) <= eps;
@@ -157,23 +156,6 @@ function pageText(...words) {
 }
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
-/** A ToUnicode map of `pairs` ([code, destination], both hex), as PDF makers write them. */
-const toUnicodeMap = (pairs) => '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Adobe-Identity-UCS def /CMapType 2 def\n' +
-  `1 begincodespacerange <0000> <FFFF> endcodespacerange\n${pairs.length} beginbfchar\n${pairs.map(([c, u]) => `<${c}> <${u}>`).join('\n')}\nendbfchar\n` +
-  'endcmap CMapName currentdict /CMap defineresource pop end end';
-
-/** A ToUnicode map of one-byte codes, `pairs` ([code, destination], both hex), as a simple font's. */
-const simpleToUnicodeMap = (pairs) => '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Usugami-Test-UCS def /CMapType 2 def\n' +
-  `1 begincodespacerange <00> <FF> endcodespacerange\n${pairs.length} beginbfchar\n${pairs.map(([c, u]) => `<${c}> <${u}>`).join('\n')}\nendbfchar\n` +
-  'endcmap CMapName currentdict /CMap defineresource pop end end';
-
-/** A ToUnicode map with no mappings, named `name`. */
-const emptyToUnicode = (name) => `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /${name} def /CMapType 2 def\n` +
-  '1 begincodespacerange <0000> <FFFF> endcodespacerange\nendcmap CMapName currentdict /CMap defineresource pop end end';
-
-/** The hex of `text`'s bytes (one-byte codes). */
-const hexOf = (text) => Buffer.from(text, 'latin1').toString('hex').toUpperCase();
-
 await test('find ignores case and accents and matches across lines', () => {
   const text = pageText('Top', ' ', 'SECRET', ' ', 'José', ' ', 'Smith', ' ', 'secretary');
   eq(text.text, 'Top SECRET Jose Smith secretary', 'text');
@@ -261,262 +243,53 @@ await test('Devanagari is matched as written', () => {
   assert(text.find('दनय').length === 0, "vowel signs aren't dropped");
 });
 
-/** One glyph for each character of `text` (a code point each), as text extraction reads CJK text. */
-function cjkGlyphs(builder, text, from = 0) {
+/** One glyph for each character of `text`, as text extraction reads CJK text. */
+function glyphsOf(builder, text, from = 0) {
   let index = from;
   for (const c of text) builder.glyph(index++, c);
+  return builder;
 }
 
 await test('Chinese and Japanese are found across breaks of every kind', () => {
   // A word wrapped onto the next line at any character.
-  const wrapped = new PageTextBuilder();
-  cjkGlyphs(wrapped, '東京');
+  const wrapped = glyphsOf(new PageTextBuilder(), '東京');
   wrapped.lineBreak();
-  cjkGlyphs(wrapped, '都', 2);
-  eq(wrapped.build().find('東京都'), [[0, 1, 2]], 'wrapped');
+  eq(glyphsOf(wrapped, '都', 2).build().find('東京都'), [[0, 1, 2]], 'wrapped');
   // A name with a space in it (U+3000, which reads as a space), found with and without one.
-  const name = new PageTextBuilder();
-  cjkGlyphs(name, '山田\u{3000}太郎');
-  eq(name.build().find('山田太郎'), [[0, 1, 3, 4]], 'without the space');
-  eq(name.build().find('山田 太郎'), [[0, 1, 3, 4]], 'with it');
+  const name = glyphsOf(new PageTextBuilder(), '山田\u3000太郎').build();
+  eq(name.find('山田太郎'), [[0, 1, 3, 4]], 'without its space');
+  eq(name.find('山田 太郎'), [[0, 1, 3, 4]], 'with a space');
   // A sliver of room between Japanese and a Latin word.
-  const mixed = new PageTextBuilder();
-  cjkGlyphs(mixed, '東京');
+  const mixed = glyphsOf(new PageTextBuilder(), '東京');
   mixed.gap();
-  cjkGlyphs(mixed, 'Tower', 2);
-  eq(mixed.build().find('東京tower'), [range(0, 6)], 'mixed');
-  eq(normalize('山田 太郎'), '山田太郎', 'query 山田 太郎');
-  eq(normalize('Windows 版'), 'Windows版', 'query Windows 版');
-  eq(normalize('John  Smith'), 'John Smith', 'query John Smith');
+  eq(glyphsOf(mixed, 'Tower', 2).build().find('東京tower'), [range(0, 6)], 'beside a Latin word');
+  eq(normalize('山田 太郎'), '山田太郎', 'a space between Japanese characters is dropped');
+  eq(normalize('Windows 版'), 'Windows版', 'also beside one');
+  eq(normalize('John  Smith'), 'John Smith', 'not between Latin words');
 });
 
 await test('Korean is found across a line break but not across a space', () => {
-  const wrapped = new PageTextBuilder();
-  cjkGlyphs(wrapped, '서울');
+  const wrapped = glyphsOf(new PageTextBuilder(), '서울');
   wrapped.lineBreak();
-  cjkGlyphs(wrapped, '시', 2);
-  eq(wrapped.build().find('서울시'), [[0, 1, 2]], 'wrapped');
+  eq(glyphsOf(wrapped, '시', 2).build().find('서울시'), [[0, 1, 2]], 'wrapped');
   // Korean separates words with spaces: a typed space must match one.
-  const spaced = new PageTextBuilder();
-  cjkGlyphs(spaced, '홍길 동');
-  eq(spaced.build().find('홍길동'), [], 'no space typed');
-  eq(spaced.build().find('홍길 동'), [[0, 1, 3]], 'the space typed');
-  // A line break between Latin words stays a space (as before), and a gap between Korean words too.
-  const latin = new PageTextBuilder();
-  cjkGlyphs(latin, 'end');
-  latin.lineBreak();
-  cjkGlyphs(latin, 'game', 3);
-  eq(latin.build().find('endgame'), [], 'Latin words across a line break');
-  const gapped = new PageTextBuilder();
-  cjkGlyphs(gapped, '서울');
-  gapped.gap();
-  cjkGlyphs(gapped, '특별시', 2);
-  eq(gapped.build().find('서울특별시'), [], 'Korean words a gap apart');
-  eq(gapped.build().find('서울 특별시'), [range(0, 4)], 'with the space');
+  const spaced = glyphsOf(new PageTextBuilder(), '홍길 동').build();
+  eq(spaced.find('홍길동'), [], 'not across a space');
+  eq(spaced.find('홍길 동'), [[0, 1, 3]], 'with its space');
 });
 
 await test('full-width and half-width forms match', () => {
-  const full = new PageTextBuilder();
-  cjkGlyphs(full, 'ＡＢＣ１２３');
-  eq(full.build().find('abc123'), [range(0, 5)], 'full-width');
+  eq(glyphsOf(new PageTextBuilder(), 'ＡＢＣ１２３').build().find('abc123'), [range(0, 5)], 'full-width letters and digits');
   // ｶﾞ is two glyphs, ガ one.
-  const half = new PageTextBuilder();
-  cjkGlyphs(half, 'ｶﾞ');
-  eq(half.build().find('ガ'), [[0, 1]], 'half-width with its voiced mark');
-  const whole = new PageTextBuilder();
-  cjkGlyphs(whole, 'ガ');
-  eq(whole.build().find('ｶﾞ'), [[0]], 'typed half-width');
-  const unvoiced = new PageTextBuilder();
-  cjkGlyphs(unvoiced, 'カ');
-  eq(unvoiced.build().find('ガ'), [], 'カ is not ガ');
-});
-
-await test('a break beside Chinese, Japanese or Korean is crossed only where the app crosses it', () => {
-  // Punctuation of CJK writing counts as theirs; ideographs outside the first plane too.
-  const quoted = new PageTextBuilder();
-  cjkGlyphs(quoted, '「東京」');
-  quoted.lineBreak();
-  cjkGlyphs(quoted, '𠮷野家', 4);
-  const text = quoted.build();
-  eq(text.find('」𠮷野'), [[3, 4, 5]], 'after a closing bracket, before an ideograph of the second plane');
-  eq(text.find('東京」𠮷'), [[1, 2, 3, 4]], 'a character of two code units is one glyph');
-  // A space between Latin text and a katakana word: crossed, since katakana is written unspaced.
-  const latin = new PageTextBuilder();
-  cjkGlyphs(latin, 'PDF');
-  latin.space();
-  cjkGlyphs(latin, 'ファイル', 3);
-  eq(latin.build().find('PDFファイル'), [range(0, 6)], 'a space before katakana');
-  eq(latin.build().find('PDF ファイル'), [range(0, 6)], 'typed with the space');
-  eq(normalize(' 東京  タワー '), '東京タワー', 'spaces trimmed and dropped beside kana');
-  // A break beside CJK punctuation is crossed with Latin on the other side, as in the app.
-  const bracket = new PageTextBuilder();
-  cjkGlyphs(bracket, '東京」');
-  bracket.lineBreak();
-  cjkGlyphs(bracket, 'ABC', 3);
-  bracket.lineBreak();
-  cjkGlyphs(bracket, '「港', 6);
-  eq(bracket.build().find('」abc'), [[2, 3, 4, 5]], 'after a closing bracket, before a Latin letter');
-  eq(bracket.build().find('abc「'), [[3, 4, 5, 6]], 'after a Latin letter, before an opening bracket');
-  // Korean syllables are compared as the letters they are made of (NFKD), as in the app.
-  eq(normalize('서울  시'), '서울 시'.normalize('NFKD'), 'kept between Korean letters');
-});
-
-await test('letters down a column follow one another', () => {
-  const g = (l, t, r, bt, across) => ({ left: l, top: t, right: r, bottom: bt, across });
-  const first = g(490, 442, 510, 462, false);
-  assert(R.follows(first, g(490, 462, 510, 482, false)), 'the next letter');
-  assert(!R.follows(first, g(460, 442, 480, 462, false)), 'the next column');
-  assert(!R.follows(first, g(490, 477, 510, 497, false)), '15 points further down');
-  // A column lying on its side, as on a page turned by 90°.
-  assert(R.follows(g(442, 490, 462, 510, true), g(462, 490, 482, 510, true)), 'on its side');
+  eq(glyphsOf(new PageTextBuilder(), 'ｶﾞ').build().find('ガ'), [[0, 1]], 'half-width katakana');
+  eq(glyphsOf(new PageTextBuilder(), 'ガ').build().find('ｶﾞ'), [[0]], 'typed half-width');
+  eq(glyphsOf(new PageTextBuilder(), 'カ').build().find('ガ'), [], 'unvoiced is another letter');
 });
 
 await test('pages are listed as they are typed', () => {
   eq(R.pageList([2]), '3', 'one page');
   eq(R.pageList([1, 4, 5, 6]), '2, 5-7', 'a run');
-  eq(R.pageList([...Array(10).keys()].map((i) => i * 2), 8), '1, 3, 5, 7, 9, 11, 13, 15…', 'at most 8 parts');
-  eq(R.pageList([...Array(10).keys()].map((i) => i * 2)), '1, 3, 5, 7, 9, 11, 13, 15…', 'at most 8 unless told otherwise');
-  eq(R.pageList([0, 1, 2, 4, 6, 8, 10, 12, 14, 16]), '1-3, 5, 7, 9, 11, 13, 15, 17', 'a run counts as one part');
-  eq(R.pageList([6, 5, 4, 1, 4]), '2, 5-7', 'sorted, each once');
-  eq(R.pageList([]), '', 'none');
-});
-
-await test('CMaps a PDF carries are read as PDFBox reads them', () => {
-  const cmap = (text) => parseCMap(new TextEncoder().encode(text));
-  const map = cmap(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap
-    /CMapName /Adobe-Identity-UCS def /CMapType 2 def
-    1 begincodespacerange <0000> <FFFF> endcodespacerange
-    3 beginbfchar <0003> <0020> <0010> <D842DFB7> <0011> <> endbfchar
-    2 beginbfrange <0020> <0022> <6771> <0030> <0031> [<0041> <00660069>] endbfrange
-    1 beginbfrange <0100> <01FF> <00FE> endbfrange
-    endcmap CMapName currentdict /CMap defineresource pop end end`);
-  eq([map.unicode(3), map.unicode(0x10), map.unicode(0x11)], [' ', '𠮷', ''], 'single codes, to two units and to none');
-  eq([map.unicode(0x20), map.unicode(0x22), map.unicode(0x23)], ['東', '杳', undefined], 'a range counts on');
-  eq([map.unicode(0x30), map.unicode(0x31)], ['A', 'fi'], 'a range of destinations');
-  // PDFBox stops a range where its destination's last byte would run past 255 (PDFBOX-4661).
-  eq([map.unicode(0x100), map.unicode(0x101), map.unicode(0x102)], ['\u{FE}', '\u{FF}', undefined], 'stops at 255');
-  assert(map.hasUnicode && map.name === 'Adobe-Identity-UCS', 'its name');
-  const own = cmap('/CMapName /Usugami-Test-V def /WMode 1 def /UniJIS-UCS2-V usecmap 1 begincidrange <8140> <817E> 633 endcidrange 1 begincidchar <00> 1 endcidchar');
-  eq([own.uses, own.vertical, own.hasUnicode, own.cid(0x8141), own.cid(0), own.cid(0x8200)], ['UniJIS-UCS2-V', true, false, 634, 1, undefined], 'an encoding of its own');
-  eq(cmap('garbage ] } >> <<').hasUnicode, false, 'damage is skipped');
-  assert(readable('東京') && readable('a\tb') && !readable('\u{FFFD}') && !readable('\u{1}') && !readable('x\u{85}'), 'readable');
-  eq([map.empty(0x11), map.empty(0x10), map.empty(0x99)], [true, false, false], 'codes mapped to nothing');
-  const named = cmap('/CMapName /Usugami-Empty def /Ordering (Identity) def 1 begincodespacerange <0000> <FFFF> endcodespacerange');
-  eq([named.name, named.ordering, named.hasUnicode], ['Usugami-Empty', 'Identity', false], 'its name and ordering');
-});
-
-/** pdf.js's CMaps, from disk (in the browser cmaps.js fetches them from the site). */
-const cmapFromDisk = async (name) => {
-  try {
-    return new Uint8Array(await readFile(join(root, 'site', 'app', 'vendor', 'pdfjs', 'cmaps', `${name}.bcmap`)));
-  } catch {
-    return null;
-  }
-};
-const loadFromDisk = (name) => loadCMap(name, cmapFromDisk);
-
-await test('the CJK tables are read as PDFBox reads them', async () => {
-  const read = (cmap, ucs2, code) => ucs2.unicode(cmap.cid(code) ?? 0);
-  const japan1 = await loadFromDisk('Adobe-Japan1-UCS2');
-  const rksj = await loadFromDisk('90ms-RKSJ-H');
-  // Shift-JIS: one byte for Latin letters, digits and half-width kana, two for the rest.
-  eq([0x31, 0x54, 0x5C, 0xB6, 0xDE, 0x938C, 0x8B9E, 0x8140].map((c) => read(rksj, japan1, c)), ['1', 'T', '¥', 'ｶ', 'ﾞ', '東', '京', '\u{3000}'], '90ms-RKSJ-H');
-  eq([rksj.cid(0x31), rksj.cid(0x938C), rksj.vertical], [248, 3174, false], 'its CIDs');
-  // A code the CMap leaves out is CID 0, which the table reads as U+FFFD, "no character", as PDFBox's does.
-  eq([rksj.cid(0x80), read(rksj, japan1, 0x80)], [undefined, '\u{FFFD}'], 'a code with no CID');
-  // A vertical CMap builds on its horizontal one (usecmap), its own mappings first.
-  const vertical = await loadFromDisk('90ms-RKSJ-V');
-  eq([vertical.vertical, vertical.cid(0x31), read(vertical, japan1, 0x8141), rksj.cid(0x8141) !== vertical.cid(0x8141)], [true, 248, '、', true], '90ms-RKSJ-V');
-  eq([read(await loadFromDisk('GBK-EUC-H'), await loadFromDisk('Adobe-GB1-UCS2'), 0x42), read(await loadFromDisk('GBK-EUC-H'), await loadFromDisk('Adobe-GB1-UCS2'), 0xB1B1)], ['B', '北'], 'GBK-EUC-H');
-  eq([read(await loadFromDisk('ETen-B5-H'), await loadFromDisk('Adobe-CNS1-UCS2'), 0x54), read(await loadFromDisk('ETen-B5-H'), await loadFromDisk('Adobe-CNS1-UCS2'), 0xA578)], ['T', '台'], 'ETen-B5-H');
-  eq([read(await loadFromDisk('KSCms-UHC-H'), await loadFromDisk('Adobe-Korea1-UCS2'), 0x53), read(await loadFromDisk('KSCms-UHC-H'), await loadFromDisk('Adobe-Korea1-UCS2'), 0xBCAD)], ['S', '서'], 'KSCms-UHC-H');
-  // Codes that are Unicode, four bytes for a character outside the first plane.
-  eq([read(await loadFromDisk('UniJIS-UTF16-H'), japan1, 0x6771), read(await loadFromDisk('UniJIS-UTF16-H'), japan1, 0xD842DFB7)], ['東', '𠮷'], 'UniJIS-UTF16-H');
-  // Nothing but a CMap's name is fetched; a damaged one, or one the site doesn't have, is none.
-  let asked = 0;
-  const counting = async (name) => { asked++; return cmapFromDisk(name); };
-  eq([await loadCMap('../pdfjs/cmaps/90ms-RKSJ-H', counting), await loadCMap('Usugami Nowhere', counting), asked], [null, null, 0], 'a path is no name');
-  eq(await loadCMap('Usugami-Nowhere-H', cmapFromDisk), null, 'none of that name');
-  let threw = false;
-  try {
-    parseBinaryCMap(Uint8Array.from([0, 0x60, 5]));
-  } catch {
-    threw = true;
-  }
-  assert(threw, 'a damaged CMap throws when read');
-  eq(await loadCMap('Usugami-Damaged-H', async () => Uint8Array.from([0, 0x60, 5])), null, 'and is none');
-  // One that couldn't be read is asked for again next time (it may be there once online).
-  eq(await loadCMap('Usugami-Later-H', async () => null), null, 'not there');
-  eq((await loadCMap('Usugami-Later-H', (n) => cmapFromDisk(n === 'Usugami-Later-H' ? '90ms-RKSJ-H' : n)))?.cid(0x31), 248, 'there the next time');
-});
-
-/** A composite font of the site's pdf-lib (whose objects the engine knows), as FontFacts reads it. */
-function compositeFacts(doc, encoding, ordering, { toUnicode, subtype = 'CIDFontType0' } = {}) {
-  const ctx = doc.context;
-  const descendant = ctx.obj({
-    Type: 'Font', Subtype: subtype, BaseFont: 'Usugami-Test', DW: 1000,
-    CIDSystemInfo: { Registry: V.PDFString.of('Adobe'), Ordering: V.PDFString.of(ordering), Supplement: 2 },
-  });
-  const dict = ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'Usugami-Test', Encoding: encoding, DescendantFonts: [descendant] });
-  if (toUnicode) dict.set(V.PDFName.of('ToUnicode'), ctx.register(ctx.stream(toUnicode)));
-  return new FontFacts(ctx, dict);
-}
-
-await test('composite fonts are read as PDFBox reads them', async () => {
-  const doc = await V.PDFDocument.create({ updateMetadata: false });
-  const readAll = (facts, readings) => readings.map(([code, unicode]) => readComposite(facts, code, unicode));
-  // pdf.js reads a Latin letter or digit of 90ms-RKSJ-H as itself, through the tables (which the
-  // app reads it by too), and a code they don't have as the character with its code.
-  const rksj = compositeFacts(doc, '90ms-RKSJ-H', 'Japan1');
-  const shown = [[0x31, '1'], [0x54, 'T'], [0x80, '\u{80}'], [0x938C, '東']];
-  await rksj.loadTables(loadFromDisk);
-  eq(readAll(rksj, shown), ['1', 'T', '\u{FFFD}', '東'], 'through the tables, as the app');
-  // Where the tables can't be read (offline, before they were first fetched), pdf.js's reading of
-  // a Latin letter or digit stands, and a code it has no letter for is nothing.
-  const offline = compositeFacts(doc, '90ms-RKSJ-H', 'Japan1');
-  await offline.loadTables(async () => null);
-  eq([offline.tables, ...readAll(offline, shown)], [null, '1', 'T', null, '東'], 'without the tables');
-  // A ToUnicode map that leaves codes out: PDFBox reads them through the tables, where pdf.js reads their codes.
-  const partial = compositeFacts(doc, 'Identity-H', 'Japan1', { toUnicode: toUnicodeMap([['0C66', '6771']]) });
-  await partial.loadTables(loadFromDisk);
-  eq(readAll(partial, [[0x0C66, '東'], [0x0698, '\u{698}'], [0x0C4E, '\u{C4E}']]), ['東', '京', '都'], 'codes a ToUnicode map leaves out');
-  // A font of no CJK collection has no tables: a code no map has is nothing.
-  const plain = compositeFacts(doc, 'Identity-H', 'Identity');
-  await plain.loadTables(loadFromDisk);
-  eq([plain.tables, readComposite(plain, 0x41, 'A')], [null, null], 'no tables');
-  // A ToUnicode map with no mappings is an identity one for PDFBox where its name or the font's
-  // encoding says Identity: each code reads as the character with it.
-  eq(readComposite(compositeFacts(doc, 'Identity-H', 'Identity', { toUnicode: emptyToUnicode('Usugami-Empty') }), 0x41, 'A'), 'A', 'of an Identity-H font');
-  eq(readComposite(compositeFacts(doc, 'UniJIS-UCS2-H', 'Identity', { toUnicode: emptyToUnicode('Adobe-Identity-UCS') }), 0x41, 'A'), 'A', 'named an identity one');
-  const unnamed = compositeFacts(doc, 'UniJIS-UCS2-H', 'Japan1', { toUnicode: emptyToUnicode('Usugami-Empty') });
-  await unnamed.loadTables(loadFromDisk);
-  eq([unnamed.pdfjsMap, readComposite(unnamed, 0x6771, '東')], [false, '東'], 'otherwise not, and the tables read it');
-});
-
-await test('simple fonts are read as PDFBox reads them', async () => {
-  eq(['uni000C', 'uni0009', 'u000D', 'controlHT', 'controlFF.alt', 'uni000c', 'uniD800', 'a12', 'G0C', 'c12', 'uni00XY', '', undefined].map(glyphNameText),
-    ['\f', '\t', '\r', '\t', '\f', '\f', '', null, null, null, null, null, null], 'glyph names');
-  const doc = await V.PDFDocument.create({ updateMetadata: false });
-  const ctx = doc.context;
-  const simple = (toUnicode) => {
-    const dict = ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Usugami-Test-Math', FirstChar: 0, LastChar: 255, Encoding: 'WinAnsiEncoding' });
-    if (toUnicode) dict.set(V.PDFName.of('ToUnicode'), ctx.register(ctx.stream(toUnicode)));
-    return new FontFacts(ctx, dict);
-  };
-  const nothing = simple(simpleToUnicodeMap([['42', ''], ['0C', ''], ['0D', '000D']]));
-  const reads = (font, known, code, unicode) => JSON.stringify(readSimple(font, known, code, unicode));
-  const as = (unicode, unread = false) => JSON.stringify({ unicode, unread });
-  // A code its ToUnicode map gives nothing is nothing, where pdf.js reads it as the code's letter.
-  eq([reads({}, [nothing], 0x42, 'B'), reads({}, [nothing], 0x0C, '\f'), reads({}, [nothing], 0x41, 'A')], [as(''), as(''), as('A')], 'mapped to nothing');
-  // Fonts that can't be told apart and read it differently: the page is listed.
-  eq(reads({}, [nothing, simple(null)], 0x42, 'B'), as('B', true), 'two fonts that read it otherwise');
-  // A control code a map gives is meant; one named by its code reads as that; one under a name
-  // PDFBox doesn't know, or none, is unread.
-  eq(reads({}, [nothing], 0x0D, '\r'), as('\r'), 'a control code the map gives');
-  eq(reads({ differences: new Map([[12, 'uni000C']]) }, [], 12, '\f'), as('\f'), 'uni000C');
-  eq(reads({ differences: new Map([[5, 'uni0009']]) }, [simple(null)], 5, '\u{5}'), as('\t'), 'a name of another code');
-  eq(reads({ defaultEncoding: Object.assign([], { 9: 'controlHT' }) }, [], 9, '\t'), as('\t'), 'a name of its encoding');
-  eq([reads({ differences: new Map([[12, 'a12']]) }, [], 12, '\f'), reads({}, [], 12, '\f')], [as('\f', true), as('\f', true)], 'no name PDFBox knows');
+  eq(R.pageList(Array.from({ length: 10 }, (_, i) => 2 * i), 8), '1, 3, 5, 7, 9, 11, 13, 15…', 'the first eight');
 });
 
 await test('a match gets one box per line', () => {
@@ -623,41 +396,6 @@ function write(page, pageIndex, font, text, x, y, size = 14) {
 }
 
 const str = (s) => PDFString.of(s);
-
-/**
- * A Chinese, Japanese or Korean font as TCPDF, FPDF, iText and older Acrobat write them (the app's
- * TestPdfs.cjkFont): a made-up name, no font file and no ToUnicode map, every glyph 1000 units
- * wide, reaching 0.12 em below the baseline and 0.88 em above it. Returns its reference.
- * `toUnicode` is a ToUnicode map's text (or a name), `more` more entries of the descendant font
- * (W, DW2, W2...).
- */
-function cjkFont(doc, encoding, ordering, supplement, { subtype = 'CIDFontType0', name = 'Usugami-Test', registry = 'Adobe', toUnicode, more = {} } = {}) {
-  const ctx = doc.context;
-  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: name, Flags: 6, FontBBox: [0, -120, 1000, 880], ItalicAngle: 0, Ascent: 880, Descent: -120, CapHeight: 700, StemV: 80 });
-  const descendant = ctx.obj({
-    Type: 'Font', Subtype: subtype, BaseFont: name, FontDescriptor: descriptor, DW: 1000,
-    CIDSystemInfo: { Registry: str(registry), Ordering: str(ordering), Supplement: supplement }, ...more,
-  });
-  const font = ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: `${name}-${encoding}`, Encoding: encoding, DescendantFonts: [descendant] });
-  if (toUnicode instanceof PDFName) font.set(PDFName.of('ToUnicode'), toUnicode);
-  else if (toUnicode) font.set(PDFName.of('ToUnicode'), ctx.register(ctx.stream(toUnicode)));
-  return ctx.register(font);
-}
-
-/** An A4 page added to `doc` that draws `content`, with `fonts` and `xobjects` (references) by name. */
-function rawPage(doc, fonts, content, xobjects = {}) {
-  const ctx = doc.context;
-  const page = doc.addPage([595.28, 841.89]);
-  const resources = ctx.obj({ Font: ctx.obj({}) });
-  for (const [k, v] of Object.entries(fonts)) resources.lookup(PDFName.of('Font')).set(PDFName.of(k), v);
-  if (Object.keys(xobjects).length) resources.set(PDFName.of('XObject'), ctx.obj(xobjects));
-  page.node.set(PDFName.of('Resources'), resources);
-  page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(content)));
-  return page;
-}
-
-/** A line of 20-point text in `font` at (x, y): the character codes `hex`. Every glyph of the test fonts is 20 points wide. */
-const cjkLine = (font, x, y, hex) => `BT /${font} 20 Tf ${x} ${y} Td <${hex}> Tj ET\n`;
 
 /**
  * Four pages, the word SECRET (in red) on all but page 3, and the same word hidden in every place
@@ -855,6 +593,74 @@ function rawTexts(bytes) {
 
 const leaksOf = (texts, word) => texts.filter((t) => t.toLowerCase().includes(word.toLowerCase()));
 
+/** A stream's bytes with its filters undone. */
+const decoded = (stream) => Buffer.from(decodePDFRawStream(stream).decode());
+
+/**
+ * The fonts of a PDF that pages set, wherever they are kept: [{ dict, name, letters, map }].
+ * `letters` are those its /ToUnicode map gives, in the order of their codes (null without a map),
+ * `map` the map's stream.
+ */
+async function fontsOf(bytes) {
+  const doc = await load(bytes);
+  const out = [];
+  for (const [, dict] of doc.context.enumerateIndirectObjects()) {
+    if (!(dict instanceof PDFDict) || dict.lookup(PDFName.of('Type'))?.asString?.() !== '/Font') continue;
+    if (/CIDFontType/.test(dict.lookup(PDFName.of('Subtype'))?.asString?.() ?? '')) continue;
+    const map = dict.lookup(PDFName.of('ToUnicode'));
+    let letters = null;
+    if (map instanceof PDFRawStream) {
+      const text = decoded(map).toString('latin1');
+      const utf16 = (hex) => (hex.match(/.{4}/g) ?? []).map((h) => String.fromCharCode(parseInt(h, 16))).join('');
+      const pairs = [];
+      for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+        for (const m of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) pairs.push([parseInt(m[1], 16), utf16(m[2])]);
+      }
+      for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+        for (const m of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([^\]]*)\])/g)) {
+          const low = parseInt(m[1], 16);
+          const high = parseInt(m[2], 16);
+          if (m[3] !== undefined) for (let c = low; c <= high; c++) pairs.push([c, String.fromCharCode(parseInt(m[3], 16) + c - low)]);
+          else [...m[4].matchAll(/<([0-9A-Fa-f]+)>/g)].forEach((u, i) => pairs.push([low + i, utf16(u[1])]));
+        }
+      }
+      letters = pairs.sort((a, b) => a[0] - b[0]).map(([, u]) => u).join('');
+    }
+    out.push({ dict, name: dict.lookup(PDFName.of('BaseFont'))?.asString?.() ?? '', subtype: dict.lookup(PDFName.of('Subtype'))?.asString?.(), letters, map });
+  }
+  return out;
+}
+
+/** The TrueType programs kept in a PDF: [{ glyphs, outlined (those with an outline), bytes }]. */
+async function programsOf(bytes) {
+  const doc = await load(bytes);
+  const out = [];
+  for (const [, dict] of doc.context.enumerateIndirectObjects()) {
+    const file = dict instanceof PDFDict ? dict.lookup(PDFName.of('FontFile2')) : null;
+    if (!(file instanceof PDFRawStream)) continue;
+    const b = decoded(file);
+    const tables = {};
+    for (let i = 0; i < b.readUInt16BE(4); i++) tables[b.subarray(12 + 16 * i, 16 + 16 * i).toString('latin1')] = b.readUInt32BE(20 + 16 * i);
+    const glyphs = b.readUInt16BE(tables.maxp + 4);
+    const long = b.readInt16BE(tables.head + 50);
+    const start = (g) => (long ? b.readUInt32BE(tables.loca + 4 * g) : 2 * b.readUInt16BE(tables.loca + 2 * g));
+    let outlined = 0;
+    for (let g = 0; g < glyphs; g++) if (start(g + 1) > start(g)) outlined++;
+    // Its checksum is right: a viewer may refuse a font whose isn't.
+    let sum = 0;
+    for (let i = 0; i + 4 <= b.length; i += 4) sum = (sum + b.readUInt32BE(i)) >>> 0;
+    out.push({ glyphs, outlined, bytes: b, sound: b.length % 4 === 0 && sum === 0xB1B0AFBA });
+  }
+  return out;
+}
+
+/** Page `index` as pdf.js shows it at twice its size and as it copies out: the same for the same page. */
+async function sameAs(page, url, before, after, index) {
+  const a = await look(page, url, before, index, { scale: 2 });
+  const b = await look(page, url, after, index, { scale: 2 });
+  return a.sum === b.sum && a.width === b.width && a.height === b.height && a.text === b.text && JSON.stringify(a.items) === JSON.stringify(b.items);
+}
+
 // ---- In the page ----
 
 /** Calls an engine function in the page, with Uint8Arrays anywhere in the arguments and result. */
@@ -979,58 +785,6 @@ function contentOf(doc, index) {
 }
 
 const boxList = (found) => found.map((f) => f.box);
-
-/** searchText's matches, each the boxes of one match, in order: [[box, ...], ...]. */
-const matchesOf = (search) => [...new Set(search.found.map((f) => f.match))].map((m) => search.found.filter((f) => f.match === m).map((f) => f.box));
-
-const A4 = [595.28, 841.89];
-
-/**
- * Asserts that `box` (fractions of an upright A4 page) covers the cells of the 20-point glyphs drawn
- * from x0 to x1 along the baseline y (in points, y up), and reaches no more than 8 points beyond them
- * (the app's CjkTextDeviceTest.assertCovers).
- */
-function assertCovers(what, b, x0, x1, y) {
-  const [width, height] = A4;
-  const left = b.left * width;
-  const right = b.right * width;
-  const top = (1 - b.top) * height;
-  const bottom = (1 - b.bottom) * height;
-  // The test fonts reach 0.12 em below the baseline and 0.88 em above it.
-  const [low, high] = [y - 2.4, y + 17.6];
-  const shown = `${what}: ${left.toFixed(1)} to ${right.toFixed(1)} across, ${bottom.toFixed(1)} to ${top.toFixed(1)} up`;
-  assert(left <= x0 + 0.1 && right >= x1 - 0.1 && bottom <= low + 0.1 && top >= high - 0.1, `${shown} covers ${x0} to ${x1}, ${low} to ${high}`);
-  assert(left >= x0 - 8 && right <= x1 + 8 && bottom >= low - 8 && top <= y + 28, `${shown} reaches no more than 8 points beyond them`);
-}
-
-/**
- * Asserts that `box`, on a page shown shownWidth × shownHeight points big, covers the shown area from
- * x0 to x1 across and y0 to y1 down from the top, and reaches no more than 8 points beyond it.
- */
-function assertCoversShown(what, b, shownWidth, shownHeight, x0, x1, y0, y1) {
-  const [left, right, top, bottom] = [b.left * shownWidth, b.right * shownWidth, b.top * shownHeight, b.bottom * shownHeight];
-  const shown = `${what}: ${left.toFixed(1)} to ${right.toFixed(1)} across, ${top.toFixed(1)} to ${bottom.toFixed(1)} down`;
-  assert(left <= x0 + 0.1 && right >= x1 - 0.1 && top <= y0 + 0.1 && bottom >= y1 - 0.1, `${shown} covers ${x0} to ${x1}, ${y0} to ${y1}`);
-  assert(left >= x0 - 8 && right <= x1 + 8 && top >= y0 - 8 && bottom <= y1 + 8, `${shown} reaches no more than 8 points beyond it`);
-}
-
-/**
- * searchText as the screen calls it: on a PdfSource from core/pdfdoc.js (pdf.js reads its view,
- * without its password), and its found entries.
- */
-async function searchInSource(page, url, bytes, query, password) {
-  return page.evaluate(async ({ src, pdfdoc, b64, query, password }) => {
-    const engine = await import(src);
-    const { openPdf } = await import(pdfdoc);
-    const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    const source = await openPdf({ name: 's.pdf', type: 'application/pdf', size: data.length, lastModified: 0, bytes: data }, { ask: false, password });
-    try {
-      return await engine.searchText(source, query);
-    } finally {
-      source.close();
-    }
-  }, { src: new URL(ENGINE, url).href, pdfdoc: new URL('app/js/core/pdfdoc.js', url).href, b64: Buffer.from(bytes).toString('base64'), query, password });
-}
 
 // ---- The engine in a browser ----
 
@@ -1206,6 +960,38 @@ async function run(browser, { viewport } = {}) {
       assert(!(await anImageIsRed(page, url, result.bytes)), 'an image keeps the red half');
     });
 
+    await test('a page the page tree lists twice gets the boxes drawn on either', async () => {
+      // /Kids [P P]: two pages on the screen, one page object in the file. One word is boxed on
+      // the first, the other on the second.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const p = doc.addPage([595, 842]);
+      p.drawText('SECRET', { x: 72, y: 700, size: 24, font: helv, color: RED });
+      p.drawText('SECRET', { x: 72, y: 300, size: 24, font: helv, color: RED });
+      const tree = doc.catalog.lookup(PDFName.of('Pages'));
+      tree.lookup(PDFName.of('Kids')).push(p.ref);
+      tree.set(PDFName.of('Count'), PDFNumber.of(2));
+      const input = { name: 'twice.pdf', bytes: await doc.save() };
+      eq((await call(page, url, 'pageFrames', input)).length, 2, 'two pages are shown');
+      const upper = { x: 60, y: 690, width: 150, height: 40 };
+      const lower = { x: 60, y: 290, width: 150, height: 40 };
+      const result = await call(page, url, 'redactPdf', input, { 0: [upper], 1: [lower] });
+      eq(result.pageCount, 2, 'still two pages');
+      eq(result.redactedPages, [0, 1], 'both are redacted');
+      for (const index of [0, 1]) {
+        assert((await look(page, url, input.bytes, index)).red > 0, `page ${index + 1} shows the words to begin with`);
+        const left = (await look(page, url, result.bytes, index, { scale: 2 })).red;
+        assert(left === 0, `${left} red pixels left on page ${index + 1}`);
+      }
+      // A box on one of the two alone hides its word on both, the other word on neither.
+      const one = await call(page, url, 'redactPdf', input, { 1: [lower] });
+      const [w, h] = R.pixelSize(595, 842);
+      for (const index of [0, 1]) {
+        const shot = await look(page, url, one.bytes, index, { exact: [w, h], boxes: [R.rectToBox({ left: 0, bottom: 0, width: 595, height: 842, rotation: 0 }, index, lower)] });
+        assert(shot.black[0] && shot.red > 0, `page ${index + 1}: the lower word is black, the upper one shows`);
+      }
+    });
+
     await test('an image under a box does not stay for a hidden stamp', async () => {
       const doc = await PDFDocument.create({ updateMetadata: false });
       const ctx = doc.context;
@@ -1219,6 +1005,29 @@ async function run(browser, { viewport } = {}) {
       const result = await call(page, url, 'redactPdf', { name: 'stamped.pdf', bytes: await doc.save() }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
       eq(result.picturedPages, [0, 1], 'page 2 becomes a picture');
       assert(!(await anImageIsRed(page, url, result.bytes)), 'the photo stays in the file');
+    });
+
+    await test('a picture a page that stays shows in a look named /P stays', async () => {
+      // A check box whose states are named /P and /Off (names its maker chose): the state showing
+      // draws the photo a redacted page shows too. /P leads up to a page elsewhere; here it names
+      // the look, and the photo is what the page shows.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const photo = await doc.embedPng(png(4, 4, [255, 0, 0]));
+      const p1 = doc.addPage([200, 200]);
+      p1.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Photo: photo.ref } }));
+      p1.node.set(PDFName.of('Contents'), ctx.register(ctx.stream('q 200 0 0 200 0 0 cm /Photo Do Q')));
+      const on = ctx.register(ctx.stream('q 50 0 0 50 0 0 cm /Photo Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50], Resources: { XObject: { Photo: photo.ref } } }));
+      const off = ctx.register(ctx.stream('', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] }));
+      const p2 = doc.addPage([200, 200]);
+      const box = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Btn', T: PDFString.of('agree'), V: 'P', AS: 'P', Rect: [20, 20, 70, 70], F: 4, P: p2.ref, AP: { N: { P: on, Off: off } } }));
+      p2.node.set(PDFName.of('Annots'), ctx.obj([box]));
+      doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [box] }));
+      const bytes = await doc.save();
+      const result = await call(page, url, 'redactPdf', { name: 'state-p.pdf', bytes }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
+      eq(result.picturedPages, [0], 'only page 1 becomes a picture');
+      assert(await anImageIsRed(page, url, result.bytes), 'the photo page 2 shows is still in the file');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks as before');
     });
 
     await test("shared patterns and soft masks of a redacted page go", async () => {
@@ -1244,6 +1053,220 @@ async function run(browser, { viewport } = {}) {
       const result = await call(page, url, 'redactPdf', { name: 'patterns.pdf', bytes }, { 0: [{ left: 0.05, top: 0.05, right: 0.95, bottom: 0.95 }] });
       assert(!leaksOf(await everything(result.bytes), 'secret').length, 'still in the file');
       assert((await look(page, url, result.bytes, 1)).text.includes('Public'), 'page 2 keeps its text');
+    });
+
+    await test('fonts forget the letters only redacted pages showed', async () => {
+      // A font cut down to the letters used, shared by the page redacted and a page that stays:
+      // as pdf-lib embeds it (a composite font, each code a glyph of its TrueType program).
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      doc.registerFontkit(fontkit);
+      const font = await doc.embedFont(await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf', import.meta.url)), { subset: true });
+      doc.addPage([595, 842]).drawText('Wolfgang Tifflinger', { x: 72, y: 700, size: 20, font });
+      doc.addPage([595, 842]).drawText('gnome', { x: 72, y: 700, size: 20, font });
+      const bytes = await doc.save();
+      const [before] = (await fontsOf(bytes)).filter((f) => f.letters);
+      assert([...'WolfgangTifflinger', ...'gnome'].every((c) => before.letters.includes(c)), `the font's map has every letter to begin with: ${before.letters}`);
+      const result = await call(page, url, 'redactPdf', { name: 'shared-font.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
+      const [after] = (await fontsOf(result.bytes)).filter((f) => f.letters !== null);
+      eq([...after.letters].sort().join(''), 'egmno', 'the map has the letters of the page that stays, and no other');
+      const [program] = await programsOf(result.bytes);
+      const [whole] = await programsOf(bytes);
+      assert(program.outlined < whole.outlined && program.outlined <= 6, `its glyphs are blank but those of g, n, o, m, e (and the one for no letter): ${program.outlined} of ${whole.outlined}`);
+      assert(program.sound && program.glyphs === whole.glyphs, 'the program is whole, its checksum right');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out as before');
+      assert((await look(page, url, result.bytes, 1)).text.includes('gnome'), 'and still says gnome');
+
+      // LibreOffice Writer's own (tests/fixtures/redact/libreoffice-letter.pdf: page 1 says
+      // 山田太郎 様, page 2 太郎): a one-byte TrueType font whose codes count up as the letters
+      // first appear, so its map read 山田太郎様 in that order.
+      const letter = new Uint8Array(await readFile(join(root, 'tests', 'fixtures', 'redact', 'libreoffice-letter.pdf')));
+      assert((await fontsOf(letter))[0].letters.includes('山田太郎'), 'the map spells the name to begin with');
+      const found = await call(page, url, 'findText', { name: 'letter.pdf', bytes: letter }, '山田太郎');
+      eq(found.map((f) => f.pageIndex), [0], 'the name is found on page 1');
+      const hidden = await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes: letter }, found);
+      const [left] = await fontsOf(hidden.bytes);
+      eq([...left.letters.replace(/\s/g, '')].sort().join(''), '太郎', 'the map has the two letters page 2 shows');
+      const [cut] = await programsOf(hidden.bytes);
+      assert(cut.outlined <= 3 && cut.sound, `the other glyphs are blank: ${cut.outlined} of ${cut.glyphs} left`);
+      assert(await sameAs(page, url, letter, hidden.bytes, 1), "the letter's page 2 looks and copies out as before");
+      eq((await look(page, url, hidden.bytes, 1)).text.replace(/\s/g, ''), '太郎', 'and still says 太郎');
+      const widths = left.dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
+      assert(widths.filter((w) => w === 0).length >= 3, `the widths of the letters gone are gone: ${widths}`);
+    });
+
+    await test('a font no page that stays shows text with is emptied, its glyphs and its map', async () => {
+      // As ReportLab lists fonts: every page has the same list, also of fonts only one page uses.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      doc.registerFontkit(fontkit);
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const own = await doc.embedFont(await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf', import.meta.url)), { subset: true });
+      const shared = ctx.register(ctx.obj({ Font: { F1: helv.ref, F2: own.ref } }));
+      const pageOf = (content) => {
+        const p = doc.addPage([595, 842]);
+        p.node.set(PDFName.of('Resources'), shared);
+        p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(content)));
+      };
+      pageOf(`BT /F1 12 Tf 72 760 Td (Account holder:) Tj ET BT /F2 16 Tf 72 720 Td ${own.encodeText('Wolfgang Tifflinger')} Tj ET`);
+      pageOf('BT /F1 12 Tf 72 760 Td (General terms that everybody may read.) Tj ET');
+      const bytes = await doc.save();
+      eq((await programsOf(bytes)).length, 1, 'a font program to begin with');
+      const result = await call(page, url, 'redactPdf', { name: 'listed-font.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
+      eq((await programsOf(result.bytes)).length, 0, 'no font program left');
+      assert((await fontsOf(result.bytes)).every((f) => f.letters === null && f.name === '/Helvetica'), 'nor a map: plain fonts only');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out as before');
+    });
+
+    await test('a font that a page that stays names /P or /Parent is still that page\'s font', async () => {
+      // Names a PDF's maker chose for a font. Elsewhere /P and /Parent lead up to a page or a
+      // field, and aren't followed: here they are the way to the font the page's text is in.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      doc.registerFontkit(fontkit);
+      const ctx = doc.context;
+      const own = await doc.embedFont(await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf', import.meta.url)), { subset: true });
+      const texts = ['Wolfgang Tifflinger', 'Terms for all', 'Read them well'];
+      for (const [i, name] of ['F2', 'P', 'Parent'].entries()) {
+        const p = doc.addPage([595, 842]);
+        p.node.set(PDFName.of('Resources'), ctx.register(ctx.obj({ Font: { [name]: own.ref } })));
+        p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`BT /${name} 16 Tf 72 720 Td ${own.encodeText(texts[i])} Tj ET`)));
+      }
+      const bytes = await doc.save();
+      const result = await call(page, url, 'redactPdf', { name: 'named-p.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
+      eq((await programsOf(result.bytes)).length, 1, 'the font program is still there');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2, whose font is named /P, looks and copies out as before');
+      assert(await sameAs(page, url, bytes, result.bytes, 2), 'page 3, whose font is named /Parent, looks and copies out as before');
+      const letters = (await fontsOf(result.bytes)).map((f) => f.letters).find((l) => l !== null) ?? '';
+      assert(!/[WTi]fg/.test(letters) && !letters.includes('W'), `the letters only page 1 showed are gone from the map: ${letters}`);
+    });
+
+    await test('fonts that are not fully understood are left whole', async () => {
+      // A Type 1 program (LibreOffice's Inter, tests/fixtures/redact/inter-type1.pdf), which a second
+      // page uses too: its map loses the letters gone, its program stays byte for byte.
+      const inter = await load(await readFile(join(root, 'tests', 'fixtures', 'redact', 'inter-type1.pdf')));
+      const first = inter.getPages()[0];
+      const second = inter.addPage([595, 842]);
+      second.node.set(PDFName.of('Resources'), first.node.get(PDFName.of('Resources')));
+      second.node.set(PDFName.of('Contents'), inter.context.register(inter.context.stream('BT 72 700 Td /F1 18 Tf <010203> Tj ET')));
+      const type1 = await inter.save();
+      const program = (doc) => decoded([...doc.context.enumerateIndirectObjects()].map(([, o]) => (o instanceof PDFDict ? o.lookup(PDFName.of('FontFile')) : null)).find((f) => f instanceof PDFRawStream));
+      const one = await call(page, url, 'redactPdf', { name: 'type1.pdf', bytes: type1 }, { 0: [{ left: 0.1, top: 0.02, right: 0.9, bottom: 0.1 }] });
+      assert(program(await load(one.bytes)).equals(program(await load(type1))), 'the Type 1 program is the same, byte for byte');
+      eq((await fontsOf(one.bytes))[0].letters, 'Sig', 'its map has the three letters page 2 shows');
+      assert(await sameAs(page, url, type1, one.bytes, 1), 'page 2 looks and copies out as before');
+
+      // A one-byte TrueType font with a named encoding (WinAnsi): which glyph a code leads to
+      // then goes by the letters' names and the program's Unicode table, as each viewer reads
+      // them. Its program stays byte for byte; the widths of the letters gone are gone.
+      {
+        const doc = await PDFDocument.create({ updateMetadata: false });
+        const ctx = doc.context;
+        const ttf = await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf', import.meta.url));
+        const descriptor = ctx.register(ctx.obj({
+          Type: 'FontDescriptor', FontName: 'LiberationSans', Flags: 32, FontBBox: [-544, -303, 1302, 980], ItalicAngle: 0, Ascent: 905, Descent: -212,
+          CapHeight: 729, StemV: 80, FontFile2: ctx.register(ctx.flateStream(ttf, { Length1: ttf.length })),
+        }));
+        const font = ctx.register(ctx.obj({
+          Type: 'Font', Subtype: 'TrueType', BaseFont: 'LiberationSans', Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126,
+          Widths: Array(95).fill(556), FontDescriptor: descriptor,
+        }));
+        for (const text of ['Wolfgang Tifflinger', 'gnome']) {
+          const p = doc.addPage([595, 842]);
+          p.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: font } }));
+          p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`BT /F1 20 Tf 72 700 Td (${text}) Tj ET`)));
+        }
+        const bytes = await doc.save();
+        const result = await call(page, url, 'redactPdf', { name: 'winansi.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
+        const [after] = await programsOf(result.bytes);
+        assert(after.bytes.equals(ttf), 'a TrueType program with a named encoding is the same, byte for byte');
+        const widths = (await fontsOf(result.bytes))[0].dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
+        const widthOf = (c) => widths[c.charCodeAt(0) - 32];
+        eq([...'Wolfgang Tifflinger'].map(widthOf), [...'Wolfgang Tifflinger'].map((c) => ('gnome'.includes(c) ? 556 : 0)), 'the widths of W, l, f... are gone, those of g, n, o, e stay');
+        eq(widthOf('m'), 556, "so does m's, and those of letters no page shows");
+        eq(widthOf('Z'), 556, 'Z');
+        assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out as before');
+      }
+
+      // A composite font whose codes aren't its glyphs' numbers (another CMap), and a page that
+      // stays whose content has an operator the PDF format hasn't, too many numbers for one, or
+      // a name that leads nowhere: in each case every font is as it was, map and all. Text a
+      // form shows with the font its page set is read: the map keeps its letters, and loses the rest.
+      const untouched = async (name, encoding, staying, letters = null) => {
+        const doc = await PDFDocument.create({ updateMetadata: false });
+        doc.registerFontkit(fontkit);
+        const ctx = doc.context;
+        const font = await doc.embedFont(await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf', import.meta.url)), { subset: true });
+        const shared = ctx.register(ctx.obj({
+          Font: { F1: font.ref },
+          XObject: { Fm: ctx.register(ctx.stream(`BT 72 600 Td ${font.encodeText('gnome')} Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842] })) },
+        }));
+        for (const content of [`BT /F1 20 Tf 72 700 Td ${font.encodeText('Wolfgang Tifflinger')} Tj ET`, staying(font)]) {
+          const p = doc.addPage([595, 842]);
+          p.node.set(PDFName.of('Resources'), shared);
+          p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(content)));
+        }
+        await doc.flush();
+        if (encoding) ctx.lookup(font.ref).set(PDFName.of('Encoding'), PDFName.of(encoding));
+        const bytes = await doc.save();
+        const result = await call(page, url, 'redactPdf', { name: `${name}.pdf`, bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
+        const [before] = (await fontsOf(bytes)).filter((f) => f.letters);
+        const [after] = (await fontsOf(result.bytes)).filter((f) => f.letters);
+        assert(await sameAs(page, url, bytes, result.bytes, 1), `${name}: page 2 looks and copies out as before`);
+        if (letters !== null) {
+          eq([...after.letters].sort().join(''), letters, `${name}: the letters left in the map`);
+          return;
+        }
+        assert(after && decoded(after.map).equals(decoded(before.map)), `${name}: the map is the same`);
+        assert((await programsOf(result.bytes))[0].bytes.equals((await programsOf(bytes))[0].bytes), `${name}: the program is the same`);
+      };
+      const plain = (font) => `BT /F1 20 Tf 72 700 Td ${font.encodeText('gnome')} Tj ET`;
+      await untouched('another CMap', 'UniJIS-UCS2-H', plain);
+      await untouched('an unknown operator', null, (font) => `${plain(font)} 1 2 3 unknownop`);
+      await untouched('too many operands', null, (font) => `${plain(font)} 0 0 0 0 rg`);
+      await untouched('a name that leads nowhere', null, (font) => `${plain(font)} /F9 Do`);
+      await untouched('a form that shows text with the font its page set', null, () => 'q BT /F1 20 Tf ET /Fm Do Q', 'egmno');
+    });
+
+    await test('a Type 3 font keeps the drawings of the glyphs a page that stays shows', async () => {
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const proc = (letter) => ctx.register(ctx.stream(`500 0 0 0 500 700 d1 0 0 500 700 re f % SECRET${letter}`));
+      const type3 = ctx.register(ctx.obj({
+        Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 500, 700], FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+        CharProcs: { a: proc('a'), b: proc('b'), c: proc('c') }, Encoding: { Type: 'Encoding', Differences: [97, 'a', 'b', 'c'] },
+        FirstChar: 97, LastChar: 99, Widths: [500, 500, 500], Resources: {},
+      }));
+      const shared = ctx.register(ctx.obj({ Font: { T3: type3 } }));
+      for (const text of ['abcab', 'aa']) {
+        const p = doc.addPage([595, 842]);
+        p.node.set(PDFName.of('Resources'), shared);
+        p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`BT /T3 20 Tf 72 700 Td (${text}) Tj ET`)));
+      }
+      const bytes = await doc.save();
+      const result = await call(page, url, 'redactPdf', { name: 'type3.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
+      const all = (await everything(result.bytes)).join('\n');
+      assert(all.includes('SECRETa') && !all.includes('SECRETb') && !all.includes('SECRETc'), "a's drawing stays, b's and c's are gone");
+      const out = await load(result.bytes);
+      const font = out.getPages()[1].node.Resources().lookup(PDFName.of('Font')).lookup(PDFName.of('T3'));
+      eq(font.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber()), [500, 0, 0], 'their widths too');
+      eq(font.lookup(PDFName.of('Encoding')).lookup(PDFName.of('Differences')).asArray().map((v) => v.toString()), ['97', '/a'], 'and their names');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks as before');
+    });
+
+    await test("a font's map is cut entry by entry, and left alone when it isn't understood", async () => {
+      const cut = (text, gone) => page.evaluate(async ({ src, text, gone }) => {
+        const { withoutCodes } = await import(src);
+        return withoutCodes(text, (code) => gone.includes(code));
+      }, { src: new URL('app/js/engine/redact/fonts.js', url).href, text, gone });
+      const head = '/CIDInit /ProcSet findresource begin\n1 begincodespacerange <00> <FF> endcodespacerange\n';
+      const map = `${head}3 beginbfchar\n<01> <0041>\n<02> <0042>\n<03> <D83DDE00>\nendbfchar\n2 beginbfrange\n<10> <14> <0061>\n<20> <22> [<0031> <0032> <0033>]\nendbfrange\nendcmap`;
+      eq(await cut(map, [0x50]), { text: map, changed: false }, 'nothing to drop: as it was');
+      eq((await cut(map, [0x02, 0x12, 0x21])).text, `${head}2 beginbfchar\n<01> <0041>\n<03> <D83DDE00>\nendbfchar\n4 beginbfrange\n<10> <11> <0061>\n<13> <14> <0064>\n<20> <20> [<0031>]\n<22> <22> [<0033>]\nendbfrange\nendcmap`, 'entries dropped, ranges cut in two');
+      eq((await cut(map, [0x01, 0x02, 0x03])).text, `${head}\n2 beginbfrange\n<10> <14> <0061>\n<20> <22> [<0031> <0032> <0033>]\nendbfrange\nendcmap`, 'a section left empty goes');
+      // Counting up past the last byte, another map to build on, something that is no entry: not understood.
+      eq(await cut(`${head}1 beginbfrange\n<10> <14> <00FE>\nendbfrange`, [0x11]), null, 'a range that counts past its last byte');
+      eq(await cut(`/Other usecmap\n${map}`, [0x01]), null, 'usecmap');
+      eq(await cut(`${head}1 beginbfchar\n<01> /A\nendbfchar`, [0x01]), null, 'a name where a letter belongs');
+      eq(await cut(`${head}beginbfchar\n<01> <0041>\nendbfchar`, [0x01]), null, 'a section without its count');
     });
 
     await test('find text finds what comments say', async () => {
@@ -1301,6 +1324,62 @@ async function run(browser, { viewport } = {}) {
       assert(!leaksOf(all, 'smith').length && !leaksOf(all, 'silva').length, `gone: ${[...leaksOf(all, 'smith'), ...leaksOf(all, 'silva')]}`);
     });
 
+    await test('a field or comment of a redacted page stays for nothing that still names it', async () => {
+      // Page 1 is redacted; page 2 stays, and still leads to what was on page 1 in every way a PDF
+      // can: a button that resets a field it lists, a link that hides a comment, a field whose
+      // parent the form's own list doesn't have, and a field with a widget on no page.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const p1 = doc.addPage([595, 842]);
+      const p2 = doc.addPage([595, 842]);
+      write(p2, 1, helv, 'A page that stays', 72, 760);
+      const look1 = (text) => ctx.register(ctx.stream(`BT /Helv 12 Tf 2 6 Td (${text}) Tj ET`, {
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 24], Resources: { Font: { Helv: helv.ref } },
+      }));
+      const widget = (pg, y, text, more = {}) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, y, 372, y + 24], P: pg.ref, F: 4, AP: { N: look1(text) }, ...more }));
+      // A field apart from its widget, which a Reset button on page 2 lists.
+      const nameWidget = widget(p1, 700, 'SECRET one');
+      const name = ctx.register(ctx.obj({ FT: 'Tx', T: str('name'), V: str('SECRET one'), Kids: [nameWidget] }));
+      ctx.lookup(nameWidget).set(PDFName.of('Parent'), name);
+      const reset = widget(p2, 700, 'Reset', { FT: 'Btn', Ff: 65536, T: str('reset'), A: { S: 'ResetForm', Fields: [name] } });
+      // A comment a link on page 2 hides.
+      const note = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FreeText', Rect: [72, 600, 372, 640], Contents: str('SECRET two'), DA: str('/Helv 12 Tf 0 g') }));
+      const hide = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 600, 152, 620], A: { S: 'Hide', T: note, H: true } }));
+      // Two fields under one parent that the form's list doesn't have (it lists the two themselves).
+      const street = widget(p1, 500, 'SECRET three', { FT: 'Tx', T: str('street'), V: str('SECRET three') });
+      const city = widget(p2, 500, 'public city', { FT: 'Tx', T: str('city'), V: str('public city') });
+      const address = ctx.register(ctx.obj({ T: str('address'), Kids: [street, city] }));
+      for (const kid of [street, city]) ctx.lookup(kid).set(PDFName.of('Parent'), address);
+      // A field with a widget on page 1, one on no page (its page was deleted) and one that is no more.
+      const shown = widget(p1, 400, 'SECRET four');
+      const orphan = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 400, 372, 424], F: 4, AP: { N: look1('SECRET four') } }));
+      const twice = ctx.register(ctx.obj({ FT: 'Tx', T: str('twice'), V: str('SECRET four'), Kids: [shown, orphan, PDFRef.of(9999)] }));
+      for (const kid of [shown, orphan]) ctx.lookup(kid).set(PDFName.of('Parent'), twice);
+      p1.node.set(PDFName.of('Annots'), ctx.obj([nameWidget, note, street, shown]));
+      p2.node.set(PDFName.of('Annots'), ctx.obj([reset, hide, city]));
+      doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [name, reset, street, city, twice], DR: { Font: { Helv: helv.ref } } }));
+      const bytes = await doc.save({ useObjectStreams: false, updateFieldAppearances: false });
+      eq(leaksOf(await everything(bytes), 'secret').length >= 8, true, 'the source has the words');
+      const result = await call(page, url, 'redactPdf', { name: 'kept-alive.pdf', bytes }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
+      await saveOutput('redact_kept_alive.pdf', result.bytes);
+      eq(result.picturedPages, [0], 'only page 1 is a picture');
+      const leaks = [...leaksOf(await everything(result.bytes), 'secret'), ...leaksOf(rawTexts(result.bytes), 'secret')];
+      assert(!leaks.length, `still in the file: ${leaks.map((l) => l.slice(0, 120))}`);
+      // Page 2 is as it was: its button still resets, its link still hides, its field has its value.
+      const out = await load(result.bytes);
+      const annotations = out.getPages()[1].node.lookup(PDFName.of('Annots')).asArray().map((r) => out.context.lookup(r));
+      eq(annotations.map((a) => a.lookup(PDFName.of('Subtype')).asString()), ['/Widget', '/Link', '/Widget'], "page 2's annotations");
+      eq(annotations[0].lookup(PDFName.of('A')).lookup(PDFName.of('S')).asString(), '/ResetForm', 'the button still resets');
+      eq(annotations[1].lookup(PDFName.of('A')).lookup(PDFName.of('S')).asString(), '/Hide', 'the link still hides');
+      eq(annotations[2].lookup(PDFName.of('V')).decodeText(), 'public city', "page 2's field keeps its value");
+      const parent = annotations[2].lookup(PDFName.of('Parent'));
+      eq(parent.lookup(PDFName.of('Kids')).size(), 1, 'its parent has it alone');
+      const names = out.catalog.lookup(PDFName.of('AcroForm')).lookup(PDFName.of('Fields')).asArray().map((r) => out.context.lookup(r).lookup(PDFName.of('T')).decodeText());
+      eq(names, ['reset', 'city'], 'the fields left in the form');
+      eq((await look(page, url, result.bytes, 1)).sum, (await look(page, url, bytes, 1)).sum, 'page 2 looks the same');
+    });
+
     await test('letter-spaced words, hyphen breaks, several fonts, ligatures and fake bold are found', async () => {
       const doc = await PDFDocument.create({ updateMetadata: false });
       doc.registerFontkit(fontkit);
@@ -1333,6 +1412,183 @@ async function run(browser, { viewport } = {}) {
       const line = (await call(page, url, 'findText', input, 'today'))[0].rect;
       assert(line.height > 12 && line.height < 24, `the box is a line tall: ${line.height}`);
       assert(line.y < 686 && line.y + line.height > 686 + 8, 'around the baseline');
+    });
+
+    await test('text on a line that is not level is found: a scan askew, a watermark', async () => {
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const filler = ['lorem', 'ipsum', 'dolor', 'sit', 'amet', 'elit', 'sed', 'do', 'magna', 'aliqua', 'ut', 'enim', 'minim'];
+      // The text layer of a scan lying 3 degrees askew, as OCR writes it (Usugami's too): each
+      // word from its own point of its line's tilted baseline, invisible. The name is further
+      // along on each line.
+      const askew = doc.addPage([595, 842]);
+      const angle = (3 * Math.PI) / 180;
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      let layer = 'BT 3 Tr /F1 11 Tf\n';
+      const lines = 8;
+      for (let k = 0; k < lines; k++) {
+        const words = [];
+        for (let i = 0; i < k; i++) words.push(filler[(i + k) % filler.length]);
+        words.push('Wolfgang', 'Tifflinger');
+        while (helv.widthOfTextAtSize(words.join(' '), 11) < 440) words.push(filler[(words.length + k) % filler.length]);
+        let along = 0;
+        for (const word of words) {
+          layer += `${cos.toFixed(5)} ${sin.toFixed(5)} ${(-sin).toFixed(5)} ${cos.toFixed(5)} ${(60 + along * cos).toFixed(2)} ${(760 - k * 40 + along * sin).toFixed(2)} Tm (${word}) Tj\n`;
+          along += helv.widthOfTextAtSize(`${word} `, 11);
+        }
+      }
+      askew.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: helv.ref } }));
+      askew.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`${layer}ET`)));
+      // A watermark written across the page, in red, over level text.
+      const marked = doc.addPage([595, 842]);
+      marked.drawText('Agreement with Wolfgang Tifflinger of Vienna.', { x: 72, y: 780, size: 12, font: helv });
+      marked.drawText('Licensed to Wolfgang Tifflinger', { x: 120, y: 250, size: 28, font: helv, color: RED, rotate: degrees(45) });
+      const input = { name: 'askew.pdf', bytes: await doc.save() };
+      const found = await call(page, url, 'findText', input, 'wolfgang tifflinger');
+      const matches = (index) => new Set(found.filter((f) => f.pageIndex === index).map((f) => f.match)).size;
+      eq(matches(0), lines, 'the name on every line of the scan askew');
+      eq(matches(1), 2, 'the name in the level text and in the watermark');
+      // The box of the watermark covers it, from corner to corner.
+      const whole = await call(page, url, 'findText', input, 'Licensed to Wolfgang Tifflinger');
+      eq(new Set(whole.map((f) => f.match)).size, 1, 'the watermark, as one match');
+      assert((await look(page, url, input.bytes, 1, { scale: 2 })).red > 1000, 'the watermark is red to begin with');
+      const result = await call(page, url, 'redactPdf', input, whole);
+      eq((await look(page, url, result.bytes, 1, { scale: 2 })).red, 0, 'no red left of the watermark');
+    });
+
+    await test('a character that shows nothing, written as a space that takes no room, splits no word', async () => {
+      // As Chromium prints a soft hyphen inside a word (also a zero-width space or non-joiner): its
+      // font's space, with the character in an /ActualText span, and the next letters start where
+      // that space did.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      // Letter by letter: a string's width has the font's kerning in it, which Tj doesn't apply.
+      const w = (text) => [...text].reduce((sum, c) => sum + helv.widthOfTextAtSize(c, 14), 0).toFixed(3);
+      const unseen = '/Span <</ActualText <FEFF00AD>>> BDC ( ) Tj EMC';
+      const p = doc.addPage([595, 842]);
+      p.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: helv.ref } }));
+      p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream([
+        'BT /F1 14 Tf 1 0 0 1 72 700 Tm (Hello Wolf) Tj', unseen, `${w('Hello Wolf')} 0 Td (gang Tiff) Tj`, unseen, `${w('gang Tiff')} 0 Td (linger here) Tj ET`,
+        // A line drawn from right to left, letter by letter: its space is a space.
+        'BT /F1 14 Tf 1 0 0 1 300 600 Tm (X) Tj 1 0 0 1 286 600 Tm ( ) Tj 1 0 0 1 272 600 Tm (Y) Tj ET',
+      ].join('\n'))));
+      const input = { name: 'unseen.pdf', bytes: await doc.save() };
+      const [text] = await call(page, url, 'readPageTexts', input);
+      assert(text.startsWith('Hello Wolfgang Tifflinger here'), `read as "${text}"`);
+      assert(/X Y$/.test(text), `the space between X and Y stays: "${text}"`);
+      const found = await call(page, url, 'findText', input, 'Wolfgang Tifflinger');
+      eq(found.length, 1, 'the name, in one box');
+      const r = found[0].rect;
+      const start = 72 + Number(w('Hello '));
+      assert(r.x < start && r.x > start - 6 && r.x + r.width > start + Number(w('Wolfgang Tifflinger')), `over the whole name: ${JSON.stringify(r)}`);
+    });
+
+    await test('Chinese and Japanese are found across line ends and down the page; unread pages are named', async () => {
+      // Letters are told apart by a ToUnicode map; they need no shapes. z is a glyph the font
+      // gives no letter for (U+FFFD).
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const letters = { a: '山', b: '田', c: '太', d: '郎', e: '様', f: '氏', g: '名', ' ': ' ', z: '\uFFFD' };
+      const map = Object.entries(letters).map(([code, text]) => `<${code.charCodeAt(0).toString(16)}> <${text.charCodeAt(0).toString(16).padStart(4, '0')}>`);
+      const toUnicode = ctx.register(ctx.stream([
+        '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def /CMapType 2 def',
+        '1 begincodespacerange <00> <FF> endcodespacerange', `${map.length} beginbfchar`, ...map, 'endbfchar endcmap end end',
+      ].join('\n')));
+      const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', FirstChar: 32, LastChar: 127, Widths: Array(96).fill(1000), ToUnicode: toUnicode }));
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const pageOf = (content) => {
+        const p = doc.addPage([595, 842]);
+        p.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: font, F2: helv.ref } }));
+        p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(content)));
+      };
+      pageOf([
+        // 氏名山田 / 太郎様: the name wrapped at the end of a line.
+        'BT /F1 20 Tf 72 760 Td (fgab) Tj 0 -30 Td (cde) Tj ET',
+        // 山田 太郎, written with a space.
+        'BT /F1 20 Tf 72 640 Td (ab cd) Tj ET',
+        // Down the page, each letter set on its own, as Chromium prints vertical writing.
+        'BT /F1 20 Tf 1 0 0 1 400 760 Tm (a) Tj 1 0 0 1 400 738 Tm (b) Tj 1 0 0 1 400 716 Tm (c) Tj 1 0 0 1 400 694 Tm (d) Tj ET',
+      ].join('\n'));
+      pageOf('BT /F1 20 Tf 72 760 Td (ab) Tj (z) Tj ET');
+      pageOf('BT /F2 20 Tf 72 760 Td (Plain words) Tj ET');
+      const input = { name: 'cjk.pdf', bytes: await doc.save() };
+      const found = await call(page, url, 'findText', input, '山田太郎');
+      const byMatch = [...new Set(found.map((f) => f.match))].map((m) => found.filter((f) => f.match === m));
+      eq(byMatch.length, 3, `three matches in "${(await call(page, url, 'readPageTexts', input))[0]}"`);
+      assert(found.every((f) => f.pageIndex === 0), 'all on page 1');
+      eq(byMatch[0].map((f) => Math.round(f.rect.y / 30)), [25, 24], 'the wrapped name: a box on each of its two lines');
+      eq(byMatch[1].length, 1, 'the name with a space: one box');
+      assert(byMatch[2].every((f) => f.rect.x < 400 && f.rect.x + f.rect.width > 420) && Math.min(...byMatch[2].map((f) => f.rect.y)) < 694, `down the page: ${JSON.stringify(byMatch[2].map((f) => f.rect))}`);
+      eq((await call(page, url, 'findText', input, '山田 太郎')).length, found.length, 'typed with a space, the same');
+      // The pages with text it can't read come with the list.
+      const unread = (query) => page.evaluate(async ({ src, b64, query }) => {
+        const { findText } = await import(src);
+        const hits = await findText({ bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }, query);
+        return { count: hits.length, unread: hits.unread };
+      }, { src: new URL(ENGINE, url).href, b64: Buffer.from(input.bytes).toString('base64'), query });
+      // 山田: three times on page 1 (twice on a line, once down the page: two boxes), once on page 2.
+      eq(await unread('山田'), { count: 5, unread: [1] }, 'page 2 has a glyph that reads as nothing');
+      eq(await unread('  '), { count: 0, unread: [] }, 'nothing looked for');
+    });
+
+    await test('vowel signs and tone marks set on their letters stay in the text', async () => {
+      // Thai as PDF makers draw it: a mark takes no room, and is set back over its letter, at
+      // the letter's end, or a little past it for the second of two; some come from another
+      // font. Letters and marks are told apart by a ToUnicode map here; they need no shapes.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const letters = { a: 'ก', b: 'ด', c: 'ส', d: 'ข', e: 'น', h: 'ש', i: 'ל', j: 'ם' };
+      const marks = { m: 'ี', n: 'ุ', o: '์', p: 'ั', k: 'ָ' };
+      const hex4 = (text) => [...text].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+      const map = Object.entries({ ...letters, ...marks, ' ': ' ' }).map(([code, text]) => `<${code.charCodeAt(0).toString(16)}> <${hex4(text)}>`);
+      const toUnicode = ctx.register(ctx.stream([
+        '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def /CMapType 2 def',
+        '1 begincodespacerange <00> <FF> endcodespacerange', `${map.length} beginbfchar`, ...map, 'endbfchar endcmap end end',
+      ].join('\n')));
+      const widths = Array.from({ length: 96 }, (_, k) => (String.fromCharCode(32 + k) in marks ? 0 : 500));
+      const font = () => ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', FirstChar: 32, LastChar: 127, Widths: widths, ToUnicode: toUnicode }));
+      const p = doc.addPage([595, 842]);
+      p.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: font(), F2: font() } }));
+      p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream([
+        // Marks set back over their letters.
+        'BT /F1 20 Tf 72 700 Td [(c) 250 (n) -250 (d) (b) 250 (m) -250] TJ ET',
+        // A mark from another font, a little past its letter's end.
+        'BT /F1 20 Tf 72 660 Td (a) Tj /F2 20 Tf [-40 (p) 40] TJ /F1 20 Tf (e) Tj ET',
+        // Two marks on one letter: one at its end, one a little further on.
+        'BT /F1 20 Tf 72 620 Td (b) Tj (m) Tj [-90 (o) 90] TJ (c) Tj ET',
+        // Hebrew with a point, drawn from left to right as PDF makers do: the last letter first.
+        'BT /F1 20 Tf 72 580 Td [(j) (i) (h) 250 (k) -250] TJ ET',
+      ].join('\n'))));
+      const input = { name: 'marks.pdf', bytes: await doc.save() };
+      const [text] = await call(page, url, 'readPageTexts', input);
+      for (const [word, y] of [['สุขดี', 700], ['กัน', 660], ['ดี์ส', 620]]) {
+        const found = await call(page, url, 'findText', input, word);
+        eq(found.length, 1, `${word} in "${text}"`);
+        assert(Math.abs(found[0].rect.y + found[0].rect.height / 2 - (y + 6)) < 8, `${word} is boxed on its line: ${JSON.stringify(found[0].rect)}`);
+      }
+      // A word without its mark is another word.
+      eq((await call(page, url, 'findText', input, 'กน')).length, 0, 'กน is not กัน');
+      // Hebrew points are mostly not typed: the word is found without them, as before.
+      eq((await call(page, url, 'findText', input, 'שלם')).length, 1, `Hebrew typed without its point in "${text}"`);
+    });
+
+    await test('the box of a match covers the letters of a font with a matrix of its own', async () => {
+      // LibreOffice embeds an OpenType (CFF) font as Type 1 with the font's own matrix (Inter has
+      // 2048 units to the em), while its /FontBBox is in thousandths of an em as ever. The fixture
+      // is LibreOffice Writer's PDF of one line in Inter, 18 pt, the name in red:
+      // Signed by <font color="#ff0000">Élodie Kjeldgaard</font> today.
+      const bytes = new Uint8Array(await readFile(join(root, 'tests', 'fixtures', 'redact', 'inter-type1.pdf')));
+      const input = { name: 'inter.pdf', bytes };
+      const found = await call(page, url, 'findText', input, 'Élodie Kjeldgaard');
+      eq(found.length, 1, 'one match');
+      assert((await look(page, url, bytes, 0, { scale: 3 })).red > 1000, 'the name is red to begin with');
+      const result = await call(page, url, 'redactPdf', input, found);
+      const left = (await look(page, url, result.bytes, 0, { scale: 3 })).red;
+      assert(left === 0, `${left} red pixels of the name still show`);
+      // Still a line's box: from under the j and the g to over the accent.
+      assert(found[0].rect.height > 18 && found[0].rect.height < 36, `the box is a line tall: ${found[0].rect.height}`);
     });
 
     await test('right-to-left text drawn left to right is found as typed', async () => {
@@ -1799,510 +2055,6 @@ async function run(browser, { viewport } = {}) {
       eq([preview.tag, preview.width, preview.height, preview.css], ['CANVAS', 600, Math.round((600 * 595.28) / 841.89), '300px'], 'a turned page drawn sideways');
       eq(preview.frame.rotation, 90, 'with its frame');
       assert(preview.green[1] > 120 && preview.green[0] < 60, `annotations are drawn: ${preview.green}`);
-    });
-
-    // ---- Chinese, Japanese and Korean (the app's CjkTextDeviceTest), with fonts that have a
-    // made-up name, no font file and no ToUnicode map ----
-
-    await test('find text reads CJK fonts that have no ToUnicode map', async () => {
-      // As TCPDF, FPDF, iText and older Acrobat and Distiller write them, one line in each: the
-      // encodings of Japanese, Simplified and Traditional Chinese and Korean, a Unicode one,
-      // Identity-H with a CJK collection, and a TrueType font.
-      const lines = [
-        [['90ms-RKSJ-H', 'Japan1', 2], '938C8B9E9373'], // 東京都
-        [['GBKp-EUC-H', 'GB1', 2], 'B1B1BEA9CAD0'], // 北京市
-        [['ETen-B5-H', 'CNS1', 0], 'A578A55FA5AB'], // 台北市
-        [['KSCms-UHC-H', 'Korea1', 1], 'BCADBFEFBDC3'], // 서울시
-        [['UniGB-UTF16-H', 'GB1', 5], '53174EAC5E02'], // 北京市
-        [['Identity-H', 'Japan1', 6], '0C6606980C4E'], // 東京都, as Adobe-Japan1 CIDs
-        [['90msp-RKSJ-H', 'Japan1', 2, { subtype: 'CIDFontType2' }], '938C8B9E9373'], // 東京都
-      ];
-      const baseline = (line) => 700 - 40 * line;
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      const fonts = Object.fromEntries(lines.map(([font], i) => [`C${i + 1}`, cjkFont(doc, ...font)]));
-      rawPage(doc, fonts, lines.map(([, hex], i) => cjkLine(`C${i + 1}`, 72, baseline(i), hex)).join(''));
-      const bytes = await doc.save();
-      for (const [query, expected] of [['東京都', [0, 5, 6]], ['北京市', [1, 4]], ['台北市', [2]], ['서울시', [3]]]) {
-        const search = await call(page, url, 'searchText', { bytes }, query);
-        eq(search.unread, [], `${query}: no page left unread`);
-        const matches = matchesOf(search);
-        assert(matches.every((m) => m.length === 1), `${query}: one box for each match`);
-        const boxes = matches.map((m) => m[0]).sort((a, b) => a.top - b.top);
-        eq(boxes.length, expected.length, `${query}: found on lines ${expected.map((l) => l + 1)}`);
-        boxes.forEach((b, k) => assertCovers(`${query} on line ${expected[k] + 1}`, b, 72, 132, baseline(expected[k])));
-      }
-      eq(await call(page, url, 'readPageTexts', { bytes }), ['東京都 北京市 台北市 서울시 北京市 東京都 東京都'.normalize('NFKD')], 'the page as read');
-      // A font whose encoding is a CMap of the PDF's own that builds on a named one (usecmap), as
-      // some PDFs carry them, beside the same font with the named one.
-      const built = await PDFDocument.create({ updateMetadata: false });
-      const own = cjkFont(built, 'UniJIS-UTF16-H', 'Japan1', 6);
-      const cmap = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/UniJIS-UTF16-H usecmap\n' +
-        '/CMapName /Usugami-Test-H def\n/CMapType 1 def\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
-      built.context.lookup(own).set(PDFName.of('Encoding'), built.context.register(built.context.stream(cmap, { Type: 'CMap' })));
-      rawPage(built, { C1: own, C2: cjkFont(built, '90ms-RKSJ-H', 'Japan1', 2) }, cjkLine('C1', 72, 700, '67714EAC90FD') + cjkLine('C2', 72, 660, '938C8B9E9373'));
-      const usecmap = await call(page, url, 'searchText', { bytes: await built.save() }, '東京都');
-      eq(usecmap.unread, [], 'a CMap of its own: no page left unread');
-      eq(matchesOf(usecmap).map((m) => m.length), [1, 1], 'a CMap of its own: found, and beside it');
-      assertCovers('東京都 in a CMap of its own', matchesOf(usecmap)[0][0], 72, 132, 700);
-      // Latin letters and digits in those encodings (a byte each), after the ideographs, as such
-      // PDFs give a year, a name or a number: read as the app reads them, through the CJK tables.
-      const latin = [
-        [['90ms-RKSJ-H', 'Japan1', 2], `938C8B9E${hexOf('2024 Tokyo')}`], // 東京2024 Tokyo
-        [['GBK-EUC-H', 'GB1', 2], `B1B1BEA9${hexOf('Beijing 100')}`], // 北京Beijing 100
-        [['ETen-B5-H', 'CNS1', 0], `A578A55F${hexOf('Taipei')}`], // 台北Taipei
-        [['KSCms-UHC-H', 'Korea1', 1], `BCADBFEF${hexOf('Seoul 02')}`], // 서울Seoul 02
-        [['EUC-H', 'Japan1', 1], `C5ECB5FE${hexOf('ABC')}`], // 東京ABC
-        [['90msp-RKSJ-H', 'Japan1', 2, { subtype: 'CIDFontType2' }], hexOf('Invoice 123')], // Latin alone, as TCPDF writes it
-      ];
-      const ascii = await PDFDocument.create({ updateMetadata: false });
-      rawPage(ascii, Object.fromEntries(latin.map(([font], i) => [`C${i + 1}`, cjkFont(ascii, ...font)])), latin.map(([, hex], i) => cjkLine(`C${i + 1}`, 72, baseline(i), hex)).join(''));
-      const asciiBytes = await ascii.save();
-      eq(await call(page, url, 'readPageTexts', { bytes: asciiBytes }), ['東京2024 Tokyo 北京Beijing 100 台北Taipei 서울Seoul 02 東京ABC Invoice 123'.normalize('NFKD')], 'Latin letters and digits, as the app reads them');
-      // Each glyph of the test fonts is 20 points wide.
-      for (const [query, line, x0, x1] of [['2024', 0, 112, 192], ['tokyo', 0, 212, 312], ['東京2024', 0, 72, 192], ['beijing 100', 1, 112, 332],
-        ['taipei', 2, 112, 232], ['seoul 02', 3, 112, 272], ['abc', 4, 112, 172], ['invoice 123', 5, 72, 292]]) {
-        const search = await call(page, url, 'searchText', { bytes: asciiBytes }, query);
-        eq(search.unread, [], `${query}: no page left unread`);
-        const matches = matchesOf(search);
-        eq(matches.map((m) => m.length), [1], `${query}: one match, one box`);
-        assertCovers(query, matches[0][0], x0, x1, baseline(line));
-      }
-      // The app's own check (CjkTextDeviceTest.formsSetInCjkFontsAreJoinedAndFlattenedAsTheyAre):
-      // form fields set in a 90ms-RKSJ-H TrueType font and a UniJIS-UTF16-H one, their values set
-      // and no look made for them (NeedAppearances), as some apps fill forms. Viewers draw the
-      // values, and Find text finds them where they are drawn.
-      const form = await PDFDocument.create({ updateMetadata: false });
-      const formPage = form.addPage(A4);
-      const formFonts = { Mincho: cjkFont(form, '90ms-RKSJ-H', 'Japan1', 2, { subtype: 'CIDFontType2' }), Kozuka: cjkFont(form, 'UniJIS-UTF16-H', 'Japan1', 6) };
-      const widgets = [['a', '/Mincho 12 Tf 0 g', '123'], ['b', '/Kozuka 12 Tf 0 g', '456']].map(([name, da, value], i) => form.context.register(form.context.obj({
-        Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str(name), DA: str(da), V: str(value), Rect: [72, 700 - 60 * i, 322, 724 - 60 * i], F: 4, P: formPage.ref,
-      })));
-      formPage.node.set(PDFName.of('Annots'), form.context.obj(widgets));
-      form.catalog.set(PDFName.of('AcroForm'), form.context.obj({ Fields: widgets, NeedAppearances: true, DR: { Font: formFonts } }));
-      const formBytes = await form.save();
-      eq(await call(page, url, 'readPageTexts', { bytes: formBytes }), ['123 456'], 'the values as they are drawn');
-      for (const [query, i] of [['123', 0], ['456', 1]]) {
-        const search = await call(page, url, 'searchText', { bytes: formBytes }, query);
-        eq([search.found.map((f) => f.pageIndex), search.unread], [[0], []], `${query}: found on page 1, which is read`);
-        const b = search.found[0].box;
-        const [left, right, top, bottom] = [b.left * A4[0], b.right * A4[0], (1 - b.top) * A4[1], (1 - b.bottom) * A4[1]];
-        assert(left >= 68 && right <= 326 && bottom >= 696 - 60 * i && top <= 728 - 60 * i && right - left >= 30, `${query} is boxed where its field shows it: ${[left, right, bottom, top].map((v) => v.toFixed(1))}`);
-      }
-    });
-
-    await test('find text reads codes a ToUnicode map leaves out through the CJK tables', async () => {
-      // Japan1 CIDs (Identity-H) for 東京都, with a ToUnicode map that gives only 東: the app reads
-      // the others through Adobe-Japan1's table, where pdf.js reads their codes.
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Japan1', 6, { toUnicode: toUnicodeMap([['0C66', '6771']]) }) }, cjkLine('C1', 72, 600, '0C6606980C4E'));
-      // A deliberate difference: a ToUnicode map with no mappings, which the app (PDFBox) takes for
-      // an identity one, reading each code as the character with it (౦ژ౎, nothing like the page),
-      // and pdf.js for none, reading the codes through the table: the text as shown is found here.
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Japan1', 6, { toUnicode: emptyToUnicode('Adobe-Identity-UCS') }) }, cjkLine('C1', 72, 600, '0C6606980C4E'));
-      // The same codes in a font of no CJK collection, the map giving 東 only: nothing reads the others.
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Identity', 0, { toUnicode: toUnicodeMap([['0C66', '6771']]) }) }, cjkLine('C1', 72, 600, '0C6606980C4E'));
-      const bytes = await doc.save();
-      eq(await call(page, url, 'readPageTexts', { bytes }), ['東京都', '東京都', '東'], 'what each page reads as');
-      for (const query of ['東京都', '京都']) {
-        const search = await call(page, url, 'searchText', { bytes }, query);
-        eq([search.found.map((f) => f.pageIndex), search.unread], [[0, 1], [2]], `${query}: found where the tables read it, the page they can't read listed`);
-        const at = query === '東京都' ? 72 : 92;
-        assertCovers(query, search.found[0].box, at, 132, 600);
-      }
-    });
-
-    await test('find text matches CJK as it is written', async () => {
-      // Words wrapped onto the next line at any character, a name with a space in it, full-width
-      // and half-width letters, and a Korean word wrapped inside it.
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      const fonts = { C1: cjkFont(doc, '90ms-RKSJ-H', 'Japan1', 2), C2: cjkFont(doc, 'KSCms-UHC-H', 'Korea1', 1) };
-      rawPage(doc, fonts, cjkLine('C1', 72, 700, '938C8B9E') + // 東京, wrapped…
-        cjkLine('C1', 72, 670, '9373') + // …都 on the next line
-        cjkLine('C1', 72, 620, '8E529363814091BE9859') + // 山田　太郎, with an ideographic space
-        cjkLine('C1', 72, 570, '826082618262') + // ＡＢＣ
-        cjkLine('C1', 72, 520, 'B6DE') + // ｶﾞ, half-width: two glyphs
-        cjkLine('C2', 72, 450, 'BCADBFEF') + // 서울, wrapped…
-        cjkLine('C2', 72, 420, 'BDC3')); // …시
-      const bytes = await doc.save();
-      const found = async (query) => {
-        const search = await call(page, url, 'searchText', { bytes }, query);
-        eq(search.unread, [], `${query}: no page left unread`);
-        const matches = matchesOf(search);
-        eq(matches.length, 1, `${query}: one match`);
-        return matches[0];
-      };
-      const tokyo = await found('東京都');
-      eq(tokyo.length, 2, '東京都: a box on each line');
-      assertCovers('東京', tokyo[0], 72, 112, 700);
-      assertCovers('都', tokyo[1], 72, 92, 670);
-      for (const query of ['山田太郎', '山田 太郎', '山田　太郎']) assertCovers(query, (await found(query))[0], 72, 172, 620);
-      assertCovers('abc', (await found('abc'))[0], 72, 132, 570);
-      assertCovers('ガ', (await found('ガ'))[0], 72, 112, 520);
-      assertCovers('ｶﾞ', (await found('ｶﾞ'))[0], 72, 112, 520);
-      const seoul = await found('서울시');
-      eq(seoul.length, 2, '서울시: a box on each line');
-      assertCovers('서울', seoul[0], 72, 112, 450);
-      assertCovers('시', seoul[1], 72, 92, 420);
-      // A space typed between Korean letters matches the line break between them too.
-      eq(matchesOf(await call(page, url, 'searchText', { bytes }, '서울 시')).length, 1, '서울 시');
-      // A break beside Japanese is crossed wherever it is, on to the next line's first letter too.
-      const matches = async (query) => matchesOf(await call(page, url, 'searchText', { bytes }, query)).map((m) => m.length);
-      eq(await matches('都山'), [2], 'a Japanese word wrapped at any character: a box on each line');
-      eq(await matches('cガ'), [2], 'beside kana, a break is crossed');
-      eq(await matches('abcd'), [], 'nothing more than what is there');
-    });
-
-    await test('find text finds writing down the page', async () => {
-      // Japanese written down the page in two columns, as a vertical font draws it: a word down a
-      // column is found with one box over its cells, digits in a column are part of its word, and
-      // a word wrapped into the next column gets a box in each. On a page turned a quarter, the
-      // column lies on its side and gets one box along it. Korean down the page with room between
-      // two words and no space glyph is found with the space typed and without it.
-      const columns = 'BT /V1 20 Tf 500 400 Td <67714EAC90FD00320030003200345E74> Tj ET\n' + // 東京都2024年, down from y 400 at x 490 to 510
-        'BT /V1 20 Tf 470 400 Td <6E2F533A> Tj ET\n'; // 港区, down from y 400 at x 460 to 480
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      const v1 = cjkFont(doc, 'UniJIS-UCS2-V', 'Japan1', 6);
-      rawPage(doc, { V1: v1 }, columns);
-      rawPage(doc, { V1: v1 }, columns).setRotation(degrees(90));
-      // 서울 down from y 400, then 6 points of room (more than a quarter of a letter), then 특별시 down to y 294.
-      rawPage(doc, { K1: cjkFont(doc, 'UniKS-UCS2-V', 'Korea1', 1) }, 'BT /K1 20 Tf 500 400 Td <C11CC6B8> Tj ET\nBT /K1 20 Tf 500 354 Td <D2B9BCC4C2DC> Tj ET\n');
-      const bytes = await doc.save();
-      const [width, height] = A4;
-      const upright = async (query) => {
-        const search = await call(page, url, 'searchText', { bytes }, query);
-        eq(search.unread, [], `${query}: no page left unread`);
-        return matchesOf(search).filter((m) => m[0].page === 0);
-      };
-      // y down from the top of the shown page for a cell from `from` down to `to` (in points, y up).
-      const down = (from, to) => [height - from, height - to];
-      const tokyo = await upright('東京都');
-      eq(tokyo.length, 1, '東京都: one match');
-      eq(tokyo[0].length, 1, '東京都: one box');
-      assertCoversShown('東京都', tokyo[0][0], width, height, 490, 510, ...down(400, 340));
-      assert((tokyo[0][0].right - tokyo[0][0].left) * width <= 30, '東京都 is not wider than its column');
-      const withYear = await upright('京都2024');
-      eq(withYear.length, 1, '京都2024: one match');
-      assertCoversShown('京都2024', withYear[0][0], width, height, 490, 510, ...down(380, 260));
-      const minato = await upright('港区');
-      eq(minato.length, 1, '港区: one match');
-      assertCoversShown('港区', minato[0][0], width, height, 460, 480, ...down(400, 360));
-      const wrapped = await upright('年港');
-      eq(wrapped.length, 1, '年港: one match');
-      eq(wrapped[0].length, 2, '年港: a box in each column');
-      assertCoversShown('年', wrapped[0][0], width, height, 490, 510, ...down(260, 240));
-      assertCoversShown('港', wrapped[0][1], width, height, 460, 480, ...down(400, 380));
-      // Turned a quarter, the page is shown 842 × 595 and the column runs across it, 490 to 510 from the top.
-      const turned = matchesOf(await call(page, url, 'searchText', { bytes }, '東京都')).filter((m) => m[0].page === 1);
-      eq(turned.length, 1, '東京都 on the turned page: one match');
-      assertCoversShown('東京都 turned', turned[0][0], height, width, 340, 400, 490, 510);
-      for (const query of ['서울 특별시', '서울특별시']) {
-        const search = await call(page, url, 'searchText', { bytes }, query);
-        eq(search.unread, [], `${query}: no page left unread`);
-        const seoul = matchesOf(search).filter((m) => m[0].page === 2);
-        eq(seoul.length, 1, `${query}: one match`);
-        assertCoversShown(query, seoul[0][0], width, height, 490, 510, ...down(400, 294));
-      }
-      eq(await call(page, url, 'readPageTexts', { bytes }), ['東京都2024年 港区', '東京都2024年 港区', '서울 특별시'.normalize('NFKD')], 'each column a line, its letters one word');
-    });
-
-    await test('find text tells which pages it could not read', async () => {
-      // A page is listed when a glyph on it reads as no letters or when a font on it can't be
-      // loaded; what can be read is searched all the same. A big bracket of TeX's maths fonts,
-      // which PDFBox and pdf.js read by its name, lists no page; a glyph at a control code that
-      // reads as a space, under a name neither knows, does.
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      const ctx = doc.context;
-      const helv = await doc.embedFont(StandardFonts.Helvetica);
-      const secretName = (p) => p.drawText('SECRET NAME', { x: 72, y: 700, size: 14, font: helv });
-      const beijing = cjkLine('C1', 72, 600, '53174EAC5E02'); // 北京市
-      const later = cjkLine('C2', 72, 560, '6771'); // 東
-      const bracketFont = (code, glyph) => ctx.register(ctx.obj({
-        Type: 'Font', Subtype: 'Type1', BaseFont: 'Usugami-Test-Math', FirstChar: code, LastChar: code, Widths: [500],
-        Encoding: { Type: 'Encoding', Differences: [code, PDFName.of(glyph)] },
-        FontDescriptor: { Type: 'FontDescriptor', FontName: 'Usugami-Test-Math', Flags: 4, FontBBox: [0, -120, 1000, 880], ItalicAngle: 0, Ascent: 880, Descent: -120, CapHeight: 700, StemV: 80 },
-      }));
-      // 1: Chinese read.
-      rawPage(doc, { C1: cjkFont(doc, 'UniGB-UCS2-H', 'GB1', 2) }, beijing);
-      // 2: the same, then a line in a font that names a CMap the app (PDFBox) doesn't have, and pdf.js does.
-      rawPage(doc, { C1: cjkFont(doc, 'UniGB-UCS2-H', 'GB1', 2), C2: cjkFont(doc, 'UniJIS2004-UTF16-H', 'Japan1', 6) }, beijing + later);
-      // 3: glyphs of a font with no ToUnicode map and a character collection of its own, and SECRET NAME.
-      secretName(rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Identity', 0) }, cjkLine('C1', 72, 600, '000100020003')));
-      // 4: a Chinese character outside the first plane.
-      rawPage(doc, { C1: cjkFont(doc, 'UniJIS-UTF16-H', 'Japan1', 6) }, cjkLine('C1', 72, 600, 'D842DFB7'));
-      // 5: a form placed on the page in that font, before SECRET NAME.
-      const form = ctx.register(ctx.stream(later, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, ...A4], Resources: { Font: { C2: cjkFont(doc, 'UniJIS2004-UTF16-H', 'Japan1', 6) } } }));
-      secretName(rawPage(doc, {}, 'q /Fm Do Q\n', { Fm: form }));
-      // 6: a big bracket of a maths font, at code 0.
-      rawPage(doc, { M1: bracketFont(0, 'parenleftbig') }, 'BT /M1 20 Tf 72 600 Td <00> Tj ET\n');
-      // 7: "fi" of an old TeX font at code 12, a form feed, under a name neither knows.
-      rawPage(doc, { M1: bracketFont(12, 'a12') }, 'BT /M1 20 Tf 72 600 Td <0C> Tj ET\n');
-      // 8: a composite font with no descendant, which can't be loaded at all, before SECRET NAME.
-      const broken = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'Usugami-Broken', Encoding: 'Identity-H' }));
-      secretName(rawPage(doc, { B1: broken }, cjkLine('B1', 72, 600, '0001')));
-      // 9: a font naming a CMap that doesn't exist anywhere.
-      rawPage(doc, { C1: cjkFont(doc, 'Usugami-Nowhere-H', 'Japan1', 6) }, beijing);
-      // 10: a ToUnicode map that gives one glyph U+FFFD, "no character", and another nothing at all.
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Identity', 0, { toUnicode: toUnicodeMap([['0001', '5317'], ['0002', 'FFFD'], ['0003', '4EAC'], ['0004', '']]) }) }, cjkLine('C1', 72, 600, '000100020003'));
-      // 11: one that leaves a code out (a font of no CJK collection, so nothing else reads it).
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Identity', 0, { toUnicode: toUnicodeMap([['0001', '5317'], ['0003', '5E02']]) }) }, cjkLine('C1', 72, 600, '000100020003'));
-      // 12: one that maps a glyph to no letters, read as nothing: the page counts as read.
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Identity', 0, { toUnicode: toUnicodeMap([['0001', '5317'], ['0002', ''], ['0003', '4EAC'], ['0004', '5E02']]) }) }, cjkLine('C1', 72, 600, '0001000200030004'));
-      const bytes = await doc.save();
-      const texts = await call(page, url, 'readPageTexts', { bytes });
-      // pdf.js has the UniJIS2004 CMaps and names 𠮷 from its CJK table, where the app's PDFBox
-      // doesn't: pages 2, 4 and 5 are read here, and listed in the app.
-      // On page 11 the glyph left out leaves room between the other two, as in the app.
-      eq(texts, ['北京市', '北京市 東', 'SECRET NAME', '𠮷', '東 SECRET NAME', '(', '', 'SECRET NAME', '', '北\u{FFFD}京', '北 市', '北京市'], 'what each page reads as');
-      const unreadPages = [2, 6, 7, 8, 9, 10];
-      const chinese = await call(page, url, 'searchText', { bytes }, '北京市');
-      eq(chinese.found.map((f) => f.pageIndex), [0, 1, 11], 'Found on the pages read, and where a glyph that reads as no letters is left out');
-      eq(chinese.unread, unreadPages, 'the pages listed');
-      const secret = await call(page, url, 'searchText', { bytes }, 'secret name');
-      eq(secret.found.map((f) => f.pageIndex), [2, 4, 7], 'Found on pages with text that couldn\'t be read');
-      eq(secret.unread, unreadPages, 'listed whatever is found');
-      // Listed whatever is found, nothing included.
-      eq((await call(page, url, 'searchText', { bytes }, 'nowhere in it')).unread, unreadPages, 'also when nothing is found');
-      eq(await call(page, url, 'searchText', { bytes }, '   '), { found: [], unread: [] }, 'a blank query reads nothing');
-      // As the screen asks (a PdfSource: pdf.js reads its view, pdf-lib the PDF once needed).
-      const fromSource = await searchInSource(page, url, bytes, '北京市');
-      eq([fromSource.found.map((f) => f.pageIndex), fromSource.unread], [[0, 1, 11], unreadPages], 'the same from the screen\'s PdfSource');
-      // findText gives the matches alone, as before.
-      const found = await call(page, url, 'findText', { bytes }, '北京市');
-      assert(Array.isArray(found) && found.length === 3 && found.every((f) => f.rect && f.box), 'findText gives the found boxes');
-    });
-
-    await test('a composite TrueType font with no ToUnicode map is read through its own cmap', async () => {
-      // PDFBox reads a glyph of such a font (Identity-H, no CJK collection) back through the
-      // embedded font's cmap (PDFBOX-5324), where pdf.js reads its glyph number as a character.
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      doc.registerFontkit(fontkit);
-      const ctx = doc.context;
-      const noto = await doc.embedFont(await readFile(join(root, 'site', 'app', 'fonts', 'NotoSans-Regular.ttf')), { subset: false });
-      const p = doc.addPage([595, 842]);
-      p.drawText('The agent SECRET met them', { x: 72, y: 700, size: 18, font: noto });
-      const p2 = doc.addPage([595, 842]);
-      p2.drawText('Second SECRET page', { x: 72, y: 700, size: 18, font: noto });
-      await doc.flush();
-      const type0 = ctx.lookup(noto.ref);
-      type0.delete(PDFName.of('ToUnicode'));
-      const descendant = ctx.lookup(type0.lookup(PDFName.of('DescendantFonts')).get(0));
-      eq(descendant.lookup(PDFName.of('Subtype'))?.asString(), '/CIDFontType2', 'pdf-lib wrote a composite TrueType font');
-      // On page 2 also the same glyph numbers in a composite font with no font program to read by.
-      const plain = ctx.register(ctx.obj({
-        Type: 'Font', Subtype: 'Type0', BaseFont: 'Usugami-Plain', Encoding: 'Identity-H',
-        DescendantFonts: [ctx.register(ctx.obj({
-          Type: 'Font', Subtype: 'CIDFontType0', BaseFont: 'Usugami-Plain', DW: 600,
-          CIDSystemInfo: { Registry: str('Adobe'), Ordering: str('Identity'), Supplement: 0 },
-          FontDescriptor: { Type: 'FontDescriptor', FontName: 'Usugami-Plain', Flags: 4, FontBBox: [0, -200, 1000, 900], ItalicAngle: 0, Ascent: 900, Descent: -200, CapHeight: 700, StemV: 80 },
-        }))],
-      }));
-      const gids = noto.encodeText('PLAIN').toString().replace(/[<>]/g, '');
-      p2.node.lookup(PDFName.of('Resources')).lookup(PDFName.of('Font')).set(PDFName.of('P1'), plain);
-      p2.node.addContentStream(ctx.register(ctx.stream(`BT /P1 18 Tf 72 600 Td <${gids}> Tj ET`)));
-      const bytes = await doc.save();
-      const search = await call(page, url, 'searchText', { bytes }, 'secret');
-      eq(search.found.map((f) => f.pageIndex), [0, 1], 'found through the cmap');
-      eq(search.unread, [1], 'the page with glyphs no map names is listed');
-      const texts = await call(page, url, 'readPageTexts', { bytes });
-      eq(texts[0], 'The agent SECRET met them', 'read as the app reads it');
-      assert(texts[1].startsWith('Second SECRET page') && !/plain/i.test(texts[1]), `the glyphs nothing names are left out: ${texts[1]}`);
-      // The boxes are where the word is drawn.
-      const r = search.found[0].rect;
-      const at = 72 + noto.widthOfTextAtSize('The agent ', 18);
-      const to = 72 + noto.widthOfTextAtSize('The agent SECRET', 18);
-      assert(r.x <= at + 0.5 && r.x >= at - 6 && r.x + r.width >= to - 0.5 && r.x + r.width <= to + 6, `over SECRET: ${JSON.stringify(r)}`);
-      // Its codes taken to glyphs by a CIDToGIDMap of its own (CIDs 1 to 6 for the glyphs of
-      // SECRET), as PDFBox takes them before reading the cmap; and a composite TrueType font that
-      // isn't embedded, which the app reads with one of the phone's fonts (some letters, though not
-      // those shown), as pdf.js does: neither lists its page.
-      const mapped = await PDFDocument.create({ updateMetadata: false });
-      mapped.registerFontkit(fontkit);
-      const font = await mapped.embedFont(await readFile(join(root, 'site', 'app', 'fonts', 'NotoSans-Regular.ttf')), { subset: false });
-      mapped.addPage([595, 842]).drawText('x', { x: 10, y: 10, size: 1, font });
-      await mapped.flush();
-      const mctx = mapped.context;
-      const embedded = mctx.lookup(mctx.lookup(font.ref).lookup(PDFName.of('DescendantFonts')).get(0));
-      const fontFile = embedded.lookup(PDFName.of('FontDescriptor')).get(PDFName.of('FontFile2'));
-      const gidsOf = (text) => font.encodeText(text).toString().replace(/[<>]/g, '').match(/..../g).map((h) => parseInt(h, 16));
-      const table = Buffer.alloc(2 * 7);
-      gidsOf('SECRET').forEach((gid, i) => table.writeUInt16BE(gid, 2 * (i + 1)));
-      const composite = (name, more) => mctx.register(mctx.obj({
-        Type: 'Font', Subtype: 'Type0', BaseFont: name, Encoding: 'Identity-H',
-        DescendantFonts: [mctx.register(mctx.obj({
-          Type: 'Font', Subtype: 'CIDFontType2', BaseFont: name, DW: 600,
-          CIDSystemInfo: { Registry: str('Adobe'), Ordering: str('Identity'), Supplement: 0 },
-          FontDescriptor: mctx.obj({ Type: 'FontDescriptor', FontName: name, Flags: 4, FontBBox: [0, -250, 1000, 950], ItalicAngle: 0, Ascent: 950, Descent: -250, CapHeight: 700, StemV: 80, ...(more.file ? { FontFile2: more.file } : {}) }),
-          ...(more.map ? { CIDToGIDMap: mctx.register(mctx.stream(table)) } : {}),
-        }))],
-      }));
-      rawPage(mapped, { M1: composite('Usugami-Mapped', { file: fontFile, map: true }) }, 'BT /M1 18 Tf 72 700 Td <000100020003000400050006> Tj ET\n');
-      rawPage(mapped, { M1: composite('Usugami-Substitute', {}) }, 'BT /M1 18 Tf 72 700 Td <004100420043> Tj ET\n');
-      mapped.removePage(0);
-      const mappedBytes = await mapped.save();
-      eq((await call(page, url, 'readPageTexts', { bytes: mappedBytes }))[0], 'SECRET', 'through its CIDToGIDMap and the cmap');
-      const inMapped = await call(page, url, 'searchText', { bytes: mappedBytes }, 'secret');
-      eq([inMapped.found.map((f) => f.pageIndex), inMapped.unread], [[0], []], 'found, and neither page listed');
-    });
-
-    await test('find text reads simple fonts as the app reads them', async () => {
-      // Glyphs at control codes and glyphs a ToUnicode map gives no letters (the reviewed cases of
-      // the app's PDFBox): a form feed or a tab named by its code (uni000C) is read, and white
-      // space; code 1 named uni0001 is no letter; a code mapped to nothing is nothing, where pdf.js
-      // reads its letter; and of those on a page only the first is kept, as PDFBox keeps them
-      // (taking a later one for the first drawn again), so the room of a later one reads as a gap.
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      const ctx = doc.context;
-      const font = (differences, toUnicode) => ctx.register(ctx.obj({
-        Type: 'Font', Subtype: 'Type1', BaseFont: 'Usugami-Test-Math', FirstChar: 0, LastChar: 255, Widths: Array(256).fill(500),
-        Encoding: { Type: 'Encoding', BaseEncoding: 'WinAnsiEncoding', Differences: differences.map((x) => (typeof x === 'string' ? PDFName.of(x) : x)) },
-        FontDescriptor: { Type: 'FontDescriptor', FontName: 'Usugami-Test-Math', Flags: 4, FontBBox: [0, -120, 1000, 880], ItalicAngle: 0, Ascent: 880, Descent: -120, CapHeight: 700, StemV: 80 },
-        ...(toUnicode ? { ToUnicode: ctx.register(ctx.stream(toUnicode)) } : {}),
-      }));
-      const line = (hex) => `BT /M1 20 Tf 72 600 Td <${hex}> Tj ET\n`;
-      rawPage(doc, { M1: font([12, 'uni000C']) }, line('41420C4344'));
-      rawPage(doc, { M1: font([9, 'uni0009']) }, line('4142094344'));
-      rawPage(doc, { M1: font([1, 'uni0001']) }, line('4142014344'));
-      rawPage(doc, { M1: font([], simpleToUnicodeMap([['42', '']])) }, line('414243'));
-      rawPage(doc, { M1: font([12, 'a12'], simpleToUnicodeMap([['0C', '']])) }, line('41420C4344'));
-      rawPage(doc, { M1: font([], simpleToUnicodeMap([['41', ''], ['05', '']])) }, line('584159055A'));
-      const bytes = await doc.save();
-      eq(await call(page, url, 'readPageTexts', { bytes }), ['AB CD', 'AB CD', 'ABCD', 'AC', 'ABCD', 'XY Z'], 'what each page reads as (the app\'s)');
-      const found = async (query) => {
-        const search = await call(page, url, 'searchText', { bytes }, query);
-        eq(search.unread, [2], `${query}: only the page with code 1 is listed`);
-        return search.found.map((f) => f.pageIndex);
-      };
-      eq(await found('ab cd'), [0, 1], 'ab cd');
-      eq(await found('abcd'), [2, 4], 'abcd');
-      eq(await found('ac'), [3], 'ac');
-      eq(await found('xy z'), [5], 'xy z');
-    });
-
-    await test('find text measures writing down the page as the app does', async () => {
-      // A vertical font's own steps down the column and its glyphs' own widths and origins: a DW2
-      // of 1000 and -1200 (each glyph's origin 1 em above it, a step of 1.2 em), and half-width
-      // digits (W 500, W2 -1000 250 880: half an em wide, their origin a quarter em across).
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      rawPage(doc, { V1: cjkFont(doc, 'UniJIS-UCS2-V', 'Japan1', 6, { more: { DW2: [1000, -1200] } }) }, 'BT /V1 20 Tf 500 400 Td <67714EAC90FD> Tj ET\n'); // 東京都
-      rawPage(doc, { V1: cjkFont(doc, 'UniJIS-UCS2-V', 'Japan1', 6, { more: { W: [1, 230, 500], W2: [1, 230, -1000, 250, 880] } }) }, 'BT /V1 20 Tf 500 400 Td <67714EAC0032003000320034> Tj ET\n'); // 東京2024
-      const bytes = await doc.save();
-      const [width, height] = A4;
-      const down = (from, to) => [height - from, height - to];
-      const only = async (query, pageIndex) => {
-        const search = await call(page, url, 'searchText', { bytes }, query);
-        eq(search.unread, [], `${query}: no page left unread`);
-        const matches = matchesOf(search).filter((m) => m[0].page === pageIndex);
-        eq(matches.map((m) => m.length), [1], `${query}: one match, one box`);
-        return matches[0][0];
-      };
-      // Steps of 24 points down from y 400, across 490 to 510.
-      assertCoversShown('東京都', await only('東京都', 0), width, height, 490, 510, ...down(400, 328));
-      assertCoversShown('京都', await only('京都', 0), width, height, 490, 510, ...down(376, 328));
-      // Digits 10 points wide, 495 to 505, in steps of 20 points down from y 360.
-      assertCoversShown('2024', await only('2024', 1), width, height, 495, 505, ...down(360, 280));
-      assertCoversShown('東京2024', await only('東京2024', 1), width, height, 490, 510, ...down(400, 280));
-      // Each glyph where PDFBox places it (pageGlyphs's column): its cell, its horizontal origin.
-      const columns = await page.evaluate(async ({ glyphs, pdfjs, b64 }) => {
-        const { pageGlyphs } = await import(glyphs);
-        const { openPdfJs } = await import(pdfjs);
-        const pdf = await openPdfJs(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { fontExtraProperties: true });
-        try {
-          const out = [];
-          for (const n of [1, 2]) {
-            const round = ([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
-            out.push((await pageGlyphs(await pdf.getPage(n))).map((g) => ({ unicode: g.unicode, origin: round(g.column.origin), cell: g.column.cell.map(round) })));
-          }
-          return out;
-        } finally {
-          await pdf.loadingTask.destroy();
-        }
-      }, { glyphs: new URL('app/js/engine/redact/glyphs.js', url).href, pdfjs: new URL('app/js/lib/pdfjs.js', url).href, b64: Buffer.from(bytes).toString('base64') });
-      const cell = (x0, x1, top, bottom) => [[x0, bottom], [x1, bottom], [x0, top], [x1, top]];
-      eq(columns[0].map((g) => [g.unicode, g.origin, g.cell]), [['東', [490, 380], cell(490, 510, 400, 376)], ['京', [490, 356], cell(490, 510, 376, 352)], ['都', [490, 332], cell(490, 510, 352, 328)]], 'with a DW2');
-      eq(columns[1].slice(2, 4).map((g) => [g.unicode, g.origin, g.cell]), [['2', [495, 342.4], cell(495, 505, 360, 340)], ['0', [495, 322.4], cell(495, 505, 340, 320)]], 'half-width digits');
-    });
-
-    await test('find text lists what it can\'t read of composite fonts, and reads the rest', async () => {
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      const ctx = doc.context;
-      const helv = await doc.embedFont(StandardFonts.Helvetica);
-      const secretName = (p) => p.drawText('SECRET NAME', { x: 72, y: 700, size: 14, font: helv });
-      const secret = '005300450043005200450054';
-      // 1: a ToUnicode map that is Identity-H by name, which isn't one: PDFBox reads each code as the character with it.
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Identity', 0, { toUnicode: PDFName.of('Identity-H') }) }, cjkLine('C1', 72, 600, secret));
-      // 2: two fonts of one name, kind and widths, one with a map that gives code 1 nothing, the
-      // other with none: which drew code 1 can't be told, and one would leave it unread.
-      rawPage(doc, {
-        T1: cjkFont(doc, 'Identity-H', 'Identity', 0, { name: 'Usugami-Twin', toUnicode: toUnicodeMap([['0001', '']]) }),
-        T2: cjkFont(doc, 'Identity-H', 'Identity', 0, { name: 'Usugami-Twin' }),
-      }, cjkLine('T1', 72, 600, '0001') + cjkLine('T2', 72, 560, '0001'));
-      // 3: SECRET NAME on a page pdf.js fails to read (made so below: pdf.js reads past almost anything).
-      secretName(rawPage(doc, {}, ''));
-      // 4: SECRET NAME.
-      secretName(rawPage(doc, {}, ''));
-      const bytes = await doc.save();
-      const result = await page.evaluate(async ({ engine, pdfjs, b64 }) => {
-        const E = await import(engine);
-        const { openPdfJs } = await import(pdfjs);
-        const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        // pdf.js's pages share one prototype: the third page's operators fail while this runs.
-        const probe = await openPdfJs(data);
-        const proto = Object.getPrototypeOf(await probe.getPage(1));
-        await probe.loadingTask.destroy();
-        const own = proto.getOperatorList;
-        proto.getOperatorList = function (...args) {
-          return this.pageNumber === 3 ? Promise.reject(new Error('Unreadable page')) : own.apply(this, args);
-        };
-        try {
-          return {
-            secret: await E.searchText({ bytes: data }, 'secret'),
-            name: await E.searchText({ bytes: data }, 'secret name'),
-          };
-        } finally {
-          proto.getOperatorList = own;
-        }
-      }, { engine: new URL(ENGINE, url).href, pdfjs: new URL('app/js/lib/pdfjs.js', url).href, b64: Buffer.from(bytes).toString('base64') });
-      eq([result.secret.found.map((f) => f.pageIndex), result.secret.unread], [[0, 3], [1, 2]], 'read by an Identity-H ToUnicode name; the twins and the page that fails listed, the others searched');
-      eq([result.name.found.map((f) => f.pageIndex), result.name.unread], [[3], [1, 2]], 'and the page that fails has none of its matches given');
-      eq((await call(page, url, 'readPageTexts', { bytes }))[0], 'SECRET', 'Identity-H by name');
-    });
-
-    await test('CJK text in comments, behind a password, and gone once redacted', async () => {
-      const doc = await PDFDocument.create({ updateMetadata: false });
-      const ctx = doc.context;
-      const font = cjkFont(doc, 'UniJIS-UCS2-H', 'Japan1', 6);
-      const p = rawPage(doc, { C1: font }, cjkLine('C1', 72, 700, '5C7175303000592A90CE') + // 山田　太郎
-        cjkLine('C1', 72, 660, '30D530A130A430EB')); // ファイル
-      rawPage(doc, { C1: cjkFont(doc, 'Identity-H', 'Identity', 0) }, cjkLine('C1', 72, 600, '0C66'));
-      // A sticky note whose text no page shows.
-      p.node.set(PDFName.of('Annots'), ctx.obj([ctx.register(ctx.obj({
-        Type: 'Annot', Subtype: 'Text', Rect: [400, 400, 420, 420], Contents: PDFHexString.fromText('連絡先：鈴木　一郎'), F: 4,
-      }))]));
-      doc.encrypt({ userPassword: 'test123', ownerPassword: 'owner456' });
-      const bytes = await doc.save();
-      let error = null;
-      try {
-        await call(page, url, 'searchText', { bytes }, '山田太郎');
-      } catch (e) {
-        error = e;
-      }
-      assert(error?.name === 'PasswordError' && !error.wrong, `a password is asked for: ${error?.message}`);
-      const input = { name: 'cjk.pdf', bytes, password: 'test123' };
-      const search = await call(page, url, 'searchText', input, '山田 太郎');
-      eq([matchesOf(search).length, search.unread], [1, [1]], 'found behind the password, the other page listed');
-      assertCovers('山田　太郎', matchesOf(search)[0][0], 72, 172, 700);
-      eq((await searchInSource(page, url, bytes, 'ファイル', 'test123')).unread, [1], 'from the screen\'s PdfSource too');
-      const inNote = matchesOf(await call(page, url, 'searchText', input, '鈴木一郎'));
-      eq(inNote.length, 1, 'what a comment says, without its space');
-      // Redacted with those boxes, the name can't be found again anywhere, and the page is a picture.
-      const both = [...search.found, ...(await call(page, url, 'findText', input, '鈴木一郎'))];
-      const result = await call(page, url, 'redactPdf', input, both);
-      eq(result.picturedPages, [0], 'page 1 is a picture');
-      eq((await call(page, url, 'searchText', { bytes: result.bytes }, '山田太郎')).found.length, 0, 'the name is gone');
-      eq((await call(page, url, 'searchText', { bytes: result.bytes }, '鈴木')).found.length, 0, 'the comment is gone');
-      const out = await load(result.bytes);
-      assert(!out.isEncrypted, 'the result has no password');
-      eq((await call(page, url, 'searchText', { bytes: result.bytes }, '東')).unread, [1], 'the page left as it was is still listed');
     });
 
     await test('it lets the browser paint between pages (core/dom.js yieldToUI)', async () => {

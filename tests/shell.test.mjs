@@ -1326,6 +1326,235 @@ await test('the service worker after a deploy: one version\'s code only, the too
   eq(problems, [], 'no page errors');
 });
 
+/**
+ * The site behind a small server of the test's own, in a browser of its own, as the test above
+ * does: `answer(path, req)` may give a status to fail a request with, or 'drop' to cut the
+ * connection; `stamp()` is the VERSION sw.js is served with; `cache` the Cache-Control of every
+ * answer. `asked` counts the requests for each path under app/.
+ */
+async function withFront({ answer = () => null, stamp = () => 'dev', cache = 'no-cache' }, fn) {
+  const { startServer } = await import('../tools/serve.mjs');
+  const { createServer } = await import('node:http');
+  const site = await startServer({ prefix: 'usugami-website' });
+  const asked = new Map();
+  const front = createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url, 'http://x').pathname;
+      const inApp = path.split('/app/')[1];
+      if (inApp !== undefined) asked.set(inApp, (asked.get(inApp) ?? 0) + 1);
+      const failing = answer(path, req);
+      if (failing === 'drop') {
+        req.socket.destroy();
+        return;
+      }
+      if (failing) {
+        res.writeHead(failing, { 'cache-control': 'no-store' });
+        res.end();
+        return;
+      }
+      const upstream = await fetch(new URL(req.url, site.url).href, { redirect: 'manual' });
+      let body = Buffer.from(await upstream.arrayBuffer());
+      if (path.endsWith('/app/sw.js')) body = Buffer.from(body.toString('utf8').replace("const VERSION = 'dev';", `const VERSION = '${stamp()}';`));
+      const headers = { 'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream', 'cache-control': path.endsWith('/app/sw.js') ? 'no-cache' : cache };
+      if (upstream.headers.get('location')) headers.location = upstream.headers.get('location');
+      res.writeHead(upstream.status, headers);
+      res.end(body);
+    } catch {
+      res.writeHead(502);
+      res.end();
+    }
+  });
+  await new Promise((r) => front.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${front.address().port}/usugami-website/`;
+  const pw = await import('playwright');
+  const browser = await pw.chromium.launch();
+  const problems = [];
+  try {
+    const context = await browser.newContext({ serviceWorkers: 'allow' });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => problems.push('page error: ' + e.message));
+    await fn({ page, context, url, asked, port: front.address().port });
+  } finally {
+    await browser.close();
+    front.closeAllConnections?.();
+    await new Promise((r) => front.close(r));
+    await site.close();
+  }
+  eq(problems, [], 'no page errors');
+}
+
+/** Asks the browser to look for a new service worker, and waits until its install has ended either way. */
+async function updateWorker(page) {
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    await registration.update().catch(() => {});
+    for (let i = 0; registration.installing && i < 300; i++) await new Promise((r) => setTimeout(r, 100));
+  });
+}
+
+await test('a deploy that arrives while the connection or the server fails: the version kept stays whole and opens offline, and the next visit installs the new one', async () => {
+  if (BROWSER !== 'chromium') return;
+  // What fails once version b is published: every file but sw.js (the connection drops), every
+  // file answered 503 (the server fails), or one file of the shell alone.
+  const ways = {
+    drop: (path) => (path.endsWith('/app/sw.js') ? null : 'drop'),
+    503: (path) => (path.endsWith('/app/sw.js') ? null : 503),
+    one: (path) => (path.endsWith('/app/js/core/ui.js') ? 503 : null),
+  };
+  for (const [way, failing] of Object.entries(ways)) {
+    let version = 'a';
+    let broken = false;
+    await withFront({ stamp: () => version, answer: (path) => (broken ? failing(path) : null) }, async ({ page, context, url }) => {
+      await openApp(page, url);
+      await swControls(page);
+      await page.reload();
+      await page.waitForSelector('html[data-ready="true"]');
+      // A tool used before, kept for version a.
+      await go(page, '/tool/split');
+      await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty');
+      await go(page, '/');
+      await onScreen(page, 'home');
+      await waitKept(page, ['js/tools/split/index.js', 'locales/en/split.js']);
+      const kept = (name) => page.evaluate(async (n) => ((await caches.has(n)) ? (await (await caches.open(n)).keys()).length : -1), name);
+      const shellA = await kept('usugami-shell-a');
+      const codeA = await kept('usugami-code-a');
+      assert(shellA > 40 && codeA > 0, `${way}: version a kept (${shellA} and ${codeA} files)`);
+      // Version b is published, and can't be fetched whole.
+      version = 'b';
+      broken = true;
+      await updateWorker(page);
+      eq([await kept('usugami-shell-a'), await kept('usugami-code-a')], [shellA, codeA], `${way}: version a's copy is still whole after the update that failed`);
+      // Offline, the app opens as before, and so does the tool used before.
+      await context.setOffline(true);
+      await page.reload();
+      await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, `${way}: Home offline after the update that failed`);
+      await go(page, '/tool/split');
+      await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty, #app .screen[data-tool="split"] .shell-problem');
+      eq(await page.$eval('#app .screen[data-tool="split"]', (s) => s.querySelector('.shell-problem')?.textContent ?? ''), '', `${way}: Split PDF opens offline after the update that failed`);
+      await go(page, '/');
+      await onScreen(page, 'home');
+      await context.setOffline(false);
+      // The connection is back: the next look for an update installs version b, whole.
+      broken = false;
+      await updateWorker(page);
+      for (let i = 0; ; i++) {
+        const keys = await page.evaluate(() => caches.keys());
+        if (keys.includes('usugami-shell-b') && !keys.includes('usugami-shell-a') && !keys.includes('usugami-code-a')) break;
+        if (i > 150) throw new Error(`${way}: version b not installed once the connection is back: ${keys}`);
+        await page.waitForTimeout(200);
+      }
+      assert(await kept('usugami-shell-b') >= shellA, `${way}: version b's shell is whole`);
+      const codeB = await page.evaluate(async () => (await (await caches.open('usugami-code-b')).keys()).map((r) => new URL(r.url).pathname));
+      assert(codeB.some((path) => path.endsWith('/js/tools/split/index.js')), `${way}: the tool used before is kept for b: ${codeB.join(', ')}`);
+    });
+  }
+});
+
+await test('online, the service worker asks the server for code rather than the browser\'s HTTP cache, which the host lets answer for ten minutes', async () => {
+  if (BROWSER !== 'chromium') return;
+  await withFront({ cache: 'max-age=600' }, async ({ page, url, asked }) => {
+    await openApp(page, url);
+    await swControls(page);
+    // The page has loaded every file once, so the HTTP cache holds each for ten minutes more. The
+    // next visit, with the worker in charge, still asks the server for each.
+    const files = ['js/core/ui.js', 'js/main.js', 'css/app.css'];
+    await page.goto('about:blank');
+    for (const path of files) asked.set(path, 0);
+    await openApp(page, url);
+    eq(files.map((path) => asked.get(path)), [1, 1, 1], 'the visit asks the server once for each file');
+    // Data that is the same for every version is left to the HTTP cache.
+    const font = 'fonts/NotoSans-Regular.ttf';
+    await page.evaluate((path) => fetch(path).then((r) => r.arrayBuffer()), font);
+    await page.evaluate((path) => fetch(path).then((r) => r.arrayBuffer()), font);
+    eq(asked.get(font), 1, 'a font is asked for once');
+  });
+});
+
+await test('the share target takes nothing from a form on another site', async () => {
+  if (BROWSER !== 'chromium') return;
+  const { createServer } = await import('node:http');
+  const pdf = await makePdf(1);
+  let target = '';
+  // Another site (another host name is another origin): its page posts a file to the share target
+  // by itself, as a visitor following a link to it would have it do.
+  const other = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><meta charset="utf-8"><title>Other site</title>
+<form method="post" enctype="multipart/form-data" action="${target}"><input type="file" name="files"></form>
+<script>
+  const data = new DataTransfer();
+  data.items.add(new File([new Uint8Array(${JSON.stringify(Array.from(pdf))})], 'From another site.pdf', { type: 'application/pdf' }));
+  document.querySelector('input').files = data.files;
+  document.querySelector('form').submit();
+</script>`);
+  });
+  await new Promise((r) => other.listen(0, '127.0.0.1', r));
+  try {
+    await withFront({}, async ({ page, url }) => {
+      target = url + 'app/share-target';
+      await openApp(page, url);
+      await swControls(page);
+      await page.goto(`http://localhost:${other.address().port}/`);
+      await page.waitForURL((u) => u.href.startsWith(url + 'app/'), { timeout: 20000 });
+      await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+      await onScreen(page, 'home');
+      eq(await page.evaluate(() => location.search), '', 'no share in the address');
+      eq(await page.evaluate(async () => ((await caches.has('usugami-share')) ? (await (await caches.open('usugami-share')).keys()).length : 0)), 0, 'nothing of it is kept');
+      // The same form on the app's own site is taken, as a share from the system is.
+      await page.evaluate(async (bytes) => {
+        const form = new FormData();
+        form.append('files', new File([new Uint8Array(bytes)], 'Shared.pdf', { type: 'application/pdf' }));
+        const answer = await fetch(new URL('share-target', document.baseURI), { method: 'POST', body: form });
+        location.href = answer.url;
+      }, Array.from(pdf));
+      await onScreen(page, 'choose');
+      await page.waitForFunction(() => document.querySelector('.ui-file-name')?.textContent === 'Shared.pdf');
+    });
+  } finally {
+    other.closeAllConnections?.();
+    await new Promise((r) => other.close(r));
+  }
+});
+
+await test('an address with a % that is no percent-escape leads Home, at start and while the app is open', async () => {
+  await withPage(async (page, url) => {
+    for (const hash of ['#/tool/split%', '#/%E0%A4%A', '#/settings%zz']) {
+      await openApp(page, url, hash);
+      await onScreen(page, 'home');
+      eq(await hashOf(page), '#/', `${hash} leads Home`);
+      await page.goto('about:blank');
+    }
+    // A query that can't be decoded doesn't keep a tool from opening.
+    await openApp(page, url, '#/tool/merge?x=%');
+    await onScreen(page, 'tool', 'merge');
+    // Typed into the address bar while a screen shows.
+    await go(page, '/settings');
+    await onScreen(page, 'settings');
+    await page.evaluate(() => { location.hash = '#/tool/split%'; });
+    await onScreen(page, 'home');
+    eq(await page.evaluate(async () => (await import('./js/core/router.js')).hashPath('#/settings/about')), '/settings/about', 'an address is decoded as before');
+    eq(await page.evaluate(async () => (await import('./js/core/router.js')).hashPath('#/a%20b')), '/a b', 'percent-escapes are decoded');
+    eq(await page.evaluate(async () => (await import('./js/core/router.js')).hashPath('')), '/', 'no address is Home\'s');
+  }, { viewport: PHONE, browser: BROWSER });
+});
+
+await test('Recent files go on being listed after the browser closes their database (the site\'s data cleared while the app is open)', async () => {
+  if (BROWSER !== 'chromium') return;
+  await withPage(async (page, url, context) => {
+    await openApp(page, url);
+    await addRecent(page, 'First.pdf', 1500);
+    const names = () => page.evaluate(async () => (await (await import('./js/core/recent.js')).listRecent()).map((f) => f.name));
+    eq(await names(), ['First.pdf'], 'listed');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'indexeddb' });
+    await cdp.detach();
+    await addRecent(page, 'Second.pdf', 2500);
+    await addRecent(page, 'Third.pdf', 3500);
+    eq(await names(), ['Third.pdf', 'Second.pdf'], 'files saved after the data was cleared are listed, without a reload');
+  }, { viewport: PHONE });
+});
+
 await test('a screen words its own discard question, for Back and leaving; a new language keeps unsaved work', async () => {
   await withPage(async (page, url) => {
     await fakeTools(page);

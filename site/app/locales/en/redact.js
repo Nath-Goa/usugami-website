@@ -13,6 +13,15 @@ export default {
   redact_find_too_many: 'Too many matches: Usugami keeps up to {1} boxes. Try a longer phrase.',
   redact_too_many: 'Usugami keeps up to {1} boxes.',
   redact_find_failed: "Couldn't search this PDF.",
+  // Under Find text, once a search met text it can't read (a font that doesn't say which letters
+  // its shapes stand for). Counts the pages, so never 0; {1} lists them as page lists are typed,
+  // such as "3" or "2, 5-7".
+  redact_find_unread: {
+    one: "Find text can't read some of the text on page {1}. Check that page yourself and draw boxes where needed.",
+    other: "Find text can't read some of the text on pages {1}. Check those pages yourself and draw boxes where needed.",
+  },
+  // The same, when it is so on every page of the PDF.
+  redact_find_unread_all: "Find text can't read some of the text in this PDF. Check every page yourself and draw boxes where needed.",
   redact_found: {
     one: 'Found {1} match and boxed it. Check it before saving.',
     other: 'Found {1} matches and boxed them. Check them before saving.',

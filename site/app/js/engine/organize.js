@@ -6,7 +6,7 @@ import {
   PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFString, PDFHexString, PDFNull,
 } from '../lib/pdf-lib.js';
 import { UserError, PasswordError, CancelledError, checkCancelled } from '../core/errors.js';
-import { loadPdf, savePdf, createPdf } from './pdf-common.js';
+import { loadPdf, savePdf, createPdf, wasEncrypted } from './pdf-common.js';
 import {
   parsePageSelection, parseRanges, fixedChunks, PageSelectionError, defaultName, partSuffix,
 } from './page-selection.js';
@@ -16,7 +16,7 @@ import { sanitizeName as sanitize, withSuffixes, uniqueName as unique } from '..
 import {
   nm, resolve, dictOf, arrayOf, nameOf, numberOf, textOf, ticker, MAX_DEPTH,
   readPages, repairPageTree, setPages, removePages, rotationOf, boxesOf, resourcesOf, inherited, annotationsOf,
-  treePairs, withExplicitDestination, Copier, copyPage, newPage, drawnOnly, fieldsElsewhere,
+  treePairs, withExplicitDestination, Copier, copyPage, newPage, namedBy, namedOnly, fieldsElsewhere, collectFields,
   dropRemovedPages, recountOutline,
 } from './cleanup.js';
 
@@ -179,6 +179,9 @@ function hexKey(bytes) {
  * and its bookmarks, form fields (renamed when their names clash), named places, attachments,
  * layers, colour profiles and tags come along. Links and bookmarks to named places lead straight to
  * their pages, so names two PDFs share can't mix them up. A dynamic XFA form can't be joined.
+ * Each page joined has its own turn and crop box, whatever the page tree it joins gives its pages;
+ * only the PDF a document starts with says how it opens (/OpenAction); and layers show as they
+ * did, whichever way each PDF says which of them start on.
  */
 class Appender {
   constructor(dest) {
@@ -194,6 +197,9 @@ class Appender {
     }
     this.rootRef = rootRef;
     this.struct = null;
+    // Whether the next PDF joined is the one the document starts with (Merge's first; never when
+    // pages are added to a PDF in Reorganize): only that one says how the document opens.
+    this.starting = readPages(dest).pages.length === 0;
   }
 
   /** Appends `source`'s pages and what comes with them; returns the new pages ([{ ref, dict }]). */
@@ -202,6 +208,8 @@ class Appender {
     const srcCtx = source.context;
     const srcPages = readPages(source).pages;
     if (!srcPages.length) throw new UserError('pdf_import_failed');
+    const starts = this.starting;
+    this.starting = false;
     const srcForm = dictOf(srcCtx, source.catalog.get(nm('AcroForm')));
     if (srcForm?.has(nm('XFA')) && !(arrayOf(srcCtx, srcForm.get(nm('Fields')))?.size() > 0)) {
       // A form drawn by XFA alone: its pages are placeholders, and there is nothing to join.
@@ -223,6 +231,7 @@ class Appender {
         return undefined;
       },
       transform: (dict) => withExplicitDestination(source, dict),
+      locked: wasEncrypted(source),
     });
 
     const added = [];
@@ -231,6 +240,14 @@ class Appender {
       await tick();
       const ref = pageRefs.get(dict);
       const page = copyPage(copier, dict, ref, this.rootRef, { skip: merging ? [] : ['StructParents'] });
+      // Its own turn and crop box, also when it had neither, as PDFMergerUtility gives every page
+      // it appends: the page would take those of the tree it joins otherwise, and a page added in
+      // Reorganize to a PDF whose page tree turns or crops its pages came out turned or cropped.
+      if (!page.has(nm('Rotate'))) page.set(nm('Rotate'), PDFNumber.of(0));
+      if (!page.has(nm('CropBox'))) {
+        const media = page.get(nm('MediaBox'));
+        page.set(nm('CropBox'), media instanceof PDFArray ? media.clone(ctx) : media);
+      }
       added.push({ ref, dict: page });
       annotationsOf(ctx, page, annotations);
     }
@@ -247,7 +264,7 @@ class Appender {
     this.mergeForm(copier, source, srcForm);
     this.mergeNames(copier, source);
     this.appendOutline(copier, source);
-    this.mergeCatalog(copier, source, merging);
+    this.mergeCatalog(copier, source, merging, starts);
     if (merging) this.struct.add(copier, srcStructRoot, srcParentTree, offset);
 
     const kids = arrayOf(ctx, this.root.get(nm('Kids'))) ?? PDFArray.withContext(ctx);
@@ -435,8 +452,11 @@ class Appender {
     destRoot.set(nm('Last'), lastRef);
   }
 
-  /** The rest of the catalog: what the document lacks is taken from the source. */
-  mergeCatalog(copier, source, mergingTags) {
+  /**
+   * The rest of the catalog: what the document lacks is taken from the source. `starts`: the
+   * source is the PDF the document starts with.
+   */
+  mergeCatalog(copier, source, mergingTags, starts) {
     const { ctx } = this;
     const srcCtx = source.context;
     const src = source.catalog;
@@ -449,13 +469,31 @@ class Appender {
     };
     take('PageMode');
     take('Metadata');
-    take('OpenAction');
+    // How the document opens is the first PDF's to say. PDFMergerUtility takes it from the first
+    // PDF that says anything: joined after a PDF that says nothing, a PDF that opens at its own
+    // first page (LibreOffice writes that into every PDF) made the whole open there, in the middle.
+    // The app still does that.
+    if (starts) take('OpenAction');
     // Layers: the lists of each are joined.
     const srcLayers = dictOf(srcCtx, src.get(nm('OCProperties')));
     if (srcLayers) {
       const destLayers = dictOf(ctx, dest.get(nm('OCProperties')));
       if (!destLayers) take('OCProperties');
-      else cloneMerge(copier, srcCtx, ctx, srcLayers, destLayers, 0);
+      else {
+        // Two ways to say which layers show: every layer but those listed off, or (/BaseState
+        // /OFF) none but those listed on. Joined as they are, one PDF's rule would hide or show
+        // the other's layers, so the PDF with the second rule is put the first way before. The
+        // app (PDFBox's cloneMerge) joins them as they are.
+        let from = srcLayers;
+        if (startsOff(srcCtx, srcLayers) !== startsOff(ctx, destLayers)) {
+          if (startsOff(ctx, destLayers)) destLayers.set(nm('D'), listedOff(ctx, destLayers));
+          else {
+            from = srcLayers.clone(srcCtx);
+            from.set(nm('D'), listedOff(srcCtx, srcLayers));
+          }
+        }
+        cloneMerge(copier, srcCtx, ctx, from, destLayers, 0);
+      }
     }
     // Colour profiles, one of each kind.
     const srcIntents = arrayOf(srcCtx, src.get(nm('OutputIntents')));
@@ -515,6 +553,32 @@ function cloneMerge(copier, srcCtx, ctx, src, dest, depth) {
       cloneMerge(copier, srcCtx, ctx, s, d, depth + 1);
     }
   }
+}
+
+/** Whether `layers` (/OCProperties) start with every layer off but those listed on (/BaseState /OFF). */
+function startsOff(ctx, layers) {
+  return nameOf(ctx, dictOf(ctx, layers.get(nm('D')))?.get(nm('BaseState'))) === nm('OFF');
+}
+
+/**
+ * The starting state of `layers` that are off but for those listed on, said the other way round:
+ * a copy of their /D without /BaseState (every layer on), its /OFF listing every layer that /ON
+ * didn't. It shows the same layers, and still does once another PDF's layers are joined to it.
+ */
+function listedOff(ctx, layers) {
+  const config = dictOf(ctx, layers.get(nm('D')));
+  const on = new Set();
+  const listed = arrayOf(ctx, config.get(nm('ON')));
+  for (let i = 0; listed && i < listed.size(); i++) on.add(resolve(ctx, listed.get(i)));
+  const off = PDFArray.withContext(ctx);
+  const groups = arrayOf(ctx, layers.get(nm('OCGs')));
+  for (let i = 0; groups && i < groups.size(); i++) {
+    if (!on.has(resolve(ctx, groups.get(i)))) off.push(groups.get(i));
+  }
+  const copy = config.clone(ctx);
+  copy.delete(nm('BaseState'));
+  copy.set(nm('OFF'), off);
+  return copy;
 }
 
 /**
@@ -734,7 +798,11 @@ export function splitGroups(options, pageCount) {
 /**
  * Split PDF: a PDF of each part. Each part holds only its own pages: links between them still
  * work, links to pages left out lead nowhere, and nothing of the other pages (their text, pictures,
- * form values) comes along. Form fields on its pages stay fillable.
+ * form values) comes along. Form fields on its pages stay fillable. Of a list of resources its
+ * pages share with others, a part keeps the pictures and forms, patterns and graphics states its
+ * own pages name, also where a form names that list as its own; a page whose content can't be
+ * read to its end keeps all it lists. A part has no tags, and no field of another page's, however
+ * a link or a button of its pages leads to them.
  * @param {{ name: string, bytes: Uint8Array, password?: string }} input
  * @param {{ groups?: number[][], mode?: string, pages?: string, pagesPerFile?: string|number,
  *           combine?: boolean, fileName?: string }} options
@@ -771,18 +839,39 @@ export function splitPdf(input, options = {}, hooks = {}) {
       annotationsByPage.set(dict, own);
       for (const a of own) annotations.add(a);
     }
+    // What each page names of the lists of resources it is drawn with (null: it can't be read
+    // with certainty), and every list a page of the PDF is drawn with.
+    const namedCache = new Map();
+    const namedFor = (page) => {
+      if (!namedCache.has(page)) namedCache.set(page, namedBy(ctx, page));
+      return namedCache.get(page);
+    };
+    const pageLists = new Set();
+    for (const { dict } of pages) {
+      const list = resourcesOf(ctx, dict);
+      if (list) pageLists.add(list);
+    }
     const resourcesCache = new Map();
     const resourcesFor = (page) => {
       if (!resourcesCache.has(page)) {
         const raw = inherited(ctx, page, nm('Resources'));
         const resources = dictOf(ctx, raw);
-        // Its resources listing only the pictures and forms it draws: pages often share one list
-        // that holds every page's.
-        const own = resources ? drawnOnly(ctx, page, resources) : undefined;
+        // Its resources listing only the pictures and forms, the patterns and the graphics states
+        // its content names: pages often share one list that holds every page's. A page that
+        // can't be read keeps the list whole.
+        const named = resources ? namedFor(page) : null;
+        const own = named ? namedOnly(ctx, resources, named.get(resources)) : resources;
         resourcesCache.set(page, own === resources ? raw : own);
       }
       return resourcesCache.get(page);
     };
+    // The fields of the form, and the tags: what a part mustn't take along from other pages
+    // however it is reached. A button lists the fields it clears, sends or hides; a link's
+    // structure destination (/SD) leads into the tags, which a part doesn't have.
+    const formFields = arrayOf(ctx, dictOf(ctx, src.catalog.get(nm('AcroForm')))?.get(nm('Fields')));
+    const allFields = formFields ? collectFields(ctx, formFields, new Set(), 0) : new Set();
+    const tags = tagsOf(src);
+    const locked = wasEncrypted(src);
 
     const taken = new Set();
     const outputs = [];
@@ -803,17 +892,43 @@ export function splitPdf(input, options = {}, hooks = {}) {
       const kept = new Set();
       for (const p of group) for (const a of annotationsByPage.get(pages[p].dict)) kept.add(a);
       const { owners, others } = fieldsElsewhere(ctx, kept);
+      // A form, a pattern or a soft mask of the part's pages may name one of the PDF's page lists
+      // as its own resources, and would bring all of it: the copy of such a list keeps what the
+      // part's pages name of it, and no other picture, pattern or graphics state. Not when one of
+      // the pages can't be read: what it names of the list isn't known then. (The app copies
+      // such a list whole.)
+      const readings = group.map((p) => namedFor(pages[p].dict));
+      const certain = readings.every(Boolean);
+      const listCopies = new Map();
+      const listCopy = (list) => {
+        if (!listCopies.has(list)) {
+          const named = new Map();
+          for (const reading of readings) {
+            for (const [kind, names] of reading.get(list) ?? []) {
+              if (!named.has(kind)) named.set(kind, new Set());
+              for (const name of names) named.get(kind).add(name);
+            }
+          }
+          listCopies.set(list, namedOnly(ctx, list, named));
+        }
+        return listCopies.get(list);
+      };
       // References to the part's own pages lead to their copies; those to the other pages, their
-      // annotations and the form fields of other pages are cut.
+      // annotations, the form fields of other pages and the tags are cut.
       const copier = new Copier(ctx, destCtx, {
         redirect: (obj) => {
           const copy = copies.get(obj);
           if (copy) return copy;
           if (sourcePages.has(obj) || obj === src.catalog || isPageOrTree(ctx, obj)) return null;
-          if ((annotations.has(obj) && !kept.has(obj)) || others.has(obj)) return null;
+          if (kept.has(obj)) return undefined;
+          if (annotations.has(obj) || others.has(obj)) return null;
+          // A field none of the part's widgets belongs to (the app's dropSourcePages cuts only
+          // those under the same parents as the part's own: `others`), and anything of the tags.
+          if ((allFields.has(obj) && !owners.has(obj)) || tags.has(obj)) return null;
           return undefined;
         },
-        transform: (dict) => withExplicitDestination(src, dict),
+        transform: (dict) => withExplicitDestination(src, certain && pageLists.has(dict) ? listCopy(dict) : dict),
+        locked,
       });
       for (const [p, ref] of refs) {
         await tick();
@@ -830,6 +945,25 @@ export function splitPdf(input, options = {}, hooks = {}) {
     }
     return outputs;
   });
+}
+
+/** The tags of `doc` (its structure tree): the root and everything under it, as dictionaries. */
+function tagsOf(doc) {
+  const ctx = doc.context;
+  const tags = new Set();
+  const root = dictOf(ctx, doc.catalog.get(nm('StructTreeRoot')));
+  const pending = root ? [root] : [];
+  while (pending.length) {
+    const element = pending.pop();
+    if (tags.has(element)) continue;
+    tags.add(element);
+    const kids = resolve(ctx, element.get(nm('K')));
+    for (const kid of kids instanceof PDFArray ? kids.asArray() : [kids]) {
+      const dict = dictOf(ctx, kid);
+      if (dict) pending.push(dict);
+    }
+  }
+  return tags;
 }
 
 /** The form of a part of a split: the fields whose widgets are on its pages. */
@@ -878,7 +1012,9 @@ function sourceIndex(list, key) {
  * Merge PDF: the PDFs joined in order, with their bookmarks, links, form fields (renamed when two
  * PDFs' names clash), page labels and tags. With `pages` (page mode), only those pages, in that
  * order, each turned by its `rotation` more; the pages left out are gone from the file, their
- * bookmarks and fields too.
+ * bookmarks and fields too, and a PDF none of whose pages is in the list isn't joined at all (nor
+ * opened: nothing of it, title, attached files or scripts, is in the result). The result opens as
+ * the first PDF joined says (/OpenAction), not at a later PDF's first page.
  * @param {Array<{ name: string, bytes: Uint8Array, password?: string, id?: any }>} inputs  at least two
  * @param {{ pages?: Array<{ input: any, page: number, rotation?: number }> | null, fileName?: string }} options
  *   `input` is the id of one of `inputs` (when they have ids) or its place in `inputs`; `page` is zero-based.
@@ -901,13 +1037,26 @@ export function mergePdfs(inputs, options = {}, hooks = {}) {
     const counts = [];
     // Each PDF's own page labels, read before it is joined, and given back once the pages are in place.
     const labels = new Map();
-    for (const input of inputs) {
+    // In page mode, a PDF none of whose pages is in the list isn't joined at all: its title and
+    // author, attached files, scripts and bookmarks that open a web page would come along though
+    // nothing of it was asked for. Removing a PDF's pages from the list leaves the PDF among those
+    // to merge, so this is what the screen sends then. (The app still joins every PDF picked.)
+    const wanted = refs ? new Set(refs.map((ref) => sourceIndex(inputs, ref?.input))) : null;
+    const joined = [];
+    for (const [index, input] of inputs.entries()) {
+      if (wanted && !wanted.has(index)) {
+        offsets.push(0);
+        counts.push(0);
+        step();
+        continue;
+      }
       const source = await open(input, tick);
       const own = labelsOf(source, readPages(source).pages);
       offsets.push(readPages(dest).pages.length);
       const added = await appender.append(source, tick);
       counts.push(added.length);
       if (own) labelsByPage(added, own, labels);
+      joined.push(input);
       step();
     }
     appender.finish();
@@ -936,7 +1085,7 @@ export function mergePdfs(inputs, options = {}, hooks = {}) {
     await tick();
     const bytes = await savePdf(dest);
     step();
-    return output(name, bytes, readPages(dest).pages.length, inputs);
+    return output(name, bytes, readPages(dest).pages.length, joined);
   });
 }
 
@@ -1077,7 +1226,11 @@ async function rearrange(doc, own, refs, from, extras, tick, step) {
       const page = newPage(ctx);
       page.set(nm('MediaBox'), ctx.obj([0, 0, ref.width, ref.height]));
       page.set(nm('Resources'), PDFDict.withContext(ctx));
-      turn(ctx, page, ref.rotation ?? 0);
+      // Its own crop box and turn, also when not turned, as the app's blank page has them
+      // (PDPage's rotation and crop box are always written there): it would take those of the
+      // page tree's root otherwise, and come out turned or cropped in a PDF whose root has them.
+      page.set(nm('CropBox'), ctx.obj([0, 0, ref.width, ref.height]));
+      page.set(nm('Rotate'), PDFNumber.of(floorMod(ref.rotation ?? 0, 360)));
       order.push({ ref: ctx.register(page), dict: page });
       continue;
     }

@@ -14,7 +14,8 @@ office-core's ([office-core.md](office-core.md)).
   Pages are numbered through the whole PDF, and pages with nothing on them are left out.
 - Cells show their values as their number formats show them (red negatives, dates, times,
   currencies, fractions...), and formulas their last values (a formula the file kept no value for
-  shows itself, `=A2*2`; shared formulas are moved to each cell). Fonts, sizes, bold, italic,
+  shows itself, `=A2*2`, also when it has an empty `<v>` and no type, as openpyxl writes every
+  formula; shared formulas are moved to each cell). Fonts, sizes, bold, italic,
   underlined (once or twice), struck-through, raised and lowered text, colours, rich text; fills
   (patterns and gradients as one colour), borders of every style, alignment, indents, wrapped,
   justified, shrunk, turned and stacked text; text running on into empty cells; Center Across

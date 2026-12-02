@@ -1757,6 +1757,49 @@ async function testOutput(page, fx, { wide }) {
   await snackWith(page, 'Saved 3 PDFs to the folder');
   await clearSnacks(page);
 
+  // A folder as Chromium's are: it refuses (TypeError) a name with a character that doesn't show
+  // or that starts with "~". Here its storage is also full when the third file is written, once.
+  await page.evaluate(() => {
+    window.folderFiles = {};
+    window.failWrites = 1;
+    const refused = (n) => /[\p{Cf}\p{Cc}\p{Noncharacter_Code_Point}]/u.test(n) || n.startsWith('~');
+    const dir = {
+      name: 'Docs',
+      async getFileHandle(n, o = {}) {
+        if (refused(n)) throw new TypeError('Name is not allowed.');
+        if (!(n in folderFiles) && !o.create) throw new DOMException('no', 'NotFoundError');
+        if (!(n in folderFiles)) folderFiles[n] = new Uint8Array(0);
+        return {
+          name: n,
+          createWritable: async () => ({
+            async write(b) {
+              if (n.startsWith('Notes') && window.failWrites-- > 0) throw new DOMException('full', 'QuotaExceededError');
+              folderFiles[n] = new Uint8Array(b);
+            },
+            async close() {}, async abort() {},
+          }),
+        };
+      },
+      async removeEntry(n) { delete folderFiles[n]; },
+      async isSameEntry(o) { return o === dir; },
+    };
+    window.showDirectoryPicker = async () => dir;
+    const named = ['Invoice.pdf', 'گزارش‌ها.pdf', 'Notes.pdf', '~draft.pdf', 'Last‎.pdf'].map((name) => ({ ...window.parts[0], name }));
+    window.result = kit.output.showResult(document.getElementById('root'), { files: named, zipName: 'Report' });
+  });
+  await page.click('.ui-result-actions >> text=Save to folder…');
+  await snackWith(page, 'Couldn\'t save the PDF. Check that there is enough free storage.');
+  r = await page.evaluate(() => ({ files: Object.entries(folderFiles).map(([n, b]) => `${n}:${b.length > 0}`), saved: result.isSaved() }));
+  check('Save to folder: a name the folder refuses is saved without what it refuses, and the file that couldn\'t be written leaves no empty file',
+    r.files.join('|') === 'Invoice.pdf:true|گزارشها.pdf:true' && !r.saved, JSON.stringify(r));
+  await clearSnacks(page);
+  await page.click('.ui-result-actions >> text=Save to folder…');
+  await page.waitForFunction(() => window.snacks().includes('Saved'));
+  r = await page.evaluate(() => ({ files: Object.entries(folderFiles).map(([n, b]) => `${n}:${b.length > 0}`), saved: result.isSaved() }));
+  check('saving into that folder again adds only what the save that failed didn\'t reach',
+    r.files.join('|') === 'Invoice.pdf:true|گزارشها.pdf:true|Notes.pdf:true|_draft.pdf:true|Last.pdf:true' && r.saved, JSON.stringify(r));
+  await clearSnacks(page);
+
   // Without share or pickers (Firefox, say): what the browser can do, and nothing else.
   await page.evaluate(() => {
     delete window.showSaveFilePicker; delete window.showDirectoryPicker;

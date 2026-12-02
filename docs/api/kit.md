@@ -716,9 +716,15 @@ does); false and a snackbar "Your browser blocked the new tab…" when blocked.
 Throws `UserError('web_share_failed')` — "Couldn't share from this browser. Save the file instead."
 (also with `.notAllowed` when the browser no longer counts the tap).
 **`saveAs(file)`** → `Promise<boolean>` — the Save as picker (downloads where there is none); false when cancelled.
-**`saveToFolder(files, { earlier? })`** → `Promise<{ dir, names } | null>` — a folder picker; a name taken
-gets " (1)"; `earlier` (what a previous call returned) skips files still in that same folder;
-downloads each where there is no folder picker; null when cancelled.
+**`saveToFolder(files, { earlier?, onCopied? })`** → `Promise<{ dir, names } | null>` — a folder picker; a name taken
+gets " (1)"; `earlier` (what a previous call returned, or `{ dir, names }` noted through `onCopied`
+before a call failed, with null for the files not copied) skips files still in that same folder;
+`onCopied(index, name, dir)` is told of each copy as it is made (PdfSaver's `onCopied`), so a save
+that fails part-way can be taken up where it stopped rather than adding "Name (1).pdf". A file
+that can't be written (the storage filled up) leaves no empty file under its name. A name the
+folder refuses (Chromium: one with a character that doesn't show, such as a zero-width
+non-joiner, or starting with "~") is saved without what it refuses.
+Downloads each where there is no folder picker; null when cancelled.
 **`zipFiles(files, zipName)`** → OutputFile — one ZIP (stored entries, UTF-8 names unique ignoring case,
 sizes in the local headers). Throws `UserError('zip_failed')` past 65,535 files or 4 GB.
 **`zipFilesAsync(files, zipName, { onProgress?({ files, totalFiles, bytes, totalBytes, fraction }), signal? })`** → `Promise<OutputFile>`

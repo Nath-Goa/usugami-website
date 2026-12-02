@@ -217,14 +217,48 @@ async function freeName(dir, name) {
 }
 
 /**
+ * Characters that don't show: format characters (a zero-width joiner, a direction mark, a soft
+ * hyphen), control characters, noncharacters. Made when first needed, and without the
+ * noncharacters where a browser doesn't know that class by name: a pattern it can't read, written
+ * out here, would keep this whole file from loading.
+ */
+let unseen = null;
+function unseenCharacters() {
+  if (unseen) return unseen;
+  try {
+    unseen = new RegExp('[\\p{Cf}\\p{Cc}\\p{Noncharacter_Code_Point}]', 'gu');
+  } catch {
+    unseen = /[\p{Cf}\p{Cc}]/gu;
+  }
+  return unseen;
+}
+
+/**
+ * `name` as a folder takes it. Chromium's folders refuse (TypeError: Name is not allowed) a name
+ * with a character that doesn't show, or that starts with "~", though a download or "Save as"
+ * takes it: Persian names often hold a zero-width non-joiner, names copied from a web page a
+ * zero-width space or a direction mark.
+ */
+function folderName(name) {
+  const plain = name.replace(unseenCharacters(), '');
+  const dot = plain.lastIndexOf('.');
+  const ext = dot > 0 ? plain.slice(dot) : '';
+  return sanitizeName((dot > 0 ? plain.slice(0, dot) : plain).replace(/^~/, '_'), 'Usugami') + ext;
+}
+
+/**
  * Saves each of `files` into a folder the user picks (showDirectoryPicker), a file whose name is
  * taken there getting " (1)" after its name, and lists each on Recent files. Where the browser
  * can't, each is downloaded instead. Resolves with the folder and the names given, or null when
- * cancelled. `earlier` is what an earlier save of the same files returned: saving into that folder
- * again copies only the files that have gone from it since, rather than adding "Name (1).pdf".
- * @returns {Promise<{ dir: FileSystemDirectoryHandle|null, names: string[] }|null>}
+ * cancelled. `earlier` is what an earlier save of the same files returned, or noted through
+ * `onCopied` before it failed: saving into that folder again copies only the files that aren't
+ * there (not copied yet, or gone from it since), rather than adding "Name (1).pdf".
+ * `onCopied(index, name, dir)` is told of each copy as soon as it is in the folder (PdfSaver's
+ * onCopied). When a file can't be written (the storage filled up), the empty file made for it is
+ * removed and the error thrown; the copies made before it stay.
+ * @returns {Promise<{ dir: FileSystemDirectoryHandle|null, names: (string|null)[] }|null>}
  */
-export async function saveToFolder(files, { earlier } = {}) {
+export async function saveToFolder(files, { earlier, onCopied } = {}) {
   if (!canSaveToFolder()) {
     for (const f of files) await download(f);
     return { dir: null, names: files.map((f) => f.name) };
@@ -252,16 +286,33 @@ export async function saveToFolder(files, { earlier } = {}) {
       try {
         await dir.getFileHandle(already);
         names.push(already);
+        onCopied?.(i, already, dir);
         continue;
       } catch {
         // Gone from the folder since: saved again.
       }
     }
-    const name = await freeName(dir, f.name);
-    const handle = await dir.getFileHandle(name, { create: true });
-    await writeTo(handle, f.bytes);
+    let name;
+    let handle;
+    try {
+      name = await freeName(dir, f.name);
+      handle = await dir.getFileHandle(name, { create: true });
+    } catch (e) {
+      if (!(e instanceof TypeError)) throw e;
+      // The folder refuses the name: saved under the name without what it refuses.
+      name = await freeName(dir, folderName(f.name));
+      handle = await dir.getFileHandle(name, { create: true });
+    }
+    try {
+      await writeTo(handle, f.bytes);
+    } catch (e) {
+      // The file just made for it (the name was free) would stay, empty, under a result's name.
+      try { await dir.removeEntry(name); } catch { /* not there, or not removable */ }
+      throw e;
+    }
     await addToRecent({ ...f, name });
     names.push(name);
+    onCopied?.(i, name, dir);
   }
   return { dir, names };
 }
@@ -735,8 +786,22 @@ export function showResult(root, {
 
   const saveAllToFolder = () => run(async () => {
     const saving = current();
-    // Saving into the same folder again copies only what has gone from it, as the app does.
-    const r = await saveToFolder(saving, { earlier: inFolder });
+    // Saving into the same folder again copies only what isn't there, as the app does: what has
+    // gone from it, and after a save that failed part-way, what that save didn't reach.
+    const copied = { dir: null, names: saving.map(() => null) };
+    let r;
+    try {
+      r = await saveToFolder(saving, {
+        earlier: inFolder,
+        onCopied: (i, name, dir) => {
+          copied.dir = dir;
+          copied.names[i] = name;
+        },
+      });
+    } catch (e) {
+      if (copied.dir) inFolder = copied;
+      throw e;
+    }
     if (!r) return;
     inFolder = r;
     markSaved(saving);

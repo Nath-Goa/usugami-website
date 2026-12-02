@@ -995,6 +995,99 @@ async function robustness(page) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// VML pictures' cropping, numbers that aren't numbers, and tab stops far away
+
+/**
+ * A VML picture (v:imagedata, as Word writes pictures in documents kept in an older format) is
+ * cropped as its cropleft, croptop, cropright and cropbottom say, as a DrawingML picture is by
+ * a:srcRect: what the author cut off shows nowhere. An attribute of a hundred thousand digits
+ * that isn't a number after all is refused at once, where it held the page up for half a minute,
+ * and so did the leader of a tab stop set millions of points away.
+ */
+async function vmlCropsAndLongNumbers(page) {
+  const r = await page.evaluate(async () => {
+    const { D } = window;
+    const out = {};
+    const vml = (attrs) => `<w:r><w:pict><v:shape id="p" type="#_x0000_t75" style="width:150pt;height:100pt"><v:imagedata r:id="rId2" o:title="p"${attrs}/></v:shape></w:pict></w:r>`;
+    const drawing = (srcRect) => D.inlineDrawing(150, 100, D.picture(150, 100, { fill: srcRect }));
+    /** Where the picture is drawn, where its yellow circle shows (points from the top left), and the pixels kept of it. */
+    const measure = async (run) => {
+      const res = await D.convert(D.word(`<w:p>${run}</w:p>`));
+      if (res.error) return res;
+      const info = await D.info(res.bytes);
+      const img = await D.render(res.bytes, 1, 2);
+      const yellow = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+      for (let y = 60; y <= 190; y++) {
+        for (let x = 60; x <= 240; x++) {
+          const c = img.px(x, y);
+          if (c[0] > 200 && c[1] > 200 && c[2] < 90) {
+            yellow.left = Math.min(yellow.left, x);
+            yellow.right = Math.max(yellow.right, x);
+            yellow.top = Math.min(yellow.top, y);
+            yellow.bottom = Math.max(yellow.bottom, y);
+          }
+        }
+      }
+      const doc = await D.lib.PDFDocument.load(res.bytes);
+      const name = (n) => D.lib.PDFName.of(n);
+      const stored = [];
+      for (const [, object] of doc.context.enumerateIndirectObjects()) {
+        if (object.dict?.get(name('Subtype')) === name('Image')) stored.push([object.dict.get(name('Width')).asNumber(), object.dict.get(name('Height')).asNumber()]);
+      }
+      const b = info.pages[0].images[0];
+      return { box: b ? [b.left, b.top, b.width, b.height].map((v) => Math.round(v * 10) / 10) : null, yellow: [yellow.left, yellow.top, yellow.right, yellow.bottom], stored: stored[0] };
+    };
+    out.whole = await measure(vml(''));
+    // The left half cut off, in 65,536ths and as a plain fraction, and the same in DrawingML.
+    out.half = await measure(vml(' cropleft="32768f"'));
+    out.halfPlain = await measure(vml(' cropleft="0.5"'));
+    out.halfDrawing = await measure(drawing('<a:srcRect l="50000"/>'));
+    // Every side, a side cropped by a negative share, and one by more than there is: as DrawingML's.
+    out.pairs = [];
+    for (const [name, attrs, srcRect] of [
+      ['all four sides', ' cropleft="0.25" croptop="6554f" cropright="0.125" cropbottom="13107f"', '<a:srcRect l="25000" t="10000" r="12500" b="20000"/>'],
+      ['a negative share', ' cropleft="-0.25" croptop="-16384f"', '<a:srcRect l="-25000" t="-25000"/>'],
+      ['more than the whole', ' cropleft="1.5"', '<a:srcRect l="150000"/>'],
+      ['nothing and not a number', ' cropleft="0" croptop="half"', ''],
+    ]) out.pairs.push([name, await measure(vml(attrs)), await measure(drawing(srcRect))]);
+
+    // A table's width and a picture's gain that go on for 200,000 digits before a letter.
+    const digits = '1'.repeat(200000) + 'x';
+    const table = (w) => `<w:tbl><w:tblPr><w:tblW w:type="pct" w:w="${w}"/></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Next</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    let t0 = performance.now();
+    let res = await D.convert(D.word(table(digits) + D.para('After')));
+    out.width = { ms: performance.now() - t0, text: res.error ?? (await D.info(res.bytes)).pages[0].text };
+    t0 = performance.now();
+    res = await D.convert(D.word(`<w:p>${vml(` gain="${digits}" blacklevel="22938f"`)}</w:p>` + D.para('After')));
+    out.gain = { ms: performance.now() - t0, text: res.error ?? (await D.info(res.bytes)).pages[0].text };
+    // A tab stop with a dot leader set 100,000,000 points to the right: its dots stop with the line.
+    t0 = performance.now();
+    res = await D.convert(D.word('<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="2000000000"/></w:tabs></w:pPr><w:r><w:t>Chapter</w:t><w:tab/><w:t>7</w:t></w:r></w:p>' + D.para('After')));
+    out.tab = { ms: performance.now() - t0, text: res.error ?? (await D.info(res.bytes)).pages[0].text, size: res.bytes?.length };
+    // Widths that are numbers read as before, each way Java writes one; others are no width.
+    const share = (w) => D.styles.TableProps.read(D.ox.parseXml(`<w:tblPr xmlns:w="${D.W}"><w:tblW w:type="pct" w:w="${w}"/></w:tblPr>`)).width;
+    out.shares = ['2500', '50%', '2500.', '2.5e3', '.25E+4', '+2500f', ' 2500.0d ', '5000', '1x', '2500..', 'e3', '', '.'].map(share);
+    return out;
+  });
+  const close = (a, b, tol) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol);
+  // The picture is 300 by 200 with its circle from 170 to 250 across: whole, the circle is at 157 to 197 of the page.
+  check('VML crop: an uncropped picture as before', close(r.whole.box, [72, 72, 150, 100], 1) && near(157, r.whole.yellow[0], 2) && near(197, r.whole.yellow[2], 2), r.whole);
+  // Its right half over the same frame: the circle from 92 to 172.
+  check('VML crop: the left half cut off', r.half.yellow && near(92, r.half.yellow[0], 2) && near(172, r.half.yellow[2], 2), r.half);
+  check('VML crop: a fraction and 65,536ths read alike', close(r.halfPlain.yellow, r.half.yellow, 1) && close(r.halfPlain.box, r.half.box, 0.5), [r.halfPlain, r.half]);
+  check('VML crop: as the same crop in DrawingML', close(r.half.yellow, r.halfDrawing.yellow, 1) && close(r.half.box, r.halfDrawing.box, 0.5), [r.half, r.halfDrawing]);
+  check('VML crop: what is cut off isn\'t kept in the PDF', r.whole.stored?.[0] === 300 && r.half.stored?.[0] === 150 && r.half.stored?.[1] === 200, [r.whole.stored, r.half.stored]);
+  for (const [name, a, b] of r.pairs) {
+    check(`VML crop: ${name}, as DrawingML`, !a.error && !b.error && close(a.box, b.box, 0.5) && close(a.yellow.map((v) => (Number.isFinite(v) ? v : -1)), b.yellow.map((v) => (Number.isFinite(v) ? v : -1)), 1.5)
+      && JSON.stringify(a.stored) === JSON.stringify(b.stored), [a, b]);
+  }
+  check('long numbers: a table width of 200,000 digits and a letter is no width, at once', r.width.ms < 5000 && r.width.text.includes('Cell') && r.width.text.includes('After'), r.width);
+  check('long numbers: a picture\'s gain of 200,000 digits and a letter is no gain, at once', r.gain.ms < 5000 && r.gain.text.includes('After'), r.gain);
+  check('far tab stop: a leader towards a stop millions of points away is drawn at once, and briefly', r.tab.ms < 5000 && r.tab.text.includes('Chapter') && r.tab.text.includes('After') && r.tab.size < 100000, r.tab);
+  check('long numbers: real widths read as before', JSON.stringify(r.shares) === JSON.stringify([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, null, null, null, null, null]), r.shares);
+}
+
+// ---------------------------------------------------------------------------------------------
 // The styles module on its own
 
 async function stylesUnits(page) {
@@ -1034,6 +1127,7 @@ await withPage(async (page, url) => {
   await stylesUnits(page);
   await appWordTests(page, report);
   await moreWordTests(page);
+  await vmlCropsAndLongNumbers(page);
   await robustness(page);
   // A copy of the report's PDF to look at.
   const out = await page.evaluate(async (b64) => {

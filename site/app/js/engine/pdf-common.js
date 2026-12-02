@@ -1,6 +1,7 @@
 // Loading and saving PDFs with pdf-lib, the same way for every tool.
 import {
   PDFDocument, PDFName, PDFRef, PDFDict, PDFArray, PDFStream, EncryptedPDFError,
+  PDFInvalidObject, PDFObjectParser, PDFRawStream, PDFNumber, unreadInObjectStreams,
 } from '../lib/pdf-lib.js';
 import { PasswordError, UserError } from '../core/errors.js';
 import { unmark as takeMarkOff } from './page-mark.js';
@@ -47,6 +48,9 @@ export async function loadPdf(bytes, { password, unmark = true, parseSpeed } = {
     if (/password/i.test(e?.message ?? '')) throw new PasswordError(password != null && password !== '');
     throw new UserError('pdf_import_failed');
   }
+  // The objects pdf-lib couldn't read are read again, more patiently, before anything looks at
+  // the document: the catalog or a page may be among them.
+  rereadUnread(doc, password != null);
   // pdf-lib looks for a catalog when the trailer names none; without one there is nothing to read.
   if (!(doc.catalog instanceof PDFDict)) throw new UserError('pdf_import_failed');
   if (password != null && password !== '') encryptedDocs.add(doc);
@@ -116,7 +120,209 @@ export async function savePdf(doc, { prune = true, objectStreams = true, objects
   });
 }
 
-/** Removes every indirect object that can't be reached from the trailer (Root, Info). */
+// ---------------------------------------------------------------------------------------------
+// Objects pdf-lib can't read. With throwOnInvalidObject: false it keeps such an object as the
+// bytes it is written with (PDFInvalidObject) and writes those back. Nothing can look inside
+// them: what only such an object refers to would be dropped when the PDF is saved (a form's fonts
+// and pictures, say), and no tool could change or clean what is in it. Viewers read most of them
+// without trouble, so they are read again here, with what viewers accept put the PDF way.
+
+const WHITE = new Set([0, 9, 10, 12, 13, 32]);
+const DELIMITERS = new Set([0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25]);
+const isRegular = (c) => !WHITE.has(c) && !DELIMITERS.has(c);
+const latin1 = new TextDecoder('latin1');
+const EXPONENT = /^[+-]?(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+$/;
+const ENDSTREAM = [0x65, 0x6e, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d];
+
+/**
+ * A number as PDF writes it, for one written as viewers also read it: with an exponent (1.0E-4,
+ * 6.1e-17: PDF has none) or with two minus signs (--5, read as -5 by pdf.js and Adobe Reader).
+ * Anything else is returned as it is.
+ */
+function plainNumber(token) {
+  let t = token;
+  if (/^--(?=[\d.])/.test(t)) t = t.slice(1);
+  if (EXPONENT.test(t)) {
+    const n = Number(t);
+    if (!Number.isFinite(n) || Math.abs(n) >= 1e21) return token;
+    t = n.toFixed(20).replace(/\.?0+$/, '');
+  }
+  return t;
+}
+
+/**
+ * The object written as `data`, split where its stream starts: `head` is the text before the
+ * `stream` keyword (all of it when there is none) with its numbers put the PDF way, `stream` the
+ * index of the stream's first byte, or -1. Strings, names and comments are passed over untouched.
+ */
+function headOf(data) {
+  const out = [];
+  let from = 0;
+  let i = 0;
+  const n = data.length;
+  const text = (a, b) => latin1.decode(data.subarray(a, b));
+  while (i < n) {
+    const c = data[i];
+    if (c === 0x25) { // % a comment, to the end of the line
+      while (i < n && data[i] !== 10 && data[i] !== 13) i++;
+    } else if (c === 0x28) { // ( a string, with its nested brackets and escapes )
+      let depth = 0;
+      for (; i < n; i++) {
+        if (data[i] === 0x5c) i++;
+        else if (data[i] === 0x28) depth++;
+        else if (data[i] === 0x29 && --depth === 0) break;
+      }
+      i++;
+    } else if (c === 0x3c && data[i + 1] === 0x3c) { // << a dictionary opens
+      i += 2;
+    } else if (c === 0x3c) { // < a hexadecimal string >
+      while (i < n && data[i] !== 0x3e) i++;
+      i++;
+    } else if (c === 0x2f) { // /Name
+      i++;
+      while (i < n && isRegular(data[i])) i++;
+    } else if (!isRegular(c)) {
+      i++;
+    } else {
+      let j = i;
+      while (j < n && isRegular(data[j])) j++;
+      const token = text(i, j);
+      if (token === 'stream') {
+        // The data starts after the line end that follows the keyword.
+        let start = j;
+        if (data[start] === 13 && data[start + 1] === 10) start += 2;
+        else if (data[start] === 10 || data[start] === 13) start++;
+        out.push(text(from, i));
+        return { head: out.join(''), stream: start };
+      }
+      const plain = plainNumber(token);
+      if (plain !== token) {
+        out.push(text(from, i), plain);
+        from = j;
+      }
+      i = j;
+    }
+  }
+  out.push(text(from, n));
+  return { head: out.join(''), stream: -1 };
+}
+
+const bytesOf = (textLatin1) => Uint8Array.from(textLatin1, (ch) => ch.charCodeAt(0));
+
+/** Where `word` last starts in `data` at or after `from`, or -1. */
+function lastIndexOf(data, word, from) {
+  for (let i = data.length - word.length; i >= from; i--) {
+    let k = 0;
+    while (k < word.length && data[i + k] === word[k]) k++;
+    if (k === word.length) return i;
+  }
+  return -1;
+}
+
+/**
+ * The object written as `data`, read again: null when it still can't be read. A stream's data is
+ * taken by its /Length, also one given as a reference (which pdf-lib doesn't follow: it looks for
+ * the end by the words "stream" and "endstream", and loses its way when the data itself holds
+ * the word "stream", as an uncompressed page saying "Upstream" does), else up to the last
+ * "endstream".
+ */
+function reread(data, ctx) {
+  const { head, stream } = headOf(data);
+  const parser = PDFObjectParser.forBytes(bytesOf(head), ctx);
+  const object = parser.parseObject();
+  // Only white space may follow: anything else, and this isn't the object that was meant.
+  const rest = typeof parser.bytes?.offset === 'function' ? head.slice(parser.bytes.offset()) : '';
+  if (/[^\0\t\n\f\r ]/.test(rest.replace(/%[^\r\n]*/g, ''))) return null;
+  if (stream < 0) return object;
+  if (!(object instanceof PDFDict)) return null;
+  let length = object.get(PDFName.of('Length'));
+  if (length instanceof PDFRef) length = ctx.lookup(length);
+  let end = -1;
+  if (length instanceof PDFNumber && Number.isInteger(length.asNumber()) && length.asNumber() >= 0) {
+    let k = stream + length.asNumber();
+    const stated = k;
+    while (k < data.length && WHITE.has(data[k])) k++;
+    if (ENDSTREAM.every((b, at) => data[k + at] === b)) end = stated;
+  }
+  if (end < 0) {
+    end = lastIndexOf(data, ENDSTREAM, stream);
+    if (end < 0) return null;
+    // The line end before the keyword isn't data.
+    if (end > stream && data[end - 1] === 10) end--;
+    if (end > stream && data[end - 1] === 13) end--;
+  }
+  return PDFRawStream.of(object, data.slice(stream, end));
+}
+
+/** Whether something reachable from the trailer of `doc` refers to an object that isn't there. */
+function refersToNothing(doc) {
+  const ctx = doc.context;
+  const seen = new Set();
+  const stack = [ctx.trailerInfo.Root, ctx.trailerInfo.Info].filter(Boolean);
+  while (stack.length) {
+    const obj = stack.pop();
+    if (obj instanceof PDFRef) {
+      if (seen.has(obj.tag)) continue;
+      seen.add(obj.tag);
+      const target = ctx.lookup(obj);
+      if (target === undefined) return true;
+      stack.push(target);
+    } else if (obj instanceof PDFDict) {
+      for (const [, v] of obj.entries()) stack.push(v);
+    } else if (obj instanceof PDFArray) {
+      for (let i = 0; i < obj.size(); i++) stack.push(obj.get(i));
+    } else if (obj instanceof PDFStream) {
+      stack.push(obj.dict);
+    }
+  }
+  return false;
+}
+
+/**
+ * Reads again the objects of `doc` that pdf-lib couldn't read (see above), and puts each one read
+ * in the place of its bytes. One that still can't be read stays as it was.
+ *
+ * A PDF with an object stream that can't be read at all, and in which something refers to an
+ * object that isn't there, is refused: the objects of that stream are missing (pages, as likely
+ * as anything), and a PDF made from the rest would lose them without a word. (With nothing
+ * missing, the stream was an earlier save's, replaced since.)
+ *
+ * In a PDF opened with a password only the objects from object streams are read again: the
+ * others' strings and streams are still encrypted in the bytes kept.
+ */
+function rereadUnread(doc, hadPassword) {
+  const ctx = doc.context;
+  let lostStream = false;
+  for (const [ref, object] of ctx.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFInvalidObject)) continue;
+    const data = object.data;
+    let read = null;
+    if (!hadPassword || unreadInObjectStreams.has(object)) {
+      try {
+        read = reread(data, ctx);
+      } catch {
+        // Still not readable.
+      }
+    }
+    const type = read instanceof PDFRawStream ? read.dict.get(PDFName.of('Type')) : null;
+    if (type === PDFName.of('ObjStm') || (!read && /\/Type\s*\/ObjStm\b/.test(latin1.decode(data.subarray(0, 4096)).split(/\bstream\b/)[0]))) {
+      lostStream = true;
+      continue;
+    }
+    // A cross-reference stream that couldn't be read is of no use read now: nothing refers to it.
+    if (!read || type === PDFName.of('XRef')) continue;
+    ctx.assign(ref, read);
+    // pdf-lib noted the catalog when it opened the document.
+    if (ref === ctx.trailerInfo.Root && read instanceof PDFDict) doc.catalog = read;
+  }
+  if (lostStream && refersToNothing(doc)) throw new UserError('pdf_import_failed');
+}
+
+/**
+ * Removes every indirect object that can't be reached from the trailer (Root, Info). An object
+ * pdf-lib couldn't read, kept as its bytes, is searched for references ("12 0 R") so that what it
+ * refers to stays; a few objects too many may stay for it, never one too few.
+ */
 export function pruneUnreferenced(doc) {
   const ctx = doc.context;
   const seen = new Set();
@@ -134,6 +340,8 @@ export function pruneUnreferenced(doc) {
       for (let i = 0; i < obj.size(); i++) visit(obj.get(i));
     } else if (obj instanceof PDFStream) {
       visit(obj.dict);
+    } else if (obj instanceof PDFInvalidObject) {
+      for (const m of latin1.decode(obj.data).matchAll(/(\d{1,10})\s+(\d{1,5})\s+R(?![A-Za-z0-9])/g)) visit(PDFRef.of(Number(m[1]), Number(m[2])));
     }
   };
   const trailer = ctx.trailerInfo;

@@ -95,6 +95,27 @@
   padding: 10px var(--space-4) 6px;
 }
 
+/* The pages Find text couldn't read all of. */
+.redact-unread {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--on-surface-variant);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  letter-spacing: 0.025em;
+}
+
+.redact-unread[hidden] {
+  display: none;
+}
+
+.redact-unread svg {
+  flex: none;
+  color: var(--error);
+}
+
 /* ---- The pages ---- */
 
 .redact-pages {
