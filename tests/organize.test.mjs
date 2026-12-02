@@ -2447,6 +2447,27 @@ async function aFieldKeepsTheFontItsValueIsDrawnWith({ call, page, url }) {
   }
 }
 
+/**
+ * The fonts of the form's own list, of a field's and of a field's look, without /Type (PDFBox and
+ * pdf.js need none): a viewer draws a field's value with them, any letter typed. They stay whole.
+ */
+async function aFontOfAFormsListStaysWholeWithoutType({ call }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const widths = Array.from({ length: 95 }, (_, i) => 400 + (i % 9) * 40);
+  const [formFont, fieldFont, lookFont] = ['Helvetica', 'Times-Roman', 'Courier'].map((name) => ctx.register(ctx.obj({ Subtype: 'Type1', BaseFont: name, Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126, Widths: widths })));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FA: formFont, FB: fieldFont, FC: lookFont } }));
+  const field = textPage(doc, 'PAGE 1', { resources, extra: 'BT /FA 12 Tf 72 600 Td (ab) Tj /FB 12 Tf (ab) Tj /FC 12 Tf (ab) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FA 12 Tf 72 600 Td (Hello xyz) Tj /FB 12 Tf (Hello xyz) Tj /FC 12 Tf (Hello xyz) Tj ET' });
+  const look = ctx.register(ctx.flateStream('/Tx BMC q BT /FC 12 Tf 2 6 Td (ab) Tj ET Q EMC', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 250, 24], Resources: { Font: { FC: lookFont } } }));
+  const widget = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: S('name'), DA: S('/FB 12 Tf 0 g'), DR: { Font: { FB: fieldFont } }, Rect: [72, 400, 322, 424], P: field.ref, F: 4, AP: { N: look } }));
+  addAnnots(field, [widget]);
+  doc.catalog.set(N('AcroForm'), ctx.register(ctx.obj({ Fields: [widget], DR: { Font: { FA: formFont } }, DA: S('/FA 12 Tf 0 g'), NeedAppearances: true })));
+  const kept = await call('reorganizePdf', pdfIn('dr.pdf', await save(doc)), pagesOf(0));
+  const fonts = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font'));
+  for (const name of ['FA', 'FB', 'FC']) equal(fonts.lookup(N(name)).lookup(N('Widths')).asArray().map((w) => w.asNumber()), widths, `Page 2 removed: /${name} keeps every width`);
+}
+
 /** A /ToUnicode map giving each one-byte code of `pairs` ([code, text]) its text. */
 function oneByteMap(ctx, pairs) {
   const hex = (n, digits) => n.toString(16).toUpperCase().padStart(digits, '0');
@@ -2714,7 +2735,7 @@ const AUDIT_TESTS = [
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
   aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt,
-  aCompositeFontsGlyphMapForgetsThePagesLeftOut,
+  aCompositeFontsGlyphMapForgetsThePagesLeftOut, aFontOfAFormsListStaysWholeWithoutType,
   aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,
 ];
 

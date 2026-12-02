@@ -1544,17 +1544,21 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   // set (/DA, a free text comment's): a viewer draws such a look again when a value is typed in,
   // or when the form asks it to (/NeedAppearances), and takes the font /DA names from the look's
   // own list too (pdf.js does, and pdf-lib puts a field's font only there), for any letter typed.
+  // All those lists hold counts, a font without /Type too (PDFBox and pdf.js need none).
   const whole = new Set();
-  fontsUnder(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), whole);
+  const listed = (start) => walk(ctx, start, (object) => {
+    whole.add(object);
+  });
+  listed(get(getDict(doc.catalog, 'AcroForm'), 'DR'));
   for (const node of nodes) {
     if (going.has(node)) continue;
     await tick?.();
     for (const annotation of items(ctx, get(node, 'Annots'))) {
       if (annotation instanceof PDFDict && (getName(annotation, 'Subtype') === 'Widget' || annotation.has(N('DA')))) {
-        for (const look of looksOf(ctx, annotation)) fontsUnder(ctx, get(look.dict, 'Resources'), whole);
+        for (const look of looksOf(ctx, annotation)) listed(get(look.dict, 'Resources'));
       }
       for (let field = annotation, depth = 0; field instanceof PDFDict && depth < 32; field = get(field, 'Parent'), depth++) {
-        fontsUnder(ctx, get(field, 'DR'), whole);
+        listed(get(field, 'DR'));
       }
     }
   }
