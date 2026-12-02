@@ -2405,6 +2405,38 @@ async function fontsStayWholeWhenAPageKeptCantBeRead({ call, page, url }) {
   await looksAsBefore(page, url, bytes, part.bytes, [[0, 1]], 'The part of page 2');
 }
 
+/**
+ * A field draws its value again with the font its /DA names (a value typed in, or the form asking
+ * viewers to, /NeedAppearances), and viewers find that font in the look's own list too, where
+ * pdf-lib puts it: cut to the letters the look shows, the letters typed would be drawn without
+ * widths, piled on each other. Here page 2, left out, shows other letters in that font.
+ */
+async function aFieldKeepsTheFontItsValueIsDrawnWith({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const widths = Array.from({ length: 95 }, (_, i) => 400 + (i % 9) * 40);
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126, Widths: widths }));
+  const field = textPage(doc, 'PAGE 1');
+  textPage(doc, 'PAGE 2', { resources: ctx.obj({ Font: { F1: doc.helv, FA: font } }), extra: 'BT /FA 12 Tf 72 600 Td (Hello xyz) Tj ET' });
+  const look = ctx.register(ctx.flateStream('/Tx BMC q BT /FA 12 Tf 2 6 Td (ab) Tj ET Q EMC', {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 250, 24], Resources: { Font: { FA: font } },
+  }));
+  const widget = ctx.register(ctx.obj({
+    Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: S('name'), V: S('abc xyz'), DA: S('/FA 12 Tf 0 g'), Rect: [72, 400, 322, 424], P: field.ref, F: 4, AP: { N: look },
+  }));
+  addAnnots(field, [widget]);
+  doc.catalog.set(N('AcroForm'), ctx.register(ctx.obj({ Fields: [widget], NeedAppearances: true })));
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('field.pdf', bytes), pagesOf(0));
+  const [part] = await call('splitPdf', pdfIn('field.pdf', bytes), { groups: [[0]] });
+  for (const [what, out] of [['Page 2 removed', kept.bytes], ['The part of page 1', part.bytes]]) {
+    const shown = (await load(out)).getPages()[0].node.lookup(N('Annots')).lookup(0, PDFDict).lookup(N('AP')).lookup(N('N'));
+    const fontWidths = shown.dict.lookup(N('Resources')).lookup(N('Font')).lookup(N('FA')).lookup(N('Widths')).asArray().map((w) => w.asNumber());
+    equal(fontWidths, widths, `${what}: the field's font keeps every width`);
+    await looksAsBefore(page, url, bytes, out, [[0, 0]], `${what}, its value drawn again`);
+  }
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2412,6 +2444,7 @@ const AUDIT_TESTS = [
   whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
+  aFieldKeepsTheFontItsValueIsDrawnWith,
 ];
 
 async function auditTests(page, url) {
