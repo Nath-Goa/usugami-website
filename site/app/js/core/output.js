@@ -193,8 +193,22 @@ async function freeName(dir, name) {
   return `${base} (${Date.now()})${ext}`;
 }
 
-/** Characters that don't show: format characters (a zero-width joiner, a direction mark, a soft hyphen), control characters, noncharacters. */
-const UNSEEN = /[\p{Cf}\p{Cc}\p{Noncharacter_Code_Point}]/gu;
+/**
+ * Characters that don't show: format characters (a zero-width joiner, a direction mark, a soft
+ * hyphen), control characters, noncharacters. Made when first needed, and without the
+ * noncharacters where a browser doesn't know that class by name: a pattern it can't read, written
+ * out here, would keep this whole file from loading.
+ */
+let unseen = null;
+function unseenCharacters() {
+  if (unseen) return unseen;
+  try {
+    unseen = new RegExp('[\\p{Cf}\\p{Cc}\\p{Noncharacter_Code_Point}]', 'gu');
+  } catch {
+    unseen = /[\p{Cf}\p{Cc}]/gu;
+  }
+  return unseen;
+}
 
 /**
  * `name` as a folder takes it. Chromium's folders refuse (TypeError: Name is not allowed) a name
@@ -203,7 +217,7 @@ const UNSEEN = /[\p{Cf}\p{Cc}\p{Noncharacter_Code_Point}]/gu;
  * zero-width space or a direction mark.
  */
 function folderName(name) {
-  const plain = name.replace(UNSEEN, '');
+  const plain = name.replace(unseenCharacters(), '');
   const dot = plain.lastIndexOf('.');
   const ext = dot > 0 ? plain.slice(dot) : '';
   return sanitizeName((dot > 0 ? plain.slice(0, dot) : plain).replace(/^~/, '_'), 'Usugami') + ext;
