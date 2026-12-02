@@ -718,7 +718,7 @@ await test('Donate: the steps and the Buy me a coffee button, GitHub Sponsors on
     await openApp(page, url);
     await page.click('.ui-topbar button[aria-label="Settings"]');
     await onScreen(page, 'settings');
-    eq(await page.textContent('.ui-list-main:has-text("Donate") .ui-list-detail'), 'Buy Me a Coffee', 'the row names where');
+    eq(await page.locator('.ui-list-main:has-text("Donate") .ui-list-detail').count(), 0, 'the row has no second line');
     await page.click('.ui-list-main:has-text("Donate")');
     await onScreen(page, 'donate');
     eq(await hashOf(page), '#/settings/donate', 'address');

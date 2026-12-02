@@ -15,7 +15,7 @@
 // Open Graph tags, the structured data, the sitemap and robots.txt, the tool pages being as
 // tools/build-tool-pages.mjs makes them (Home linking to each tool's, and a page about one kind of
 // file following its tool's), the mistakes in tools/tool-pages.mjs the script refuses, what Home
-// and Download must say, what the pages say of the Android app (its 4.0.0 facts; with ../pdfer,
+// and Download must say, what the pages say of the Android app (its facts as of 4.0.3; with ../pdfer,
 // compared with its README, version, changelog, languages and PRIVACY.md), and a Privacy page that
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
@@ -866,7 +866,7 @@ function checkContent() {
 }
 
 /**
- * What the pages say of the Android app is what the app says of itself (4.0.0): the editions'
+ * What the pages say of the Android app is what the app says of itself (4.0.3): the editions'
  * sizes, Usugami.apk's internet permission and why, ARM phones, the seven languages, Translate PDF
  * on Home and Download only, the version, and the privacy policy (all of PRIVACY.md, with its
  * effective date). Old facts that 4.0.0 made untrue must not come back. With the app's repository
@@ -902,7 +902,7 @@ function checkAppFacts(pages, part) {
     check(text.includes(`About ${mb} MB`), `home: the edition card ${card} should say About ${mb} MB`);
   }
   // The hero's note on the Android app (copied into every tool page) is Usugami.apk's size.
-  check(pageText(part(pages.home, /<ul class="cta-list">[\s\S]*?<\/ul>/)).includes('Free, for Android 8.0 or newer. About 19 MB.'), 'home: the hero should say "Free, for Android 8.0 or newer. About 19 MB."');
+  check(pageText(part(pages.home, /<ul class="cta-list">[\s\S]*?<\/ul>/)).includes('Free, for Android 8.0 or newer, on Google Play or as an APK file (about 19 MB).'), 'home: the hero should say "Free, for Android 8.0 or newer, on Google Play or as an APK file (about 19 MB)."');
 
   // Usugami.apk has the internet permission, and why; Usugami Lite and Usugami OCR don't. A
   // sentence that says "no internet permission" is about Usugami Lite or Usugami OCR (or sits in
@@ -955,15 +955,45 @@ function checkAppFacts(pages, part) {
   check(!Object.values(TOOL_PAGES).some((t) => /translat/i.test(`${t.id} ${t.slug} ${t.name}`)), 'tool pages: Translate PDF has no tool page (it is not in the web app)');
   check(!/^\s*id: 'translate'/m.test(readFileSync(join(root, 'site', 'app', 'js', 'core', 'tools.js'), 'utf8')), 'the web app has a translate tool now: say so on Home and Download, and give it a tool page');
 
-  // The owner wants no store named on any page until Usugami is listed there: not "Usugami isn't
-  // on the Play Store". Google Play services (text recognition, Translate PDF) and Google Play
-  // Protect (the install steps) are not the store. The one exception is the Privacy page's copy of
-  // the app's PRIVACY.md, kept word for word, which names the edition made for Google Play.
-  const policyClause = 'and so is the edition made for Google Play (Usugami-ocr.aab):';
+  // Usugami is on Google Play (the owner said so on 1 December 2026, with Usugami 4.0.3): Download
+  // and Home link to its listing and show Google's "Get it on Google Play" badge, Google's file at
+  // the size of the other badges, and on Download it is the first of them. Download says which
+  // edition the store has and that it can't be installed over an APK. The store's name is
+  // "Google Play": no page says "Play Store", and none names the app bundle (.aab).
+  const listing = 'https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami';
+  for (const name of ['home', 'download']) {
+    check(hrefs(part(pages[name], /<main[\s\S]*?<\/main>/)).includes(listing), `${name}: doesn't link to Usugami on Google Play (${listing})`);
+    check(new RegExp(`<a (?:class="[^"]*" )?href="${esc(listing)}"><img src="(?:\\.\\./)?assets/img/badges/get-it-on-google-play\\.png" width="646" height="250" alt="Get it on Google Play"></a>`).test(pages[name]),
+      `${name}: no "Get it on Google Play" badge (646 by 250, as the other badges) linked to the listing`);
+  }
+  check(/<ul class="badges">\s*<li><a href="https:\/\/play\.google\.com\/store\/apps\/details\?id=io\.github\.nath_goa\.usugami">/.test(pages.download), 'download: the Google Play badge should be the first of the badges');
+  check(download.includes('The Usugami there is the Usugami OCR edition'), 'download: should say that the Usugami on Google Play is the Usugami OCR edition');
+  check(download.includes('can’t be installed over each other'), 'download: should say that Usugami from Google Play and Usugami.apk can’t be installed over each other');
+  check(download.includes('Google Play and the Google Play logo are trademarks of Google LLC.'), 'download: the credits should say "Google Play and the Google Play logo are trademarks of Google LLC."');
+  // Each edition card says whether it is on Google Play (only Usugami OCR is, linked to the
+  // listing); a Google Play part (#google-play) comes first in "Google Play, GitHub, Obtainium and
+  // F-Droid"; Install starts with Google Play; Verify gives both signing certificates.
+  for (const [card, said] of [['ed-main', 'On Google Play No'], ['ed-lite', 'On Google Play No'], ['ed-ocr', 'On Google Play Yes: Usugami on Google Play is this edition, under the name Usugami']]) {
+    const html = part(pages.download, new RegExp(`<article class="card edition[^"]*" aria-labelledby="${card}">[\\s\\S]*?</article>`));
+    check(pageText(html).includes(said), `download: the ${card} card should say "${said}"`);
+    if (card === 'ed-ocr') check(hrefs(html).includes(listing), 'download: the Usugami OCR card should link to Usugami on Google Play');
+  }
+  const playPart = part(pages.download, /<article class="card source" id="google-play" aria-labelledby="google-play-title">[\s\S]*?<\/article>/);
+  check(/<div class="source-grid">\s*<article class="card source" id="google-play"/.test(pages.download), 'download: the Google Play part (#google-play) should be the first part of "Google Play, GitHub, Obtainium and F-Droid"');
+  check(/<h2 id="get-title">Google Play, GitHub, Obtainium and F-Droid<\/h2>/.test(pages.download), 'download: the section #get should be called "Google Play, GitHub, Obtainium and F-Droid"');
+  check(hrefs(playPart).includes(listing) && pageText(playPart).includes('Usugami on Google Play is Usugami OCR'), 'download: the Google Play part should say that Usugami on Google Play is Usugami OCR, and link to it');
+  check(pageText(playPart).includes('can’t be installed over each other'), 'download: the Google Play part should say that it and an APK can’t be installed over each other');
+  check(pageText(part(pages.download, /<section class="section" id="install"[\s\S]*?<\/section>/)).includes('From Google Play: open Usugami on Google Play on your phone and tap Install'), 'download: Install should start with "From Google Play: open Usugami on Google Play on your phone and tap Install."');
+  const verifyText = pageText(part(pages.download, /<section class="section section-band" id="verify"[\s\S]*?<\/section>/));
+  for (const words of ['Signing certificate SHA-256, APKs from GitHub, F-Droid and Obtainium 6F:4F:23:AD:E0:3E:63:6A:7C:C3:68:16:89:44:D0:CC:FC:81:32:EF:34:C5:0B:C5:A4:6B:0C:A4:CB:BD:F4:ED',
+    'Signing certificate SHA-256, Usugami from Google Play 7B:E5:1C:5A:67:E3:F8:12:2F:76:09:55:6B:AC:20:EE:98:A3:7C:FE:03:35:A2:87:33:B3:8F:93:BC:98:F4:5C',
+    'For Usugami from Google Play, paste these instead: io.github.nath_goa.usugami 7B:E5:1C:5A:67:E3:F8:12:2F:76:09:55:6B:AC:20:EE:98:A3:7C:FE:03:35:A2:87:33:B3:8F:93:BC:98:F4:5C']) {
+    check(verifyText.includes(words), `download: Verify your download doesn't say "${words}"`);
+  }
   for (const [name, html] of Object.entries(pages)) {
     const text = html.replace(/<!--[\s\S]*?-->/g, ' ');
-    const hit = (name === 'privacy' ? text.replace(policyClause, '') : text).match(/Play Store|Google Play(?! services| Protect)|\.aab\b/);
-    check(!hit, `${name}: names the store ("${hit?.[0]}"); no page does until the owner says Usugami is listed there`);
+    const hit = text.match(/Play Store|\.aab\b/);
+    check(!hit, `${name}: says "${hit?.[0]}"; the store is called Google Play, and no page names the app bundle`);
   }
   // The privacy policy says "no analytics of its own": Google's libraries hand usage records to
   // Google Play services, which may send them to Google. The pages never say a bare "no analytics"
@@ -975,7 +1005,7 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.0.1' && latest?.[2] === '28 November 2026', `download: should say "The latest version is 4.0.1, from 28 November 2026" (says ${latest?.[0]})`);
+  check(latest?.[1] === '4.0.3' && latest?.[2] === '1 December 2026', `download: should say "The latest version is 4.0.3, from 1 December 2026" (says ${latest?.[0]})`);
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];
@@ -993,7 +1023,7 @@ function checkAppFacts(pages, part) {
   // and, with the app's repository at hand, every word of PRIVACY.md (quotes and apostrophes
   // curly on the page).
   const effective = pages.privacy.match(/<p class="meta">Effective date: (\d{1,2} [A-Z][a-z]+ \d{4})\. This is the privacy policy of the Android app/)?.[1];
-  check(effective === '28 November 2026', `privacy: the Android app's policy should be effective from 28 November 2026 (says ${effective})`);
+  check(effective === '1 December 2026', `privacy: the Android app's policy should be effective from 1 December 2026 (says ${effective})`);
   check(/<h3 id="translate-pdf" class="anchor-heading">Translate PDF \(Usugami, the main edition, only\)<\/h3>/.test(pages.privacy), 'privacy: no Translate PDF section (h3#translate-pdf)');
   for (const nav of [/<ul class="toc">[\s\S]*?<\/ul>/, /<nav class="doc-toc"[\s\S]*?<\/nav>/]) {
     check(hrefs(part(pages.privacy, nav)).includes('#translate-pdf'), `privacy: the list of sections (${nav.source.slice(1, 20)}) doesn't link to #translate-pdf`);

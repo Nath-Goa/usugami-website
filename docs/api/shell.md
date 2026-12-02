@@ -363,8 +363,8 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   row opening a new tab, `rel="noopener noreferrer"`, with the open_in_new icon), `APPEARANCES`, `currentAppearance()`,
   `WEBSITE_SOURCE_URL` (https://github.com/Nath-Goa/usugami-website), `WEBSITE_NOTICES_URL`
   *extra* (its THIRD_PARTY_NOTICES.md on GitHub).
-- `settings.js`'s rows are the app's: Language, Appearance, Source code on GitHub, Donate (detail
-  "Buy Me a Coffee"), About Usugami.
+- `settings.js`'s rows are the app's: Language, Appearance, Source code on GitHub, Donate (no detail
+  line since the app's 4.0.3, as its page leads to GitHub Sponsors too), About Usugami.
 - `donate.js` (DonateScreen.kt's `DonateScreen`): how to donate through Buy Me a Coffee in four
   numbered steps on one sheet, the first with the address and the "Buy me a coffee" button
   (`coffeeButton('donate-coffee')`, in place of the app's "Open Buy Me a Coffee"), "Thank you!",

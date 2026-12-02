@@ -822,13 +822,13 @@ li + li { margin-block-start: 0.35em; }
 .compare dd { margin: 2px 0 0; font-size: 0.9375rem; line-height: 1.5; }
 .compare .edition { gap: var(--space-4); }
 
-/* Rows: name, file, the seven compared facts, the download button. */
+/* Rows: name, file, the eight compared facts, the download button. */
 @supports (grid-template-rows: subgrid) {
   @media (min-width: 840px) {
-    .editions.compare { grid-template-rows: repeat(10, auto); row-gap: 0; }
-    .editions.compare > li { display: grid; grid-row: span 10; grid-template-rows: subgrid; }
-    .editions.compare .edition { display: grid; grid-row: span 10; grid-template-rows: subgrid; row-gap: var(--space-3); }
-    .editions.compare dl { grid-row: span 7; grid-template-rows: subgrid; row-gap: var(--space-3); }
+    .editions.compare { grid-template-rows: repeat(11, auto); row-gap: 0; }
+    .editions.compare > li { display: grid; grid-row: span 11; grid-template-rows: subgrid; }
+    .editions.compare .edition { display: grid; grid-row: span 11; grid-template-rows: subgrid; row-gap: var(--space-3); }
+    .editions.compare dl { grid-row: span 8; grid-template-rows: subgrid; row-gap: var(--space-3); }
   }
 }
 
@@ -1073,14 +1073,15 @@ li + li { margin-block-start: 0.35em; }
 .source p, .source li { color: var(--on-surface-variant); }
 .source strong { color: var(--on-surface); }
 
-/* Wide screens: GitHub and F-Droid on the left, the longer Obtainium card on the right. */
+/* Wide screens: two by two, Google Play and GitHub, then Obtainium and F-Droid. */
 @media (min-width: 960px) {
   .source-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: "github obtainium" "fdroid obtainium";
+    grid-template-areas: "play github" "obtainium fdroid";
     grid-template-rows: auto 1fr;
     gap: var(--space-5);
   }
+  #google-play { grid-area: play; }
   #github { grid-area: github; }
   #obtainium { grid-area: obtainium; }
   #fdroid { grid-area: fdroid; }
@@ -1400,3 +1401,16 @@ li + li { margin-block-start: 0.35em; }
   .disclosure > div { display: block; }
   body { background: #fff; color: #000; }
 }
+
+/* Home's Android card: Google's "Get it on Google Play" badge beside the button to Download. The
+   badge is Google's file, unaltered, with its clear space inside it; they wrap on a narrow phone. */
+.way-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: auto;
+}
+.way-actions .btn { align-self: center; margin-block-start: 0; }
+.way-badge { display: block; flex: 0 1 200px; border-radius: var(--radius-m); }
+.way-badge img { display: block; width: 100%; height: auto; }
