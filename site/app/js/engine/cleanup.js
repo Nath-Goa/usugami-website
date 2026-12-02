@@ -11,7 +11,7 @@
 // must stay behind.
 import {
   PDFArray, PDFDict, PDFName, PDFNull, PDFNumber, PDFRef, PDFStream, PDFRawStream,
-  PDFString, PDFHexString, PDFPageLeaf, decodePDFRawStream,
+  PDFString, PDFHexString, PDFPageLeaf, PDFInvalidObject, decodePDFRawStream,
 } from '../lib/pdf-lib.js';
 import { Inflate, Unzlib } from '../lib/fflate.js';
 import { checkCancelled, UserError } from '../core/errors.js';
@@ -475,14 +475,24 @@ const LIST_KEYS = new Set(['Kids', 'Annots', 'Fields', 'CO']);
  *   array entry becomes null or, in lists such as /Kids, goes), or undefined to copy it.
  * - `transform(dict)`: the dictionary to copy in place of `dict` (a link with its destination
  *   written out, say), or `dict` itself.
+ * - `locked`: the source PDF was opened with a password (see below).
  * Stream contents are shared, not copied: the source is never changed.
+ *
+ * An object pdf-lib couldn't read is kept as the bytes it is written with (PDFInvalidObject; what
+ * loadPdf can't read again either). Its copy is those bytes with every reference in them leading
+ * to the copy of what it referred to: the numbers they are written with mean other objects in
+ * another PDF. Where that can't be done with certainty (a string in it without its end; or
+ * `locked`, as its strings and stream are then still encrypted), the copy fails with
+ * UserError('pdf_process_failed') rather than point at the wrong things. The app has no such
+ * objects: PDFBox reads them or refuses the file.
  */
 export class Copier {
-  constructor(src, dest, { redirect, transform } = {}) {
+  constructor(src, dest, { redirect, transform, locked = false } = {}) {
     this.src = src;
     this.dest = dest;
     this.redirect = redirect;
     this.transform = transform;
+    this.locked = locked;
     this.refs = new Map();
     this.queue = [];
   }
@@ -566,7 +576,14 @@ export class Copier {
     }
     if (obj instanceof PDFDict) return this.dictCopy(obj);
     if (obj instanceof PDFArray) return this.array(obj, undefined);
+    if (obj instanceof PDFInvalidObject) return this.unread(obj);
     return obj;
+  }
+
+  /** The copy of an object kept as its bytes: its references lead to the copies of what they named. */
+  unread(obj) {
+    if (this.locked) throw new UserError('pdf_process_failed');
+    return PDFInvalidObject.of(withReferences(obj.data, (ref) => this.ref(ref)));
   }
 
   dictCopy(dict) {
@@ -596,6 +613,77 @@ export class Copier {
       this.dest.assign(destRef, this.direct(target));
     }
   }
+}
+
+/**
+ * The bytes of an object that couldn't be read (`data`: what stands between "n g obj" and
+ * "endobj"), with each reference in them ("12 0 R") written as `mapped(ref)` gives it: a reference
+ * of the PDF copied into, or undefined for one that leads nowhere there, which is written null.
+ * Strings, names and comments are stepped over, and nothing from the word "stream" on is looked
+ * at: that is the stream's data. Throws UserError('pdf_process_failed') for a string that doesn't
+ * end, as nothing after it can then be told apart.
+ */
+function withReferences(data, mapped) {
+  const n = data.length;
+  const pieces = [];
+  let total = 0;
+  const put = (bytes) => {
+    pieces.push(bytes);
+    total += bytes.length;
+  };
+  // The two tokens before the one being read, while both are whole numbers: a reference's.
+  let first = null;
+  let second = null;
+  let from = 0;
+  let i = 0;
+  while (i < n) {
+    const c = data[i];
+    if (WHITE[c]) { i++; continue; }
+    if (c === 0x25) {
+      // A comment counts as white space.
+      while (i < n && data[i] !== 0x0a && data[i] !== 0x0d) i++;
+      continue;
+    }
+    if (DELIM[c]) {
+      if (c === 0x28) {
+        i = stringEnd(data, i);
+        if (i < 0) throw new UserError('pdf_process_failed');
+      } else if (c === 0x3c && data[i + 1] !== 0x3c) {
+        while (i < n && data[i] !== 0x3e) i++;
+        if (i >= n) throw new UserError('pdf_process_failed');
+        i++;
+      } else if (c === 0x2f) {
+        i++;
+        while (i < n && !WHITE[data[i]] && !DELIM[data[i]]) i++;
+      } else {
+        // << and >> are two characters; the other brackets one.
+        i += (c === 0x3c || c === 0x3e) && data[i + 1] === c ? 2 : 1;
+      }
+      first = null;
+      second = null;
+      continue;
+    }
+    let j = i;
+    while (j < n && !WHITE[data[j]] && !DELIM[data[j]]) j++;
+    const token = latin1(data, i, j);
+    if (token === 'stream') break;
+    if (/^\d+$/.test(token)) {
+      first = second;
+      second = { at: i, value: Number(token) };
+    } else {
+      if (token === 'R' && first && second) {
+        const ref = mapped(PDFRef.of(first.value, second.value));
+        put(data.subarray(from, first.at));
+        put(Uint8Array.from(ref ? `${ref.objectNumber} ${ref.generationNumber} R` : 'null', (ch) => ch.charCodeAt(0)));
+        from = j;
+      }
+      first = null;
+      second = null;
+    }
+    i = j;
+  }
+  put(data.subarray(from));
+  return concat(pieces, total);
 }
 
 /** A new page dictionary of `ctx` (pdf-lib's own kind, so its page tools work on it). */
@@ -732,9 +820,11 @@ const OTHER = Symbol('operand');
 /**
  * Reads the content stream `bytes` and calls `visit(operator, operands)` for each operator, its
  * operands being the names before it (PDFName) or OTHER for anything else. Strings, arrays,
- * dictionaries and inline images are stepped over.
+ * dictionaries and inline images are stepped over. `notes`, when given, gets `unclosed: true` if
+ * the content ends inside an inline image, an array or a dictionary: operators after its start
+ * may then have been taken for its data, and what was read can't be relied on to be all there is.
  */
-export function scanContent(bytes, visit) {
+export function scanContent(bytes, visit, notes) {
   const n = bytes.length;
   let i = 0;
   let operands = [];
@@ -796,13 +886,14 @@ export function scanContent(bytes, visit) {
       continue;
     }
     if (token === 'BI') {
-      i = skipInlineImage(bytes, i);
+      i = skipInlineImage(bytes, i, notes);
       operands = [];
       continue;
     }
     visit(token, operands);
     operands = [];
   }
+  if (depth > 0 && notes) notes.unclosed = true;
 }
 
 function latin1(bytes, from, to) {
@@ -813,6 +904,12 @@ function latin1(bytes, from, to) {
 }
 
 function skipString(bytes, i) {
+  const end = stringEnd(bytes, i);
+  return end < 0 ? bytes.length : end;
+}
+
+/** Where the string that starts at `i` ends (just after its closing bracket); -1 if it never does. */
+function stringEnd(bytes, i) {
   let nesting = 0;
   for (; i < bytes.length; i++) {
     const c = bytes[i];
@@ -820,11 +917,14 @@ function skipString(bytes, i) {
     else if (c === 0x28) nesting++;
     else if (c === 0x29 && --nesting === 0) return i + 1;
   }
-  return bytes.length;
+  return -1;
 }
 
-/** Steps over an inline image (BI ... ID data EI), from just after its BI. */
-function skipInlineImage(bytes, i) {
+/**
+ * Steps over an inline image (BI ... ID data EI), from just after its BI. An image without an end
+ * takes the rest of the content, and `notes` (see scanContent) is told so.
+ */
+function skipInlineImage(bytes, i, notes) {
   const n = bytes.length;
   // Its dictionary, token by token up to ID.
   while (i < n) {
@@ -847,18 +947,76 @@ function skipInlineImage(bytes, i) {
       break;
     }
   }
-  // Its data, up to an EI standing alone and followed by what looks like content again.
+  // Its data, up to an EI followed by white space and by what looks like content again. The data
+  // may run straight into the EI (four pixels and "EI", or hexadecimal ending ">EI"): pdf.js and
+  // poppler draw such a page whole, and PDFBox's parser, which the app reads content with, reads
+  // "until EI<whitespace>" as well. Asking for white space before it too took the rest of the
+  // page for the image's data, and the pictures drawn after it for not drawn.
   for (; i < n - 1; i++) {
     if (bytes[i] !== 0x45 || bytes[i + 1] !== 0x49) continue;
-    if (i > 0 && !WHITE[bytes[i - 1]]) continue;
     if (i + 2 < n && !WHITE[bytes[i + 2]]) continue;
     let plain = true;
     for (let k = i + 2; k < Math.min(n, i + 12); k++) {
       if (bytes[k] > 0x7e || (bytes[k] < 0x20 && !WHITE[bytes[k]])) { plain = false; break; }
     }
-    if (plain) return i + 2;
+    if (plain && contentFollows(bytes, i + 2)) return i + 2;
   }
+  if (notes) notes.unclosed = true;
   return n;
+}
+
+/** The operators of page content: what can come after an inline image. */
+const OPERATORS = new Set(('b B b* B* BDC BI BMC BT BX c cm CS cs d d0 d1 Do DP EMC ET EX f F f* G g gs h i j J K k l m M MP n q Q re RG '
+  + 'rg ri s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y \' "').split(' '));
+
+/** How far after an inline image's EI the content is read to see that it is content. */
+const AFTER_IMAGE = 200;
+
+/**
+ * Whether what stands at `from` reads as content again: operands, if any, then an operator. Image
+ * data written in letters (ASCII85, hexadecimal) can hold "EI" at the end of a line, and what
+ * follows it there is no operator (pdf.js tells them apart the same way; PDFBox asks for Q, EMC
+ * or S). Content that ends there, or whose operands go on past the bytes looked at, counts.
+ */
+function contentFollows(bytes, from) {
+  const end = Math.min(bytes.length, from + AFTER_IMAGE);
+  const window = end === bytes.length ? bytes : bytes.subarray(0, end);
+  let i = from;
+  while (i < end) {
+    const c = bytes[i];
+    if (WHITE[c]) { i++; continue; }
+    if (c === 0x25) {
+      while (i < end && bytes[i] !== 0x0a && bytes[i] !== 0x0d) i++;
+    } else if (c === 0x28) {
+      i = stringEnd(window, i);
+      if (i < 0) return true;
+    } else if (c === 0x3c && bytes[i + 1] === 0x3c) {
+      i += 2;
+    } else if (c === 0x3c) {
+      while (i < end && bytes[i] !== 0x3e) i++;
+      i++;
+    } else if (c === 0x2f) {
+      i++;
+      while (i < end && !WHITE[bytes[i]] && !DELIM[bytes[i]]) i++;
+    } else if (c === 0x29 || c === 0x7b || c === 0x7d) {
+      // A closing bracket without its string, braces: not content.
+      return false;
+    } else if (DELIM[c]) {
+      i++;
+    } else {
+      let j = i;
+      while (j < end && !WHITE[bytes[j]] && !DELIM[bytes[j]]) j++;
+      const number = (c >= 0x30 && c <= 0x39) || c === 0x2b || c === 0x2d || c === 0x2e;
+      if (!number) {
+        // A word cut off by the end of what is looked at can't be told.
+        if (j === end && end < bytes.length) return true;
+        const word = latin1(bytes, i, j);
+        if (word !== 'true' && word !== 'false' && word !== 'null') return OPERATORS.has(word);
+      }
+      i = j;
+    }
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -868,32 +1026,47 @@ const isImage = (ctx, stream) => isName(ctx, stream.dict.get(nm('Subtype')), 'Im
 const isForm = (ctx, stream) => isName(ctx, stream.dict.get(nm('Subtype')), 'Form');
 
 /**
+ * The entries of resources whose keys are names a PDF's maker chose (/Im1, /P, /Parent...), not
+ * keys PDF gives a meaning: those of a list of images and forms, of patterns and so on, and the
+ * glyphs of a Type 3 font.
+ */
+const NAME_LISTS = new Set(['XObject', 'Pattern', 'ExtGState', 'Font', 'Shading', 'ColorSpace', 'Properties', 'CharProcs'].map(nm));
+
+/**
  * Adds to `into` every image, form and (tiling) pattern stream reachable from `start`, not
- * following links up to pages (/Parent, /P).
+ * following links up to pages (/Parent, /P). In a list of resources those two are names like any
+ * other (a picture named /P): there they are followed. (The app's XObjectCleanup.collect skips
+ * them there too, and so takes such a picture for one no page draws.)
  */
 export function collect(ctx, start, into) {
   const seen = new Set();
+  // The lists of names read whole, their /P and /Parent too.
+  const whole = new Set();
   const pending = [];
   const first = resolve(ctx, start);
-  if (first !== undefined) pending.push(first);
+  if (first !== undefined) pending.push([first, false]);
   while (pending.length) {
-    const item = pending.pop();
-    if (seen.has(item)) continue;
+    const [item, names] = pending.pop();
+    // Met before as something else than a list of names: only what was passed over then is read.
+    const again = seen.has(item);
+    if (again && (!names || whole.has(item))) continue;
     seen.add(item);
-    if (item instanceof PDFStream) {
+    if (names) whole.add(item);
+    if (!again && item instanceof PDFStream) {
       if (isImage(ctx, item) || isForm(ctx, item) || item.dict.has(nm('PatternType'))) into.add(item);
     }
     const dict = entriesHolder(item);
     if (dict) {
       for (const [key, value] of dict.entries()) {
-        if (key === nm('Parent') || key === nm('P')) continue;
+        const up = key === nm('Parent') || key === nm('P');
+        if (up ? !names : again) continue;
         const v = resolve(ctx, value);
-        if (v instanceof PDFDict || v instanceof PDFStream || v instanceof PDFArray) pending.push(v);
+        if (v instanceof PDFDict || v instanceof PDFStream || v instanceof PDFArray) pending.push([v, NAME_LISTS.has(key)]);
       }
-    } else if (item instanceof PDFArray) {
+    } else if (!again && item instanceof PDFArray) {
       for (let i = 0; i < item.size(); i++) {
         const v = resolve(ctx, item.get(i));
-        if (v instanceof PDFDict || v instanceof PDFStream || v instanceof PDFArray) pending.push(v);
+        if (v instanceof PDFDict || v instanceof PDFStream || v instanceof PDFArray) pending.push([v, false]);
       }
     }
   }
@@ -927,6 +1100,7 @@ class DrawnXObjects {
 
   process(bytes, resources, depth) {
     const ctx = this.ctx;
+    const notes = {};
     scanContent(bytes, (op, operands) => {
       if (op === 'Do') {
         const name = operands[0];
@@ -944,7 +1118,9 @@ class DrawnXObjects {
       } else if (op === 'gs') {
         this.follow(this.resource(resources, 'ExtGState', operands[0]));
       }
-    });
+    }, notes);
+    // An inline image or a list without its end: what it draws after that wasn't seen.
+    if (notes.unclosed) throw new Error('Content cut short');
   }
 
   showForm(form, resources, depth) {
@@ -1019,14 +1195,53 @@ function usedBy(ctx, page, into, readContent) {
       for (const context of contexts) {
         for (const key of ['Font', 'Shading', 'Properties']) collect(ctx, context.get(nm(key)), into);
       }
+      // And what content without resources of its own takes from the page's list by name: the
+      // glyph of a Type 3 font, an annotation's look, a form asking for a name its own list
+      // lacks. None of that is a "Do" of the page's content, and a picture a removed page drew
+      // too was emptied under the page that still shows it so. (The app has the same gap.)
+      const named = namedBy(ctx, page);
+      if (!named) throw new Error('Content not read with certainty');
+      for (const [list, kinds] of named) {
+        for (const kind of NAMED_KINDS) {
+          const entries = dictOf(ctx, list.get(nm(kind)));
+          for (const name of kinds.get(kind) ?? []) {
+            const value = resolve(ctx, entries?.get(name));
+            // An image, a form or a pattern cell itself; of a graphics state, its soft mask.
+            const stream = value instanceof PDFDict ? streamOf(ctx, dictOf(ctx, value.get(nm('SMask')))?.get(nm('G'))) : value;
+            if (stream instanceof PDFStream) into.add(stream);
+          }
+        }
+      }
     } catch {
       collect(ctx, resources, into);
     }
   }
-  const annotations = arrayOf(ctx, page.get(nm('Annots')));
-  for (let i = 0; annotations && i < annotations.size(); i++) {
-    collect(ctx, dictOf(ctx, annotations.get(i))?.get(nm('AP')), into);
+  // Each look by itself: a state of a check box can be named /P, which isn't a link up there.
+  for (const annotation of annotationsOf(ctx, page, new Set())) {
+    for (const look of looksOf(ctx, annotation)) collect(ctx, look, into);
   }
+}
+
+/** The streams an annotation is drawn with: its appearances, in every state, and a button's icons. */
+function looksOf(ctx, annotation) {
+  const looks = [];
+  const appearances = dictOf(ctx, annotation.get(nm('AP')));
+  for (const key of ['N', 'R', 'D']) {
+    const value = resolve(ctx, appearances?.get(nm(key)));
+    if (value instanceof PDFStream) looks.push(value);
+    else if (value instanceof PDFDict) {
+      for (const [, state] of value.entries()) {
+        const stream = streamOf(ctx, state);
+        if (stream) looks.push(stream);
+      }
+    }
+  }
+  const more = dictOf(ctx, annotation.get(nm('MK')));
+  for (const key of ['I', 'RI', 'IX']) {
+    const stream = streamOf(ctx, more?.get(nm(key)));
+    if (stream) looks.push(stream);
+  }
+  return looks;
 }
 
 /**
@@ -1096,6 +1311,184 @@ export function drawnOnly(ctx, page, resources) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// What a page names of its resources, for the parts of a split. The app's drawnOnly (above) keeps
+// of a page's list the images and forms it draws; a part still got every page's patterns and soft
+// masks with the list, and the whole list again through a form that names it as its own. The app
+// doesn't do this yet.
+
+/**
+ * The kinds of resources of which a part of a split keeps only what its pages name. Not the
+ * fonts, of which it still gets every one a list holds.
+ */
+const NAMED_KINDS = ['XObject', 'Pattern', 'ExtGState'];
+
+/** More content behind one page than this many streams is taken for unreadable. */
+const MAX_NAMED_STREAMS = 20000;
+
+/**
+ * Reads a page's content, and all the content that draws (forms, the cells of tiling patterns,
+ * soft masks, the glyphs of Type 3 fonts), noting which names each list of resources is asked
+ * for. A name is looked up in the list of the content that uses it, then in those of the content
+ * it is drawn in, out to the page's: a form without the name in its own list takes the page's in
+ * some viewers, and it must not go missing for them. Throws when content can't be read to its end.
+ */
+class NamedResources {
+  constructor(ctx) {
+    this.ctx = ctx;
+    /** By list of resources: by kind, the names asked of it. Every list read with is in it. */
+    this.named = new Map();
+    // Each stream is read once with each chain of lists it is drawn with.
+    this.done = new Map();
+    this.ids = new Map();
+    this.streams = 0;
+  }
+
+  kindsOf(resources) {
+    let kinds = this.named.get(resources);
+    if (!kinds) this.named.set(resources, (kinds = new Map()));
+    return kinds;
+  }
+
+  /** What `name` is under `kind` in the first list of `chain` that has it: { resources, value }. */
+  find(chain, kind, name) {
+    for (const resources of chain) {
+      const value = dictOf(this.ctx, resources.get(nm(kind)))?.get(name);
+      if (value !== undefined) return { resources, value };
+    }
+    return undefined;
+  }
+
+  /** Notes that `name` is asked of the list that has it, and returns what it names there. */
+  use(chain, kind, name) {
+    const found = this.find(chain, kind, name);
+    if (!found) return undefined;
+    const kinds = this.kindsOf(found.resources);
+    let names = kinds.get(kind);
+    if (!names) kinds.set(kind, (names = new Set()));
+    names.add(name);
+    return resolve(this.ctx, found.value);
+  }
+
+  read(bytes, chain, depth) {
+    const ctx = this.ctx;
+    for (const resources of chain) this.kindsOf(resources);
+    const notes = {};
+    scanContent(bytes, (op, operands) => {
+      if (op !== 'Do' && op !== 'scn' && op !== 'SCN' && op !== 'gs' && op !== 'Tf') return;
+      // Every name before the operator counts, should there be more than the one it takes.
+      for (const name of operands) {
+        if (!(name instanceof PDFName)) continue;
+        if (op === 'Do') {
+          const xobject = streamOf(ctx, this.use(chain, 'XObject', name));
+          if (xobject && isForm(ctx, xobject)) this.show(xobject, chain, depth + 1);
+        } else if (op === 'gs') {
+          this.state(dictOf(ctx, this.use(chain, 'ExtGState', name)), chain, depth);
+        } else if (op === 'Tf') {
+          // Noted too, though a part keeps every font for now: for the clean-up of fonts to come.
+          this.font(dictOf(ctx, this.use(chain, 'Font', name)), chain, depth);
+        } else {
+          // A tiling pattern's cell is content; a shading pattern may set a graphics state.
+          const pattern = this.use(chain, 'Pattern', name);
+          if (pattern instanceof PDFStream) this.show(pattern, chain, depth + 1);
+          else if (pattern instanceof PDFDict) this.state(dictOf(ctx, pattern.get(nm('ExtGState'))), chain, depth);
+        }
+      }
+    }, notes);
+    if (notes.unclosed) throw new Error('Content cut short');
+  }
+
+  /** Reads `stream`'s content, drawn with `own` resources (its own, if not given) before those of `chain`. */
+  show(stream, chain, depth, own = dictOf(this.ctx, stream.dict.get(nm('Resources')))) {
+    if (depth > MAX_FORM_DEPTH) throw new Error('Forms nested too deeply');
+    const inner = own && chain[0] !== own ? [own, ...chain.filter((resources) => resources !== own)] : chain;
+    const key = inner.map((resources) => this.idOf(resources)).join(' ');
+    let done = this.done.get(stream);
+    if (!done) this.done.set(stream, (done = new Set()));
+    if (done.has(key)) return;
+    done.add(key);
+    if (++this.streams > MAX_NAMED_STREAMS) throw new Error('Too much content');
+    this.read(decodeStream(this.ctx, stream), inner, depth);
+  }
+
+  idOf(resources) {
+    let id = this.ids.get(resources);
+    if (id === undefined) this.ids.set(resources, (id = this.ids.size));
+    return id;
+  }
+
+  /** A graphics state's soft mask is content too, and so are the glyphs of a Type 3 font it sets. */
+  state(state, chain, depth) {
+    if (!state) return;
+    const group = streamOf(this.ctx, dictOf(this.ctx, state.get(nm('SMask')))?.get(nm('G')));
+    if (group) this.show(group, chain, depth + 1);
+    this.font(dictOf(this.ctx, arrayOf(this.ctx, state.get(nm('Font')))?.get(0)), chain, depth);
+  }
+
+  /** The glyphs of a Type 3 font: drawn with the font's resources, or without any with the page's. */
+  font(font, chain, depth) {
+    if (!font || !isName(this.ctx, font.get(nm('Subtype')), 'Type3')) return;
+    const glyphs = dictOf(this.ctx, font.get(nm('CharProcs')));
+    if (!glyphs) return;
+    const own = dictOf(this.ctx, font.get(nm('Resources')));
+    for (const [, value] of glyphs.entries()) {
+      const glyph = streamOf(this.ctx, value);
+      if (glyph) this.show(glyph, chain, depth + 1, own ?? null);
+    }
+  }
+}
+
+/**
+ * What `page` asks of the lists of resources its content is drawn with: for each list (the page's
+ * own or inherited one; those of the forms, pattern cells, soft masks and Type 3 glyphs it draws
+ * and of its annotations' looks), the names used of its images and forms (XObject), its patterns
+ * and its graphics states (ExtGState), as Map(list → Map(kind → Set(PDFName))). A list read with
+ * of which nothing is asked is in it too, without names. The fonts it selects are noted as well,
+ * under 'Font'.
+ *
+ * Null when the content can't be read with certainty (it can't be decoded, an inline image or a
+ * list in it has no end, forms nest too deeply): nothing may then be left out of what it lists.
+ */
+export function namedBy(ctx, page) {
+  const reader = new NamedResources(ctx);
+  const resources = resourcesOf(ctx, page);
+  const chain = resources ? [resources] : [];
+  try {
+    reader.read(pageContent(ctx, page), chain, 0);
+    // PDFBox draws an annotation's look that has no resources of its own with the page's.
+    for (const annotation of annotationsOf(ctx, page, new Set())) {
+      for (const look of looksOf(ctx, annotation)) reader.show(look, chain, 1);
+    }
+  } catch {
+    return null;
+  }
+  return reader.named;
+}
+
+/**
+ * A copy of `resources` (a list of resources) that keeps, of its images and forms, its patterns
+ * and its graphics states, only the entries `named` has (Map(kind → Set(PDFName)): what namedBy
+ * gives for the list; none of them without it). The others would bring other pages' pictures,
+ * pattern cells and soft masks into a part of a split. Everything else in the list is shared with
+ * it; `resources` itself when nothing has to go.
+ */
+export function namedOnly(ctx, resources, named) {
+  let copy = resources;
+  for (const kind of NAMED_KINDS) {
+    const list = dictOf(ctx, resources.get(nm(kind)));
+    if (!list) continue;
+    const wanted = named?.get(kind);
+    const kept = PDFDict.withContext(ctx);
+    for (const [name, value] of list.entries()) {
+      if (wanted?.has(name)) kept.set(name, value);
+    }
+    if (kept.keys().length === list.keys().length) continue;
+    if (copy === resources) copy = resources.clone(ctx);
+    copy.set(nm(kind), kept);
+  }
+  return copy;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Pages that have gone (PageCleanup.kt)
 
 /**
@@ -1103,7 +1496,8 @@ export function drawnOnly(ctx, page, resources) {
  * their form fields go, bookmarks to them go (unless they hold bookmarks to pages that stay), so do
  * their tags and the pictures and forms only they drew, and any other reference to them or their
  * annotations, such as a link's destination, is emptied. A static XFA form goes too: it would keep
- * the fields' values. `tick` is awaited now and then (see ticker).
+ * the fields' values. So do the article threads that ran only over them, and what else names a
+ * field that went (a button that clears or sends it). `tick` is awaited now and then (see ticker).
  */
 export async function dropRemovedPages(doc, removed, tick) {
   const ctx = doc.context;
@@ -1119,7 +1513,7 @@ export async function dropRemovedPages(doc, removed, tick) {
   for (const page of gone) annotationsOf(ctx, page, goneAnnotations);
   for (const a of keptAnnotations) goneAnnotations.delete(a);
 
-  pruneForm(doc, goneAnnotations);
+  const goneFields = pruneForm(doc, goneAnnotations, keptAnnotations);
   await pruneOutline(doc, pages, gone, tick);
   // Pictures they alone drew go too, though pages that stay may still list them.
   const drawn = new Set();
@@ -1129,33 +1523,55 @@ export async function dropRemovedPages(doc, removed, tick) {
   }
   await emptyUnused(doc, drawn, pages.map((p) => p.dict), tick);
   const goneTags = pruneTags(doc, gone, goneAnnotations);
-  const cut = new Set([...gone, ...goneAnnotations, ...goneTags]);
+  const goneThreads = pruneThreads(doc, gone);
+  const cut = new Set([...gone, ...goneAnnotations, ...goneTags, ...goneFields, ...goneThreads]);
   await cutReferences(ctx, [ctx.trailerInfo.Root, ctx.trailerInfo.Info], (d) => cut.has(d), tick);
 }
 
-/** Form fields whose widgets were all on removed pages go, so their values don't stay behind. */
-function pruneForm(doc, widgets) {
+/**
+ * Form fields whose widgets were all on removed pages go, so their values don't stay behind.
+ * Returns the fields that went and were not widgets themselves (a group of radio buttons, a field
+ * shown in two places): out of the form's list, they could still be reached through what names
+ * them elsewhere, such as the list of fields a button clears, sends or hides, and so stay in the
+ * file with their values. The caller cuts those references. (The app leaves them.)
+ */
+function pruneForm(doc, widgets, keptWidgets) {
   const ctx = doc.context;
+  const dropped = new Set();
   const form = dictOf(ctx, catalogOf(doc).get(nm('AcroForm')));
-  if (!form) return;
+  if (!form) return dropped;
   const fields = arrayOf(ctx, form.get(nm('Fields')));
-  if (fields && widgets.size) pruneFields(ctx, fields, widgets, 0);
-  // A static XFA form holds every field's value again, those of the pages gone too.
-  if (form.has(nm('XFA')) && fields && fields.size() > 0) {
+  // Asked before any field goes: a form whose fields all went with their pages had fields.
+  const hadFields = !!fields && fields.size() > 0;
+  if (fields && widgets.size) pruneFields(ctx, fields, widgets, 0, dropped);
+  // A widget that stays may name as its parent a field that doesn't list it: neither that field
+  // nor those above it are cut from it.
+  for (const widget of dropped.size ? keptWidgets : []) {
+    let field = widget;
+    for (let depth = 0; field && depth <= MAX_DEPTH; depth++) {
+      dropped.delete(field);
+      field = dictOf(ctx, field.get(nm('Parent')));
+    }
+  }
+  // A static XFA form holds every field's value again, those of the pages gone too: it goes when
+  // pages go, also (and above all) when every field went with them. A form drawn by XFA alone had
+  // no fields to begin with, and stays. (The app keeps a static XFA form through all of this.)
+  if (form.has(nm('XFA')) && hadFields) {
     form.delete(nm('XFA'));
     catalogOf(doc).delete(nm('NeedsRendering'));
   }
   // The calculation order lists fields too; one that has gone mustn't stay in it.
   const order = arrayOf(ctx, form.get(nm('CO')));
-  if (!order) return;
+  if (!order) return dropped;
   const remaining = new Set();
   if (fields) collectFields(ctx, fields, remaining, 0);
   for (let i = order.size() - 1; i >= 0; i--) {
     if (!remaining.has(resolve(ctx, order.get(i)))) order.remove(i);
   }
+  return dropped;
 }
 
-function pruneFields(ctx, kids, widgets, depth) {
+function pruneFields(ctx, kids, widgets, depth, dropped) {
   if (depth > MAX_DEPTH) return;
   for (let i = kids.size() - 1; i >= 0; i--) {
     const kid = dictOf(ctx, kids.get(i));
@@ -1167,10 +1583,47 @@ function pruneFields(ctx, kids, widgets, depth) {
     }
     const grandKids = arrayOf(ctx, kid.get(nm('Kids')));
     if (!grandKids || grandKids.size() === 0) continue;
-    pruneFields(ctx, grandKids, widgets, depth + 1);
+    pruneFields(ctx, grandKids, widgets, depth + 1, dropped);
     // A field left with no widgets and no fields under it has gone with its pages.
-    if (grandKids.size() === 0) kids.remove(i);
+    if (grandKids.size() === 0) {
+      kids.remove(i);
+      dropped.add(kid);
+    }
   }
+}
+
+/**
+ * Article threads (/Threads) whose beads were all on removed pages go, with the title and author
+ * they give the article. Returns them, so that a link that opens one is cut from it too. A thread
+ * with a bead on a page that stays is left as it is. (The app leaves them all.)
+ */
+function pruneThreads(doc, gone) {
+  const ctx = doc.context;
+  const dropped = new Set();
+  const catalog = catalogOf(doc);
+  const threads = arrayOf(ctx, catalog.get(nm('Threads')));
+  if (!threads) return dropped;
+  for (let i = threads.size() - 1; i >= 0; i--) {
+    const thread = dictOf(ctx, threads.get(i));
+    // Its beads are a ring, each naming the next: read once round.
+    const seen = new Set();
+    let bead = dictOf(ctx, thread?.get(nm('F')));
+    let allGone = !!bead;
+    while (bead && !seen.has(bead)) {
+      seen.add(bead);
+      // A bead that doesn't say which page it is on can't be said to have gone.
+      if (!gone.has(dictOf(ctx, bead.get(nm('P'))))) {
+        allGone = false;
+        break;
+      }
+      bead = dictOf(ctx, bead.get(nm('N')));
+    }
+    if (!allGone) continue;
+    threads.remove(i);
+    dropped.add(thread);
+  }
+  if (dropped.size && threads.size() === 0) catalog.delete(nm('Threads'));
+  return dropped;
 }
 
 export function collectFields(ctx, kids, into, depth) {
@@ -1205,6 +1658,7 @@ async function pruneBookmarks(doc, pages, parent, gone, seen, tick, depth) {
     seen.add(item);
     await tick();
     const next = dictOf(ctx, item.get(nm('Next')));
+    const heldSome = !!dictOf(ctx, item.get(nm('First')));
     await pruneBookmarks(doc, pages, item, gone, seen, tick, depth + 1);
     let target;
     try {
@@ -1212,7 +1666,11 @@ async function pruneBookmarks(doc, pages, parent, gone, seen, tick, depth) {
     } catch {
       target = undefined;
     }
-    if (target && gone.has(target) && !dictOf(ctx, item.get(nm('First')))) unlink(ctx, parent, item);
+    const holdsNone = !dictOf(ctx, item.get(nm('First')));
+    // A heading that leads nowhere itself and only held bookmarks, all gone now, names what the
+    // removed pages were about: it goes with them. (The app's pruneBookmarks leaves it.)
+    const emptied = heldSome && holdsNone && !item.has(nm('Dest')) && !item.has(nm('A')) && !item.has(nm('SE'));
+    if (holdsNone && ((target && gone.has(target)) || emptied)) unlink(ctx, parent, item);
     item = next;
   }
 }

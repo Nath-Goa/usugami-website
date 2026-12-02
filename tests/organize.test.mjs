@@ -110,6 +110,26 @@ function pageSelectionTests() {
   equal(fixedChunks(5, ' 2 '), [[0, 1], [2, 3], [4]], 'Pages per PDF as typed');
   equal(fixedChunks(5, '+5'), [[0, 1, 2, 3, 4]], 'A plus sign, as Kotlin reads it');
   equal(parsePageSelection(' 2 - 3 , 1 ', 6), [1, 2, 0], 'Spaces around numbers');
+  pagesPerPdfInOtherDigits();
+}
+
+/**
+ * "Pages per PDF" is read as the app reads it, `text.trim().toIntOrNull()`: Kotlin takes the
+ * decimal digits of every script (those below U+10000) and strips the white space it knows, which
+ * isn't quite JavaScript's. The page lists typed elsewhere take ASCII digits only, in both.
+ */
+function pagesPerPdfInOtherDigits() {
+  const five = [[0, 1, 2, 3, 4]];
+  equal(fixedChunks(5, '५'), five, 'Pages per PDF in Devanagari digits');
+  equal(fixedChunks(5, '５'), five, 'in full-width digits');
+  equal(fixedChunks(5, '٢').map((chunk) => chunk.length), [2, 2, 1], 'in Arabic-Indic digits');
+  equal(fixedChunks(20, '1५').map((chunk) => chunk.length), [15, 5], 'Digits of two scripts make one number, as in Kotlin');
+  equal(fixedChunks(5, '+५'), five, 'with a plus sign');
+  equal(fixedChunks(5, '\u001c5　'), five, 'White space as Kotlin strips it: a file separator, an ideographic space');
+  for (const size of ['﻿5', '5﻿', '\u{1d7d3}', '−' + '5', '5​', '٥.٠', 'V']) {
+    throwsProblem(() => fixedChunks(5, size), 'CHUNK_SIZE', `chunk size ${JSON.stringify(size)}, which Kotlin doesn't read as a number`);
+  }
+  throwsProblem(() => parsePageSelection('५', 6), 'FORMAT', 'A page list in other digits is refused, as by the app\'s own tests');
 }
 
 // -----------------------------------------------------------------------------------------------
@@ -1634,6 +1654,576 @@ async function otherBrowserTests(page, url, browser) {
   equal(await call('defaultName', 'split', { name: `${'é'.repeat(10)}.pdf`, pageCount: 3 }), `${'é'.repeat(10)}_split`, `${browser}: names`);
 }
 
+// -----------------------------------------------------------------------------------------------
+// What an audit of these tools found (December 2026): cases the engines got wrong, each with the
+// test that failed before it was put right. Most go beyond the app, whose PageCleanup.kt,
+// XObjectCleanup.kt and PDFBox's merger still do what the engines did.
+
+/** How much of page `index` pdf.js draws dark, all over the page: the same before and after, a page looks as it did. */
+const inked = async (page, url, bytes, index, box = [0, 0, 595, 841]) => (await darkPixels(page, url, bytes, index, box)).dark;
+
+/** The names page `index` of `doc` has under `kind` in its resources (its own or inherited), sorted. */
+function resourceNames(doc, index, kind) {
+  let node = doc.getPages()[index].node;
+  while (node && !node.has(N('Resources'))) node = node.lookup(N('Parent'));
+  const list = node?.lookup(N('Resources'))?.lookup(N(kind));
+  return list instanceof PDFDict ? list.keys().map((key) => key.decodeText()).sort() : [];
+}
+
+/**
+ * Merge, page mode: a PDF none of whose pages is in the list gives the result nothing. Removing
+ * its pages from the list leaves it among the PDFs to merge, and its title, author, attached file,
+ * script and web bookmark came along with no page of it.
+ */
+async function mergeLeavesOutAPdfWithNoPageInTheList({ call }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  textPage(d, 'SECOND ONE');
+  textPage(d, 'SECOND TWO');
+  ctx.trailerInfo.Info = ctx.register(ctx.obj({ Title: S('SECOND TITLE'), Author: S('SECOND AUTHOR') }));
+  d.catalog.set(N('Metadata'), ctx.register(ctx.stream('<x:xmpmeta>SECOND XMP</x:xmpmeta>', { Type: 'Metadata', Subtype: 'XML' })));
+  const file = ctx.register(ctx.flateStream('SECOND ATTACHED', { Type: 'EmbeddedFile' }));
+  const spec = ctx.register(ctx.obj({ Type: 'Filespec', F: S('second.txt'), UF: S('second.txt'), EF: { F: file } }));
+  const script = ctx.register(ctx.obj({ S: 'JavaScript', JS: S('app.alert("SECOND SCRIPT");') }));
+  d.catalog.set(N('Names'), ctx.obj({ EmbeddedFiles: { Names: [S('second.txt'), spec] }, JavaScript: { Names: [S('init'), script] } }));
+  // A bookmark that opens a web page has no page of its own to go with.
+  const outlineRef = ctx.nextRef();
+  const web = ctx.register(ctx.obj({ Title: S('SECOND ON THE WEB'), Parent: outlineRef, A: { S: 'URI', URI: S('https://example.org/second') } }));
+  ctx.assign(outlineRef, ctx.obj({ Type: 'Outlines', First: web, Last: web, Count: 1 }));
+  d.catalog.set(N('Outlines'), outlineRef);
+  const besides = ['SECOND TITLE', 'SECOND AUTHOR', 'SECOND XMP', 'SECOND ATTACHED', 'SECOND SCRIPT', 'SECOND ON THE WEB'];
+  const inputs = [pdfIn('first.pdf', await simple('FIRST', 1), { id: 'f1' }), pdfIn('second.pdf', await save(d), { id: 'f2' }), pdfIn('third.pdf', await simple('THIRD', 1), { id: 'f3' })];
+  check(besides.every((text) => holds(everythingIn(inputs[1].bytes), text)), 'The fixture holds what is looked for below');
+
+  const out = await call('mergePdfs', inputs, { pages: [{ input: 'f3', page: 0 }, { input: 'f1', page: 0 }] });
+  equal(out.pageCount, 2, 'Two pages asked for, of the first and the third PDF');
+  const everything = everythingIn(out.bytes);
+  for (const gone of [...besides, 'SECOND ONE']) check(!holds(everything, gone), `Merge without a page of the second PDF: "${gone}" is in the result`);
+  equal((await load(out.bytes)).getTitle(), undefined, 'The result has no title, as neither PDF joined has one');
+  // With one of its pages asked for, what it holds beside its pages comes along as it did.
+  const withOne = await call('mergePdfs', inputs, { pages: [{ input: 'f1', page: 0 }, { input: 'f2', page: 1 }] });
+  const all = everythingIn(withOne.bytes);
+  check(besides.every((text) => holds(all, text)) && !holds(all, 'SECOND ONE') && !holds(all, 'THIRD ONE'), 'A PDF with a page in the list is joined as before');
+  // A PDF that isn't joined isn't opened: its password says nothing about the result.
+  const locked = pdfIn('locked.pdf', await encrypted(await simple('LOCKED', 1), 'AES-256'), { id: 'f2', password: 'test123' });
+  const unlocked = await call('mergePdfs', [inputs[0], locked, inputs[2]], { pages: [{ input: 'f1', page: 0 }, { input: 'f3', page: 0 }] });
+  check(!('passwordRemoved' in unlocked), 'A protected PDF without a page in the list removes no password');
+  check((await call('mergePdfs', [inputs[0], locked, inputs[2]], { pages: [{ input: 'f1', page: 0 }, { input: 'f2', page: 0 }] })).passwordRemoved === true, 'and with one, it does');
+}
+
+/**
+ * A static XFA form (ordinary fields, and the XFA part holding every value again) went when pages
+ * were removed and a field was left, but stayed, values and all, when every field went with them:
+ * a cover sheet kept, the filled pages removed.
+ */
+async function aStaticXfaFormGoesWithItsLastField({ call }) {
+  const d = await newDoc();
+  const pages = ['COVER SHEET', 'FORM ONE', 'FORM TWO'].map((text) => textPage(d, text));
+  textField(d, pages[1], 'surname', 'SECRET SURNAME');
+  textField(d, pages[2], 'passport', 'SECRET PASSPORT');
+  form(d).set(N('XFA'), d.context.register(d.context.flateStream('<xdp:xdp><surname>XFA SURNAME</surname><passport>XFA PASSPORT</passport></xdp:xdp>')));
+  const input = pdfIn('xfa_cover.pdf', await save(d));
+  for (const [what, plan] of [['removed', pagesOf(0)], ['removed among pages laid out again', [{ blank: true, width: 200, height: 200 }, { page: 0 }]]]) {
+    const out = await call('reorganizePdf', input, plan);
+    const everything = everythingIn(out.bytes);
+    for (const gone of ['XFA SURNAME', 'XFA PASSPORT', 'SECRET SURNAME', 'SECRET PASSPORT']) check(!holds(everything, gone), `Every page with a field ${what}: "${gone}" is still in the file`);
+    const doc = await load(out.bytes);
+    equal([fieldNames(doc), doc.catalog.lookup(N('AcroForm')).has(N('XFA'))], [[], false], `Every page with a field ${what}: no field and no XFA form left`);
+  }
+  const merged = await call('mergePdfs', [input, pdfIn('other.pdf', await simple('OTHER', 1))], { pages: [{ input: 0, page: 0 }, { input: 1, page: 0 }] });
+  check(!holds(everythingIn(merged.bytes), 'XFA SURNAME'), 'Merge with the form pages left out: no XFA form');
+}
+
+/**
+ * A field kept apart from its widgets (shown twice, a group of radio buttons) went from the form
+ * with its page, but stayed in the file, value and all, through a button on a kept page whose
+ * action lists the fields it clears, sends or hides. A part of a split took such fields along too.
+ */
+async function fieldsThatWentAreNotKeptByAButton({ call }) {
+  for (const kind of ['ResetForm', 'SubmitForm', 'Hide']) {
+    const d = await newDoc();
+    const ctx = d.context;
+    const pages = ['PAGE ONE', 'PAGE TWO'].map((text) => textPage(d, text));
+    textField(d, pages[0], 'name', 'KEEP NAME');
+    const fields = form(d).lookup(N('Fields'));
+    const widget = (parent, y, extra = {}) => {
+      const ref = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Parent: parent, Rect: [72, y, 300, y + 20], P: pages[1].ref, F: 4, ...extra }));
+      addAnnots(pages[1], [ref]);
+      return ref;
+    };
+    const account = ctx.nextRef();
+    ctx.assign(account, ctx.obj({ FT: 'Tx', T: S('account'), V: S('SECRET ACCOUNT'), Kids: [widget(account, 300), widget(account, 260)] }));
+    const status = ctx.nextRef();
+    ctx.assign(status, ctx.obj({ FT: 'Btn', Ff: 49152, T: S('status'), V: N('SECRET_CHOICE'), Kids: [widget(status, 220, { AS: N('SECRET_CHOICE') }), widget(status, 180, { AS: N('Off') })] }));
+    fields.push(account);
+    fields.push(status);
+    const action = kind === 'Hide' ? { S: 'Hide', T: [account, status] } : { S: kind, Fields: [account, status] };
+    const button = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: S('button'), Rect: [72, 200, 172, 220], P: pages[0].ref, F: 4, A: action }));
+    addAnnots(pages[0], [button]);
+    fields.push(button);
+    const input = pdfIn('button.pdf', await save(d));
+    const secrets = ['SECRET ACCOUNT', 'SECRET_CHOICE'];
+    // What the button's action lists, as the names of the fields it leads to (null for none).
+    const listed = (doc) => {
+      const names = doc.context.lookup(annots(doc, 0).find((a) => a.lookup(N('T'))?.decodeText() === 'button').lookup(N('A')).lookup(N(kind === 'Hide' ? 'T' : 'Fields')));
+      return names.asArray().map((ref) => doc.context.lookup(ref)).map((field) => (field instanceof PDFDict ? field.lookup(N('T')).decodeText() : null));
+    };
+
+    const removed = await call('reorganizePdf', input, pagesOf(0));
+    let everything = everythingIn(removed.bytes);
+    for (const gone of secrets) check(!holds(everything, gone), `${kind}: page 2 removed, "${gone}" is still in the file`);
+    let doc = await load(removed.bytes);
+    equal([fieldNames(doc), holds(everything, 'KEEP NAME')], [['name', 'button'], true], `${kind}: the fields of page 1 stay`);
+    check(listed(doc).every((name) => name === null), `${kind}: the button no longer leads to the fields that went`);
+
+    const parts = await call('splitPdf', input, { groups: [[0], [1], [0, 1]] });
+    everything = everythingIn(parts[0].bytes);
+    for (const gone of secrets) check(!holds(everything, gone), `${kind}: "${gone}" is in the part of page 1`);
+    equal(fieldNames(await load(parts[0].bytes)), ['name', 'button'], `${kind}: the part of page 1 has its own fields`);
+    // Nothing more than that is cut: page 2's part has its fields, and with both pages the button still lists them.
+    check(secrets.every((text) => holds(everythingIn(parts[1].bytes), text)), `${kind}: the part of page 2 has its fields' values`);
+    doc = await load(parts[2].bytes);
+    equal([fieldNames(doc), kind === 'Hide' ? listed(doc) : listed(doc).sort()], [['name', 'account', 'status', 'button'], ['account', 'status']], `${kind}: a part of both pages keeps every field, and the button its list`);
+
+    const merged = await call('mergePdfs', [input, pdfIn('other.pdf', await simple('OTHER', 1))], { pages: [{ input: 0, page: 0 }, { input: 1, page: 0 }] });
+    check(secrets.every((text) => !holds(everythingIn(merged.bytes), text)), `${kind}: Merge with page 2 left out has none of its values`);
+  }
+}
+
+/**
+ * Four pages drawn with one list of resources (`inherited`: from the page tree), which is how
+ * LibreOffice writes every PDF:
+ * 1. draws a form (a logo) whose own resources are that same list, and which draws a picture from it;
+ * 2. draws a photo, paints with a tiling pattern and sets a soft mask, each with text and a picture;
+ * 3. draws everything through content without resources of its own, which takes the page's: a
+ *    form (a picture, a pattern, a soft mask), a glyph of a Type 3 font, the look of a stamp;
+ * 4. has an inline image without its end: what it draws can't be told.
+ */
+async function sharedLists(inherited) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+  const image = (marker) => stream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+  const says = (text) => `BT /F1 8 Tf 2 2 Td (${text}) Tj ET`;
+  const font = { F1: doc.helv };
+  const cell = (text, extra = {}) => stream(`${says(text)} 0 0 6 6 re f`, { Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 12, 12], XStep: 12, YStep: 12, Resources: { Font: font }, ...extra });
+  const mask = (text, extra = {}) => ctx.register(ctx.obj({ Type: 'ExtGState', SMask: { Type: 'Mask', S: 'Luminosity', G: stream(`1 g 0 0 600 850 re f 0 g ${says(text)}`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 850], Group: { S: 'Transparency', CS: 'DeviceGray' }, Resources: { Font: font }, ...extra }) } }));
+  const shared = ctx.nextRef();
+  const logo = stream('q 100 0 0 50 400 700 cm /LogoImg Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 850], Resources: shared });
+  const pattern2 = cell('PAGE2 PATTERN TEXT', { Resources: { Font: font, XObject: { In: image('PAGE2 PATTERN IMAGE') } } });
+  const state2 = mask('PAGE2 MASK TEXT', { Resources: { Font: font, XObject: { In: image('PAGE2 MASK IMAGE') } } });
+  const bare = stream('q 100 0 0 50 300 600 cm /DeepImg Do Q /Pattern cs /P3 scn 300 500 100 50 re f q /GS3 gs 0 g 450 500 50 50 re f Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 850] });
+  const glyph = stream('100 0 d0 q 100 0 0 100 0 0 cm /GlyphImg Do Q');
+  const type3 = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 100, 100], FontMatrix: [0.01, 0, 0, 0.01, 0, 0], CharProcs: { a: glyph }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [100] }));
+  ctx.assign(shared, ctx.obj({
+    Font: { F1: doc.helv, T3: type3 },
+    XObject: { Logo: logo, LogoImg: image('PAGE1 LOGO IMAGE'), Photo: image('PAGE2 PHOTO'), Bare: bare, DeepImg: image('PAGE3 DEEP IMAGE'), GlyphImg: image('PAGE3 GLYPH IMAGE'), NoteImg: image('PAGE3 NOTE IMAGE') },
+    Pattern: { P2: pattern2, P3: cell('PAGE3 PATTERN TEXT') },
+    ExtGState: { GS2: state2, GS3: mask('PAGE3 MASK TEXT') },
+  }));
+  const resources = inherited ? false : shared;
+  textPage(doc, 'PAGE ONE', { resources, extra: '/Logo Do' });
+  textPage(doc, 'PAGE TWO', { resources, extra: 'q 200 0 0 100 100 300 cm /Photo Do Q /Pattern cs /P2 scn 100 450 200 100 re f q /GS2 gs 0 g 350 300 100 100 re f Q' });
+  const third = textPage(doc, 'PAGE THREE', { resources, extra: '/Bare Do BT /T3 40 Tf 100 300 Td (a) Tj ET' });
+  const look = stream('q 50 0 0 50 0 0 cm /NoteImg Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] });
+  addAnnots(third, [ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Stamp', Rect: [100, 100, 150, 150], F: 4, P: third.ref, AP: { N: look } }))]);
+  textPage(doc, 'PAGE FOUR', { resources, extra: 'BT /F1 14 Tf 72 600 Td (BEFORE THE IMAGE) Tj ET BI /W 1 /H 1 /BPC 8 /CS /G ID x' });
+  if (inherited) doc.catalog.lookup(N('Pages')).set(N('Resources'), shared);
+  return save(doc);
+}
+
+/**
+ * Split: a part took, with the list of resources its pages share with the others, every page's
+ * patterns and soft masks (only the pictures and forms were sorted out), and the whole list again
+ * through a form that names it as its own. And nothing a page draws may go missing for that: what
+ * it draws through content without resources of its own, and all of the list when its content
+ * can't be read to the end.
+ */
+async function splitPartsKeepOnlyWhatTheirPagesName({ call, page, url }) {
+  const OF = [
+    ['PAGE1 LOGO IMAGE'],
+    ['PAGE2 PHOTO', 'PAGE2 PATTERN TEXT', 'PAGE2 PATTERN IMAGE', 'PAGE2 MASK TEXT', 'PAGE2 MASK IMAGE'],
+    ['PAGE3 DEEP IMAGE', 'PAGE3 PATTERN TEXT', 'PAGE3 MASK TEXT', 'PAGE3 GLYPH IMAGE', 'PAGE3 NOTE IMAGE'],
+  ];
+  for (const inherited of [false, true]) {
+    const how = `resources ${inherited ? 'inherited' : 'shared'}`;
+    const bytes = await sharedLists(inherited);
+    const input = pdfIn('lists.pdf', bytes);
+    check(OF.flat().every((text) => holds(everythingIn(bytes), text)), `${how}: the fixture holds what is looked for below`);
+    const parts = await call('splitPdf', input, { groups: [[0], [1], [2], [3], [1, 2]] });
+    const everything = parts.map((part) => everythingIn(part.bytes));
+    // Each part of one page holds what its page draws, and nothing another page draws.
+    for (const index of [0, 1, 2]) {
+      OF.forEach((texts, of) => {
+        for (const text of texts) check(holds(everything[index], text) === (index === of), `${how}: the part of page ${index + 1} has "${text}": ${index === of}`);
+      });
+      equal(await inked(page, url, parts[index].bytes, 0), await inked(page, url, bytes, index), `${how}: page ${index + 1} looks in its part as it did`);
+    }
+    const [one, , three] = await Promise.all(parts.map((part) => load(part.bytes)));
+    equal(['XObject', 'Pattern', 'ExtGState'].map((kind) => resourceNames(one, 0, kind)), [['Logo', 'LogoImg'], [], []], `${how}: page 1 lists the form it draws and the picture that form draws`);
+    // The form's own list is a copy of the same list, with no more in it.
+    const formsOwn = one.getPages()[0].node.lookup(N('Resources')).lookup(N('XObject')).lookup(N('Logo')).dict.lookup(N('Resources'));
+    equal(['XObject', 'Pattern', 'ExtGState'].map((kind) => formsOwn.lookup(N(kind)).keys().map((key) => key.decodeText()).sort()), [['Logo', 'LogoImg'], [], []], `${how}: and so does the list the form names as its own`);
+    equal(['XObject', 'Pattern', 'ExtGState'].map((kind) => resourceNames(three, 0, kind)), [['Bare', 'DeepImg', 'GlyphImg', 'NoteImg'], ['P3'], ['GS3']], `${how}: page 3 lists what its form, its glyph and its stamp take from it`);
+    // A page that can't be read to its end may draw anything: its part keeps the whole list.
+    check(OF.flat().every((text) => holds(everything[3], text)), `${how}: the part of a page that can't be read keeps everything it lists`);
+    // Two pages in a part: what either draws, and not what page 1 does.
+    check([...OF[1], ...OF[2]].every((text) => holds(everything[4], text)) && !holds(everything[4], OF[0][0]), `${how}: a part of pages 2 and 3 has what both draw`);
+    for (const index of [0, 1]) equal(await inked(page, url, parts[4].bytes, index), await inked(page, url, bytes, index + 1), `${how}: page ${index + 2} looks in that part as it did`);
+  }
+}
+
+/**
+ * An inline image whose data runs straight into its EI (four pixels and "EI", hexadecimal ending
+ * ">EI") was taken to go on to the end of the page, and what the page draws after it for not
+ * drawn: a kept page lost the picture it shares with a removed page, and a removed page's own
+ * picture stayed in the file.
+ */
+async function anInlineImageMayRunIntoItsEnd({ call }) {
+  const latin1 = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+  const ENDS = {
+    'four pixels and EI': 'BI /W 2 /H 2 /BPC 8 /CS /G ID \x10\x80\xc0\xffEI',
+    'hexadecimal and >EI': 'BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 1080c0ff>EI',
+    // Letters that happen to say EI at the end of a line are not the end: what follows is no operator.
+    'ASCII85 with a line ending in EI': 'BI /W 4 /H 4 /BPC 8 /CS /G /F /A85 ID !!*-\'"9eEI\n$kN^]4?7~>\nEI',
+  };
+  for (const [what, inline] of Object.entries(ENDS)) {
+    for (const on of [0, 1]) {
+      const d = await newDoc();
+      const ctx = d.context;
+      const image = (marker) => ctx.register(ctx.flateStream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' }));
+      const shared = ctx.register(ctx.obj({ Font: { F1: d.helv }, XObject: { Logo: image('LOGO OF BOTH'), Photo: image('PHOTO OF TWO') } }));
+      ['PAGE ONE', 'PAGE TWO'].forEach((text, i) => {
+        const p = textPage(d, text, { resources: shared });
+        const content = `${on === i ? `q 10 0 0 10 20 20 cm ${inline} Q` : ''} q 100 0 0 20 100 300 cm /Logo Do Q ${i === 1 ? 'q 100 0 0 20 100 400 cm /Photo Do Q' : ''} BT /F1 14 Tf 72 700 Td (${text}) Tj ET`;
+        p.node.set(N('Contents'), ctx.register(ctx.flateStream(latin1(content))));
+      });
+      const out = await call('reorganizePdf', pdfIn('inline.pdf', await save(d)), pagesOf(0));
+      const everything = everythingIn(out.bytes);
+      check(holds(everything, 'LOGO OF BOTH'), `${what}, on page ${on + 1}: page 1 keeps the picture it draws`);
+      check(!holds(everything, 'PHOTO OF TWO'), `${what}, on page ${on + 1}: the picture only page 2 drew is gone`);
+    }
+  }
+}
+
+/**
+ * Reorganize, Add pages: a blank page, and a page of another PDF, took the turn and the crop box
+ * the page tree of the PDF gives its own pages at its root, and came out turned and cropped.
+ */
+async function pagesAddedKeepTheirOwnTurnAndCropBox({ call, page, url }) {
+  const d = await newDoc();
+  [0, 1].forEach((i) => textPage(d, `MAIN ${WORDS[i]}`));
+  const root = d.catalog.lookup(N('Pages'));
+  root.set(N('Rotate'), PDFNumber.of(90));
+  root.set(N('CropBox'), d.context.obj([50, 400, 350, 800]));
+  const main = pdfIn('turned_at_the_root.pdf', await save(d));
+  const extra = pdfIn('extra.pdf', await simple('EXTRA', 1, [[400, 800]]), { id: 'x' });
+  const was = (await readBack(page, url, main.bytes)).sizes;
+  equal(was, [[400, 300, 90], [400, 300, 90]], 'The fixture: its pages are shown cropped and sideways');
+  const out = await call('reorganizePdf', main, [{ page: 1 }, { blank: true, width: 200, height: 300 }, { input: 'x', page: 0 }, { page: 0 }], [extra]);
+  const back = await readBack(page, url, out.bytes);
+  equal([squash(back.texts), back.sizes], [['MAINTWO', '', 'EXTRAONE', 'MAINONE'], [was[1], [200, 300, 0], [400, 800, 0], was[0]]], 'The blank page and the page added are shown as they are, the PDF\'s own as before');
+  const doc = await load(out.bytes);
+  equal([1, 2].map((i) => ['Rotate', 'CropBox'].map((key) => doc.getPages()[i].node.has(N(key)))), [[true, true], [true, true]], 'Both have a turn and a crop box of their own');
+  // A blank page turned in the list keeps that turn, and no more.
+  const turned = await call('reorganizePdf', main, [{ page: 0 }, { blank: true, width: 200, height: 300, rotation: 90 }]);
+  equal((await readBack(page, url, turned.bytes)).sizes[1], [300, 200, 90], 'A blank page turned a quarter');
+}
+
+/**
+ * Merge: how the result opens was taken from the first PDF that said anything about it. A PDF
+ * that opens at its own first page (LibreOffice writes that into every PDF), merged after one
+ * that says nothing, made the whole open there, in the middle.
+ */
+async function aMergedPdfOpensAsItsFirstPdfSays({ call }) {
+  const d = await PDFDocument.load(await simple('OPENS', 2), { updateMetadata: false });
+  d.catalog.set(N('OpenAction'), d.context.obj([d.getPages()[0].ref, 'XYZ', null, null, 0]));
+  const opens = pdfIn('opens.pdf', await save(d));
+  const plain = pdfIn('plain.pdf', await simple('PLAIN', 2));
+  let doc = await load((await call('mergePdfs', [plain, opens], {})).bytes);
+  check(!doc.catalog.has(N('OpenAction')), `Merged after a PDF that says nothing, a PDF doesn't say how the whole opens (${doc.catalog.get(N('OpenAction'))})`);
+  doc = await load((await call('mergePdfs', [opens, plain], {})).bytes);
+  check(doc.catalog.lookup(N('OpenAction')).get(0) === pageRefs(doc)[0], 'The first PDF does: at its first page, the first of the whole');
+  doc = await load((await call('reorganizePdf', plain, [{ page: 0 }, { input: 0, page: 0 }, { page: 1 }], [opens])).bytes);
+  check(!doc.catalog.has(N('OpenAction')), 'A page added in Reorganize doesn\'t say how the PDF opens either');
+}
+
+/** One page whose black square is in a layer; `baseOff`: every layer off but those listed, with a second layer left off. */
+async function layered(name, baseOff) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const p = d.addPage(A4);
+  const shown = ctx.register(ctx.obj({ Type: 'OCG', Name: S(name) }));
+  const hidden = ctx.register(ctx.obj({ Type: 'OCG', Name: S(`${name} drafts`) }));
+  p.node.set(N('Contents'), ctx.register(ctx.flateStream('/OC /L BDC 0 g 100 300 200 200 re f EMC /OC /H BDC 0 g 100 600 200 100 re f EMC')));
+  p.node.set(N('Resources'), ctx.obj({ Properties: { L: shown, H: hidden } }));
+  d.catalog.set(N('OCProperties'), ctx.obj({ OCGs: [shown, hidden], D: baseOff ? { BaseState: 'OFF', ON: [shown], Order: [shown, hidden] } : { OFF: [hidden], Order: [shown, hidden] } }));
+  return pdfIn(`${name}.pdf`, await save(d));
+}
+
+/** Which layers of `doc` show when it opens, by name. */
+function layersShown(doc) {
+  const layers = doc.catalog.lookup(N('OCProperties'));
+  const config = layers.lookup(N('D'));
+  const listed = (key) => (config.lookup(N(key))?.asArray() ?? []).map((ref) => doc.context.lookup(ref));
+  const startsOff = config.lookup(N('BaseState')) === N('OFF');
+  return Object.fromEntries(layers.lookup(N('OCGs')).asArray().map((ref) => doc.context.lookup(ref))
+    .map((group) => [group.lookup(N('Name')).decodeText(), startsOff ? listed('ON').includes(group) : !listed('OFF').includes(group)]));
+}
+
+/**
+ * Merge: one PDF's layers are all on but those it lists as off, another's all off but those it
+ * lists as on (/BaseState /OFF). Joined entry by entry, the second rule hid the first PDF's layers.
+ */
+async function layersShowAsTheyDidOnceMerged({ call, page, url }) {
+  const [usual, startsOff, other] = [await layered('Drawing', false), await layered('Notes', true), await layered('Plan', true)];
+  equal([layersShown(await load(usual.bytes)), layersShown(await load(startsOff.bytes))], [{ Drawing: true, 'Drawing drafts': false }, { Notes: true, 'Notes drafts': false }], 'The fixtures: one layer shown and one not, said both ways');
+  // The square of the layer shown, and that of the drafts, which is not.
+  const squares = async (bytes, index) => [await inked(page, url, bytes, index, [100, 300, 300, 500]) > 30000, await inked(page, url, bytes, index, [100, 600, 300, 700]) > 0];
+  equal([await squares(usual.bytes, 0), await squares(startsOff.bytes, 0)], [[true, false], [true, false]], 'and pdf.js draws them so');
+  for (const [what, inputs, shown] of [
+    ['the usual way first', [usual, startsOff], { Drawing: true, 'Drawing drafts': false, Notes: true, 'Notes drafts': false }],
+    ['the usual way second', [startsOff, usual], { Notes: true, 'Notes drafts': false, Drawing: true, 'Drawing drafts': false }],
+    ['both the other way', [startsOff, other], { Notes: true, 'Notes drafts': false, Plan: true, 'Plan drafts': false }],
+  ]) {
+    const out = await call('mergePdfs', inputs, {});
+    equal(layersShown(await load(out.bytes)), shown, `Layers merged, ${what}: each shows as it did`);
+    for (const index of [0, 1]) equal(await squares(out.bytes, index), [true, false], `Layers merged, ${what}: page ${index + 1} draws its layer and not its drafts`);
+  }
+}
+
+/**
+ * A bookmark that leads nowhere itself and only holds others (a heading) stayed, with its title,
+ * when every bookmark under it went with a removed page.
+ */
+async function aHeadingLeftWithoutBookmarksGoes({ call }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const pages = ['PAGE ONE', 'PAGE TWO'].map((text) => textPage(d, text));
+  const rootRef = ctx.nextRef();
+  const [intro, heading, inner, child, links, web] = [0, 1, 2, 3, 4, 5].map(() => ctx.nextRef());
+  ctx.assign(intro, ctx.obj({ Title: S('Introduction'), Parent: rootRef, Next: heading, Dest: [pages[0].ref, 'Fit'] }));
+  // A heading over a heading over a bookmark to page 2: both headings are left with nothing.
+  ctx.assign(heading, ctx.obj({ Title: S('SALARIES'), Parent: rootRef, Prev: intro, Next: links, First: inner, Last: inner, Count: 2 }));
+  ctx.assign(inner, ctx.obj({ Title: S('BOARD'), Parent: heading, First: child, Last: child, Count: 1 }));
+  ctx.assign(child, ctx.obj({ Title: S('CHAIR'), Parent: inner, Dest: [pages[1].ref, 'Fit'] }));
+  // A heading that does something itself stays, though what it held went.
+  ctx.assign(links, ctx.obj({ Title: S('Links'), Parent: rootRef, Prev: heading, First: web, Last: web, Count: 1, A: { S: 'URI', URI: S('https://example.org/') } }));
+  ctx.assign(web, ctx.obj({ Title: S('TO PAGE TWO'), Parent: links, Dest: [pages[1].ref, 'Fit'] }));
+  ctx.assign(rootRef, ctx.obj({ Type: 'Outlines', First: intro, Last: links, Count: 6 }));
+  d.catalog.set(N('Outlines'), rootRef);
+  const input = pdfIn('headings.pdf', await save(d));
+  for (const [what, plan] of [['removed', pagesOf(0)], ['removed among pages laid out again', [{ page: 0 }, { blank: true, width: 100, height: 100 }]]]) {
+    const out = await call('reorganizePdf', input, plan);
+    const doc = await load(out.bytes);
+    equal(bookmarkTree(doc), [['Introduction', 0, []], ['Links', null, []]], `Page 2 ${what}: the headings that held only its bookmarks go, one that opens a web page stays`);
+    equal(doc.catalog.lookup(N('Outlines')).lookup(N('Count')).asNumber(), 2, `Page 2 ${what}: and the outline counts two`);
+    const everything = everythingIn(out.bytes);
+    for (const gone of ['SALARIES', 'BOARD', 'CHAIR', 'TO PAGE TWO']) check(!holds(everything, gone), `Page 2 ${what}: "${gone}" is still in the file`);
+  }
+  // With the page kept, nothing goes.
+  equal(bookmarkTree(await load((await call('reorganizePdf', input, [{ page: 1 }, { page: 0 }])).bytes)).map((item) => item[0]), ['Introduction', 'SALARIES', 'Links'], 'Pages only moved keep every bookmark');
+}
+
+/**
+ * /P and /Parent lead up to a page from an annotation or a field, and aren't followed when
+ * looking for the pictures a page may draw. As the name of a picture in a list of resources, or
+ * of a check box's state, they are names like any other: a kept page lost a picture it draws
+ * under such a name when a removed page drew it too.
+ */
+async function aPictureNamedPIsStillDrawn({ call }) {
+  for (const name of ['P', 'Parent']) {
+    const d = await newDoc();
+    const ctx = d.context;
+    const image = (marker) => ctx.register(ctx.flateStream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' }));
+    const [logo, tick] = [image('LOGO OF BOTH'), image('TICK OF BOTH')];
+    const first = textPage(d, 'PAGE ONE', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: { [name]: logo } }), extra: `q 100 0 0 20 100 300 cm /${name} Do Q` });
+    // A check box whose "on" look is the state named the same, drawing the other picture.
+    const on = ctx.register(ctx.flateStream('q 10 0 0 10 0 0 cm /T Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10], Resources: { XObject: { T: tick } } }));
+    addAnnots(first, [ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Btn', T: S('box'), V: N(name), AS: N(name), Rect: [72, 400, 82, 410], P: first.ref, F: 4, AP: { N: { [name]: on } } }))]);
+    textPage(d, 'PAGE TWO', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: { Logo: logo, Tick: tick } }), extra: 'q 100 0 0 20 100 300 cm /Logo Do Q q 10 0 0 10 100 400 cm /Tick Do Q' });
+    const out = await call('reorganizePdf', pdfIn('named.pdf', await save(d)), pagesOf(0));
+    const everything = everythingIn(out.bytes);
+    check(holds(everything, 'LOGO OF BOTH'), `A picture page 1 draws as /${name} stays when page 2, which drew it too, goes`);
+    check(holds(everything, 'TICK OF BOTH'), `and so does the picture of its check box's state /${name}`);
+  }
+}
+
+/**
+ * Content without resources of its own takes the page's: the glyph of a Type 3 font, the look of
+ * an annotation, and (for some viewers) a form that asks for a name its own list lacks. A picture
+ * a kept page shows only that way was emptied when a removed page drew it too.
+ */
+async function whatAGlyphOrALookTakesFromThePagesListStays({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+  const image = (marker) => stream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+  const glyph = stream('100 0 d0 q 100 0 0 100 0 0 cm /GlyphImg Do Q');
+  const type3 = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 100, 100], FontMatrix: [0.01, 0, 0, 0.01, 0, 0], CharProcs: { a: glyph }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [100] }));
+  const lenient = stream('q 100 0 0 50 300 600 cm /FormImg Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 850], Resources: { Font: { F1: d.helv } } });
+  const pictures = ['GLYPH IMAGE OF BOTH', 'NOTE IMAGE OF BOTH', 'FORM IMAGE OF BOTH'];
+  const shared = ctx.register(ctx.obj({ Font: { F1: d.helv, T3: type3 }, XObject: { GlyphImg: image(pictures[0]), NoteImg: image(pictures[1]), FormImg: image(pictures[2]), Lenient: lenient } }));
+  const first = textPage(d, 'PAGE ONE', { resources: shared, extra: 'BT /T3 40 Tf 100 300 Td (a) Tj ET /Lenient Do' });
+  const look = stream('q 50 0 0 50 0 0 cm /NoteImg Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] });
+  addAnnots(first, [ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Stamp', Rect: [100, 100, 150, 150], F: 4, P: first.ref, AP: { N: look } }))]);
+  textPage(d, 'PAGE TWO', { resources: shared, extra: 'q 100 0 0 20 100 300 cm /GlyphImg Do Q q 100 0 0 20 100 400 cm /NoteImg Do Q q 100 0 0 20 100 500 cm /FormImg Do Q' });
+  const bytes = await save(d);
+  const was = await inked(page, url, bytes, 0);
+  for (const [what, plan] of [['removed', pagesOf(0)], ['removed among pages laid out again', [{ page: 0 }, { blank: true, width: 100, height: 100 }]]]) {
+    const out = await call('reorganizePdf', pdfIn('glyph.pdf', bytes), plan);
+    const everything = everythingIn(out.bytes);
+    for (const kept of pictures) check(holds(everything, kept), `Page 2 ${what}: "${kept}", which page 1 still shows, is in the file`);
+    equal(await inked(page, url, out.bytes, 0), was, `Page 2 ${what}: page 1 looks as it did`);
+  }
+}
+
+/**
+ * Split: a link whose action also gives a structure destination (/SD, PDF 2.0) leads into the
+ * tags, and brought the whole tree into the part, with the alternate text of every page.
+ */
+async function aPartHasNothingOfTheTags({ call }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const pages = ['PAGE ONE', 'PAGE TWO'].map((text) => textPage(d, text));
+  const rootRef = ctx.nextRef();
+  const documentRef = ctx.register(ctx.obj({ Type: 'StructElem', S: 'Document', P: rootRef }));
+  const figures = pages.map((p, i) => ctx.register(ctx.obj({ Type: 'StructElem', S: 'Figure', P: documentRef, Pg: p.ref, Alt: S(`ALT OF PAGE ${i + 1}`), K: 0 })));
+  ctx.lookup(documentRef).set(N('K'), ctx.obj(figures));
+  ctx.assign(rootRef, ctx.obj({ Type: 'StructTreeRoot', K: documentRef, ParentTree: { Nums: [0, [figures[0]], 1, [figures[1]]] } }));
+  d.catalog.set(N('StructTreeRoot'), rootRef);
+  pages.forEach((p, i) => p.node.set(N('StructParents'), PDFNumber.of(i)));
+  addAnnots(pages[0], [ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 600, 272, 620], A: { S: 'GoTo', D: [pages[0].ref, 'Fit'], SD: [figures[0], 'Fit'] } }))]);
+  const [part] = await call('splitPdf', pdfIn('tagged_link.pdf', await save(d)), { groups: [[0]] });
+  const everything = everythingIn(part.bytes);
+  for (const gone of ['ALT OF PAGE 2', 'ALT OF PAGE 1', 'StructElem']) check(!holds(everything, gone), `The part of page 1 has no tags: "${gone}" is in it`);
+  const doc = await load(part.bytes);
+  const action = annots(doc, 0)[0].lookup(N('A'));
+  check(action.lookup(N('D')).get(0) === pageRefs(doc)[0] && action.lookup(N('SD')).get(0) === PDFNull, 'Its link still leads to its page, and no more into the tags');
+}
+
+/**
+ * An article thread whose beads were all on removed pages stayed in the list of threads, with the
+ * article's title and author.
+ */
+async function anArticleGoesWithItsLastBead({ call }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const pages = ['PAGE ONE', 'PAGE TWO', 'PAGE THREE'].map((text) => textPage(d, text));
+  // An article over `on`: its beads in a ring, each on its page.
+  const article = (title, on) => {
+    const thread = ctx.nextRef();
+    const beads = on.map(() => ctx.nextRef());
+    on.forEach((p, i) => {
+      ctx.assign(beads[i], ctx.obj({ Type: 'Bead', T: thread, N: beads[(i + 1) % on.length], V: beads[(i + on.length - 1) % on.length], P: pages[p].ref, R: [72, 600, 300, 700] }));
+      pages[p].node.set(N('B'), ctx.obj([...(pages[p].node.lookup(N('B'))?.asArray() ?? []), beads[i]]));
+    });
+    ctx.assign(thread, ctx.obj({ Type: 'Thread', F: beads[0], I: { Title: S(title), Author: S(`${title} AUTHOR`) } }));
+    return thread;
+  };
+  const gone = article('ARTICLE ON TWO AND THREE', [1, 2]);
+  d.catalog.set(N('Threads'), ctx.obj([gone, article('ARTICLE ON ONE AND TWO', [0, 1])]));
+  // A link on page 1 that opens the article that goes.
+  addAnnots(pages[0], [ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 500, 272, 520], A: { S: 'Thread', D: gone } }))]);
+  const input = pdfIn('articles.pdf', await save(d));
+  for (const [what, plan] of [['removed', pagesOf(0)], ['removed among pages laid out again', [{ page: 0 }, { blank: true, width: 100, height: 100 }]]]) {
+    const out = await call('reorganizePdf', input, plan);
+    const everything = everythingIn(out.bytes);
+    check(!holds(everything, 'ARTICLE ON TWO AND THREE'), `Pages 2 and 3 ${what}: the article that was all on them is still in the file`);
+    check(holds(everything, 'ARTICLE ON ONE AND TWO AUTHOR'), `Pages 2 and 3 ${what}: the article with a bead on page 1 stays`);
+    equal((await load(out.bytes)).catalog.lookup(N('Threads')).size(), 1, `Pages 2 and 3 ${what}: one thread listed`);
+  }
+  const all = await call('reorganizePdf', input, pagesOf(0, 1));
+  check(holds(everythingIn(all.bytes), 'ARTICLE ON TWO AND THREE'), 'An article with a bead on a page that stays is kept');
+}
+
+/**
+ * An object pdf-lib can't read (here: a list of resources with a word where a name belongs) is
+ * kept as the bytes it is written with. Copied like that into a part of a split or a merged PDF,
+ * its "6 0 R" pointed at whatever has that number there: the page lost its font and its picture,
+ * or drew another's.
+ */
+async function anObjectThatCantBeReadIsCopiedWithWhatItNames({ call, page, url }) {
+  const stream = (text, dict = '') => `<< ${dict} /Length ${text.length} >>\nstream\n${text}\nendstream`;
+  const image = (marker) => stream(marker.padEnd(64, '.'), '/Type /XObject /Subtype /Image /Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceGray');
+  const aPage = (resources, contents) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources ${resources} 0 R /Contents ${contents} 0 R >>`;
+  const draws = (text) => stream(`q 200 0 0 200 50 20 cm /Im Do Q BT /F1 14 Tf 20 250 Td (${text}) Tj ET`);
+  const odd = (resources) => handMade({
+    1: CATALOG,
+    2: '<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 2 >>',
+    3: aPage(5, 4),
+    4: draws('ODD ONE'),
+    5: resources,
+    6: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    8: image('ODD IMAGE ONE'),
+    10: aPage(12, 11),
+    11: draws('ODD TWO'),
+    12: '<< /Font << /F1 13 0 R >> /XObject << /Im 14 0 R >> >>',
+    13: '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>',
+    14: image('ODD IMAGE TWO'),
+  });
+  // "None" where a name (/None) belongs: viewers read past it, pdf-lib gives the object up.
+  const bytes = odd('<< /Font << /F1 6 0 R >> /XObject << /Im 8 0 R >> /ExtGState << /G << /Type /ExtGState /SMask None >> >> % 13 0 R (14 0 R)\n>>');
+  const input = pdfIn('odd.pdf', bytes);
+  const modules = { common: new URL('app/js/engine/pdf-common.js', url).href, cleanup: new URL('app/js/engine/cleanup.js', url).href, lib: new URL('app/js/lib/pdf-lib.js', url).href, b64: Buffer.from(bytes).toString('base64') };
+  const kept = await page.evaluate(async ({ common, lib, b64 }) => {
+    const { loadPdf } = await import(common);
+    const { PDFRef, PDFInvalidObject } = await import(lib);
+    const doc = await loadPdf(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    return doc.context.lookup(PDFRef.of(5, 0)) instanceof PDFInvalidObject;
+  }, modules);
+  check(kept, "The fixture's object 5 is one loadPdf can't read (should it learn to, the fixture needs another flaw)");
+  check((await inked(page, url, bytes, 0, [50, 20, 250, 220])) > 30000, 'The fixture: pdf.js draws page 1\'s picture all the same');
+
+  const shows = async (what, out, index) => {
+    const everything = everythingIn(out.bytes);
+    check(holds(everything, 'ODD IMAGE ONE') && everything.includes('/Helvetica'), `${what}: page 1's picture and font are in the file`);
+    // The object is still written as it was, but for its two references, which lead to its font and picture.
+    const written = Buffer.from(out.bytes).toString('latin1').match(/<< \/Font << \/F1 (\d+) 0 R >> \/XObject << \/Im (\d+) 0 R >> \/ExtGState << \/G << \/Type \/ExtGState \/SMask None >> >> % 13 0 R \(14 0 R\)/);
+    const doc = await load(out.bytes);
+    const named = written ? [1, 2].map((i) => doc.context.lookup(PDFRef.of(Number(written[i]), 0))) : [];
+    check(named[0]?.lookup?.(N('BaseFont')) === N('Helvetica') && Buffer.from(named[1]?.contents ?? []).toString('latin1').startsWith('ODD IMAGE ONE'), `${what}: the object's references lead to the copies of its font and picture (${written?.slice(1)})`);
+    equal(await inked(page, url, out.bytes, index, [50, 20, 250, 220]), await inked(page, url, bytes, 0, [50, 20, 250, 220]), `${what}: page 1 draws its picture as before`);
+    equal(squash((await readBack(page, url, out.bytes)).texts)[index], 'ODDONE', `${what}: and says what it said`);
+    return everything;
+  };
+  const part = await shows('Split', (await call('splitPdf', input, { groups: [[0]] }))[0], 0);
+  // What stands in a comment of it is no reference: nothing is copied for the numbers there.
+  check(!holds(part, 'ODD IMAGE TWO') && !part.includes('/Courier'), 'Split: nothing of page 2 came along for the numbers in the object\'s comment');
+  await shows('Merge', await call('mergePdfs', [pdfIn('other.pdf', await simple('OTHER', 3)), input], { pages: [{ input: 0, page: 1 }, { input: 1, page: 0 }] }), 1);
+  await shows('Reorganize, added to another PDF', await call('reorganizePdf', pdfIn('other.pdf', await simple('OTHER', 3)), [{ page: 2 }, { input: 0, page: 0 }], [input]), 1);
+
+  // Where the bytes can't be told apart, or are still encrypted, the copy is refused rather than made wrong.
+  const unclosed = pdfIn('unclosed.pdf', odd('<< /Font << /F1 6 0 R >> /XObject << /Im 8 0 R >> /Note (never closed >>'));
+  await rejects(call('splitPdf', unclosed, { groups: [[0]] }), /pdf_process_failed/, 'An unread object with a string that doesn\'t end can\'t be copied');
+  const locked = await page.evaluate(async ({ common, cleanup, lib, b64 }) => {
+    const { loadPdf, createPdf } = await import(common);
+    const { Copier } = await import(cleanup);
+    const { PDFRef } = await import(lib);
+    const doc = await loadPdf(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    try {
+      new Copier(doc.context, (await createPdf()).context, { locked: true }).copy(PDFRef.of(5, 0));
+      return 'copied';
+    } catch (e) {
+      return e.key;
+    }
+  }, modules);
+  equal(locked, 'pdf_process_failed', 'nor can one of a PDF opened with a password, whose bytes are still encrypted');
+}
+
+const AUDIT_TESTS = [
+  mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
+  splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
+  aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
+  whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
+  anObjectThatCantBeReadIsCopiedWithWhatItNames,
+];
+
+async function auditTests(page, url) {
+  const call = (name, ...args) => runInPage(page, url, ENGINE, name, ...args);
+  for (const test of AUDIT_TESTS) await test({ call, page, url });
+}
+
 pageSelectionTests();
 await withPage(async (page, url) => {
   // None of these engines embeds a font with pdf-lib: fontkit (157 kB gzipped) isn't loaded for them.
@@ -1641,6 +2231,7 @@ await withPage(async (page, url) => {
   page.on('request', (r) => { if (r.url().includes('/vendor/fontkit/')) fontkitRequests.push(r.url()); });
   await page.goto(url + 'app/vendor/VERSIONS.json');
   await engineTests(page, url);
+  await auditTests(page, url);
   await damagedTrees(page, url, 'chromium');
   equal(fontkitRequests, [], 'no fontkit loaded for splitting, merging or reorganizing');
 });

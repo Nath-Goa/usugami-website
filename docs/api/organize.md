@@ -20,7 +20,13 @@ What every engine here does, as the app does:
   `pdf_password_removed`, "The new PDF has no password.").
 - Pages left out (Reorganize, Merge's page mode, the other pages of a Split) are
   **really gone**: their text, pictures only they drew, form fields, comments, bookmarks and tags
-  aren't left hidden in the file. Links to them stay but lead nowhere.
+  aren't left hidden in the file. Links to them stay but lead nowhere. With them go what only they
+  gave a reason for: a heading bookmark that held nothing but bookmarks to them, an article thread
+  all of whose beads were on them, a field that a button on a kept page still lists (to clear, send
+  or hide it), and a static XFA form (it holds every field's value again), also when no field is
+  left. Several of these go beyond the app, which keeps them; the comments in cleanup.js say which.
+  Not yet taken out: the **fonts** only those pages used, where pages share a list of fonts (as in
+  every PDF LibreOffice writes). engine/redact/fonts.js is to do that, called from the cleanup.
 - Pages kept keep their bookmarks, links (also those between pages kept), form fields, comments
   and labels (the page numbers viewers show, such as "iv").
 - A PDF keeps at least one page.
@@ -82,10 +88,17 @@ parseRanges('1-3,5', 6)       // throws 'RANGES_FORMAT' (pdf_ranges_format)
 ```
 
 ### fixedChunks(pageCount, pagesPerFile) → number[][]
-Split's "Fixed chunks". `pagesPerFile` may be the text typed ("5", read like Kotlin's
-`toIntOrNull`); anything not from 1 to `pageCount` throws `'CHUNK_SIZE'` (`pdf_pages_chunk`).
+Split's "Fixed chunks". `pagesPerFile` may be the text typed, read as the app reads it
+(`text.trim().toIntOrNull() ?: 0`): Kotlin strips the white space it knows (the Unicode space, line
+and paragraph separators and U+0009 to U+000D, U+001C to U+001F; not U+FEFF, which JavaScript's
+`trim()` strips), then takes a plus or minus sign and decimal digits of any script below U+10000
+(`Character.digit`: "५" and "５" as well as "5", also mixed), up to what fits in an Int. Anything
+not from 1 to `pageCount` throws `'CHUNK_SIZE'` (`pdf_pages_chunk`). The page lists
+(`parsePageSelection`, `parseRanges`) take ASCII digits only, as the app's regular expression does
+on the JVM.
 ```js
 fixedChunks(5, 2)     // [[0, 1], [2, 3], [4]]
+fixedChunks(5, '५')   // [[0, 1, 2, 3, 4]]
 fixedChunks(3, '4')   // throws 'CHUNK_SIZE', args [3]
 ```
 
@@ -124,6 +137,19 @@ if two clash. A page may be in a part twice (custom ranges overlapping, combined
 
 Each part holds only its pages: links between them still work (also links by name), other links
 lead nowhere, and the form fields on its pages stay fillable in a form of their own.
+
+- Of a list of resources its pages share with others (one list for every page, as LibreOffice
+  writes it, or one inherited from the page tree), a part's page keeps the pictures and forms, the
+  patterns and the graphics states (with their soft masks) that its content names
+  (`namedBy` / `namedOnly` in cleanup.js): also through forms, pattern cells, Type 3 glyphs and
+  annotation looks that have no resources of their own and so take the page's. A form, pattern or
+  soft mask that names such a list as its own resources gets a copy of it with only what the
+  part's pages name. Fonts and the other kinds of resources are still copied whole.
+- Nothing a page draws may go missing for that: a page whose content can't be read to its end (it
+  can't be decoded, an inline image or a list in it never closes, forms nest too deeply) keeps the
+  whole list, and the lists shared through forms are then left whole for its part too.
+- A part has no tags and no field of another page: a link with a structure destination (`/SD`)
+  and a button that lists fields (`/Fields`, `/T`) are cut from them.
 ```js
 const parts = await splitPdf(input, { mode: 'custom', pages: '1-3;4-6', combine: false, fileName: 'Report_split' }, hooks);
 // [{ name: 'Report_split_1_1-3.pdf', pageCount: 3, ... }, { name: 'Report_split_2_4-6.pdf', ... }]
@@ -138,7 +164,18 @@ are kept, with what it lacks from the others.
   merged order. `input` is the `id` of one of `inputs` when they have ids, otherwise its index;
   `page` is zero-based; `rotation` is degrees clockwise added to the page's turn (multiple of 90,
   negative turns left). Pages left out are gone from the file, with their bookmarks and fields.
+  A PDF **none of whose pages is in the list isn't joined, nor opened**: nothing of it is in the
+  result (title and author, XMP, attached files, scripts, bookmarks without a page), and its
+  password doesn't count for `passwordRemoved`. The screen leaves such a PDF among `inputs` when
+  its pages are removed from the list one by one. (The app still joins it.)
 - `fileName` (default `'Merged_PDF'`).
+
+How the result opens (`/OpenAction`) is the first joined PDF's to say: a later PDF that opens at
+its own first page (LibreOffice writes that into every PDF) doesn't make the whole open there.
+Layers show as they did in each PDF, whichever way it says which start on: where one PDF lists
+the layers that are off and another (`/BaseState /OFF`) those that are on, the second is put the
+first way before they are joined. Each page joined has a `/Rotate` and a `/CropBox` of its own,
+as PDFBox's merger gives them. (The first two go beyond the app.)
 ```js
 await mergePdfs([a, b], { fileName: 'Merged_PDF' }, hooks);
 await mergePdfs([a, b], { pages: [{ input: 1, page: 0 }, { input: 0, page: 2, rotation: 90 }] }, hooks);
@@ -186,7 +223,10 @@ It saves in one of two ways, as the app's `reorganize` does, and the list alone 
 - **Laid out again** (the app's `rearrange`), for anything else: a page moved, a page of
   `extraInputs` or a blank page in the list, or a damaged PDF whose page tree lists a page twice
   (taking it out where it stands would take out both).
-  - The `extraInputs` the list uses are joined on as Merge joins them.
+  - The `extraInputs` the list uses are joined on as Merge joins them. Their pages, and blank
+    pages, have a `/Rotate` and a `/CropBox` of their own, so they are shown as they are also in a
+    PDF whose page tree gives its pages a turn or a crop box at its root; and they never say how
+    the PDF opens.
   - The pages are laid flat under the tree's root in the list's order, each first given the size,
     crop box, turn and resources it inherited (`setPages`).
   - Pages left out are cleaned up the same way, and labels are written again.
@@ -264,12 +304,37 @@ Lower-level pieces, for engines that also remove or copy pages:
   left without pages stays, empty. Use it rather than `setPages` when no page moves.
 - `dropRemovedPages(doc, removedPageDicts, tick)`: after taking pages out of the tree (with
   `removePages` or `setPages`), cuts what still leads to them (fields, bookmarks, tags, pictures
-  only they drew, every other reference). `tick = ticker(signal)`.
+  only they drew, every other reference), and with them the headings left without bookmarks, the
+  article threads left without beads, a static XFA form, and the references to fields that went
+  from anywhere else (a button's list). `tick = ticker(signal)`.
 - `drawnBy(ctx, page, set)`, `emptyUnused(doc, drawn, keptPageDicts, tick)`,
   `drawnOnly(ctx, page, resources)`, `collect(ctx, start, set)`: XObjectCleanup's helpers.
-- `Copier(srcContext, destContext, { redirect, transform })` and `copyPage(copier, page, destRef, parentRef, { resources })`:
-  copy objects between PDFs once each, cutting what must stay behind.
-- `decodeStream(ctx, stream)` (bounded inflate) and `scanContent(bytes, visit)` (content operators).
+  `collect` doesn't follow `/P` and `/Parent` (they lead up to pages), except in a list of
+  resources, where they are names like `/Im1`. For the pages that stay, `emptyUnused` also counts
+  what content without resources of its own takes from the page's list by name (a Type 3 glyph,
+  an annotation's look, a form asking for a name its own list lacks; read with `namedBy`), and
+  content with an inline image or a list that never ends counts as unreadable: everything the
+  page lists is then taken for drawn (a page removed) or for used (a page that stays).
+- `namedBy(ctx, page)` → `Map(list → Map(kind → Set(PDFName)))`, or null: what the page's content,
+  and all the content that draws (forms, pattern cells, soft masks, Type 3 glyphs, annotation
+  looks), asks of each list of resources it is drawn with, for the kinds `XObject`, `Pattern` and
+  `ExtGState`, and under `Font` the fonts it selects (`Tf`). A name not found in a form's own list
+  counts for the list around it that has it.
+  Null when the content can't be read with certainty: nothing may then be left out.
+  `namedOnly(ctx, resources, named)` → a copy of a list keeping, of the first three kinds, only
+  the names in `named` (`namedBy(...).get(list)`); the list itself when nothing has to go; fonts
+  are left whole. Split uses both; the font clean-up (engine/redact/fonts.js) can hang on the
+  same reading.
+- `Copier(srcContext, destContext, { redirect, transform, locked })` and `copyPage(copier, page, destRef, parentRef, { resources })`:
+  copy objects between PDFs once each, cutting what must stay behind. An object pdf-lib couldn't
+  read (`PDFInvalidObject`: its bytes as written) is copied with each reference in it, before any
+  stream data, written anew to the copy of what it named; with a string in it that never ends, or
+  `locked` (the source was opened with a password, `wasEncrypted(doc)`: those bytes are still
+  encrypted), the copy throws `UserError('pdf_process_failed')`.
+- `decodeStream(ctx, stream)` (bounded inflate) and `scanContent(bytes, visit, notes?)` (content
+  operators). An inline image ends at an `EI` followed by white space and by something that reads
+  as content again (operands, then an operator), whatever stands before it. `notes.unclosed` is
+  set when the content ends inside an inline image, an array or a dictionary.
 - `ticker(signal)`: an async function to await in loops; checks cancelling and yields (a timer)
   every 30 ms.
 
