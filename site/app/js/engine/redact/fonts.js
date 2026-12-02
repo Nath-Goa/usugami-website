@@ -17,7 +17,7 @@
 // touched: it might show any letter of any of them.
 import {
   N, get, getDict, getArray, getName, getNumber, resolve, items, streamBytes, dictOf,
-  PDFDict, PDFArray, PDFStream, PDFRef, PDFName, PDFNumber,
+  PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef, PDFName, PDFNumber,
 } from './objects.js';
 import { Name, Str, tokenize, contentStreams } from './content.js';
 
@@ -488,14 +488,83 @@ function pruneToUnicode(ctx, font, dropped, cache) {
   font.set(N('ToUnicode'), ctx.register(cache.stream(ctx, bytes)));
 }
 
-// ---- Decoding and compressing ----
+// ---- Work the parts of a split share ----
 
-/** Decoding and compressing, done as they are. */
+/** Decoding and compressing as they are, for a document cut once (Redact, Reorganize, Merge). */
 const NO_CACHE = {
   bytes: streamBytes,
   text: (stream) => latin1(streamBytes(stream)),
   stream: (ctx, raw, dict) => ctx.flateStream(raw, dict),
 };
+
+/** A stream's filters, as they are written: the same data decodes the same with the same. */
+const filtersOf = (stream) => `${stream.dict.get(N('Filter'))} ${stream.dict.get(N('DecodeParms'))}`;
+
+/** Bytes' FNV-1a hash and length, as a key. */
+function hashOf(bytes) {
+  let h = 0x811C9DC5;
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+  return `${bytes.length} ${h >>> 0}`;
+}
+
+const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * What the parts of one split share while their fonts forget (forgetFonts' `cache`). Every part's
+ * copy of a font shares its program's and its map's data with the source's (cleanup.js's Copier
+ * copies a stream's dictionary and shares its data): that data is decoded once for all the parts.
+ * And a cut that gives bytes another part's gave (the font of a heading or of a page's foot, the
+ * same few letters on every page) is compressed once. The decoded and compressed bytes are shared
+ * by the parts' streams, and nothing here writes into them. At most `most` of each are kept: a
+ * PDF with more fonts only does some of the work again.
+ */
+export class FontCache {
+  constructor(most = 64) {
+    this.most = most;
+    /** A stream's data → { filters, bytes }. */
+    this.decoded = new Map();
+    /** Hash → { raw, packed }. */
+    this.packed = new Map();
+    /** Decoded bytes → the same as text. */
+    this.texts = new Map();
+  }
+
+  /** The decoded bytes of `stream`; not to be written into. Throws when they can't be decoded. */
+  bytes(stream) {
+    if (!(stream instanceof PDFRawStream)) return streamBytes(stream);
+    const filters = filtersOf(stream);
+    const known = this.decoded.get(stream.contents);
+    if (known?.filters === filters) return known.bytes;
+    const bytes = streamBytes(stream);
+    this.keep(this.decoded, stream.contents, { filters, bytes });
+    return bytes;
+  }
+
+  /** The decoded bytes of `stream` as text, one character a byte. */
+  text(stream) {
+    const bytes = this.bytes(stream);
+    const known = this.texts.get(bytes);
+    if (known !== undefined) return known;
+    const text = latin1(bytes);
+    this.keep(this.texts, bytes, text);
+    return text;
+  }
+
+  /** A new stream of `ctx` holding `raw` compressed (as ctx.flateStream makes it), with `dict`. */
+  stream(ctx, raw, dict = {}) {
+    const key = hashOf(raw);
+    const known = this.packed.get(key);
+    if (known && sameBytes(known.raw, raw)) return ctx.stream(known.packed, { ...dict, Filter: 'FlateDecode' });
+    const fresh = ctx.flateStream(raw, dict);
+    this.keep(this.packed, key, { raw, packed: fresh.contents });
+    return fresh;
+  }
+
+  keep(map, key, value) {
+    if (map.size >= this.most && !map.has(key)) map.delete(map.keys().next().value);
+    map.set(key, value);
+  }
+}
 
 // ---- Widths and encodings of one-byte fonts ----
 
@@ -1040,7 +1109,7 @@ function emptyFont(font) {
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
  * @param {() => void} [check] throws when the work is cancelled
- * @param {{ everyFont?: boolean }} [options]
+ * @param {{ everyFont?: boolean, cache?: FontCache }} [options] `cache`: one FontCache for all the parts of a split
  */
 export function forgetFonts(reader, nodes, pictured, check, { everyFont = false, cache = NO_CACHE } = {}) {
   const { ctx, doc } = reader;

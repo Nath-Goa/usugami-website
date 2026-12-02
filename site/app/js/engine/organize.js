@@ -20,7 +20,7 @@ import {
   dropRemovedPages, recountOutline,
 } from './cleanup.js';
 import { ContentReader } from './redact/content.js';
-import { forgetFonts } from './redact/fonts.js';
+import { forgetFonts, FontCache } from './redact/fonts.js';
 
 const PDF = 'application/pdf';
 const A4 = { width: 595.27563, height: 841.8898 };
@@ -810,7 +810,7 @@ export function splitGroups(options, pageCount) {
 /**
  * Split PDF: a PDF of each part. Each part holds only its own pages: links between them still
  * work, links to pages left out lead nowhere, and nothing of the other pages (their text, pictures,
- * form values) comes along. Form fields on its pages stay fillable. Of a list of resources its
+ * form values, the letters of the fonts they share) comes along. Form fields on its pages stay fillable. Of a list of resources its
  * pages share with others, a part keeps the pictures and forms, patterns and graphics states its
  * own pages name, also where a form names that list as its own; a page whose content can't be
  * read to its end keeps all it lists. A part has no tags, and no field of another page's, however
@@ -884,6 +884,8 @@ export function splitPdf(input, options = {}, hooks = {}) {
     const allFields = formFields ? collectFields(ctx, formFields, new Set(), 0) : new Set();
     const tags = tagsOf(src);
     const locked = wasEncrypted(src);
+    // The fonts of every part are copies of the same: their data is decoded once (see FontCache).
+    const fontCache = new FontCache();
 
     const taken = new Set();
     const outputs = [];
@@ -951,6 +953,12 @@ export function splitPdf(input, options = {}, hooks = {}) {
       root.set(nm('Kids'), destCtx.obj(refs.map(([, ref]) => ref)));
       root.set(nm('Count'), PDFNumber.of(refs.length));
       copyPartForm(src, dest, copier, kept, owners);
+      await tick();
+      // The fonts came whole, with the letters of every page of the PDF: they keep only those the
+      // part's pages show (engine/redact/fonts.js). Only the part's own objects change, never the
+      // source's, whose streams' data the part shares.
+      const partPages = refs.map(([, ref]) => destCtx.lookup(ref));
+      forgetFonts(new ContentReader(dest), partPages, new Set(), () => checkCancelled(hooks.signal), { everyFont: true, cache: fontCache });
       await tick();
       outputs.push(output(name, await savePdf(dest), group.length, [input]));
       step();
