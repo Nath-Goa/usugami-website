@@ -157,9 +157,9 @@ lead nowhere, and the form fields on its pages stay fillable in a form of their 
   streams: the PDF split, whose streams' data the parts share, and the other parts stay as they
   were. The parts of one split share a `FontCache`: a font's program and map are decoded once for
   all of them, and a cut that comes out the same (a heading's few letters) is compressed once (at
-  most 64 of each kind and 32 MB are kept). It costs about 2.5 ms a part of one page of text, most
-  of it compressing each part's cut font programs: a 300-page PDF split into every page took 1.4 s
-  rather than 0.65 s, into parts of ten pages 0.86 s rather than 0.53 s.
+  most 64 of each kind and 32 MB are kept). It costs about a millisecond a part of one page of
+  text, half of it compressing each part's cut font programs: a 300-page PDF split into every page
+  took 0.49 s rather than 0.27 s, into parts of ten pages 0.44 s rather than 0.33 s (Chromium).
 - Nothing a page draws may go missing for that: a page whose content can't be read to its end (it
   can't be decoded, an inline image or a list in it never closes, forms nest too deeply) keeps the
   whole list, and the lists shared through forms are then left whole for its part too.
@@ -235,8 +235,8 @@ It saves in one of two ways, as the app's `reorganize` does, and the list alone 
     bookmarks, tags and the pictures only they drew go, the fonts forget the letters only they
     showed, and links to them stay but lead nowhere. Reading the pages kept for the fonts stops as
     soon as they have shown every letter the pages left out showed (the common case: a 300-page
-    PDF with a page removed took 0.19 s as before); when a page left out has a letter no other
-    page has, every page kept is read (0.36 s rather than 0.18 s).
+    PDF with a page removed took 0.17 s, as before); when a page left out has a letter no other
+    page has, every page kept is read (0.23 s rather than 0.16 s).
     Page labels are then written again so that each page kept keeps its own.
   - With no page left out nothing is cleaned up and the labels are not rewritten: `/Rotate`
     entries are all that changes.
