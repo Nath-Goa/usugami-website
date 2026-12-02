@@ -277,9 +277,13 @@ export class RowReader {
         }
         break;
       default:
-        // A value kept but empty is a formula's empty text: the cell shows nothing, but isn't empty.
         if (v != null) {
           const n = NUMBER.test(v) ? v : trim(v);
+          // A formula with an empty value and no type of text has no value kept: other apps
+          // (openpyxl, and pandas through it) write every formula so, and the cell shows the
+          // formula, below. Excel gives a formula's empty text the type "str", read above.
+          if (n === '' && formula != null) break;
+          // Without a formula, a value kept but empty shows nothing, and the cell isn't empty.
           const d = NUMBER.test(n) ? Number(n) : toDoubleOrNull(n);
           held = d != null && Number.isFinite(d) ? new SheetCell(column, format, CellKind.NUMBER, d) : plain(n);
         }

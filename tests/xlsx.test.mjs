@@ -810,6 +810,58 @@ async function oddFiles(page) {
   check('too large: refused quickly', r.tooManyMs < 20000, r.tooManyMs);
 }
 
+/**
+ * Formulas whose file keeps no value: a cell with an empty <v> and no type, as openpyxl (and pandas
+ * through it) writes every formula, shows the formula like one with no <v> at all, instead of
+ * nothing. Built-in number formats 50 to 58, the dates of a Chinese, Japanese or Korean workbook,
+ * show dates and not their day numbers. Where the language counts in lakhs and crores, digits are
+ * grouped so, as Excel groups them on a computer set to India.
+ */
+async function emptyValuesAndEastAsianDates(page) {
+  const r = await page.evaluate(async () => {
+    const { workbook, text, number, row, convert, pageTexts, MAIN } = window.X;
+    const out = {};
+    const data = [
+      `<row r="1">${text('A1', 'Open')}<c r="B1"><f>C1*2</f><v></v></c><c r="C1"><v>21</v></c></row>`,
+      `<row r="2">${text('A2', 'Closed')}<c r="B2"><f>C2*3</f><v/></c><c r="C2"><v>5</v></c></row>`,
+      `<row r="3">${text('A3', 'Spaces')}<c r="B3" t="n"><f>C3*4</f><v> \n </v></c></row>`,
+      `<row r="4">${text('A4', 'Shared')}<c r="B4"><f t="shared" ref="B4:B5" si="0">C4*5</f><v></v></c></row>`,
+      `<row r="5">${text('A5', 'Shared too')}<c r="B5"><f t="shared" si="0"/><v></v></c></row>`,
+      // Excel's own empty text of a formula, and a formula with its value: as before.
+      `<row r="6">${text('A6', 'Text')}<c r="B6" t="str"><f>IF(C6=1,"","no")</f><v></v></c>${text('C6', 'beside')}</row>`,
+      `<row r="7">${text('A7', 'Kept')}<c r="B7"><f>C7*6</f><v>42</v></c></row>`,
+      // No formula: an empty value shows nothing.
+      `<row r="8">${text('A8', 'Bare')}<c r="B8"><v></v></c>${text('C8', 'end')}</row>`,
+    ];
+    out.formulas = (await pageTexts((await convert(workbook([{ name: 'F', body: `<cols><col min="1" max="3" width="18" customWidth="1"/></cols><sheetData>${data.join('')}</sheetData>` }]), { fitWidth: false })).bytes))[0];
+
+    // 15 March 2023 in formats 50, 57 and 58 (dates), 27 (as before) and 63 (no such format).
+    const ids = [27, 50, 57, 58, 63];
+    const styles = `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="${MAIN}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+      <fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders>
+      <cellXfs count="${ids.length + 1}"><xf numFmtId="0"/>${ids.map((id) => `<xf numFmtId="${id}" applyNumberFormat="1"/>`).join('')}</cellXfs></styleSheet>`;
+    const rows = ids.map((id, i) => `<row r="${i + 1}">${text(`A${i + 1}`, `id${id}`)}<c r="B${i + 1}" s="${i + 1}"><v>45000</v></c></row>`).join('');
+    out.dates = (await pageTexts((await convert(workbook([{ name: 'D', body: `<cols><col min="1" max="2" width="18" customWidth="1"/></cols><sheetData>${rows}</sheetData>` }], { styles }), { fitWidth: false })).bytes))[0];
+
+    // 1234567.891 as #,##0.00 (the tests' format 1), on a device set to India and on one set to the United States.
+    const lakhs = workbook([{ name: 'L', body: `<cols><col min="1" max="1" width="18" customWidth="1"/></cols><sheetData>${row(1, [number('A1', 1234567.891, 1)])}</sheetData>` }]);
+    out.lakhs = [];
+    for (const locale of ['en-IN', 'hi-IN', 'en-US']) out.lakhs.push((await pageTexts((await convert(lakhs, { locale })).bytes))[0]);
+    return out;
+  });
+  const f = r.formulas;
+  check('empty value: a formula with an empty <v> shows itself', f.includes('Open =C1*2 21') && f.includes('Closed =C2*3 5'), f);
+  check('empty value: white space only, in a cell typed as a number', f.includes('Spaces =C3*4'), f);
+  check('empty value: shared formulas too, moved to their cells', f.includes('Shared =C4*5') && f.includes('Shared too =C5*5'), f);
+  check('empty value: a formula\'s empty text (t="str") still shows nothing', f.includes('Text beside') && !f.includes('IF('), f);
+  check('empty value: a kept value shows, not its formula', f.includes('Kept 42') && !f.includes('C7*6'), f);
+  check('empty value: without a formula nothing shows', f.includes('Bare end'), f);
+  const d = r.dates;
+  check('built-in formats 50 to 58 show dates', d.includes('id50 3/15/2023') && d.includes('id57 3/15/2023') && d.includes('id58 3/15/2023'), d);
+  check('built-in format 27 as before, and one that doesn\'t exist is General', d.includes('id27 3/15/2023') && d.includes('id63 45000'), d);
+  check('digits grouped in lakhs for India, in thousands elsewhere', JSON.stringify(r.lakhs) === JSON.stringify(['12,34,567.89', '12,34,567.89', '1,234,567.89']), r.lakhs);
+}
+
 async function large(page) {
   const r = await page.evaluate(async () => {
     const { workbook, text, number, row, convert, pageTexts } = window.X;
@@ -884,6 +936,7 @@ await withPage(async (page, url) => {
   await picturesAndHeaders(page);
   await gridlines(page);
   await oddFiles(page);
+  await emptyValuesAndEastAsianDates(page);
   await large(page);
 });
 
