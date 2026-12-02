@@ -1068,7 +1068,7 @@ async function run(browser, { viewport } = {}) {
       assert([...'WolfgangTifflinger', ...'gnome'].every((c) => before.letters.includes(c)), `the font's map has every letter to begin with: ${before.letters}`);
       const result = await call(page, url, 'redactPdf', { name: 'shared-font.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
       const [after] = (await fontsOf(result.bytes)).filter((f) => f.letters !== null);
-      eq([...after.letters].sort().join(''), 'egmno', 'the map has the letters of the page that stays, and no other');
+      eq([...after.letters].sort().join(''), ' egmno', 'the map has the letters of the page that stays and the space, and no other');
       const [program] = await programsOf(result.bytes);
       const [whole] = await programsOf(bytes);
       assert(program.outlined < whole.outlined && program.outlined <= 6, `its glyphs are blank but those of g, n, o, m, e (and the one for no letter): ${program.outlined} of ${whole.outlined}`);
@@ -1090,9 +1090,10 @@ async function run(browser, { viewport } = {}) {
       assert(cut.outlined <= 3 && cut.sound, `the other glyphs are blank: ${cut.outlined} of ${cut.glyphs} left`);
       assert(await sameAs(page, url, letter, hidden.bytes, 1), "the letter's page 2 looks and copies out as before");
       eq((await look(page, url, hidden.bytes, 1)).text.replace(/\s/g, ''), '太郎', 'and still says 太郎');
-      // 太郎 have one width: with the others' at 0, pdf.js would take the font for a fixed-pitch one.
+      // The space stays (codes 1 to 6 are 山田太郎 様): with 太郎 alone, which have one width, pdf.js
+      // would take the font for a fixed-pitch one.
       const widthsOf = (font) => font.dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
-      eq(widthsOf(left), widthsOf((await fontsOf(letter))[0]), 'the widths stay, as those left would all be one');
+      eq(widthsOf(left), [0, 0, 0, 1000, 1000, 500, 0], 'the widths of 山, 田 and 様 are gone, those of 太郎 and the space stay');
     });
 
     await test('a font no page that stays shows text with is emptied, its glyphs and its map', async () => {
@@ -1152,7 +1153,7 @@ async function run(browser, { viewport } = {}) {
       const program = (doc) => decoded([...doc.context.enumerateIndirectObjects()].map(([, o]) => (o instanceof PDFDict ? o.lookup(PDFName.of('FontFile')) : null)).find((f) => f instanceof PDFRawStream));
       const one = await call(page, url, 'redactPdf', { name: 'type1.pdf', bytes: type1 }, { 0: [{ left: 0.1, top: 0.02, right: 0.9, bottom: 0.1 }] });
       assert(program(await load(one.bytes)).equals(program(await load(type1))), 'the Type 1 program is the same, byte for byte');
-      eq((await fontsOf(one.bytes))[0].letters, 'Sig', 'its map has the three letters page 2 shows');
+      eq((await fontsOf(one.bytes))[0].letters, 'Sig ', 'its map has the three letters page 2 shows, and the space');
       assert(await sameAs(page, url, type1, one.bytes, 1), 'page 2 looks and copies out as before');
 
       // A one-byte TrueType font with a named encoding (WinAnsi): which glyph a code leads to
@@ -1181,7 +1182,7 @@ async function run(browser, { viewport } = {}) {
         assert(after.bytes.equals(ttf), 'a TrueType program with a named encoding is the same, byte for byte');
         const widths = (await fontsOf(result.bytes))[0].dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
         const widthOf = (c) => widths[c.charCodeAt(0) - 32];
-        eq([...'Wolfgang Tifflinger'].map(widthOf), [...'Wolfgang Tifflinger'].map((c) => ('gnome'.includes(c) ? 556 : 0)), 'the widths of W, l, f... are gone, those of g, n, o, e stay');
+        eq([...'Wolfgang Tifflinger'].map(widthOf), [...'Wolfgang Tifflinger'].map((c) => ('gnome '.includes(c) ? 556 : 0)), 'the widths of W, l, f... are gone, those of g, n, o, e and the space stay');
         eq(widthOf('m'), 556, "so does m's, and those of letters no page shows");
         eq(widthOf('Z'), 556, 'Z');
         assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out as before');
@@ -1224,7 +1225,7 @@ async function run(browser, { viewport } = {}) {
       await untouched('an unknown operator', null, (font) => `${plain(font)} 1 2 3 unknownop`);
       await untouched('too many operands', null, (font) => `${plain(font)} 0 0 0 0 rg`);
       await untouched('a name that leads nowhere', null, (font) => `${plain(font)} /F9 Do`);
-      await untouched('a form that shows text with the font its page set', null, () => 'q BT /F1 20 Tf ET /Fm Do Q', 'egmno');
+      await untouched('a form that shows text with the font its page set', null, () => 'q BT /F1 20 Tf ET /Fm Do Q', ' egmno');
     });
 
     await test('a Type 3 font keeps the drawings of the glyphs a page that stays shows', async () => {
