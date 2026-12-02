@@ -1186,7 +1186,8 @@ export function mayDraw(ctx, page, xobjects, known) {
  * the page shares with others (as LibreOffice writes them) names what it draws, as the page does,
  * and the list's other pictures (those of pages that went) aren't counted for it. The fonts of the
  * looks of a field, or of a comment that says how its text is set (/DA), count whole: a viewer
- * draws such a look again with them (a value typed, /NeedAppearances), whatever it shows now. If
+ * draws such a look again with them (a value typed, /NeedAppearances), whatever it shows now. Of
+ * a Type 3 font there, that is what every glyph of it draws, all of them read. If
  * the content can't be read with certainty, everything its resources list counts, and all its
  * looks hold. `reading` (a KeptReading) is shared by the pages of one clean-up, whose `into` is
  * the same for each.
@@ -1199,13 +1200,32 @@ function usedBy(ctx, page, into, reading) {
     for (const look of pageLooks(ctx, page)) collect(ctx, look, into);
     return;
   }
+  const resources = resourcesOf(ctx, page);
+  const chain = resources ? [resources] : [];
+  // Once a glyph can't be read, the reader is no longer trusted for this page (see KeptReading).
+  let readable = true;
+  for (const annotation of annotationsOf(ctx, page, new Set())) {
+    if (!isName(ctx, annotation.get(nm('Subtype')), 'Widget') && !annotation.has(nm('DA'))) continue;
+    for (const look of looksOf(ctx, annotation)) {
+      const own = dictOf(ctx, look.dict.get(nm('Resources')));
+      for (const [, value] of dictOf(ctx, own?.get(nm('Font')))?.entries() ?? []) {
+        const font = dictOf(ctx, value);
+        if (readable && font && isName(ctx, font.get(nm('Subtype')), 'Type3')) {
+          try {
+            reader.font(font, own ? [own, ...chain] : chain, 1);
+            continue;
+          } catch {
+            readable = false;
+            if (reading) reading.reader = null;
+          }
+        }
+        collect(ctx, value, into);
+      }
+    }
+  }
   // What a stream read for a page before draws is in `into` already: the reader won't read it again.
   for (const x of reader.drawn) into.add(x);
   reader.drawn.clear();
-  for (const annotation of annotationsOf(ctx, page, new Set())) {
-    if (!isName(ctx, annotation.get(nm('Subtype')), 'Widget') && !annotation.has(nm('DA'))) continue;
-    for (const look of looksOf(ctx, annotation)) collect(ctx, dictOf(ctx, look.dict.get(nm('Resources')))?.get(nm('Font')), into);
-  }
 }
 
 /** The looks of `page`'s annotations (see looksOf). */

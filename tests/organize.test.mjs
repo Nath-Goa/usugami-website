@@ -2194,6 +2194,32 @@ async function aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList({
 }
 
 /**
+ * A push button of a page kept shows an icon whose resources are the list every page shares, and
+ * that list holds a Type 3 font. The fonts of a field's looks count whole, and this one's own
+ * resources, the same list, brought every picture of it along: the removed page's photo stayed.
+ */
+async function aButtonsType3FontCountsWhatItsGlyphsDraw({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+  const image = (marker) => stream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+  const shared = ctx.nextRef();
+  const type3 = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 100, 100], FontMatrix: [0.01, 0, 0, 0.01, 0, 0], CharProcs: { a: stream('100 0 d0 q 100 0 0 100 0 0 cm /Kept Do Q') }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [100], Resources: shared }));
+  ctx.assign(shared, ctx.obj({ Font: { F1: d.helv, T3: type3 }, XObject: { Kept: image('KEPT IMAGE'), Icon: image('ICON IMAGE'), Gone: image('GONE PHOTO') } }));
+  const first = textPage(d, 'PAGE ONE', { resources: shared });
+  const icon = stream('q 50 0 0 50 0 0 cm /Icon Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50], Resources: shared });
+  const button = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: S('button'), Rect: [400, 700, 450, 750], P: first.ref, MK: { I: icon }, AP: { N: icon } }));
+  addAnnots(first, [button]);
+  d.catalog.set(N('AcroForm'), ctx.register(ctx.obj({ Fields: [button] })));
+  textPage(d, 'PAGE TWO', { resources: shared, extra: 'q 200 0 0 100 100 300 cm /Gone Do Q' });
+  const bytes = await save(d);
+  const out = await call('reorganizePdf', pdfIn('button.pdf', bytes), pagesOf(0));
+  const everything = everythingIn(out.bytes);
+  check(!holds(everything, 'GONE PHOTO') && holds(everything, 'ICON IMAGE') && holds(everything, 'KEPT IMAGE'), 'Page 2 removed: its photo is gone; the button\'s icon and what the font\'s glyph draws stay');
+  equal(await inked(page, url, out.bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks as it did');
+}
+
+/**
  * Split: a link whose action also gives a structure destination (/SD, PDF 2.0) leads into the
  * tags, and brought the whole tree into the part, with the alternate text of every page.
  */
@@ -2899,7 +2925,7 @@ const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, aPartTakesNoOtherPagesPictureThroughASharedListOfPictures, aPartTakesNoOtherPagesPictureThroughItsFormsOwnList, aListOfPicturesThatIsAlsoTheFontsKeepsTheFonts, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
   aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aPartHidesWhatTheLayersHide, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
-  whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
+  whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aButtonsType3FontCountsWhatItsGlyphsDraw, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aStandardFontsDifferencesStayWhole, aMapThatWouldBeLeftEmptyKeepsOneEntry,
