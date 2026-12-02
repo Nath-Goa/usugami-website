@@ -2592,6 +2592,34 @@ async function aCompositeFontsWidthsForgetThePagesLeftOut({ call, page, url }) {
   }
 }
 
+/**
+ * A page kept paints with a shading pattern whose graphics state has a soft mask, and the mask's
+ * drawing shows X, Y and Z in the font the pages share: those letters are the page's too, though
+ * only the page left out shows them in its own content.
+ */
+async function aShadingsSoftMaskKeepsItsLetters({ call }) {
+  const doc = await newDoc();
+  doc.registerFontkit(fontkit);
+  const ctx = doc.context;
+  const font = await doc.embedFont(await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')), { subset: true });
+  const fonts = ctx.obj({ F2: font.ref });
+  const mask = ctx.register(ctx.flateStream(`BT /F2 60 Tf 1 1 1 rg 20 100 Td ${font.encodeText('XYZ')} Tj ET`, {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 400, 400], Group: { S: 'Transparency', CS: 'DeviceRGB' }, Resources: { Font: fonts },
+  }));
+  const shading = ctx.obj({ ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [0, 0, 400, 0], Function: { FunctionType: 2, Domain: [0, 1], C0: [1, 0, 0], C1: [0, 0, 1], N: 1 } });
+  const pattern = ctx.register(ctx.obj({ Type: 'Pattern', PatternType: 2, Shading: shading, ExtGState: { SMask: { Type: 'Mask', S: 'Luminosity', G: mask } } }));
+  const resources = ctx.register(ctx.obj({ Font: fonts, Pattern: { P0: pattern } }));
+  for (const content of [`BT /F2 30 Tf 72 700 Td ${font.encodeText('XYZ')} Tj ET`, `BT /F2 30 Tf 72 700 Td ${font.encodeText('A')} Tj ET /Pattern cs /P0 scn 0 0 400 400 re f`]) {
+    const p = doc.addPage(A4);
+    p.node.set(N('Resources'), resources);
+    p.node.set(N('Contents'), ctx.register(ctx.flateStream(content)));
+  }
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('mask.pdf', bytes), pagesOf(1));
+  const [part] = await call('splitPdf', pdfIn('mask.pdf', bytes), { groups: [[1]] });
+  equal([await mapLetters(kept.bytes), await mapLetters(part.bytes)], [['AXYZ'], ['AXYZ']], 'Page 1 removed, and the part of page 2: the font keeps the letters the soft mask shows');
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2601,6 +2629,7 @@ const AUDIT_TESTS = [
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
   aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut,
+  aShadingsSoftMaskKeepsItsLetters,
 ];
 
 async function auditTests(page, url) {
