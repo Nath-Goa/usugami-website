@@ -1387,6 +1387,41 @@ async function run(browser, { viewport } = {}) {
       eq((await look(page, url, result.bytes, 1)).sum, (await look(page, url, bytes, 1)).sum, 'page 2 looks the same');
     });
 
+    await test('what a redacted page lists as an annotation but is none stays whole', async () => {
+      // A broken PDF: page 1 lists among its annotations page 2's font, the form itself, a widget
+      // whose parent is the page tree, a comment page 2 lists too, and a widget of a field that a
+      // widget of page 2 belongs to, although the field lists only page 1's.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+      const p1 = doc.addPage([595, 842]);
+      const p2 = doc.addPage([595, 842]);
+      write(p1, 0, helv, 'SECRET', 72, 760);
+      write(p2, 1, bold, 'Bold text that stays', 72, 600);
+      const kept = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 700, 272, 724], P: p2.ref, FT: 'Tx', T: str('kept'), V: str('kept value') }));
+      const form = ctx.register(ctx.obj({ Fields: [kept] }));
+      doc.catalog.set(PDFName.of('AcroForm'), form);
+      const stray = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 500, 272, 524], Parent: doc.catalog.get(PDFName.of('Pages')) }));
+      const both = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [500, 700, 520, 720], Contents: str('public note') }));
+      const owner = ctx.register(ctx.obj({ FT: 'Tx', T: str('owner'), V: str('owner value') }));
+      const gone = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 400, 272, 424], P: p1.ref, Parent: owner }));
+      const stays = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 400, 272, 424], P: p2.ref, Parent: owner }));
+      ctx.lookup(owner).set(PDFName.of('Kids'), ctx.obj([gone]));
+      p1.node.set(PDFName.of('Annots'), ctx.obj([bold.ref, form, stray, both, gone]));
+      p2.node.set(PDFName.of('Annots'), ctx.obj([kept, both, stays]));
+      const bytes = await doc.save({ useObjectStreams: false, updateFieldAppearances: false });
+      const result = await call(page, url, 'redactPdf', { name: 'not-annotations.pdf', bytes }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
+      await saveOutput('redact_not_annotations.pdf', result.bytes);
+      const out = await load(result.bytes);
+      eq(out.getPageCount(), 2, 'both pages stay');
+      eq(out.catalog.lookup(PDFName.of('AcroForm')).lookup(PDFName.of('Fields')).lookup(0).lookup(PDFName.of('V')).decodeText(), 'kept value', 'the form keeps its field');
+      const annotations = out.getPages()[1].node.lookup(PDFName.of('Annots')).asArray().map((r) => out.context.lookup(r));
+      eq(annotations[1].lookup(PDFName.of('Contents')).decodeText(), 'public note', 'the comment both pages list stays whole');
+      eq(annotations[2].lookup(PDFName.of('Parent'))?.lookup(PDFName.of('V'))?.decodeText(), 'owner value', "page 2's widget keeps its field");
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out the same');
+    });
+
     await test('letter-spaced words, hyphen breaks, several fonts, ligatures and fake bold are found', async () => {
       const doc = await PDFDocument.create({ updateMetadata: false });
       doc.registerFontkit(fontkit);
