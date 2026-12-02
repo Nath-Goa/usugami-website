@@ -950,9 +950,12 @@ function programWidth(ctx, font, code, cache) {
  * from as it copies text out (PDFont.getSpaceWidth): the code the map gives a space, without a
  * map code 32; where the width the font gives that isn't more than 0, or the map gives none,
  * code 32 in the font program; and where that isn't either, the average of all the font's widths.
- * Returns { spaces, widths }: widths 'free' where PDFBox goes by a width those codes keep; 'mean'
- * where it may go by the average, which the widths left must then keep; 'whole' where the map
- * isn't understood (which code PDFBox goes by isn't known), and the widths stay as they are.
+ * Returns { spaces, widths, unmapped }: widths 'free' where PDFBox goes by a width those codes
+ * keep; 'mean' where it may go by the average, which the widths left must then keep; 'whole' where
+ * the map isn't understood (which code PDFBox goes by isn't known), and the widths stay as they
+ * are. `unmapped`: code 32 is among the spaces only for its width and its glyph in the font
+ * program, which PDFBox goes by where the map gives no space it can size: the map gives code 32
+ * no space, and its entry there, which no reader takes for the space, may go like any other.
  */
 function spaceOf(ctx, font, size, cache) {
   const spaces = new Set();
@@ -979,8 +982,9 @@ function spaceOf(ctx, font, size, cache) {
   // The widths the font gives those codes: where each is more than 0, PDFBox goes by it alone.
   if (given.length && given.every((code) => dictionaryWidth(ctx, font, code) > 0)) return { spaces, widths: 'free' };
   // Else by code 32 in the font program, whose glyph stays; where that gives none, by the average.
+  const unmapped = hasMap && !spaces.has(32);
   spaces.add(32);
-  return { spaces, widths: programWidth(ctx, font, 32, cache) > 0 ? 'free' : 'mean' };
+  return { spaces, widths: programWidth(ctx, font, 32, cache) > 0 ? 'free' : 'mean', unmapped };
 }
 
 // ---- Glyphs ----
@@ -1634,13 +1638,16 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     // The codes to forget: those the pages that go show and none that stays does, or, when what
     // the pages that go show isn't known, every code no page that stays shows. Never those that
     // give a space: a page that stays copies out with spaces as wide as they say (see spaceOf).
-    const { spaces, widths } = spaceOf(ctx, font, size, cache);
-    const dropped = codes === ALL ? (code) => !kept.has(code) && !spaces.has(code) : (code) => codes.has(code) && !kept.has(code) && !spaces.has(code);
-    if (codes !== ALL && ![...codes].some(dropped)) continue;
+    const { spaces, widths, unmapped } = spaceOf(ctx, font, size, cache);
+    const forgotten = codes === ALL ? (code) => !kept.has(code) : (code) => codes.has(code) && !kept.has(code);
+    const dropped = (code) => forgotten(code) && !spaces.has(code);
+    // The map forgets code 32's letter where 32 stays only for PDFBox's width of the space.
+    const unmapping = unmapped && forgotten(32) ? (code) => code === 32 || dropped(code) : dropped;
+    if (codes !== ALL && ![...codes].some(dropped) && unmapping === dropped) continue;
     const type3 = getName(font, 'Subtype') === 'Type3';
     if (type3) pruneCharProcs(ctx, font, kept, spaces, dropped);
     else pruneProgram(reader, font, kept, spaces, dropped, usersOnce, cache);
-    pruneToUnicode(ctx, font, dropped, cache);
+    pruneToUnicode(ctx, font, unmapping, cache);
     if (getName(font, 'Subtype') !== 'Type0') {
       if (widths !== 'whole') pruneWidths(ctx, font, dropped, widths === 'mean');
       pruneDifferences(ctx, font, dropped);

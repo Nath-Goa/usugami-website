@@ -2788,6 +2788,25 @@ async function theSpaceStaysWhereOnlyAPageLeftOutShowsIt({ call, page, url }) {
 }
 
 /**
+ * A subset font numbers its letters as the text first uses them, and its map gives no space: code
+ * 32 stays for the width PDFBox takes for the space from the font, and kept its letter in the map
+ * too ("f", here only the page left out showed it).
+ */
+async function aMapForgetsCode32sLetterWhereItGivesNoSpace({ call, page, url }) {
+  const doc = await newDoc();
+  doc.registerFontkit(fontkit);
+  const ctx = doc.context;
+  const font = await doc.embedFont(await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')), { subset: true });
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font.ref } }));
+  textPage(doc, 'PAGE 1', { resources, extra: `BT /F2 14 Tf 72 600 Td ${font.encodeText('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij')} Tj ET` });
+  textPage(doc, 'PAGE 2', { resources, extra: `BT /F2 14 Tf 72 600 Td ${font.encodeText('0123456789')} Tj ET` });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('subset.pdf', bytes), pagesOf(1));
+  equal(await mapLetters(kept.bytes), ['0123456789'], 'Page 1 removed: the map has the digits page 2 shows, and no f');
+  await looksAsBefore(page, url, bytes, kept.bytes, [[0, 1]], 'Page 1 removed');
+}
+
+/**
  * pdf.js draws a code of a Type 1 font it has no program for, whose glyph has no name (code 128
  * in the standard encoding) and no width, as wide as the width of code 32 (or of 1, i or I). Only
  * the page left out showed code 32 (here a letter): its width went to 0, and the page kept moved.
@@ -2863,7 +2882,7 @@ const AUDIT_TESTS = [
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aStandardFontsDifferencesStayWhole, aMapThatWouldBeLeftEmptyKeepsOneEntry,
-  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt, aType1FontKeepsTheWidthPdfjsTakesForItsSpace,
+  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt, aType1FontKeepsTheWidthPdfjsTakesForItsSpace, aMapForgetsCode32sLetterWhereItGivesNoSpace,
   aCompositeFontsGlyphMapForgetsThePagesLeftOut, aFontOfAFormsListStaysWholeWithoutType,
   aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,
 ];
