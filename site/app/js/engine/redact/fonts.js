@@ -214,6 +214,18 @@ class Reading {
           const pattern = named('Pattern', last);
           if (pattern instanceof PDFStream) this.inner(pattern, resources, UNKNOWN, depth);
           else if (!(pattern instanceof PDFDict)) throw new NotUnderstood();
+          else {
+            // A shading pattern may set a graphics state, and its soft mask is content that may
+            // show text too (cleanup.js's namedBy reads it so).
+            const state = get(pattern, 'ExtGState');
+            if (state !== undefined && !(state instanceof PDFDict)) throw new NotUnderstood();
+            const mask = get(state, 'SMask');
+            if (mask instanceof PDFDict) {
+              const group = get(mask, 'G');
+              if (!(group instanceof PDFStream)) throw new NotUnderstood();
+              this.inner(group, resources, UNKNOWN, depth);
+            }
+          }
           break;
         }
         default:
@@ -977,15 +989,24 @@ function emptyFont(font) {
 // ---- The whole of it ----
 
 /**
- * Makes the document's fonts forget what only the pages about to become pictures show
- * (`pictured`: their indices in `nodes`). Called while those pages still have their content;
- * the pictures are drawn from another reading of the PDF, which this doesn't change.
+ * Makes the document's fonts forget what only the pages that go show (`pictured`: their indices
+ * in `nodes`): the pages about to become pictures in Redact PDF, the pages removed in Reorganize
+ * PDF and Merge PDF. Called while those pages still have their content, resources and
+ * annotations; Redact's pictures are drawn from another reading of the PDF, which this doesn't
+ * change. Only the fonts' dictionaries are changed, with new streams, arrays and dictionaries put
+ * in them: no stream's data is written into, so a stream whose data another document shares (a
+ * part of a split shares its source's) stays as it is there.
+ *
+ * With `everyFont`, every font the pages that stay can reach counts as if a page that went had
+ * shown each of its codes: they keep only what they show themselves. For a part of a split,
+ * whose fonts came whole with its pages, and none of whose pages goes.
  * @param {import('./content.js').ContentReader} reader
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
  * @param {() => void} [check] throws when the work is cancelled
+ * @param {{ everyFont?: boolean }} [options]
  */
-export function forgetFonts(reader, nodes, pictured, check) {
+export function forgetFonts(reader, nodes, pictured, check, { everyFont = false } = {}) {
   const { ctx, doc } = reader;
   const going = new Set([...pictured].map((index) => nodes[index]));
 
@@ -999,6 +1020,23 @@ export function forgetFonts(reader, nodes, pictured, check) {
       // Not understood: any font it can reach, any letter of it.
       const reached = new Set();
       fontsUnder(ctx, reader.resourcesOf(node), reached);
+      fontsUnder(ctx, get(node, 'Annots'), reached);
+      for (const font of reached) hidden.shown.set(font, ALL);
+    }
+  }
+  if (everyFont) {
+    // Every font a page that stays can reach, found as for a page that goes and can't be read.
+    const lists = new Set();
+    for (const node of new Set(nodes)) {
+      if (going.has(node)) continue;
+      check?.();
+      const reached = new Set();
+      const resources = reader.resourcesOf(node);
+      // Pages often share one list: it is walked once.
+      if (resources && !lists.has(resources)) {
+        lists.add(resources);
+        fontsUnder(ctx, resources, reached);
+      }
       fontsUnder(ctx, get(node, 'Annots'), reached);
       for (const font of reached) hidden.shown.set(font, ALL);
     }
