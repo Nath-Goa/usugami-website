@@ -2620,6 +2620,22 @@ async function aShadingsSoftMaskKeepsItsLetters({ call }) {
   equal([await mapLetters(kept.bytes), await mapLetters(part.bytes)], [['AXYZ'], ['AXYZ']], 'Page 1 removed, and the part of page 2: the font keeps the letters the soft mask shows');
 }
 
+/**
+ * Parts of a split that show the same letters (a heading on every page) get the same cut of a
+ * font: it is compressed once, for the first, and the parts after take those bytes (FontCache).
+ * Each part's map, program and page are as the first's.
+ */
+async function partsShowingTheSameLettersShareTheirFontsCut({ call, page, url }) {
+  const letter = await libreOfficeLetter();
+  const parts = await call('splitPdf', pdfIn('letter.pdf', letter), { groups: [[1], [1], [1]] });
+  const [first] = await outlinedGlyphs(parts[0].bytes);
+  for (const [index, part] of parts.entries()) {
+    equal([await mapLetters(part.bytes), await outlinedGlyphs(part.bytes)], [[lettersIn('太郎')], [first]], `Part ${index + 1}: its map spells 太郎, its program keeps their glyphs`);
+    await looksAsBefore(page, url, letter, part.bytes, [[0, 1]], `Part ${index + 1}`);
+  }
+  check(first <= 3, `Only the glyphs of 太郎 (and the one for no letter) have outlines: ${first}`);
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2629,7 +2645,7 @@ const AUDIT_TESTS = [
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
   aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut,
-  aShadingsSoftMaskKeepsItsLetters,
+  aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,
 ];
 
 async function auditTests(page, url) {
