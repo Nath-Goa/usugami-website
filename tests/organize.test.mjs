@@ -2437,6 +2437,38 @@ async function aFieldKeepsTheFontItsValueIsDrawnWith({ call, page, url }) {
   }
 }
 
+/** A /ToUnicode map giving each one-byte code of `pairs` ([code, text]) its text. */
+function oneByteMap(ctx, pairs) {
+  const hex = (n, digits) => n.toString(16).toUpperCase().padStart(digits, '0');
+  const entries = pairs.map(([code, text]) => `<${hex(code, 2)}> <${[...text].map((c) => hex(c.charCodeAt(0), 4)).join('')}>`);
+  return ctx.register(ctx.flateStream(`/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n${pairs.length} beginbfchar\n${entries.join('\n')}\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`));
+}
+
+/**
+ * A font whose /Encoding is a /Differences list alone, every code of which only a page left out
+ * shows: the codes stay listed, as /.notdef. Left empty, the list would read to pdf.js as no
+ * encoding at all, and the page kept would copy out otherwise ("ab'cé" for "ab’cØ").
+ */
+async function aFontKeepsItsEncodingWhenTheCodesItListsGo({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const font = ctx.register(ctx.obj({
+    Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: { Type: 'Encoding', Differences: [128, 'Euro'] },
+    ToUnicode: oneByteMap(ctx, [[0x61, 'a'], [0x80, '€']]),
+  }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FE: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FE 20 Tf 72 600 Td <80> Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: "BT /FE 20 Tf 72 600 Td (ab'c\\351) Tj ET" });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('euro.pdf', bytes), pagesOf(1));
+  const [part] = await call('splitPdf', pdfIn('euro.pdf', bytes), { groups: [[1]] });
+  for (const [what, out] of [['Page 1 removed', kept.bytes], ['The part of page 2', part.bytes]]) {
+    const encoding = (await load(out)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FE')).lookup(N('Encoding'));
+    equal(encoding.lookup(N('Differences')).asArray().map(String), ['128', '/.notdef'], `${what}: the code page 1 showed is listed, without its glyph's name`);
+    await looksAsBefore(page, url, bytes, out, [[0, 1]], what);
+  }
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2444,7 +2476,7 @@ const AUDIT_TESTS = [
   whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
-  aFieldKeepsTheFontItsValueIsDrawnWith,
+  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo,
 ];
 
 async function auditTests(page, url) {

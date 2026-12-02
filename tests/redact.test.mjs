@@ -1248,7 +1248,8 @@ async function run(browser, { viewport } = {}) {
       const out = await load(result.bytes);
       const font = out.getPages()[1].node.Resources().lookup(PDFName.of('Font')).lookup(PDFName.of('T3'));
       eq(font.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber()), [500, 0, 0], 'their widths too');
-      eq(font.lookup(PDFName.of('Encoding')).lookup(PDFName.of('Differences')).asArray().map((v) => v.toString()), ['97', '/a'], 'and their names');
+      // Their codes stay listed, as .notdef: a shorter or an empty list is read otherwise.
+      eq(font.lookup(PDFName.of('Encoding')).lookup(PDFName.of('Differences')).asArray().map((v) => v.toString()), ['97', '/a', '/.notdef', '/.notdef'], 'and their names');
       assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks as before');
     });
 

@@ -619,20 +619,23 @@ function differencesOf(ctx, encoding) {
 }
 
 /**
- * Takes the dropped codes' glyph names out of /Encoding /Differences, which lists them code by
- * code (in a new dictionary: the old one may be another font's too).
+ * Names the dropped codes' glyphs /.notdef in /Encoding /Differences, which lists them code by
+ * code (in a new dictionary: the old one may be another font's too). Each code stays listed:
+ * viewers read a font whose /Differences list is empty, or shorter, otherwise (pdf.js takes one
+ * without /BaseEncoding and with an empty list for a font with no encoding, and looks its codes
+ * up another way).
  */
 function pruneDifferences(ctx, font, dropped) {
   const encoding = getDict(font, 'Encoding');
   if (!encoding) return;
   const names = differencesOf(ctx, encoding);
-  if (!names || ![...names.keys()].some(dropped)) return;
+  const notdef = N('.notdef');
+  if (!names || ![...names].some(([code, name]) => dropped(code) && name !== notdef)) return;
   const list = [];
   let next = null;
   for (const [code, name] of [...names].sort((a, b) => a[0] - b[0])) {
-    if (dropped(code)) continue;
     if (code !== next) list.push(PDFNumber.of(code));
-    list.push(name);
+    list.push(dropped(code) ? notdef : name);
     next = code + 1;
   }
   const fresh = ctx.obj({});

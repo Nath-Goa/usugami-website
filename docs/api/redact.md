@@ -60,8 +60,10 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
 - a font no page that stays shows text with becomes a bare standard font where it is (its program,
   widths and map go with it);
 - a font they do use loses the codes they never show: their entries in `/ToUnicode` (only the
-  `bfchar` and `bfrange` sections are written again, the entries left as they were written), in
-  `/Widths` and in `/Encoding /Differences`; and their glyphs are blanked where a code leads to its
+  `bfchar` and `bfrange` sections are written again, the entries left as they were written) and in
+  `/Widths`, and their glyph names in `/Encoding /Differences` become `/.notdef` (each code stays
+  listed: pdf.js reads a font whose list is empty, and has no `/BaseEncoding`, as one without an
+  encoding); and their glyphs are blanked where a code leads to its
   glyph beyond doubt: a composite font with `Identity-H`/`-V` and TrueType outlines (`CIDFontType2`,
   `/CIDToGIDMap` `Identity` or a stream; the program's own `cmap` and `post` tables lose the blanked
   glyphs' characters and names too), a one-byte TrueType font that is symbolic, has no `/Encoding`
