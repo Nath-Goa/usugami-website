@@ -8,11 +8,14 @@
 //
 //   node tests/organize.test.mjs
 import zlib from 'node:zlib';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   PDFDocument, PDFName, PDFString, PDFHexString, PDFArray, PDFDict, PDFNumber, PDFRef, PDFNull,
   PDFRawStream, PDFStream, decodePDFRawStream,
 } from '@cantoo/pdf-lib';
-import { withPage, assert, runInPage, saveOutput } from './harness.mjs';
+import fontkit from '@cantoo/fontkit';
+import { withPage, assert, runInPage, saveOutput, root } from './harness.mjs';
 import * as pageSelection from '../site/app/js/engine/page-selection.js';
 
 const {
@@ -2211,12 +2214,204 @@ async function anObjectThatCantBeReadIsCopiedWithWhatItNames({ call, page, url }
   equal(locked, 'pdf_process_failed', 'nor can one of a PDF opened with a password, whose bytes are still encrypted');
 }
 
+// Fonts a page kept shares with a page left out (engine/redact/fonts.js). LibreOffice gives every
+// page of a PDF one list of fonts and numbers each font's letters as the text first uses them, so
+// a font's /ToUnicode map spelled, with the repeats left out, what the pages left out said.
+
+/** What three pages say in one font, the subset pdf-lib embeds (its letters numbered as LibreOffice numbers them). */
+const SPELLED = ['Wolfgang Tifflinger', 'gnome', 'omen'];
+const lettersIn = (...texts) => [...new Set(texts.join(''))].sort().join('');
+
+/**
+ * Three pages saying SPELLED, each under PAGE 1, PAGE 2, PAGE 3 in Helvetica, in one embedded
+ * subset font that page i names `names[i]`: in a list of fonts the three pages share for /F2, in
+ * one of its own for another name. With `odd`, page 2's content has an operator the PDF format
+ * hasn't (BX ... EX, which viewers pass over).
+ */
+async function spelled({ names = ['F2', 'F2', 'F2'], odd = false } = {}) {
+  const doc = await newDoc();
+  doc.registerFontkit(fontkit);
+  const ctx = doc.context;
+  const font = await doc.embedFont(await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')), { subset: true });
+  const shared = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font.ref } }));
+  SPELLED.forEach((text, i) => {
+    const resources = names[i] === 'F2' ? shared : ctx.obj({ Font: { F1: doc.helv, [names[i]]: font.ref } });
+    const extra = `BT /${names[i]} 20 Tf 72 600 Td ${font.encodeText(text)} Tj ET${odd && i === 1 ? ' BX EX' : ''}`;
+    textPage(doc, `PAGE ${i + 1}`, { resources, extra });
+  });
+  return save(doc);
+}
+
+/** LibreOffice Writer's own two pages: page 1 says 山田太郎 様, page 2 太郎, in one TrueType font whose map read 山田太郎 様. */
+const libreOfficeLetter = async () => new Uint8Array(await readFile(join(root, 'tests', 'fixtures', 'redact', 'libreoffice-letter.pdf')));
+
+/** The letters each font's /ToUnicode map gives, sorted, for each font with a map. */
+async function mapLetters(bytes) {
+  const doc = await load(bytes);
+  const out = [];
+  for (const [, dict] of doc.context.enumerateIndirectObjects()) {
+    const map = dict instanceof PDFDict && dict.lookup(N('Type')) === N('Font') ? dict.lookup(N('ToUnicode')) : null;
+    if (!(map instanceof PDFRawStream)) continue;
+    const text = Buffer.from(decodePDFRawStream(map).decode()).toString('latin1');
+    const utf16 = (hex) => (hex.match(/.{4}/g) ?? []).map((h) => String.fromCharCode(parseInt(h, 16))).join('');
+    let letters = '';
+    for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+      for (const m of block[1].matchAll(/<[0-9A-Fa-f]+>\s*<([0-9A-Fa-f]+)>/g)) letters += utf16(m[1]);
+    }
+    for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+      for (const m of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([^\]]*)\])/g)) {
+        const [low, high] = [parseInt(m[1], 16), parseInt(m[2], 16)];
+        if (m[3] !== undefined) for (let c = low; c <= high; c++) letters += String.fromCharCode(parseInt(m[3], 16) + c - low);
+        else for (const u of m[4].matchAll(/<([0-9A-Fa-f]+)>/g)) letters += utf16(u[1]);
+      }
+    }
+    out.push([...new Set(letters)].sort().join(''));
+  }
+  return out;
+}
+
+/** How many glyphs of each TrueType program in the file have an outline. */
+async function outlinedGlyphs(bytes) {
+  const doc = await load(bytes);
+  const out = [];
+  for (const [, dict] of doc.context.enumerateIndirectObjects()) {
+    const file = dict instanceof PDFDict ? dict.lookup(N('FontFile2')) : null;
+    if (!(file instanceof PDFRawStream)) continue;
+    const b = Buffer.from(decodePDFRawStream(file).decode());
+    const tables = {};
+    for (let i = 0; i < b.readUInt16BE(4); i++) tables[b.subarray(12 + 16 * i, 16 + 16 * i).toString('latin1')] = b.readUInt32BE(20 + 16 * i);
+    const long = b.readInt16BE(tables.head + 50);
+    const start = (g) => (long ? b.readUInt32BE(tables.loca + 4 * g) : 2 * b.readUInt16BE(tables.loca + 2 * g));
+    let outlined = 0;
+    for (let g = 0; g < b.readUInt16BE(tables.maxp + 4); g++) if (start(g + 1) > start(g)) outlined++;
+    out.push(outlined);
+  }
+  return out;
+}
+
+/** Each page as pdf.js draws it at twice its size (a checksum of its pixels) and as it copies out (its text items, where and how wide). */
+async function drawnAndRead(page, url, bytes) {
+  return page.evaluate(async ({ src, b64 }) => {
+    const { openPdfJs } = await import(src);
+    const doc = await openPdfJs(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    const out = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const p = await doc.getPage(i);
+      const view = p.getViewport({ scale: 2 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(view.width);
+      canvas.height = Math.round(view.height);
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      await p.render({ canvasContext: g, viewport: view }).promise;
+      const pixels = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      let sum = 0;
+      for (let k = 0; k < pixels.length; k += 4) sum = (sum * 31 + pixels[k] + pixels[k + 1] * 7 + pixels[k + 2] * 13) >>> 0;
+      const items = (await p.getTextContent()).items.map((item) => [item.str, ...item.transform, item.width].map((v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v)));
+      out.push({ size: [canvas.width, canvas.height], sum, items });
+    }
+    await doc.loadingTask.destroy();
+    return out;
+  }, { src: new URL('app/js/lib/pdfjs.js', url).href, b64: Buffer.from(bytes).toString('base64') });
+}
+
+/** Checks that each [page of `out`, page of `before`] of `pairs` looks and copies out as it did. */
+async function looksAsBefore(page, url, before, out, pairs, message) {
+  const [was, is] = [await drawnAndRead(page, url, before), await drawnAndRead(page, url, out)];
+  for (const [index, of] of pairs) check(JSON.stringify(is[index]) === JSON.stringify(was[of]), `${message}: page ${of + 1} looks and copies out as before`);
+}
+
+/** Reorganize: the fonts the pages kept share with a page removed forget the letters only it showed, in their maps and their glyphs. */
+async function fontsForgetTheLettersOfAPageRemoved({ call, page, url }) {
+  const bytes = await spelled();
+  const letter = await libreOfficeLetter();
+  equal(await mapLetters(bytes), [lettersIn(...SPELLED)], 'The fixture: the map spells the letters of the three pages');
+  equal(await mapLetters(letter), [lettersIn('山田太郎 様')], 'The letter: its map spells the name');
+  const blank = { blank: true, width: 100, height: 100 };
+  for (const [what, plan, letterPlan] of [['removed', pagesOf(1, 2), pagesOf(1)], ['removed among pages laid out again', [{ page: 2 }, { page: 1 }], [{ page: 1 }, blank]]]) {
+    const out = await call('reorganizePdf', pdfIn('spelled.pdf', bytes), plan);
+    equal(await mapLetters(out.bytes), [lettersIn(SPELLED[1], SPELLED[2])], `Page 1 ${what}: the map has the letters of pages 2 and 3, and no other`);
+    const [outlined] = await outlinedGlyphs(out.bytes);
+    check(outlined <= lettersIn(SPELLED[1]).length + 1 && outlined < (await outlinedGlyphs(bytes))[0], `Page 1 ${what}: only the glyphs of g, n, o, m, e (and the one for no letter) are left: ${outlined}`);
+    await looksAsBefore(page, url, bytes, out.bytes, plan.map((ref, index) => [index, ref.page]), `Page 1 ${what}`);
+    const kept = await call('reorganizePdf', pdfIn('letter.pdf', letter), letterPlan);
+    equal(await mapLetters(kept.bytes), [lettersIn('太郎')], `The letter's page 1 ${what}: the map has the two letters page 2 shows`);
+    check((await outlinedGlyphs(kept.bytes))[0] <= 3, `The letter's page 1 ${what}: the other glyphs are blank`);
+    await looksAsBefore(page, url, letter, kept.bytes, [[0, 1]], `The letter's page 1 ${what}`);
+  }
+}
+
+/** Merge by pages: the pages of each PDF left out leave none of their letters in the fonts of the pages merged. */
+async function fontsForgetTheLettersOfPagesLeftOutOfAMerge({ call, page, url }) {
+  const bytes = await spelled();
+  const letter = await libreOfficeLetter();
+  const out = await call('mergePdfs', [pdfIn('letter.pdf', letter), pdfIn('spelled.pdf', bytes)], { pages: [{ input: 1, page: 2 }, { input: 0, page: 1 }, { input: 1, page: 1 }] });
+  equal((await mapLetters(out.bytes)).sort(), [lettersIn(SPELLED[1], SPELLED[2]), lettersIn('太郎')].sort(), 'Each font\'s map has the letters of the pages merged, and no other');
+  await looksAsBefore(page, url, bytes, out.bytes, [[0, 2], [2, 1]], 'Merged');
+  await looksAsBefore(page, url, letter, out.bytes, [[1, 1]], 'Merged, the letter\'s');
+}
+
+/**
+ * Split: each part's fonts keep only the letters its own pages show. The parts share their fonts'
+ * data with the PDF split: one made after the others, of every page, is still the PDF as it was,
+ * and the PDF given is the same byte for byte.
+ */
+async function eachPartOfASplitSpellsOnlyItsOwnPages({ call, page, url }) {
+  const bytes = await spelled();
+  const parts = await call('splitPdf', pdfIn('spelled.pdf', bytes), { groups: [[0], [1], [2], [0, 1, 2]] });
+  const [one, two, three] = await Promise.all(parts.slice(0, 3).map((part) => outlinedGlyphs(part.bytes)));
+  for (const [index, texts] of [[SPELLED[0]], [SPELLED[1]], [SPELLED[2]], SPELLED].entries()) {
+    equal(await mapLetters(parts[index].bytes), [lettersIn(...texts)], `The part of ${index === 3 ? 'every page' : `page ${index + 1}`}: its map has the letters its pages show`);
+  }
+  check(one[0] > two[0] && two[0] > three[0] && three[0] <= lettersIn(SPELLED[2]).length + 1, `Each part's program has the glyphs of its letters only: ${[one, two, three]}`);
+  for (const index of [0, 1, 2]) await looksAsBefore(page, url, bytes, parts[index].bytes, [[0, index]], `The part of page ${index + 1}`);
+  await looksAsBefore(page, url, bytes, parts[3].bytes, [[0, 0], [1, 1], [2, 2]], 'The part of every page, made last');
+  equal((await outlinedGlyphs(parts[3].bytes))[0], (await outlinedGlyphs(bytes))[0], 'and its program has every glyph');
+  const letterParts = await call('splitPdf', pdfIn('letter.pdf', await libreOfficeLetter()), { groups: [[1], [0]] });
+  equal(await Promise.all(letterParts.map((part) => mapLetters(part.bytes))), [[lettersIn('太郎')], [lettersIn('山田太郎 様')]], 'The letter split: the part of page 2 spells 太郎 only');
+  const unchanged = await page.evaluate(async ({ src, b64 }) => {
+    const { splitPdf } = await import(src);
+    const given = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const copy = given.slice();
+    await splitPdf({ name: 'spelled.pdf', bytes: given }, { groups: [[0], [1], [2]] });
+    return given.every((b, i) => b === copy[i]);
+  }, { src: new URL(ENGINE, url).href, b64: Buffer.from(bytes).toString('base64') });
+  check(unchanged, 'The PDF split is the same, byte for byte');
+}
+
+/**
+ * A font a page kept names /P or /Parent: elsewhere names that lead up to a page or a field, here
+ * the way to the font its text is in. Taken for one no page kept could reach, it would be emptied
+ * under the page.
+ */
+async function aFontAKeptPageNamesPStaysItsFont({ call, page, url }) {
+  const bytes = await spelled({ names: ['F2', 'P', 'Parent'] });
+  const out = await call('reorganizePdf', pdfIn('named.pdf', bytes), pagesOf(1, 2));
+  equal(await mapLetters(out.bytes), [lettersIn(SPELLED[1], SPELLED[2])], 'Page 1 removed: the map has the letters of the pages that name the font /P and /Parent');
+  await looksAsBefore(page, url, bytes, out.bytes, [[0, 1], [1, 2]], 'Page 1 removed');
+  const parts = await call('splitPdf', pdfIn('named.pdf', bytes), { groups: [[1], [2]] });
+  for (const index of [0, 1]) await looksAsBefore(page, url, bytes, parts[index].bytes, [[0, index + 1]], `The part of page ${index + 2}`);
+}
+
+/** A page kept whose content isn't read to the end with certainty may show any letter: every font stays whole. */
+async function fontsStayWholeWhenAPageKeptCantBeRead({ call, page, url }) {
+  const bytes = await spelled({ odd: true });
+  const [program] = await outlinedGlyphs(bytes);
+  const out = await call('reorganizePdf', pdfIn('odd.pdf', bytes), pagesOf(1, 2));
+  equal([await mapLetters(out.bytes), await outlinedGlyphs(out.bytes)], [[lettersIn(...SPELLED)], [program]], 'Page 1 removed: the font is whole');
+  const [part] = await call('splitPdf', pdfIn('odd.pdf', bytes), { groups: [[1]] });
+  equal([await mapLetters(part.bytes), await outlinedGlyphs(part.bytes)], [[lettersIn(...SPELLED)], [program]], 'The part of page 2: the font is whole');
+  await looksAsBefore(page, url, bytes, part.bytes, [[0, 1]], 'The part of page 2');
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
   aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
   whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
-  anObjectThatCantBeReadIsCopiedWithWhatItNames,
+  anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
+  eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
 ];
 
 async function auditTests(page, url) {
