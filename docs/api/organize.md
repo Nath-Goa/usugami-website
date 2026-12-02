@@ -155,7 +155,13 @@ lead nowhere, and the form fields on its pages stay fillable in a form of their 
   part's pages name. Where each page has a list of its own but those lists share one `/XObject`,
   `/Pattern` or `/ExtGState` dictionary, that dictionary is cut the same way, also where a form,
   pattern or soft mask names it in its own resources: a part takes no other page's pictures
-  through it. The other kinds of resources are copied whole.
+  through it. So is such a dictionary that the forms, pattern cells or soft masks of several pages
+  share in their own resources, where pages outside the part meet it too; one only the part's own
+  pages meet stays whole. Such a dictionary is cut only where a list of resources holds it under
+  its kind: the same dictionary may be a list's `/Font` or `/ColorSpace` too, and stays whole
+  there. The other kinds of resources are copied whole.
+- A part has the source's layers (`/OCProperties`, all of them, as Merge takes them), so what a
+  layer the source hides at first stays hidden on the part's pages.
 - The fonts come whole, with the letters of every page, and then keep only the codes the part's
   own pages show (`forgetFonts` with `everyFont`, see Fonts in redact.md): a font they can reach
   but never show text with becomes a bare standard font. Only the part's copies change, with new
@@ -344,13 +350,17 @@ Lower-level pieces, for engines that also remove or copy pages:
   `drawnOnly(ctx, page, resources)`, `collect(ctx, start, set)`: XObjectCleanup's helpers.
   `collect` doesn't follow `/P` and `/Parent` (they lead up to pages), except in a list of
   resources, where they are names like `/Im1`. For a page that stays, `emptyUnused` counts what
-  it may still draw with `keptUses(ctx, page, drawn, reaches, into)` (Redact PDF's `emptyUnused`
-  too): where its resources or its annotations' looks reach something drawn, it reads the page
+  it may still draw with `keptUses(ctx, page, drawn, reading, into)` (Redact PDF's `emptyUnused`
+  too; `reading` is one `new KeptReading()` for all the pages of a clean-up, with the same `into`:
+  what a stream draws, read with the same lists of resources, is read once for all of them, and
+  after a page that can't be read the next starts afresh): where its resources or its
+  annotations' looks reach something drawn, it reads the page
   as `namedBy` does and counts only what its content, and all the content it draws (forms,
   pattern cells, soft masks, Type 3 glyphs, annotation looks), names and draws. So a pattern, a
   soft mask, a Type 3 font or a comment's look whose resources are the list every page shares (as
   LibreOffice writes them) doesn't keep that list's other pictures, those of pages removed, in the
-  file. The fonts of a field's look, or of a comment with `/DA`, count whole. Content with an
+  file. The fonts of a field's look, or of a comment with `/DA`, count whole; of a Type 3 font
+  there, what every one of its glyphs draws (all read), not its whole list. Content with an
   inline image or a list that never ends counts as unreadable: everything the page lists is then
   taken for drawn (a page removed) or, with everything its looks reach, for used (a page that
   stays).

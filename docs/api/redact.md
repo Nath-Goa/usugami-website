@@ -29,7 +29,10 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   emptied even where shared resources still list them, also when a page that stays paints with a
   pattern, sets a soft mask, writes in a Type 3 font or shows a comment whose resources are that
   shared list (as LibreOffice writes them): of a page that stays and is read with certainty, only
-  what it names and draws counts (cleanup.js `keptUses`, the app's `d8c3e358`). And fonts forget
+  what it names and draws counts (cleanup.js `keptUses`, the app's `d8c3e358`). What the pages
+  that stay draw through that list (a Type 3 font's glyphs, a pattern's cell) is read once for all
+  of them, not again for each page, and the browser gets its turn between pages, so a long
+  LibreOffice PDF neither freezes the page nor holds off Cancel. And fonts forget
   what only those pages showed (see Fonts). Then the document details (Info, XMP),
   bookmarks, tags (structure tree), attached files, JavaScript (name tree and open action),
   application data (PieceInfo), article threads, the redacted pages' comments and form fields, named
@@ -38,8 +41,10 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   (not only through `/AcroForm /Fields`), so nothing on a page that stays keeps it in the file: a
   button that resets or hides the fields it lists, a sibling's `/Parent`, a widget on no page.
   What a broken PDF lists among a redacted page's annotations but is neither an annotation (a
-  `/Subtype` the PDF format names) nor a form field (no `/Subtype` or `/S`, and one of `/T`, `/FT`,
-  `/V`, `/Parent`) stays whole, such as the page tree, a font or the form, as does the page tree a
+  `/Subtype` the PDF format names) nor a form field (no `/Subtype` or `/S`, and one of `/T`, `/TU`,
+  `/TM`, `/FT`, `/V`, `/DV`, `/RV`, `/Opt`, `/Parent`: a field above others may have no name of
+  its own, only a tooltip, a default value or choices, and is emptied like any other) stays whole,
+  such as the page tree, a font or the form, as does the page tree a
   broken widget names as its field, and a field a widget of a page that stays belongs to, also
   where the field doesn't list that widget. So the pages that stay keep their place, text and fields.
 
@@ -80,7 +85,10 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   `/W` (where its glyphs keep the numbers the font has as sold, as Word's do, /W named the letters
   through the font anyone can get) and in a `/CIDToGIDMap` stream, whose entries for those CIDs
   lead to glyph 0 (only with the font's own TrueType program, and where some CID still leads to a
-  glyph: pdf.js reads a map that leads none anywhere as no map; `/CIDSet` stays). Widths stay
+  glyph: pdf.js reads a map that leads none anywhere as no map; `/CIDSet` stays). In a Type 1
+  font the width pdf.js takes for its space stays (the first of codes 32, 0x2212, `1`, `i`, `I`
+  whose width isn't 0, `Font._spaceWidth`): where it has no program, or can't read it, pdf.js
+  draws a code the encoding gives no glyph name and whose width is 0 that wide. Widths stay
   whole where those left would all be one and
   weren't before (with `/MissingWidth`, or `/DW`, counted): pdf.js then takes the font for a
   fixed-pitch one, and draws one that isn't embedded so, as a part showing only digits would be.
@@ -103,7 +111,10 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
 - the codes that give a font's space are never forgotten, even where only the pages that go show
   one: viewers and text extraction size the gaps between words by the space's width. They are the
   codes the map gives a space, those `/Differences` names `space`, and those PDFBox (the app's
-  reader) takes the space's width from (code 32 where the map gives none, and its glyph). Where
+  reader) takes the space's width from (code 32 where the map gives none, and its glyph). Code 32
+  kept only for PDFBox keeps its width and its glyph, but its letter in the map goes as any
+  other's (no reader takes the space from it there): in a subset font, whose codes number the
+  letters as the text first uses them, it is often a letter only the pages that go showed. Where
   PDFBox may size a space by the average of the font's widths instead (no width for the space,
   as in a Type 3 font without one or TeX's bitmap fonts), the widths stay whole where cutting
   them would change that average; where the map isn't understood, they stay whole.
