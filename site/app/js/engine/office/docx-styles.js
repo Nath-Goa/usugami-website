@@ -494,10 +494,18 @@ export class TableProps {
   }
 }
 
+/**
+ * A decimal number as Java writes one. The digits after the point come only with the point: were
+ * they optional on their own, a long run of digits that isn't a number after all (a hundred
+ * thousand of them and a letter) could be split between the two parts in as many ways as it has
+ * digits, and would hold the page up for minutes.
+ */
+const FLOAT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[fFdD]?$/;
+
 /** Kotlin's String.toFloatOrNull, roughly: a decimal number, else null. */
 function floatOrNull(s) {
   const t = trim(s);
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[fFdD]?$/.test(t)) return null;
+  if (!FLOAT.test(t)) return null;
   const v = Number(t.replace(/[fFdD]$/, ''));
   return Number.isFinite(v) ? v : null;
 }

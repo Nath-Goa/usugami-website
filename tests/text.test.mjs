@@ -865,6 +865,75 @@ async function reviewFixes(page) {
   check('writing a long document gives the browser turns', r.finishMs < 40 || r.turns > 0, [r.finishMs, r.turns]);
 }
 
+/**
+ * Plain text is split into clusters without Intl.Segmenter, whose every segment() call takes
+ * memory outside the JavaScript heap that the browser frees late (a long document took gigabytes),
+ * and a tab's leader is no longer than its line, however far away its stop is.
+ */
+async function plainClustersAndFarLeaders(page) {
+  const r = await page.evaluate(async () => {
+    const { text } = window.T;
+    const out = {};
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      const segment = Intl.Segmenter.prototype.segment;
+      let calls = 0;
+      Intl.Segmenter.prototype.segment = function counted(...args) {
+        calls++;
+        return segment.apply(this, args);
+      };
+      try {
+        const plain = 'Total:\t“naïve” café — Ελληνικά, Русский, €5.50 ±2‰\nnext';
+        const split = text.graphemes(plain);
+        out.plain = { calls, same: split.join('') === plain && split.length === plain.length };
+        // The characters that take the short way: none of the first 0x3000 may join a neighbour.
+        const fast = [];
+        for (let c = 1; c < 0x3000; c++) {
+          calls = 0;
+          text.graphemes(String.fromCharCode(c, c));
+          if (calls === 0) fast.push(String.fromCharCode(c));
+        }
+        // Each of them beside each other one, both ways round, as the segmenter itself splits them.
+        const own = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+        const wrong = [];
+        for (const a of fast) {
+          const pairs = fast.map((b) => a + b).join('');
+          calls = 0;
+          const quick = text.graphemes(pairs);
+          const slow = [];
+          for (const s of segment.call(own, pairs)) slow.push(s.segment);
+          if (calls !== 0 || quick.length !== slow.length || quick.some((q, i) => q !== slow[i])) wrong.push(a.charCodeAt(0).toString(16));
+        }
+        out.fast = { count: fast.length, wrong, tab: fast.includes('\t'), cr: fast.includes('\r'), mark: fast.includes('́'), joiner: fast.includes('‍') };
+        // What does join still goes to the segmenter, and comes out as before.
+        calls = 0;
+        out.joined = [text.graphemes('éx'), text.graphemes('a\r\nb'), text.graphemes('क्षa'), text.graphemes('\u{1F468}‍\u{1F469}‍\u{1F467}!')].map((g) => g.length);
+        out.joinedCalls = calls;
+      } finally {
+        Intl.Segmenter.prototype.segment = segment;
+      }
+    }
+    // A leader towards a stop a long way past the line: as many dots as a line holds, where they were.
+    {
+      const runsOf = (layout) => layout.items(0, 0).filter((i) => i.kind === 'glyphs');
+      const dots = (layout) => runsOf(layout).find((x) => x.gtext[0] === '.');
+      const near = dots(await text.layoutParagraph({ text: 'Chapter one\t5', base: { size: 10 }, width: 300, tabs: [{ pos: 300, align: 'right', leader: 'dot' }] }));
+      const t0 = performance.now();
+      const far = dots(await text.layoutParagraph({ text: 'Chapter one\t5', base: { size: 10 }, width: 300, tabs: [{ pos: 3000000, align: 'right', leader: 'dot' }] }));
+      const step = near.gx[1] - near.gx[0];
+      out.leader = { near: near.gid.length, far: far.gid.length, most: Math.floor(300 / step), ms: performance.now() - t0, start: far.x, step, width: far.width };
+    }
+    return out;
+  });
+  if (r.plain) {
+    check('plain text is split into clusters without the segmenter', r.plain.calls === 0 && r.plain.same, r.plain);
+    check('every character split without the segmenter is a cluster beside any other, as the segmenter has it',
+      r.fast.count > 1000 && r.fast.wrong.length === 0 && r.fast.tab && !r.fast.cr && !r.fast.mark && !r.fast.joiner, r.fast);
+    check('marks, CR LF, conjuncts and joined emoji still go to the segmenter', JSON.stringify(r.joined) === '[2,3,2,2]' && r.joinedCalls === 4, [r.joined, r.joinedCalls]);
+  }
+  check('a leader towards a stop far past the line is no longer than the line', r.leader.far <= r.leader.most && r.leader.far > r.leader.near && r.leader.width <= 300, r.leader);
+  check('a far stop\'s leader is drawn where its line is', r.leader.start >= 0 && r.leader.start + r.leader.width <= 300 + r.leader.step, r.leader);
+}
+
 // ---------------------------------------------------------------------------------------------
 
 await withPage(async (page, url) => {
@@ -885,6 +954,7 @@ await withPage(async (page, url) => {
   await robustness(page);
   await deferredText(page, url);
   await reviewFixes(page);
+  await plainClustersAndFarLeaders(page);
 }, { viewport: { width: 1200, height: 900 } });
 
 // The core on the other engines the site supports.

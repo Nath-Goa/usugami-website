@@ -434,9 +434,25 @@ export function fontsReady(text, style) {
 
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 
+/**
+ * Text in which every character is a cluster of its own, whatever stands beside it: tab and line
+ * feed (a control character is always alone, and with no carriage return here there is no CR LF
+ * pair), ASCII, Latin-1 from the no-break space, Latin Extended-A and B, IPA and the spacing
+ * modifier letters (up to U+02FF: the combining marks start at U+0300), Greek, Cyrillic without
+ * its combining marks (U+0483 to U+0489), the dashes, quotation marks, bullets and primes of
+ * General Punctuation (not its joiners and direction marks) and the currency symbols. None of them
+ * is a mark, a joiner, a Hangul jamo, a regional indicator or a letter of an Indic script, the
+ * only things Unicode's rules (UAX #29) join into clusters.
+ */
+const ONE_EACH = /^[\t\n\x20-\x7e\xa0-\u02ff\u0370-\u03ff\u0400-\u0482\u048a-\u052f\u2010-\u2027\u2030-\u205e\u20a0-\u20cf]*$/;
+
 /** `text` split into user-perceived characters (grapheme clusters). */
 export function graphemes(text) {
   if (!text) return [];
+  // Most text needs no segmenter. Each call of Intl.Segmenter's segment() takes a few kilobytes
+  // outside the JavaScript heap, which the browser frees late: a long document, measured cluster
+  // by cluster, took gigabytes.
+  if (ONE_EACH.test(text)) return text.split('');
   if (segmenter) {
     const out = [];
     for (const s of segmenter.segment(text)) out.push(s.segment);

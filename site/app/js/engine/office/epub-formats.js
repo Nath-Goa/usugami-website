@@ -9,7 +9,11 @@ const Format = ListNumbering.Format;
 // ---------------------------------------------------------------------------------------------
 // Kotlin's rules, where the app's results depend on them
 
-const JAVA_FLOAT = /^[\x00-\x20]*[+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)[fFdD]?[\x00-\x20]*$/;
+// The digits after the point come only with the point: were they optional on their own, a long run
+// of digits that isn't a number after all (a viewport or a width of a hundred thousand digits and a
+// letter) could be split between the two parts in as many ways as it has digits, and would hold
+// the page up for minutes.
+const JAVA_FLOAT = /^[\x00-\x20]*[+-]?(?:NaN|Infinity|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[fFdD]?[\x00-\x20]*$/;
 
 /** Kotlin's String.toFloatOrNull (Java's float syntax: "1e3", "600f", "NaN"...). */
 export function ktFloat(text) {
@@ -194,10 +198,9 @@ export const EpubPaths = Object.freeze({
   },
 });
 
-/** Kotlin's toIntOrNull(16) of two characters (a sign counts, as there). */
+/** The value of two hexadecimal digits, or null: a sign is no digit ("%-1" is no escape), as in EpubPaths.decode. */
 function ktHex(two) {
-  if (!/^[+-]?[0-9a-fA-F]+$/.test(two) || /^[+-]$/.test(two)) return null;
-  return parseInt(two, 16);
+  return /^[0-9a-fA-F]{2}$/.test(two) ? parseInt(two, 16) : null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -791,7 +794,7 @@ export const CssValues = Object.freeze({
   /** The generic family ('serif', 'sans-serif' or 'monospace') for a font-family list, or null when none is clear. */
   fontFamily(value) {
     for (const raw of String(value ?? '').split(',')) {
-      const name = ktTrim(raw).replace(/^["']+|["']+$/g, '').toLowerCase();
+      const name = unquoted(ktTrim(raw)).toLowerCase();
       if (!name) continue;
       if (name === 'monospace' || MONO_NAMES.some((m) => name.includes(m))) return 'monospace';
       if (name.includes('sans') || SANS_NAMES.some((m) => name.includes(m))) return 'sans-serif';
@@ -835,6 +838,20 @@ export const CssValues = Object.freeze({
     return out;
   },
 });
+
+/**
+ * `name` without the quotation marks at its start and end. By hand: a pattern for "quotes, then the
+ * end" tries each run of quotes inside a name again from every quote in it, and a crafted name of
+ * a hundred thousand quotes held the page up for seconds, once for every element the rule styles.
+ */
+function unquoted(name) {
+  const quote = (c) => c === 34 || c === 39;
+  let start = 0;
+  let end = name.length;
+  while (start < end && quote(name.charCodeAt(start))) start++;
+  while (end > start && quote(name.charCodeAt(end - 1))) end--;
+  return name.slice(start, end);
+}
 
 function shorthandParts(shorthand) {
   if (shorthand == null) return null;

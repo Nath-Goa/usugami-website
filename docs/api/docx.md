@@ -36,8 +36,9 @@ widths, preferred width, alignment and indent, merged cells (`gridSpan`, `vMerge
 borders, cell shading and margins, vertical alignment, exact and minimum row heights, header rows
 repeated on each page, rows split across pages; pictures in the text and floating (anchored: in
 front of or behind the text where Word puts them, else on a line of their own), turned a quarter or
-any angle, flipped, cropped, in groups and drawing canvases, VML pictures and picture watermarks
-(washed out); hidden pictures, shapes and text left out; page breaks, line breaks, section breaks;
+any angle, flipped, cropped, in groups and drawing canvases, VML pictures (cropped too, by
+`v:imagedata`'s `cropleft`, `croptop`, `cropright` and `cropbottom`: what is cut off isn't kept in
+the PDF) and picture watermarks (washed out); hidden pictures, shapes and text left out; page breaks, line breaks, section breaks;
 headers and footers (first-page with `w:titlePg`, even-page with `w:evenAndOddHeaders`) with
 `PAGE` fields in their section's or the field's own format, restarting where a section says; tab
 stops; symbols (`w:sym`, Symbol and Wingdings); phonetic guides (the base text only); the text of

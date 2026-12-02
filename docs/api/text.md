@@ -153,7 +153,7 @@ await ensureFonts([{ text, style }, ...]) // or for several runs
 fontsReady(text, style): boolean
 loadFont(file): Promise<LoadedFont>       // e.g. 'NotoSans-Bold.ttf'; cached
 missingCharacters(text, style): string[]  // clusters no bundled font has (drawn by the browser)
-graphemes(text): string[]                 // user-perceived characters (Devanagari conjuncts kept whole)
+graphemes(text): string[]                 // user-perceived characters (Devanagari conjuncts kept whole); plain Latin, Greek and Cyrillic text is split without Intl.Segmenter, whose calls take memory the browser frees late
 needsGlyph(codePoint): boolean            // false for spaces, joiners, variation selectors, controls
 isEmoji(cluster): boolean
 fileMetrics(file)                          // { ascent, descent, underlinePosition, ... } in ems, known without loading
@@ -243,7 +243,7 @@ const para = await layoutText(text, style, options)   // plain text: lines at li
 | `directionFromText` | Otherwise reads the way its first letter does (books); Word and PowerPoint pass `false` | `true` |
 | `mirrored` | A right-to-left Word paragraph: `firstIndent`/`indent` measured from the right, `rightIndent` from the left | `false` |
 | `background` | Colour filling the box (text area between the indents) | — |
-| `tabs` | Tab stops: numbers (left stops) or `{ pos, align: 'left'|'center'|'right'|'decimal', leader: 'dot'|'hyphen'|'underscore'|'middleDot'|'none' }` | `[]` |
+| `tabs` | Tab stops: numbers (left stops) or `{ pos, align: 'left'|'center'|'right'|'decimal', leader: 'dot'|'hyphen'|'underscore'|'middleDot'|'none' }`. A leader is never longer than the line is wide, however far away its stop | `[]` |
 | `defaultTab` | After the last stop, stops every this many points | `36` |
 | `avoidSingleLines` | `split()` keeps a lone first or last line from being stranded | `true` |
 | `ruleAbove`, `ruleBelow` | `{ width, color, gap }`: lines drawn in the space above / below (`gap` from the text) | — |
