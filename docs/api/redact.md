@@ -61,7 +61,9 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   widths and map go with it);
 - a font they do use loses the codes they never show: their entries in `/ToUnicode` (only the
   `bfchar` and `bfrange` sections are written again, the entries left as they were written) and in
-  `/Widths`, and their glyph names in `/Encoding /Differences` become `/.notdef` (each code stays
+  `/Widths` (which stay whole where the widths left would all be one and weren't before: pdf.js
+  then takes the font for a fixed-pitch one, and draws one that isn't embedded so, as a part
+  showing only digits would be), and their glyph names in `/Encoding /Differences` become `/.notdef` (each code stays
   listed: pdf.js reads a font whose list is empty, and has no `/BaseEncoding`, as one without an
   encoding); and their glyphs are blanked where a code leads to its
   glyph beyond doubt: a composite font with `Identity-H`/`-V` and TrueType outlines (`CIDFontType2`,

@@ -2490,6 +2490,27 @@ async function aMapThatWouldBeLeftEmptyStaysWhole({ call, page, url }) {
   }
 }
 
+/**
+ * pdf.js takes a font whose widths that aren't 0 are all one for a fixed-pitch font, and draws one
+ * that isn't embedded with a fixed-pitch font of the system's. A part that shows only digits,
+ * which share a width, keeps its font's widths whole.
+ */
+async function aFontDoesNotTurnFixedPitch({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const widths = Array.from({ length: 95 }, (_, i) => (i >= 16 && i <= 25 ? 556 : 400 + (i % 9) * 40));
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'MyCustomSans', Flags: 32, FontBBox: [-665, -325, 2000, 1006], ItalicAngle: 0, Ascent: 905, Descent: -212, CapHeight: 716, StemV: 80 });
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'TrueType', BaseFont: 'MyCustomSans', FirstChar: 32, LastChar: 126, Widths: widths, Encoding: 'WinAnsiEncoding', FontDescriptor: descriptor }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FC: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FC 30 Tf 72 600 Td (Quick brown fox) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FC 30 Tf 72 600 Td (20241999) Tj ET' });
+  const bytes = await save(doc);
+  const [part] = await call('splitPdf', pdfIn('digits.pdf', bytes), { groups: [[1]] });
+  const kept = (await load(part.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FC')).lookup(N('Widths'));
+  equal(kept.asArray().map((w) => w.asNumber()), widths, 'The part of page 2: the font keeps its widths');
+  await looksAsBefore(page, url, bytes, part.bytes, [[0, 1]], 'The part of page 2');
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2498,6 +2519,7 @@ const AUDIT_TESTS = [
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
+  aFontDoesNotTurnFixedPitch,
 ];
 
 async function auditTests(page, url) {

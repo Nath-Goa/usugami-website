@@ -1090,8 +1090,9 @@ async function run(browser, { viewport } = {}) {
       assert(cut.outlined <= 3 && cut.sound, `the other glyphs are blank: ${cut.outlined} of ${cut.glyphs} left`);
       assert(await sameAs(page, url, letter, hidden.bytes, 1), "the letter's page 2 looks and copies out as before");
       eq((await look(page, url, hidden.bytes, 1)).text.replace(/\s/g, ''), '太郎', 'and still says 太郎');
-      const widths = left.dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
-      assert(widths.filter((w) => w === 0).length >= 3, `the widths of the letters gone are gone: ${widths}`);
+      // 太郎 have one width: with the others' at 0, pdf.js would take the font for a fixed-pitch one.
+      const widthsOf = (font) => font.dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
+      eq(widthsOf(left), widthsOf((await fontsOf(letter))[0]), 'the widths stay, as those left would all be one');
     });
 
     await test('a font no page that stays shows text with is emptied, its glyphs and its map', async () => {

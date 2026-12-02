@@ -597,15 +597,38 @@ export class FontCache {
 
 // ---- Widths and encodings of one-byte fonts ----
 
-/** Sets the widths of the dropped codes to 0 (a new array: the old one may be another font's too). */
+/**
+ * Whether pdf.js takes `widths` for those of a fixed-pitch font: every one that isn't 0 the same,
+ * and the same as `missing` (the width of a code without one) when that isn't 0. It then draws a
+ * font that isn't embedded with a fixed-pitch one (and says so of every font).
+ */
+function fixedPitch(widths, missing) {
+  let first = missing;
+  for (const width of widths) {
+    if (!width) continue;
+    if (!first) first = width;
+    else if (first !== width) return false;
+  }
+  return true;
+}
+
+/**
+ * Sets the widths of the dropped codes to 0 (a new array: the old one may be another font's too).
+ * Not where the widths left would make a font that wasn't one look fixed-pitch (see fixedPitch):
+ * a part showing only digits, which have one width, in a font that isn't embedded.
+ */
 function pruneWidths(ctx, font, dropped) {
   const first = getNumber(font, 'FirstChar');
   const widths = getArray(font, 'Widths');
   if (!Number.isInteger(first) || !widths) return;
   const values = items(ctx, widths);
   if (!values.every((v) => v instanceof PDFNumber)) return;
-  if (!values.some((_, i) => dropped(first + i) && values[i].asNumber() !== 0)) return;
-  font.set(N('Widths'), ctx.obj(values.map((v, i) => (dropped(first + i) ? 0 : v.asNumber()))));
+  const before = values.map((v) => v.asNumber());
+  if (!before.some((width, i) => dropped(first + i) && width !== 0)) return;
+  const after = before.map((width, i) => (dropped(first + i) ? 0 : width));
+  const missing = getNumber(getDict(font, 'FontDescriptor'), 'MissingWidth', 0);
+  if (fixedPitch(after, missing) && !fixedPitch(before, missing)) return;
+  font.set(N('Widths'), ctx.obj(after));
 }
 
 /** An /Encoding's /Differences as a Map from code to glyph name, or null when it isn't as the format has it. */
