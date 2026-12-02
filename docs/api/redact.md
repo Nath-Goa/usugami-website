@@ -59,7 +59,8 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
 
 - a font no page that stays shows text with becomes a bare standard font where it is (its program,
   widths and map go with it);
-- a font they do use loses the codes they never show: their entries in `/ToUnicode` (only the
+- a font they do use loses the codes only the pages that go show (with `everyFont`, every code
+  the pages that stay don't show): their entries in `/ToUnicode` (only the
   `bfchar` and `bfrange` sections are written again, the entries left as they were written) and in
   `/Widths`, or for a composite font with `Identity-H`/`-V` whose descendant font is its own, in
   `/W` (where its glyphs keep the numbers the font has as sold, as Word's do, /W named the letters

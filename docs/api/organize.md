@@ -29,9 +29,10 @@ What every engine here does, as the app does:
   as Redact PDF's fonts do: see Fonts in redact.md). LibreOffice gives every page of a PDF one list
   of fonts and numbers each font's letters as the text first uses them, so a font's `/ToUnicode`
   map spelled, with the repeats left out, what the pages left out said. A font only they showed
-  text with becomes a bare standard font; one the pages kept use loses the codes those never show
-  (from its map, widths and `/Differences`, and its glyphs where a code leads to its glyph beyond
-  doubt). Whatever isn't fully understood leaves the fonts whole, so a page kept looks and copies
+  text with becomes a bare standard font; one the pages kept use loses the codes only the pages
+  left out showed (a part of a split: every code its own pages don't show), from its map, widths
+  and `/Differences`, and its glyphs where a code leads to its glyph beyond doubt. Whatever isn't
+  fully understood leaves the fonts whole, so a page kept looks and copies
   out exactly as before. (The app doesn't do this yet.)
 - Pages kept keep their bookmarks, links (also those between pages kept), form fields, comments
   and labels (the page numbers viewers show, such as "iv").

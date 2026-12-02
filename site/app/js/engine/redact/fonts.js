@@ -6,9 +6,9 @@
 //
 // So, before the pages become pictures: the fonts those pages show text with are found, and what
 // the pages that stay show with them. A font no page that stays shows text with is emptied where
-// it is. One they do use loses the codes they never show: their entries in /ToUnicode, in
-// /Widths and in /Encoding /Differences, and their glyphs where a code leads to its glyph beyond
-// doubt (see blankGlyphs).
+// it is. One they do use loses the codes only the pages that go show (with everyFont, every code
+// those that stay don't show): their entries in /ToUnicode, /Widths (/W) and /Encoding
+// /Differences, and their glyphs where a code leads to its glyph beyond doubt (see blankGlyphs).
 //
 // A page that stays must look, and copy out, exactly as before. Whatever isn't fully understood
 // here is therefore left whole: an operator or an operand that isn't as the PDF format has it, a
