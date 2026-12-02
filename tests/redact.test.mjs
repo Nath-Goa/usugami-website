@@ -305,6 +305,19 @@ await test('a match gets one box per line', () => {
   assert(R.boxesFor(0, [g(50, 100, 60, 110), g(400, 100, 410, 110)], 600, 800).length === 2, 'far apart');
 });
 
+await test('a line at a slant gets a box for each few of its glyphs', () => {
+  // 20 glyphs up a line at 45 degrees, each box 12 points square, 6 along and 6 up from the one before.
+  const glyphs = Array.from({ length: 20 }, (_, i) => ({ left: 100 + 6 * i, top: 400 - 6 * i, right: 112 + 6 * i, bottom: 412 - 6 * i, across: true }));
+  const boxes = R.boxesFor(0, glyphs, 600, 800);
+  for (const [i, glyph] of glyphs.entries()) {
+    assert(boxes.some((b) => b.left * 600 <= glyph.left && b.top * 800 <= glyph.top && b.right * 600 >= glyph.right && b.bottom * 800 >= glyph.bottom), `glyph ${i + 1} is boxed`);
+  }
+  // Each about a line's height thick, all of them a fraction of one box over the whole slant (126 points square).
+  const pad = 2 * R.TEXT_MARGIN * 18;
+  for (const b of boxes) assert((b.right - b.left) * 600 <= 18 + pad + 0.01 && (b.bottom - b.top) * 800 <= 18 + pad + 0.01, `a box ${JSON.stringify(b)} as thick as a line`);
+  assert(boxes.reduce((sum, b) => sum + (b.right - b.left) * 600 * (b.bottom - b.top) * 800, 0) < 0.5 * 126 * 126, 'the boxes cover a fraction of the slant\'s square');
+});
+
 await test('addresses are also read with their escapes as letters', () => {
   eq(R.addressForms('mailto:john.smith@example.org'), ['mailto:john.smith@example.org'], 'plain');
   assert(R.addressForms('https://example.org/team/Ana%20Silva').includes('https://example.org/team/Ana Silva'), 'space');
