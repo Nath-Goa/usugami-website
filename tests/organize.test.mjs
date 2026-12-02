@@ -2531,13 +2531,15 @@ function oneByteMap(ctx, pairs) {
 /**
  * A font whose /Encoding is a /Differences list alone, every code of which only a page left out
  * shows: the codes stay listed, as /.notdef. Left empty, the list would read to pdf.js as no
- * encoding at all, and the page kept would copy out otherwise ("ab'cé" for "ab’cØ").
+ * encoding at all, and the page kept would copy out otherwise ("ab'cé" for "ab’cØ"). (A font
+ * not one of the standard 14, with a descriptor: see aStandardFontsDifferencesStayWhole.)
  */
 async function aFontKeepsItsEncodingWhenTheCodesItListsGo({ call, page, url }) {
   const doc = await newDoc();
   const ctx = doc.context;
   const font = ctx.register(ctx.obj({
-    Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: { Type: 'Encoding', Differences: [128, 'Euro'] },
+    Type: 'Font', Subtype: 'Type1', BaseFont: 'Usugami-Sans', Encoding: { Type: 'Encoding', Differences: [128, 'Euro'] },
+    FontDescriptor: { Type: 'FontDescriptor', FontName: 'Usugami-Sans', Flags: 32, FontBBox: [-166, -225, 1000, 931], ItalicAngle: 0, Ascent: 718, Descent: -207, CapHeight: 718, StemV: 88 },
     ToUnicode: oneByteMap(ctx, [[0x61, 'a'], [0x80, '€']]),
   }));
   const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FE: font } }));
@@ -2551,6 +2553,28 @@ async function aFontKeepsItsEncodingWhenTheCodesItListsGo({ call, page, url }) {
     equal(encoding.lookup(N('Differences')).asArray().map(String), ['128', '/.notdef'], `${what}: the code page 1 showed is listed, without its glyph's name`);
     await looksAsBefore(page, url, bytes, out, [[0, 1]], what);
   }
+}
+
+/**
+ * Helvetica, not embedded, with a /Differences list that says again what its base encoding says:
+ * PDFBox (the app's reader) takes it for the standard font only while each name the list gives is
+ * the base encoding's (PDSimpleFont.isStandard14), and otherwise draws each glyph stretched to
+ * /Widths. A code named /.notdef there turned that, and the page kept looked otherwise in PDFBox.
+ * The list stays whole.
+ */
+async function aStandardFontsDifferencesStayWhole({ call }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const font = ctx.register(ctx.obj({
+    Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: { Type: 'Encoding', BaseEncoding: 'WinAnsiEncoding', Differences: [65, 'A', 'B', 'C'] },
+    FirstChar: 65, LastChar: 67, Widths: [700, 700, 700],
+  }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FS: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FS 20 Tf 72 600 Td (AB) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FS 20 Tf 72 600 Td (C) Tj ET' });
+  const kept = await call('reorganizePdf', pdfIn('standard.pdf', await save(doc)), pagesOf(0));
+  const encoding = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FS')).lookup(N('Encoding'));
+  equal(encoding.lookup(N('Differences')).asArray().map(String), ['65', '/A', '/B', '/C'], 'Page 2 removed: the list is whole');
 }
 
 /**
@@ -2786,7 +2810,7 @@ const AUDIT_TESTS = [
   whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
-  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
+  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aStandardFontsDifferencesStayWhole, aMapThatWouldBeLeftEmptyStaysWhole,
   aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt,
   aCompositeFontsGlyphMapForgetsThePagesLeftOut, aFontOfAFormsListStaysWholeWithoutType,
   aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,

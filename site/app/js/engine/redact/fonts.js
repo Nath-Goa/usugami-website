@@ -708,6 +708,16 @@ function pruneWidths(ctx, font, dropped, mean) {
   font.set(N('Widths'), ctx.obj(after));
 }
 
+/** The names PDFBox 2.0 takes for the standard 14 fonts (Standard14Fonts), as /BaseFont gives them. */
+const STANDARD_14 = new Set([
+  'Courier', 'Courier-Bold', 'Courier-BoldOblique', 'Courier-Oblique', 'Helvetica', 'Helvetica-Bold', 'Helvetica-BoldOblique',
+  'Helvetica-Oblique', 'Symbol', 'Times-Bold', 'Times-BoldItalic', 'Times-Italic', 'Times-Roman', 'ZapfDingbats',
+  'CourierCourierNew', 'CourierNew', 'CourierNew,Italic', 'CourierNew,Bold', 'CourierNew,BoldItalic',
+  'Arial', 'Arial,Italic', 'Arial,Bold', 'Arial,BoldItalic', 'TimesNewRoman', 'TimesNewRoman,Italic', 'TimesNewRoman,Bold',
+  'TimesNewRoman,BoldItalic', 'Symbol,Italic', 'Symbol,Bold', 'Symbol,BoldItalic', 'Times', 'Times,Italic', 'Times,Bold',
+  'Times,BoldItalic', 'ArialMT', 'Arial-ItalicMT', 'Arial-BoldMT', 'Arial-BoldItalicMT',
+]);
+
 /** An /Encoding's /Differences as a Map from code to glyph name, or null when it isn't as the format has it. */
 function differencesOf(ctx, encoding) {
   const out = new Map();
@@ -728,10 +738,20 @@ function differencesOf(ctx, encoding) {
  * viewers read a font whose /Differences list is empty, or shorter, otherwise (pdf.js takes one
  * without /BaseEncoding and with an empty list for a font with no encoding, and looks its codes
  * up another way).
+ *
+ * Left whole where PDFBox (the app's reader) would read the font otherwise for any name changed
+ * there: a font one of the standard 14's names names, or a name PDFBox takes for one (it takes it
+ * for that font, unless it is embedded, only while each name /Differences gives is the one its
+ * base encoding gives, PDSimpleFont.isStandard14, and otherwise stretches each glyph to /Widths;
+ * a cut may turn that either way), embedded or not (PDFBox takes a program it can't read for
+ * none); and a font without a descriptor, which PDFBox takes for symbolic or not by the names
+ * /Differences gives (isFontSymbolic). pdf.js and PDFium read neither so. A Type 3 font draws its
+ * glyphs by name, whatever else.
  */
 function pruneDifferences(ctx, font, dropped) {
   const encoding = getDict(font, 'Encoding');
   if (!encoding) return;
+  if (getName(font, 'Subtype') !== 'Type3' && (STANDARD_14.has(getName(font, 'BaseFont')) || !getDict(font, 'FontDescriptor'))) return;
   const names = differencesOf(ctx, encoding);
   const notdef = N('.notdef');
   if (!names || ![...names].some(([code, name]) => dropped(code) && name !== notdef)) return;
