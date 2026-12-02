@@ -16,6 +16,9 @@ const DELIM = new Uint8Array(256);
 for (const c of '()<>[]{}/%') DELIM[c.charCodeAt(0)] = 1;
 const NUMERIC = new Uint8Array(256);
 for (const c of '+-.0123456789') NUMERIC[c.charCodeAt(0)] = 1;
+/** Each byte's value as a hexadecimal digit, or -1. */
+const HEX = new Int8Array(256).fill(-1);
+for (const c of '0123456789abcdefABCDEF') HEX[c.charCodeAt(0)] = parseInt(c, 16);
 
 /** A name operand, such as /Im1. */
 export class Name {
@@ -75,16 +78,22 @@ export function tokenize(bytes) {
         i += 2;
         continue;
       }
+      // A hexadecimal string: its digits, anything else between them passed over, a last
+      // digit alone followed by 0.
       let j = i + 1;
-      let hex = '';
+      let digits = 0;
       while (j < n && bytes[j] !== 0x3E) {
-        const ch = String.fromCharCode(bytes[j]);
-        if (/[0-9A-Fa-f]/.test(ch)) hex += ch;
+        if (HEX[bytes[j]] >= 0) digits++;
         j++;
       }
-      if (hex.length % 2) hex += '0';
-      const out = new Uint8Array(hex.length / 2);
-      for (let k = 0; k < out.length; k++) out[k] = parseInt(hex.substr(2 * k, 2), 16);
+      const out = new Uint8Array((digits + 1) >> 1);
+      for (let k = i + 1, d = 0; k < j; k++) {
+        const v = HEX[bytes[k]];
+        if (v < 0) continue;
+        if (d & 1) out[d >> 1] |= v;
+        else out[d >> 1] = v << 4;
+        d++;
+      }
       push(new Str(out));
       i = j + 1;
       continue;
@@ -115,7 +124,8 @@ export function tokenize(bytes) {
       let j = i;
       while (j < n && NUMERIC[bytes[j]]) j++;
       const text = latin1(bytes, i, j);
-      const value = Number.parseFloat(text.replace(/^[+-]+/, (s) => (s.includes('-') ? '-' : '')));
+      const signed = c === 0x2B || c === 0x2D;
+      const value = Number.parseFloat(signed ? text.replace(/^[+-]+/, (s) => (s.includes('-') ? '-' : '')) : text);
       push(Number.isFinite(value) ? value : 0);
       i = j;
       continue;

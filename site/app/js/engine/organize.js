@@ -19,6 +19,8 @@ import {
   treePairs, withExplicitDestination, Copier, copyPage, newPage, namedBy, namedOnly, fieldsElsewhere, collectFields,
   dropRemovedPages, recountOutline,
 } from './cleanup.js';
+import { ContentReader } from './redact/content.js';
+import { forgetFonts } from './redact/fonts.js';
 
 const PDF = 'application/pdf';
 const A4 = { width: 595.27563, height: 841.8898 };
@@ -758,6 +760,16 @@ function turn(ctx, page, degrees) {
   page.set(nm('Rotate'), PDFNumber.of(floorMod(rotationOf(ctx, page) + degrees, 360)));
 }
 
+/**
+ * What dropRemovedPages calls (its `fonts`) to make the fonts of `doc` forget what only the pages
+ * left out showed (engine/redact/fonts.js). LibreOffice gives every page of a PDF one list of
+ * fonts and numbers each font's letters as the text first uses them, so a font the pages kept
+ * share with those left out spelled out what those said. Stops on `signal`.
+ */
+function forgetting(doc, signal) {
+  return (nodes, going) => forgetFonts(new ContentReader(doc), nodes, going, () => checkCancelled(signal));
+}
+
 function output(name, bytes, pageCount, inputs) {
   const file = { name: `${name}.pdf`, bytes, type: PDF, pageCount };
   // The screen says so, as the app does ("The new PDF has no password").
@@ -1012,7 +1024,7 @@ function sourceIndex(list, key) {
  * Merge PDF: the PDFs joined in order, with their bookmarks, links, form fields (renamed when two
  * PDFs' names clash), page labels and tags. With `pages` (page mode), only those pages, in that
  * order, each turned by its `rotation` more; the pages left out are gone from the file, their
- * bookmarks and fields too, and a PDF none of whose pages is in the list isn't joined at all (nor
+ * bookmarks and fields too, and the letters only they showed from the fonts; a PDF none of whose pages is in the list isn't joined at all (nor
  * opened: nothing of it, title, attached files or scripts, is in the result). The result opens as
  * the first PDF joined says (/OpenAction), not at a later PDF's first page.
  * @param {Array<{ name: string, bytes: Uint8Array, password?: string, id?: any }>} inputs  at least two
@@ -1077,8 +1089,8 @@ export function mergePdfs(inputs, options = {}, hooks = {}) {
         return page;
       });
       setPages(dest, order);
-      // Bookmarks, links and form fields of the pages left out mustn't carry them into the file.
-      await dropRemovedPages(dest, originals.map((p) => p.dict), tick);
+      // Bookmarks, links, form fields and fonts of the pages left out mustn't carry them into the file.
+      await dropRemovedPages(dest, originals.map((p) => p.dict), tick, { fonts: forgetting(dest, hooks.signal) });
       step();
     }
     restoreLabels(dest, labels);
@@ -1092,8 +1104,8 @@ export function mergePdfs(inputs, options = {}, hooks = {}) {
 /**
  * Reorganize PDF: `input` with its pages as `plan` lists them: its own pages, pages of `extraInputs`
  * (other PDFs the user added) and blank pages, each turned by its `rotation` more. Pages left out
- * are really gone: their bookmarks, form fields, tags and the pictures only they drew go too, and
- * links to them lead nowhere. The PDF's bookmarks, form, tags and document details are kept; an added PDF's come
+ * are really gone: their bookmarks, form fields, tags and the pictures only they drew go too, the
+ * fonts forget the letters only they showed, and links to them lead nowhere. The PDF's bookmarks, form, tags and document details are kept; an added PDF's come
  * along with its pages, as in Merge. Each page keeps its label.
  *
  * While `plan` lists only the PDF's own pages in the order they have there (some turned, some left
@@ -1131,10 +1143,11 @@ export function reorganizePdf(input, plan, extraInputs = [], hooks = {}) {
     const doc = await open(input, tick);
     const own = repairPageTree(doc).pages;
     step();
+    const fonts = forgetting(doc, hooks.signal);
     if (inOwnOrder(refs, from) && eachOnce(own)) {
-      await turnAndRemove(doc, own, refs, tick);
+      await turnAndRemove(doc, own, refs, tick, fonts);
     } else {
-      await rearrange(doc, own, refs, from, used.map((i) => [i, extras[i]]), tick, step);
+      await rearrange(doc, own, refs, from, used.map((i) => [i, extras[i]]), tick, step, fonts);
     }
     step();
     const name = sanitize(plan?.fileName ?? defaultName('reorganize', input), 'Reorganized');
@@ -1165,9 +1178,9 @@ function eachOnce(pages) {
  * leaves out are taken out of its page tree, their bookmarks and form fields with them (links to
  * them lead nowhere), and the pages it turns get their /Rotate changed. Nothing else of a page or of the page
  * tree changes: its nesting, and the sizes, crop boxes and turns pages inherit from it, stay. The
- * pages left keep their labels.
+ * pages left keep their labels. `fonts`: see forgetting.
  */
-async function turnAndRemove(doc, all, refs, tick) {
+async function turnAndRemove(doc, all, refs, tick, fonts) {
   const ctx = doc.context;
   const kept = new Map();
   for (const ref of refs) {
@@ -1187,7 +1200,7 @@ async function turnAndRemove(doc, all, refs, tick) {
   if (!removed.length) return;
   removePages(doc, removed);
   await tick();
-  await dropRemovedPages(doc, removed, tick);
+  await dropRemovedPages(doc, removed, tick, { fonts });
   if (labels) restoreLabels(doc, labels);
 }
 
@@ -1196,8 +1209,9 @@ async function turnAndRemove(doc, all, refs, tick) {
  * (`own`), those of the PDFs added (`extras`, as [place, input]) and blank ones laid out flat in
  * `refs`' order (see setPages), each turned as it says, and the pages left out dropped with their
  * bookmarks and form fields (links to them lead nowhere). `step` is called once for each PDF added.
+ * `fonts`: see forgetting.
  */
-async function rearrange(doc, own, refs, from, extras, tick, step) {
+async function rearrange(doc, own, refs, from, extras, tick, step, fonts) {
   const ctx = doc.context;
   const sources = new Map([[-1, own]]);
   // Each PDF's own page labels, read before an extra one is joined (see merge).
@@ -1243,7 +1257,7 @@ async function rearrange(doc, own, refs, from, extras, tick, step) {
     order.push(page);
   }
   setPages(doc, order);
-  await dropRemovedPages(doc, before.map((p) => p.dict), tick);
+  await dropRemovedPages(doc, before.map((p) => p.dict), tick, { fonts });
   if (labels) restoreLabels(doc, labels);
 }
 

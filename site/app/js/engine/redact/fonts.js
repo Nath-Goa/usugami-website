@@ -99,6 +99,8 @@ class Reading {
     /** Forms, patterns and soft masks already read, with the font they were read under. */
     this.read = new Map();
     this.sizes = new Map();
+    /** Font dictionary → a flag for each of its codes already in its Set (a page shows most of them again and again). */
+    this.flags = new Map();
   }
 
   /** Notes that `font` is set: with a Type 3 font come its glyphs' own drawings, which may show text too. */
@@ -130,7 +132,14 @@ class Reading {
       this.shown.set(font, ALL);
       return;
     }
-    for (let i = 0; i < bytes.length; i += size) codes.add(size === 1 ? bytes[i] : (bytes[i] << 8) | bytes[i + 1]);
+    let flags = this.flags.get(font);
+    if (!flags) this.flags.set(font, flags = new Uint8Array(size === 1 ? 0x100 : 0x10000));
+    for (let i = 0; i < bytes.length; i += size) {
+      const code = size === 1 ? bytes[i] : (bytes[i] << 8) | bytes[i + 1];
+      if (flags[code]) continue;
+      flags[code] = 1;
+      codes.add(code);
+    }
   }
 
   /** Reads `stream` (a form, a pattern's cell, a soft mask's group) once for each font it is read under. */
@@ -256,6 +265,8 @@ function pageOps(reader, node) {
   const kept = reader.pages.get(node);
   if (kept) return kept;
   const parts = contentStreams(reader.ctx, node).map((s) => streamBytes(s));
+  // One stream reads the same without the line end put after each.
+  if (parts.length === 1) return tokenize(parts[0]);
   const all = new Uint8Array(parts.reduce((sum, p) => sum + p.length + 1, 0));
   let at = 0;
   for (const p of parts) {
@@ -462,18 +473,29 @@ const latin1 = (bytes) => {
 };
 
 /** Gives `font` a /ToUnicode map without the codes `dropped` says to drop (a new stream: the old one may be another font's too). */
-function pruneToUnicode(ctx, font, dropped) {
+function pruneToUnicode(ctx, font, dropped, cache) {
   const map = get(font, 'ToUnicode');
   if (!(map instanceof PDFStream)) return;
   let result;
   try {
-    result = withoutCodes(latin1(streamBytes(map)), dropped);
+    result = withoutCodes(cache.text(map), dropped);
   } catch {
     return;
   }
   if (!result?.changed) return;
-  font.set(N('ToUnicode'), ctx.register(ctx.flateStream(Uint8Array.from(result.text, (c) => c.charCodeAt(0) & 0xFF))));
+  const bytes = new Uint8Array(result.text.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = result.text.charCodeAt(i) & 0xFF;
+  font.set(N('ToUnicode'), ctx.register(cache.stream(ctx, bytes)));
 }
+
+// ---- Decoding and compressing ----
+
+/** Decoding and compressing, done as they are. */
+const NO_CACHE = {
+  bytes: streamBytes,
+  text: (stream) => latin1(streamBytes(stream)),
+  stream: (ctx, raw, dict) => ctx.flateStream(raw, dict),
+};
 
 // ---- Widths and encodings of one-byte fonts ----
 
@@ -873,23 +895,29 @@ function simpleGlyphs(ctx, font, descriptor, program) {
   } else {
     return null;
   }
-  return (code) => gids[code] ?? 0;
+  return Object.assign((code) => gids[code] ?? 0, { codes: 256 });
 }
 
-/** The glyph each code of a composite TrueType font leads to, where that is beyond doubt; else null. */
-function compositeGlyphs(ctx, font, descendant) {
+/** Each code its own glyph (a composite font whose /CIDToGIDMap is Identity). */
+const ownGlyph = (code) => code;
+
+/**
+ * The glyph each code of a composite TrueType font leads to, where that is beyond doubt; else
+ * null. With `codes`, the codes past which every code leads to glyph 0.
+ */
+function compositeGlyphs(ctx, font, descendant, cache) {
   // Each code its CID (see codeBytes), and each CID its glyph: by itself, or by the font's own table.
   if (getName(descendant, 'Subtype') !== 'CIDFontType2') return null;
   const map = get(descendant, 'CIDToGIDMap');
-  if (map === undefined || (map instanceof PDFName && map.decodeText() === 'Identity')) return (code) => code;
+  if (map === undefined || (map instanceof PDFName && map.decodeText() === 'Identity')) return ownGlyph;
   if (!(map instanceof PDFStream)) return null;
   let table;
   try {
-    table = streamBytes(map);
+    table = cache.bytes(map);
   } catch {
     return null;
   }
-  return (code) => (2 * code + 1 < table.length ? (table[2 * code] << 8) | table[2 * code + 1] : 0);
+  return Object.assign((code) => (2 * code + 1 < table.length ? (table[2 * code] << 8) | table[2 * code + 1] : 0), { codes: table.length >> 1 });
 }
 
 /**
@@ -919,7 +947,7 @@ function usersOf(reader) {
  * one-byte TrueType font with its own encoding and a single (1, 0) table, as LibreOffice and
  * ReportLab make them. Every other kind of font program is left as it is.
  */
-function pruneProgram(reader, font, kept, dropped, users) {
+function pruneProgram(reader, font, kept, dropped, users, cache) {
   const { ctx } = reader;
   const subtype = getName(font, 'Subtype');
   let holder = font;
@@ -935,25 +963,33 @@ function pruneProgram(reader, font, kept, dropped, users) {
   if (!descriptor || !(file instanceof PDFStream) || users().get(descriptor) !== 1 || users().get(file) !== 1) return;
   let program;
   try {
-    program = streamBytes(file);
+    program = cache.bytes(file);
   } catch {
     return;
   }
-  const glyphOf = subtype === 'Type0' ? compositeGlyphs(ctx, font, holder) : simpleGlyphs(ctx, font, descriptor, program);
+  const glyphOf = subtype === 'Type0' ? compositeGlyphs(ctx, font, holder, cache) : simpleGlyphs(ctx, font, descriptor, program);
   if (!glyphOf) return;
   const needed = new Set();
   for (const code of kept) needed.add(glyphOf(code));
-  const blanked = new Set();
-  const last = subtype === 'Type0' ? 0xFFFF : 0xFF;
-  for (let code = 0; code <= last; code++) if (dropped(code)) blanked.add(glyphOf(code));
+  // The glyphs dropped codes lead to. Where each code is its own glyph, a glyph is blanked when
+  // its code is dropped (blankGlyphs asks only of glyphs the program has, none past 0xFFFF);
+  // otherwise the codes are gone through, as far as one may lead to a glyph other than 0, which
+  // stays whatever happens.
+  let blank = dropped;
+  if (glyphOf !== ownGlyph) {
+    const blanked = new Set();
+    const last = Math.min(subtype === 'Type0' ? 0x10000 : 0x100, glyphOf.codes);
+    for (let code = 0; code < last; code++) if (dropped(code)) blanked.add(glyphOf(code));
+    blank = (gid) => blanked.has(gid);
+  }
   let result;
   try {
-    result = blankGlyphs(program, needed, (gid) => blanked.has(gid), { names: subtype === 'Type0' });
+    result = blankGlyphs(program, needed, blank, { names: subtype === 'Type0' });
   } catch {
     return;
   }
   if (!result || result === program) return;
-  const fresh = ctx.flateStream(result, { Length1: result.length });
+  const fresh = cache.stream(ctx, result, { Length1: result.length });
   descriptor.set(N('FontFile2'), ctx.register(fresh));
 }
 
@@ -1006,7 +1042,7 @@ function emptyFont(font) {
  * @param {() => void} [check] throws when the work is cancelled
  * @param {{ everyFont?: boolean }} [options]
  */
-export function forgetFonts(reader, nodes, pictured, check, { everyFont = false } = {}) {
+export function forgetFonts(reader, nodes, pictured, check, { everyFont = false, cache = NO_CACHE } = {}) {
   const { ctx, doc } = reader;
   const going = new Set([...pictured].map((index) => nodes[index]));
 
@@ -1048,6 +1084,13 @@ export function forgetFonts(reader, nodes, pictured, check, { everyFont = false 
   const reaches = new Map();
   const reach = (start) => walk(ctx, start, (object) => wanted.has(object));
   const staying = new Reading(reader);
+  // Whether the pages that stay, as far as they are read, show every code those that go show of
+  // each font: then no font loses anything, and the pages after needn't be read. (A page removed
+  // from a long PDF seldom shows a letter no other page does.)
+  const nothingToForget = () => [...hidden.shown].every(([font, codes]) => {
+    const kept = staying.shown.get(font);
+    return kept === ALL || (codes !== ALL && kept !== undefined && [...codes].every((code) => kept.has(code)));
+  });
   for (const node of new Set(nodes)) {
     if (going.has(node)) continue;
     check?.();
@@ -1060,6 +1103,7 @@ export function forgetFonts(reader, nodes, pictured, check, { everyFont = false 
       // A page that stays can't be read: it might show any letter of any font.
       return;
     }
+    if (nothingToForget()) return;
   }
   // A form field's text is drawn by the viewer, with a font of the form's own list: those stay whole.
   const whole = new Set();
@@ -1091,8 +1135,8 @@ export function forgetFonts(reader, nodes, pictured, check, { everyFont = false 
     if (!codeBytes(font)) continue;
     const type3 = getName(font, 'Subtype') === 'Type3';
     if (type3) pruneCharProcs(ctx, font, kept, dropped);
-    else pruneProgram(reader, font, kept, dropped, usersOnce);
-    pruneToUnicode(ctx, font, dropped);
+    else pruneProgram(reader, font, kept, dropped, usersOnce, cache);
+    pruneToUnicode(ctx, font, dropped, cache);
     if (getName(font, 'Subtype') !== 'Type0') {
       pruneWidths(ctx, font, dropped);
       pruneDifferences(ctx, font, dropped);
