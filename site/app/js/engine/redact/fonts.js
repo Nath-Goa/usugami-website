@@ -711,10 +711,19 @@ function meanOf(widths) {
 }
 
 /**
+ * The codes whose widths pdf.js (Font._spaceWidth) goes through, in order, for the width of a
+ * Type 1 font's space: the first that isn't 0 gives it. It draws a code at that width where the
+ * font's program is missing or can't be read, the code's glyph has no name in the encoding (as
+ * code 128 in the standard encoding) and its own width is 0.
+ */
+const PDFJS_SPACE_CODES = [0x20, 0x2212, 0x31, 0x69, 0x49];
+
+/**
  * Sets the widths of the dropped codes to 0 (a new array: the old one may be another font's too).
  * Not where the widths left would make a font that wasn't one look fixed-pitch (see fixedPitch):
  * a part showing only digits, which have one width, in a font that isn't embedded. With `mean`,
- * not where the mean of the widths would change either (see spaceOf).
+ * not where the mean of the widths would change either (see spaceOf). In a Type 1 font, the width
+ * pdf.js takes for the space stays (see PDFJS_SPACE_CODES), whichever pages showed its code.
  */
 function pruneWidths(ctx, font, dropped, mean) {
   const first = getNumber(font, 'FirstChar');
@@ -723,8 +732,11 @@ function pruneWidths(ctx, font, dropped, mean) {
   const values = items(ctx, widths);
   if (!values.every((v) => v instanceof PDFNumber)) return;
   const before = values.map((v) => v.asNumber());
-  if (!before.some((width, i) => dropped(first + i) && width !== 0)) return;
-  const after = before.map((width, i) => (dropped(first + i) ? 0 : width));
+  const type1 = ['Type1', 'MMType1'].includes(getName(font, 'Subtype'));
+  const space = type1 ? PDFJS_SPACE_CODES.map((code) => code - first).find((i) => i >= 0 && i < before.length && before[i]) : undefined;
+  const cut = (i) => dropped(first + i) && i !== space;
+  if (!before.some((width, i) => cut(i) && width !== 0)) return;
+  const after = before.map((width, i) => (cut(i) ? 0 : width));
   const missing = getNumber(getDict(font, 'FontDescriptor'), 'MissingWidth', 0);
   if (fixedPitch(after, missing) && !fixedPitch(before, missing)) return;
   if (mean && meanOf(after) !== meanOf(before)) return;

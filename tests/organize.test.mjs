@@ -2780,6 +2780,30 @@ async function theSpaceStaysWhereOnlyAPageLeftOutShowsIt({ call, page, url }) {
 }
 
 /**
+ * pdf.js draws a code of a Type 1 font it has no program for, whose glyph has no name (code 128
+ * in the standard encoding) and no width, as wide as the width of code 32 (or of 1, i or I). Only
+ * the page left out showed code 32 (here a letter): its width went to 0, and the page kept moved.
+ */
+async function aType1FontKeepsTheWidthPdfjsTakesForItsSpace({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'Usugami-Sans', Flags: 32, FontBBox: [-166, -225, 1000, 931], ItalicAngle: 0, Ascent: 718, Descent: -207, CapHeight: 718, StemV: 88 });
+  const map = ctx.register(ctx.flateStream('/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /U def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <81> <0020> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end'));
+  const widths = Array.from({ length: 98 }, (_, i) => [667, 500][Math.min(i, 1)]);
+  widths[96] = 0;
+  widths[97] = 278;
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Usugami-Sans', FirstChar: 32, LastChar: 129, Widths: widths, Encoding: { Type: 'Encoding', Differences: [32, 'A'] }, ToUnicode: map, FontDescriptor: descriptor }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FT: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FT 30 Tf 72 600 Td ( Z) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FT 30 Tf 72 600 Td (Hello\\200World) Tj ET' });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('space1.pdf', bytes), pagesOf(1));
+  const cut = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FT')).lookup(N('Widths'));
+  equal([32, 90, 128, 129].map((code) => cut.lookup(code - 32).asNumber()), [667, 0, 0, 278], 'Page 1 removed: code 32 keeps its width, Z forgets its own');
+  await looksAsBefore(page, url, bytes, kept.bytes, [[0, 1]], 'Page 1 removed');
+}
+
+/**
  * A page kept paints with a shading pattern whose graphics state has a soft mask, and the mask's
  * drawing shows X, Y and Z in the font the pages share: those letters are the page's too, though
  * only the page left out shows them in its own content.
@@ -2831,7 +2855,7 @@ const AUDIT_TESTS = [
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aStandardFontsDifferencesStayWhole, aMapThatWouldBeLeftEmptyKeepsOneEntry,
-  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt,
+  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt, aType1FontKeepsTheWidthPdfjsTakesForItsSpace,
   aCompositeFontsGlyphMapForgetsThePagesLeftOut, aFontOfAFormsListStaysWholeWithoutType,
   aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,
 ];
