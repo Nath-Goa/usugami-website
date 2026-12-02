@@ -66,7 +66,7 @@ mark the setting asks for), and a page tree that loops, miscounts, has a page wi
 lone page in its place is redacted like any other.
 
 **Fonts** (`redact/fonts.js`, one call from `redactPdf`; Reorganize PDF, Merge PDF's page mode and
-Split PDF call it too, see organize.md; the app doesn't do this yet). A font a
+Split PDF call it too, see organize.md; the app does the same in `data/FontCleanup.kt`). A font a
 redacted page shared with a page that stays would keep its `/ToUnicode` map, widths and glyphs for
 the letters only the redacted page used, and LibreOffice, ReportLab and others number a font's
 glyphs as the text first uses them, so that the map reads like the hidden text. Before the pages

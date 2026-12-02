@@ -34,7 +34,7 @@ What every engine here does, as the app does:
   (`/W` and `/CIDToGIDMap` for a composite font) and `/Differences`, and its glyphs where a code
   leads to its glyph beyond doubt; the codes that give its space stay. Whatever isn't
   fully understood leaves the fonts whole, so a page kept looks and copies
-  out exactly as before. (The app doesn't do this yet.)
+  out exactly as before. (The app does the same, in `data/FontCleanup.kt`.)
 - Pages kept keep their bookmarks, links (also those between pages kept), form fields, comments
   and labels (the page numbers viewers show, such as "iv").
 - A PDF keeps at least one page.
