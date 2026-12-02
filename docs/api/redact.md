@@ -49,7 +49,8 @@ same way. So an old mark is neither found nor kept in the pictures (the result s
 mark the setting asks for), and a page tree that loops, miscounts, has a page without its type or a
 lone page in its place is redacted like any other.
 
-**Fonts** (`redact/fonts.js`, one call from `redactPdf`; the app doesn't do this yet). A font a
+**Fonts** (`redact/fonts.js`, one call from `redactPdf`; Reorganize PDF, Merge PDF's page mode and
+Split PDF call it too, see organize.md; the app doesn't do this yet). A font a
 redacted page shared with a page that stays would keep its `/ToUnicode` map, widths and glyphs for
 the letters only the redacted page used, and LibreOffice, ReportLab and others number a font's
 glyphs as the text first uses them, so that the map reads like the hidden text. Before the pages
@@ -82,7 +83,18 @@ named `/P` and `/Parent` too: in a list of resources they are names a PDF's make
 or a picture named `/P`), not links up to a page, and `content.js`'s `collect` follows them there
 for the same reason, as it reads each state of an annotation's look by itself. It costs the
 reading of each such page's content: about a millisecond a page of text (a 300-page PDF went from
-0.4 to 0.65 s for one box).
+0.4 to 0.65 s for one box). The pages that stay are read only until they have shown every code
+the pages that go show; when they have, no font changes.
+
+`forgetFonts(reader, nodes, going, check, { everyFont, cache })`: `reader` a `ContentReader` of the
+document, `nodes` the page dictionaries, `going` the places in `nodes` of the pages that go (the
+redacted pages that become pictures, the pages Reorganize and Merge leave out), `check()` throws
+when the work is cancelled. Call it while those pages still have their content, resources and
+annotations. It changes only the fonts' dictionaries, putting new streams, arrays and dictionaries
+in them: no stream's data is written into. With `everyFont`, every font the pages that stay can
+reach counts as if a page that went had shown each of its codes, so they keep only what those
+pages show: for a part of a split, whose fonts came whole and none of whose pages goes. `cache`
+(a `FontCache`) is shared by the parts of one split (see organize.md).
 
 ## Boxes and coordinates
 

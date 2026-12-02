@@ -25,8 +25,14 @@ What every engine here does, as the app does:
   all of whose beads were on them, a field that a button on a kept page still lists (to clear, send
   or hide it), and a static XFA form (it holds every field's value again), also when no field is
   left. Several of these go beyond the app, which keeps them; the comments in cleanup.js say which.
-  Not yet taken out: the **fonts** only those pages used, where pages share a list of fonts (as in
-  every PDF LibreOffice writes). engine/redact/fonts.js is to do that, called from the cleanup.
+  The **fonts** they share with the pages kept forget what only they showed (engine/redact/fonts.js,
+  as Redact PDF's fonts do: see Fonts in redact.md). LibreOffice gives every page of a PDF one list
+  of fonts and numbers each font's letters as the text first uses them, so a font's `/ToUnicode`
+  map spelled, with the repeats left out, what the pages left out said. A font only they showed
+  text with becomes a bare standard font; one the pages kept use loses the codes those never show
+  (from its map, widths and `/Differences`, and its glyphs where a code leads to its glyph beyond
+  doubt). Whatever isn't fully understood leaves the fonts whole, so a page kept looks and copies
+  out exactly as before. (The app doesn't do this yet.)
 - Pages kept keep their bookmarks, links (also those between pages kept), form fields, comments
   and labels (the page numbers viewers show, such as "iv").
 - A PDF keeps at least one page.
@@ -144,7 +150,16 @@ lead nowhere, and the form fields on its pages stay fillable in a form of their 
   (`namedBy` / `namedOnly` in cleanup.js): also through forms, pattern cells, Type 3 glyphs and
   annotation looks that have no resources of their own and so take the page's. A form, pattern or
   soft mask that names such a list as its own resources gets a copy of it with only what the
-  part's pages name. Fonts and the other kinds of resources are still copied whole.
+  part's pages name. The other kinds of resources are copied whole.
+- The fonts come whole, with the letters of every page, and then keep only the codes the part's
+  own pages show (`forgetFonts` with `everyFont`, see Fonts in redact.md): a font they can reach
+  but never show text with becomes a bare standard font. Only the part's copies change, with new
+  streams: the PDF split, whose streams' data the parts share, and the other parts stay as they
+  were. The parts of one split share a `FontCache`: a font's program and map are decoded once for
+  all of them, and a cut that comes out the same (a heading's few letters) is compressed once (at
+  most 64 of each kind and 32 MB are kept). It costs about 2.5 ms a part of one page of text, most
+  of it compressing each part's cut font programs: a 300-page PDF split into every page took 1.4 s
+  rather than 0.65 s, into parts of ten pages 0.86 s rather than 0.53 s.
 - Nothing a page draws may go missing for that: a page whose content can't be read to its end (it
   can't be decoded, an inline image or a list in it never closes, forms nest too deeply) keeps the
   whole list, and the lists shared through forms are then left whole for its part too.
@@ -163,7 +178,8 @@ are kept, with what it lacks from the others.
 - `pages` (Merge's page mode, or null for whole PDFs): `[{ input, page, rotation? }]` in the
   merged order. `input` is the `id` of one of `inputs` when they have ids, otherwise its index;
   `page` is zero-based; `rotation` is degrees clockwise added to the page's turn (multiple of 90,
-  negative turns left). Pages left out are gone from the file, with their bookmarks and fields.
+  negative turns left). Pages left out are gone from the file, with their bookmarks and fields,
+  and the letters only they showed are gone from the fonts.
   A PDF **none of whose pages is in the list isn't joined, nor opened**: nothing of it is in the
   result (title and author, XMP, attached files, scripts, bookmarks without a page), and its
   password doesn't count for `passwordRemoved`. The screen leaves such a PDF among `inputs` when
@@ -216,7 +232,11 @@ It saves in one of two ways, as the app's `reorganize` does, and the list alone 
     nothing else of it changes. A page not turned is not touched at all.
   - Pages left out are taken out of the tree where they stand (`removePages`; a part of the tree
     left without pages stays, empty) and cleaned up (`dropRemovedPages`): their form fields,
-    bookmarks, tags and the pictures only they drew go, and links to them stay but lead nowhere.
+    bookmarks, tags and the pictures only they drew go, the fonts forget the letters only they
+    showed, and links to them stay but lead nowhere. Reading the pages kept for the fonts stops as
+    soon as they have shown every letter the pages left out showed (the common case: a 300-page
+    PDF with a page removed took 0.19 s as before); when a page left out has a letter no other
+    page has, every page kept is read (0.36 s rather than 0.18 s).
     Page labels are then written again so that each page kept keeps its own.
   - With no page left out nothing is cleaned up and the labels are not rewritten: `/Rotate`
     entries are all that changes.
@@ -302,11 +322,16 @@ Lower-level pieces, for engines that also remove or copy pages:
   lists it, and every part of the tree above it counts that many pages fewer. Nothing else changes
   (the nesting stays, and the pages left still inherit what they inherited); a part of the tree
   left without pages stays, empty. Use it rather than `setPages` when no page moves.
-- `dropRemovedPages(doc, removedPageDicts, tick)`: after taking pages out of the tree (with
-  `removePages` or `setPages`), cuts what still leads to them (fields, bookmarks, tags, pictures
-  only they drew, every other reference), and with them the headings left without bookmarks, the
-  article threads left without beads, a static XFA form, and the references to fields that went
-  from anywhere else (a button's list). `tick = ticker(signal)`.
+- `dropRemovedPages(doc, removedPageDicts, tick, { fonts })`: after taking pages out of the tree
+  (with `removePages` or `setPages`), cuts what still leads to them (fields, bookmarks, tags,
+  pictures only they drew, every other reference), and with them the headings left without
+  bookmarks, the article threads left without beads, a static XFA form, and the references to
+  fields that went from anywhere else (a button's list). `tick = ticker(signal)`. `fonts(nodes,
+  going)`, if given, is called first: `nodes` the pages that stay followed by those gone, `going`
+  the places of those gone among them. Their content, their resources (through `/Parent`, which
+  neither `removePages` nor `setPages` changes for a page taken out) and their annotations are
+  still all there then. organize.js passes a function that calls engine/redact/fonts.js's
+  `forgetFonts`, so that cleanup.js, which every tool loads to open a PDF, needn't load it.
 - `drawnBy(ctx, page, set)`, `emptyUnused(doc, drawn, keptPageDicts, tick)`,
   `drawnOnly(ctx, page, resources)`, `collect(ctx, start, set)`: XObjectCleanup's helpers.
   `collect` doesn't follow `/P` and `/Parent` (they lead up to pages), except in a list of
@@ -323,8 +348,8 @@ Lower-level pieces, for engines that also remove or copy pages:
   Null when the content can't be read with certainty: nothing may then be left out.
   `namedOnly(ctx, resources, named)` → a copy of a list keeping, of the first three kinds, only
   the names in `named` (`namedBy(...).get(list)`); the list itself when nothing has to go; fonts
-  are left whole. Split uses both; the font clean-up (engine/redact/fonts.js) can hang on the
-  same reading.
+  are left whole. Split uses both; the font clean-up (engine/redact/fonts.js) reads the content
+  again its own way, for the codes each font shows.
 - `Copier(srcContext, destContext, { redirect, transform, locked })` and `copyPage(copier, page, destRef, parentRef, { resources })`:
   copy objects between PDFs once each, cutting what must stay behind. An object pdf-lib couldn't
   read (`PDFInvalidObject`: its bytes as written) is copied with each reference in it, before any
