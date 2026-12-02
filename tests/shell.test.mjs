@@ -1449,6 +1449,44 @@ await test('the share target takes nothing from a form on another site', async (
   }
 });
 
+await test('an address with a % that is no percent-escape leads Home, at start and while the app is open', async () => {
+  await withPage(async (page, url) => {
+    for (const hash of ['#/tool/split%', '#/%E0%A4%A', '#/settings%zz']) {
+      await openApp(page, url, hash);
+      await onScreen(page, 'home');
+      eq(await hashOf(page), '#/', `${hash} leads Home`);
+      await page.goto('about:blank');
+    }
+    // A query that can't be decoded doesn't keep a tool from opening.
+    await openApp(page, url, '#/tool/merge?x=%');
+    await onScreen(page, 'tool', 'merge');
+    // Typed into the address bar while a screen shows.
+    await go(page, '/settings');
+    await onScreen(page, 'settings');
+    await page.evaluate(() => { location.hash = '#/tool/split%'; });
+    await onScreen(page, 'home');
+    eq(await page.evaluate(async () => (await import('./js/core/router.js')).hashPath('#/settings/about')), '/settings/about', 'an address is decoded as before');
+    eq(await page.evaluate(async () => (await import('./js/core/router.js')).hashPath('#/a%20b')), '/a b', 'percent-escapes are decoded');
+    eq(await page.evaluate(async () => (await import('./js/core/router.js')).hashPath('')), '/', 'no address is Home\'s');
+  }, { viewport: PHONE, browser: BROWSER });
+});
+
+await test('Recent files go on being listed after the browser closes their database (the site\'s data cleared while the app is open)', async () => {
+  if (BROWSER !== 'chromium') return;
+  await withPage(async (page, url, context) => {
+    await openApp(page, url);
+    await addRecent(page, 'First.pdf', 1500);
+    const names = () => page.evaluate(async () => (await (await import('./js/core/recent.js')).listRecent()).map((f) => f.name));
+    eq(await names(), ['First.pdf'], 'listed');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'indexeddb' });
+    await cdp.detach();
+    await addRecent(page, 'Second.pdf', 2500);
+    await addRecent(page, 'Third.pdf', 3500);
+    eq(await names(), ['Third.pdf', 'Second.pdf'], 'files saved after the data was cleared are listed, without a reload');
+  }, { viewport: PHONE });
+});
+
 await test('a screen words its own discard question, for Back and leaving; a new language keeps unsaved work', async () => {
   await withPage(async (page, url) => {
     await fakeTools(page);

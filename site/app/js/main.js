@@ -3,7 +3,7 @@
 import { getSetting, onSettingChange } from './core/settings.js';
 import { initI18n, loadStrings, t, LANGUAGES, onLanguageChange } from './core/i18n.js';
 import { h } from './core/dom.js';
-import { startRouter } from './core/router.js';
+import { startRouter, hashPath } from './core/router.js';
 import { coffeeFloat } from './core/coffee.js';
 import { initShareInbox } from './core/share-inbox.js';
 
@@ -92,8 +92,8 @@ async function start() {
   // screen the address named shows once it is chosen.
   const firstLaunch = LANGUAGES.length > 1 && getSetting('language') == null;
   if (firstLaunch && !location.hash.startsWith('#/language')) {
-    const wanted = decodeURIComponent(location.hash.replace(/^#/, ''));
-    const next = wanted && wanted !== '/' ? '?next=' + encodeURIComponent(wanted) : '';
+    const wanted = hashPath();
+    const next = wanted !== '/' ? '?next=' + encodeURIComponent(wanted) : '';
     history.replaceState(null, '', location.pathname + location.search + '#/language' + next);
   }
   await startRouter(app);

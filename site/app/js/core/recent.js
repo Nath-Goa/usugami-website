@@ -46,6 +46,11 @@ function openDb() {
         db.close();
         dbPromise = null;
       };
+      // The browser closed it (the site's data was cleared while the app was open): opened again
+      // at the next use, rather than nothing more being listed until the page is reloaded.
+      db.onclose = () => {
+        dbPromise = null;
+      };
       resolve(db);
     };
     request.onerror = () => {

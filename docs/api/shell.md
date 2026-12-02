@@ -155,7 +155,9 @@ the router steps back over the new entry, so the screen and its work stay and on
   leaving. The router then calls `handle.onStep(step | null)` with the step now showing.
 - `currentRoute(): { path, name, id, params, step, from } | null`, `currentHandle()`,
   `onRouteChange(fn(route)): unsubscribe` *extra* (called as each new screen starts showing),
-  `parsePath(path)` *extra*, `startRouter(el)` (main.js only).
+  `parsePath(path)` *extra*, `startRouter(el)` (main.js only), `hashPath(hash?)` *extra* (the
+  address after the #, decoded; one with a % that isn't a percent-escape is taken as it is, and
+  leads Home like any address without a screen, rather than stopping the app at start).
 
 `mount(ctx)` gets, besides the contract's `root, tool, params, files, back, navigate`:
 `ctx.step` (the history step it opens on, usually null), `ctx.from` (`'/choose'` when opened from
@@ -241,7 +243,9 @@ and `recentBytes`), newest first, at most 50. Nothing here throws.
   ArrayBuffer; the bytes are copied). **Call it whenever the user saves a file** (Save to
   Downloads, Save as, Save to folder; not Share). The same name and contents saved again moves up
   instead of showing twice. When storage is full the oldest files make room; a file that still
-  doesn't fit isn't listed. Without IndexedDB, the list lives in memory for the visit.
+  doesn't fit isn't listed. Without IndexedDB, the list lives in memory for the visit. When the
+  browser closes the database (the site's data cleared while the app is open), it is opened again
+  at the next use.
 - `listRecent(): Promise<{ id, name, type, size, savedAt }[]>` (newest first).
 - `getRecentBytes(id): Promise<Uint8Array|null>` (null: gone).
 - `removeRecent(id)`, `clearRecent()`: also delete the copies.
