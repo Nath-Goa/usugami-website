@@ -2047,6 +2047,14 @@ async function layersShowAsTheyDidOnceMerged({ call, page, url }) {
   }
 }
 
+/** Split: a part had none of the source's layers, and drew what the source's hide. */
+async function aPartHidesWhatTheLayersHide({ call, page, url }) {
+  const [part] = await call('splitPdf', await layered('Drawing', false), { groups: [[0]] });
+  const squares = async (index) => [await inked(page, url, part.bytes, index, [100, 300, 300, 500]) > 30000, await inked(page, url, part.bytes, index, [100, 600, 300, 700]) > 0];
+  equal(await squares(0), [true, false], 'The part draws its layer and not its drafts');
+  equal(layersShown(await load(part.bytes)), { Drawing: true, 'Drawing drafts': false }, 'The part has the layers, one shown and one not');
+}
+
 /**
  * A bookmark that leads nowhere itself and only holds others (a heading) stayed, with its title,
  * when every bookmark under it went with a removed page.
@@ -2850,7 +2858,7 @@ async function partsShowingTheSameLettersShareTheirFontsCut({ call, page, url })
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, aPartTakesNoOtherPagesPictureThroughASharedListOfPictures, aListOfPicturesThatIsAlsoTheFontsKeepsTheFonts, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
-  aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
+  aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aPartHidesWhatTheLayersHide, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
   whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,

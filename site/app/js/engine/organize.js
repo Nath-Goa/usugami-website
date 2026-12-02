@@ -814,8 +814,8 @@ export function splitGroups(options, pageCount) {
  * form values, the letters of the fonts they share) comes along. Form fields on its pages stay fillable. Of a list of resources its
  * pages share with others, a part keeps the pictures and forms, patterns and graphics states its
  * own pages name, also where a form names that list as its own; a page whose content can't be
- * read to its end keeps all it lists. A part has no tags, and no field of another page's, however
- * a link or a button of its pages leads to them.
+ * read to its end keeps all it lists. A part has the source's layers, so what they hide stays hidden.
+ * A part has no tags, and no field of another page's, however a link or a button of its pages leads to them.
  * @param {{ name: string, bytes: Uint8Array, password?: string }} input
  * @param {{ groups?: number[][], mode?: string, pages?: string, pagesPerFile?: string|number,
  *           combine?: boolean, fileName?: string }} options
@@ -1004,6 +1004,11 @@ export function splitPdf(input, options = {}, hooks = {}) {
       root.set(nm('Kids'), destCtx.obj(refs.map(([, ref]) => ref)));
       root.set(nm('Count'), PDFNumber.of(refs.length));
       copyPartForm(src, dest, copier, kept, owners);
+      // The layers, as the source has them (all of them, as Merge PDF takes them): what the part's
+      // pages draw in a layer the source hides at first stays hidden.
+      const layers = src.catalog.get(nm('OCProperties'));
+      const layersCopy = layers === undefined ? undefined : copier.copy(layers);
+      if (layersCopy !== undefined) dest.catalog.set(nm('OCProperties'), layersCopy);
       await tick();
       // The fonts came whole, with the letters of every page of the PDF: they keep only those the
       // part's pages show (engine/redact/fonts.js). Only the part's own objects change, never the
