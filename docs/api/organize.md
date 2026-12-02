@@ -31,7 +31,8 @@ What every engine here does, as the app does:
   map spelled, with the repeats left out, what the pages left out said. A font only they showed
   text with becomes a bare standard font; one the pages kept use loses the codes only the pages
   left out showed (a part of a split: every code its own pages don't show), from its map, widths
-  and `/Differences`, and its glyphs where a code leads to its glyph beyond doubt. Whatever isn't
+  (`/W` and `/CIDToGIDMap` for a composite font) and `/Differences`, and its glyphs where a code
+  leads to its glyph beyond doubt; the codes that give its space stay. Whatever isn't
   fully understood leaves the fonts whole, so a page kept looks and copies
   out exactly as before. (The app doesn't do this yet.)
 - Pages kept keep their bookmarks, links (also those between pages kept), form fields, comments
@@ -151,7 +152,10 @@ lead nowhere, and the form fields on its pages stay fillable in a form of their 
   (`namedBy` / `namedOnly` in cleanup.js): also through forms, pattern cells, Type 3 glyphs and
   annotation looks that have no resources of their own and so take the page's. A form, pattern or
   soft mask that names such a list as its own resources gets a copy of it with only what the
-  part's pages name. The other kinds of resources are copied whole.
+  part's pages name. Where each page has a list of its own but those lists share one `/XObject`,
+  `/Pattern` or `/ExtGState` dictionary, that dictionary is cut the same way, also where a form,
+  pattern or soft mask names it in its own resources: a part takes no other page's pictures
+  through it. The other kinds of resources are copied whole.
 - The fonts come whole, with the letters of every page, and then keep only the codes the part's
   own pages show (`forgetFonts` with `everyFont`, see Fonts in redact.md): a font they can reach
   but never show text with becomes a bare standard font. Only the part's copies change, with new
@@ -339,11 +343,17 @@ Lower-level pieces, for engines that also remove or copy pages:
 - `drawnBy(ctx, page, set)`, `emptyUnused(doc, drawn, keptPageDicts, tick)`,
   `drawnOnly(ctx, page, resources)`, `collect(ctx, start, set)`: XObjectCleanup's helpers.
   `collect` doesn't follow `/P` and `/Parent` (they lead up to pages), except in a list of
-  resources, where they are names like `/Im1`. For the pages that stay, `emptyUnused` also counts
-  what content without resources of its own takes from the page's list by name (a Type 3 glyph,
-  an annotation's look, a form asking for a name its own list lacks; read with `namedBy`), and
-  content with an inline image or a list that never ends counts as unreadable: everything the
-  page lists is then taken for drawn (a page removed) or for used (a page that stays).
+  resources, where they are names like `/Im1`. For a page that stays, `emptyUnused` counts what
+  it may still draw with `keptUses(ctx, page, drawn, reaches, into)` (Redact PDF's `emptyUnused`
+  too): where its resources or its annotations' looks reach something drawn, it reads the page
+  as `namedBy` does and counts only what its content, and all the content it draws (forms,
+  pattern cells, soft masks, Type 3 glyphs, annotation looks), names and draws. So a pattern, a
+  soft mask, a Type 3 font or a comment's look whose resources are the list every page shares (as
+  LibreOffice writes them) doesn't keep that list's other pictures, those of pages removed, in the
+  file. The fonts of a field's look, or of a comment with `/DA`, count whole. Content with an
+  inline image or a list that never ends counts as unreadable: everything the page lists is then
+  taken for drawn (a page removed) or, with everything its looks reach, for used (a page that
+  stays).
 - `namedBy(ctx, page)` → `Map(list → Map(kind → Set(PDFName)))`, or null: what the page's content,
   and all the content that draws (forms, pattern cells, soft masks, Type 3 glyphs, annotation
   looks), asks of each list of resources it is drawn with, for the kinds `XObject`, `Pattern` and
