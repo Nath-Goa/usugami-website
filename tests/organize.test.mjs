@@ -1466,7 +1466,16 @@ async function engineTests(page, url) {
           stopped.push(e.name);
         }
       }
-      return { seen, cancelled, before, inPlace, laidOut, stopped };
+      // Cancel pressed once the pages are done, as the PDF is saved: no PDF comes of it.
+      const late = new AbortController();
+      let whileSaving;
+      try {
+        await mod.reorganizePdf({ name: 'many.pdf', bytes }, { pages: [{ page: 0 }, { page: 5 }] }, [], { signal: late.signal, onProgress: (done, total) => { if (done === total - 1) late.abort(); } });
+        whileSaving = 'finished';
+      } catch (e) {
+        whileSaving = e.name;
+      }
+      return { seen, cancelled, before, inPlace, laidOut, stopped, whileSaving };
     }, { src: new URL(ENGINE, url).href, b64: Buffer.from(many).toString('base64') });
     const totals = new Set(result.seen.map(([, t]) => t));
     check(result.seen.length > 4 && totals.size === 1 && result.seen.every(([d, t], i) => d <= t && (i === 0 || d >= result.seen[i - 1][0])), `Progress goes up to its total: ${JSON.stringify(result.seen.slice(-2))}`);
@@ -1476,6 +1485,7 @@ async function engineTests(page, url) {
     equal(result.inPlace, [[1, 3], [2, 3], [3, 3]], 'Reorganize in place: the PDF read, its pages turned and removed, the PDF saved');
     equal(result.laidOut, [[1, 4], [2, 4], [3, 4], [4, 4]], 'Reorganize with a PDF added: one step more for it');
     equal(result.stopped, ['CancelledError', 'CancelledError'], 'A signal aborted before it starts stops a reorganize, either way it saves');
+    equal(result.whileSaving, 'CancelledError', 'and one aborted while it saves');
   }
 
   // --- A long PDF stays responsive: the page keeps handling events while it is split.

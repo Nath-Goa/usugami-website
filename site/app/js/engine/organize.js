@@ -1161,6 +1161,8 @@ export function reorganizePdf(input, plan, extraInputs = [], hooks = {}) {
     step();
     const name = sanitize(plan?.fileName ?? defaultName('reorganize', input), 'Reorganized');
     const bytes = await savePdf(doc);
+    // Cancel may be pressed while the PDF is saved (pdf-lib lets the screen in as it writes).
+    checkCancelled(hooks.signal);
     step();
     // Counted from the PDF saved, not taken from the list (the app gives doc.numberOfPages): the
     // count then says what the file holds, whatever the list asked for.
