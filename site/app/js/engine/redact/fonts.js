@@ -374,12 +374,15 @@ const hexOf = (value, digits) => `<${value.toString(16).toUpperCase().padStart(d
  * when the map isn't fully understood. Only its bfchar and bfrange sections are written again,
  * the entries that stay as they were written; a range that loses a code in its middle becomes
  * two. A range that counts its letters up from one (rather than listing them) is only cut where
- * that count stays within the last byte, where every viewer agrees what it gives.
+ * that count stays within the last byte, where every viewer agrees what it gives. A map the cut
+ * would leave without any entry is null too: pdf.js takes an empty map for none, and makes one of
+ * its own from the font's encoding instead, also for the codes the pages that stay show.
  */
 export function withoutCodes(text, dropped) {
   if (/\busecmap\b/.test(text)) return null;
   let changed = false;
   let understood = true;
+  let left = 0;
   // Nothing but the sections it finds may hold a mapping.
   if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== (text.match(SECTION) ?? []).length) return null;
   const out = text.replace(SECTION, (whole, count, gap, kind, body) => {
@@ -452,6 +455,7 @@ export function withoutCodes(text, dropped) {
         from = to;
       }
     }
+    left += entries.length;
     // A section that loses nothing stays as it was written.
     if (!cutHere) return whole;
     changed = true;
@@ -463,7 +467,7 @@ export function withoutCodes(text, dropped) {
     }
     return sections;
   });
-  return understood ? { text: out, changed } : null;
+  return understood && (left || !changed) ? { text: out, changed } : null;
 }
 
 const latin1 = (bytes) => {

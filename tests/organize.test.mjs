@@ -2469,6 +2469,27 @@ async function aFontKeepsItsEncodingWhenTheCodesItListsGo({ call, page, url }) {
   }
 }
 
+/**
+ * A /ToUnicode map that lists only a code a page left out shows, the rest of the text coming from
+ * the encoding: cut, it would have no entry left, and pdf.js would make a map of its own instead
+ * ("It’s Ø ‘x" for "It's é `x"). It stays whole.
+ */
+async function aMapThatWouldBeLeftEmptyStaysWhole({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', ToUnicode: oneByteMap(ctx, [[0x80, '€']]) }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FE: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FE 20 Tf 72 600 Td <80> Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: "BT /FE 20 Tf 72 600 Td (It's \\351 \\140x) Tj ET" });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('map.pdf', bytes), pagesOf(1));
+  const [part] = await call('splitPdf', pdfIn('map.pdf', bytes), { groups: [[1]] });
+  for (const [what, out] of [['Page 1 removed', kept.bytes], ['The part of page 2', part.bytes]]) {
+    equal(await mapLetters(out), ['€'], `${what}: the map is whole`);
+    await looksAsBefore(page, url, bytes, out, [[0, 1]], what);
+  }
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2476,7 +2497,7 @@ const AUDIT_TESTS = [
   whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
-  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo,
+  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
 ];
 
 async function auditTests(page, url) {
