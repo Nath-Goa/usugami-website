@@ -7,8 +7,8 @@
 // So, before the pages become pictures: the fonts those pages show text with are found, and what
 // the pages that stay show with them. A font no page that stays shows text with is emptied where
 // it is. One they do use loses the codes only the pages that go show (with everyFont, every code
-// those that stay don't show): their entries in /ToUnicode, /Widths (/W) and /Encoding
-// /Differences, and their glyphs where a code leads to its glyph beyond doubt (see blankGlyphs);
+// those that stay don't show): their entries in /ToUnicode, /Widths (/W, /CIDToGIDMap) and
+// /Encoding /Differences, and their glyphs where a code leads to its glyph beyond doubt (see blankGlyphs);
 // but a code that gives the space stays, and so do the widths where a reader may size the space
 // by their average (see spaceOf).
 //
@@ -1377,6 +1377,49 @@ function pruneProgram(reader, font, kept, spaces, dropped, users, cache) {
   descriptor.set(N('FontFile2'), ctx.register(fresh));
 }
 
+/**
+ * Leads the dropped codes' CIDs to no glyph (0) in a composite font's /CIDToGIDMap (a new stream,
+ * on its descendant font, which only this font may use). Where the CIDs are the glyph numbers of
+ * the font as its maker sells it (PDFBox cuts fonts down so), the CIDs the map leads to a glyph
+ * name the letters, as /W does (see pruneCompositeWidths). No page that stays shows a CID dropped.
+ * /CIDSet, which a font cut down may have too, stays as it is.
+ *
+ * Only for a font with its own TrueType program: pdf.js draws one without it with a font of its
+ * own, and then also leads codes to glyphs by the CIDs the map lists, so one it no longer lists
+ * may change what a code that stays shows. And not where no CID would be left leading to a glyph:
+ * pdf.js reads a map that leads none anywhere as no map, each CID its own glyph.
+ */
+function pruneGlyphMap(ctx, font, dropped, users, cache) {
+  const descendants = items(ctx, get(font, 'DescendantFonts'));
+  if (descendants.length !== 1 || !(descendants[0] instanceof PDFDict) || users().get(descendants[0]) !== 1) return;
+  const [descendant] = descendants;
+  const map = get(descendant, 'CIDToGIDMap');
+  const file = get(getDict(descendant, 'FontDescriptor'), 'FontFile2');
+  if (!(map instanceof PDFStream) || !(file instanceof PDFStream)) return;
+  let table;
+  try {
+    const program = cache.bytes(file);
+    if (program.length < 12 || ![0x00010000, 0x74727565].includes(new DataView(program.buffer, program.byteOffset, program.byteLength).getUint32(0))) return;
+    // A copy: the decoded bytes may be shared (see FontCache).
+    table = cache.bytes(map).slice();
+  } catch {
+    return;
+  }
+  let changed = false;
+  let left = false;
+  for (let cid = 0; 2 * cid + 1 < table.length; cid++) {
+    if (!(table[2 * cid] | table[2 * cid + 1])) continue;
+    if (dropped(cid)) {
+      table[2 * cid] = 0;
+      table[2 * cid + 1] = 0;
+      changed = true;
+    } else {
+      left = true;
+    }
+  }
+  if (changed && left) descendant.set(N('CIDToGIDMap'), ctx.register(cache.stream(ctx, table)));
+}
+
 /** Empties the drawings of a Type 3 font's glyphs that only dropped codes lead to (in a new /CharProcs). */
 function pruneCharProcs(ctx, font, kept, spaces, dropped) {
   const procs = getDict(font, 'CharProcs');
@@ -1542,8 +1585,9 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     if (getName(font, 'Subtype') !== 'Type0') {
       if (widths !== 'whole') pruneWidths(ctx, font, dropped, widths === 'mean');
       pruneDifferences(ctx, font, dropped);
-    } else if (widths !== 'whole') {
-      pruneCompositeWidths(ctx, font, dropped, usersOnce, widths === 'mean');
+    } else {
+      pruneGlyphMap(ctx, font, dropped, usersOnce, cache);
+      if (widths !== 'whole') pruneCompositeWidths(ctx, font, dropped, usersOnce, widths === 'mean');
     }
   }
 }

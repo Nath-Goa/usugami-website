@@ -2594,6 +2594,37 @@ async function aCompositeFontsWidthsForgetThePagesLeftOut({ call, page, url }) {
 }
 
 /**
+ * A composite font whose CIDs are the glyph numbers of the font as sold, as PDFBox cuts fonts down,
+ * and whose /CIDToGIDMap leads each CID the text used to its glyph: that map names the letters too.
+ * It forgets the CIDs only the page left out showed.
+ */
+async function aCompositeFontsGlyphMapForgetsThePagesLeftOut({ call, page, url }) {
+  const program = await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf'));
+  const sold = fontkit.create(program);
+  const glyph = (letter) => sold.glyphForCodePoint(letter.codePointAt(0)).id;
+  const texts = ['Alpha', 'Zebra quiz'];
+  const used = [...new Set([...texts.join('')].map(glyph))];
+  const table = new Uint8Array(2 * (Math.max(...used) + 1));
+  for (const gid of used) table.set([gid >> 8, gid & 0xFF], 2 * gid);
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'LiberationSans', Flags: 32, FontBBox: [-200, -300, 1200, 1000], ItalicAngle: 0, Ascent: 905, Descent: -212, CapHeight: 700, StemV: 80, FontFile2: ctx.register(ctx.flateStream(program, { Length1: program.length })) });
+  const descendant = ctx.obj({ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: 'LiberationSans', CIDSystemInfo: { Registry: S('Adobe'), Ordering: S('Identity'), Supplement: 0 }, FontDescriptor: descriptor, CIDToGIDMap: ctx.register(ctx.flateStream(table)) });
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'LiberationSans', Encoding: 'Identity-H', DescendantFonts: [descendant] }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font } }));
+  const hex = (text) => `<${[...text].map((letter) => glyph(letter).toString(16).padStart(4, '0')).join('')}>`;
+  texts.forEach((text, i) => textPage(doc, `PAGE ${i + 1}`, { resources, extra: `BT /F2 24 Tf 72 600 Td ${hex(text)} Tj ET` }));
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('sold.pdf', bytes), pagesOf(0));
+  const map = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('F2')).lookup(N('DescendantFonts')).lookup(0, PDFDict).lookup(N('CIDToGIDMap'));
+  const left = Buffer.from(decodePDFRawStream(map).decode());
+  const mapped = [];
+  for (let cid = 0; 2 * cid + 1 < left.length; cid++) if (left.readUInt16BE(2 * cid)) mapped.push(cid);
+  equal(mapped, [...new Set([...'Alpha'].map(glyph))].sort((a, b) => a - b), 'Page 2 removed: the glyph map leads the CIDs of Alpha only');
+  await looksAsBefore(page, url, bytes, kept.bytes, [[0, 0]], 'Page 2 removed');
+}
+
+/**
  * Only the page left out shows a space, in a composite font and in one that isn't embedded; and,
  * in a Type 3 font without a space of its own (as TeX's bitmap fonts), the letters whose widths
  * PDFBox (the app's reader) averages for one. Readers copy a gap out as a space by the space's
@@ -2683,6 +2714,7 @@ const AUDIT_TESTS = [
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
   aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt,
+  aCompositeFontsGlyphMapForgetsThePagesLeftOut,
   aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,
 ];
 
