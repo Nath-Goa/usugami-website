@@ -1909,6 +1909,26 @@ async function aPartTakesNoOtherPagesPictureThroughASharedListOfPictures({ call,
 }
 
 /**
+ * Split: the dictionary that is the pictures of the pages' lists can be their fonts and colour
+ * spaces too. Cut to the part's pictures wherever it was met, the part's page lost its font and
+ * its colour space with the other page's picture.
+ */
+async function aListOfPicturesThatIsAlsoTheFontsKeepsTheFonts({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const image = (marker) => ctx.register(ctx.flateStream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' }));
+  const all = ctx.register(ctx.obj({ F1: d.helv, CS0: ['CalRGB', { WhitePoint: [0.9505, 1, 1.089] }], Logo: image('PAGE1 LOGO IMAGE'), Photo: image('PAGE2 PHOTO') }));
+  const list = () => ctx.obj({ Font: all, ColorSpace: all, XObject: all });
+  textPage(d, 'PAGE ONE', { resources: list(), extra: '/CS0 cs 0.1 0.1 0.1 sc 100 300 200 200 re f q 100 0 0 50 100 600 cm /Logo Do Q' });
+  textPage(d, 'PAGE TWO', { resources: list(), extra: 'q 200 0 0 100 100 300 cm /Photo Do Q' });
+  const bytes = await save(d);
+  const parts = await call('splitPdf', pdfIn('fonts_and_pictures.pdf', bytes), { groups: [[0], [1]] });
+  const first = await load(parts[0].bytes);
+  equal(['Font', 'ColorSpace', 'XObject'].map((kind) => resourceNames(first, 0, kind)), [['CS0', 'F1', 'Logo', 'Photo'], ['CS0', 'F1', 'Logo', 'Photo'], ['Logo']], 'The part of page 1 keeps its font and its colour space, and of the pictures its logo');
+  equal(await inked(page, url, parts[0].bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks in its part as it did');
+}
+
+/**
  * An inline image whose data runs straight into its EI (four pixels and "EI", hexadecimal ending
  * ">EI") was taken to go on to the end of the page, and what the page draws after it for not
  * drawn: a kept page lost the picture it shares with a removed page, and a removed page's own
@@ -2805,7 +2825,7 @@ async function partsShowingTheSameLettersShareTheirFontsCut({ call, page, url })
 
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
-  splitPartsKeepOnlyWhatTheirPagesName, aPartTakesNoOtherPagesPictureThroughASharedListOfPictures, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
+  splitPartsKeepOnlyWhatTheirPagesName, aPartTakesNoOtherPagesPictureThroughASharedListOfPictures, aListOfPicturesThatIsAlsoTheFontsKeepsTheFonts, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
   aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
   whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,

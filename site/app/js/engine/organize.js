@@ -961,10 +961,22 @@ export function splitPdf(input, options = {}, hooks = {}) {
         }
         return kindCopies.get(entries);
       };
+      // Such a list is narrowed where a list of resources holds it under its kind, never where it is
+      // met otherwise: the same dictionary can be a list's fonts or colour spaces too, and those
+      // stay whole.
       const narrowed = (dict) => {
         if (!certain) return dict;
         if (pageLists.has(dict)) return listCopy(dict);
-        return asked.has(dict) ? kindCopy(dict) : dict;
+        let copy = dict;
+        for (const kind of NAMED_KINDS) {
+          const entries = dictOf(ctx, dict.get(nm(kind)));
+          if (!entries || !asked.has(entries)) continue;
+          const kept = kindCopy(entries);
+          if (kept === entries) continue;
+          if (copy === dict) copy = dict.clone(ctx);
+          copy.set(nm(kind), kept);
+        }
+        return copy;
       };
       // References to the part's own pages lead to their copies; those to the other pages, their
       // annotations, the form fields of other pages and the tags are cut.
