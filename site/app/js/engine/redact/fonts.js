@@ -677,6 +677,56 @@ function pruneDifferences(ctx, font, dropped) {
   font.set(N('Encoding'), fresh);
 }
 
+/**
+ * Takes the dropped codes out of a composite font's /W (in a new array, on its descendant font,
+ * which only this font may use). Its codes are its CIDs (see codeBytes), and /W lists the widths
+ * of the CIDs the text used: where those are the glyph numbers of the font as its maker sells it
+ * (Word keeps them), the list names the letters. A CID it no longer lists takes /DW, and no page
+ * that stays shows one. Left as it is where /W isn't as the format has it, or where the widths
+ * left would make pdf.js take the font for a fixed-pitch one (see fixedPitch; /DW counts as
+ * `missing`, 1000 without it).
+ */
+function pruneCompositeWidths(ctx, font, dropped, users) {
+  const descendants = items(ctx, get(font, 'DescendantFonts'));
+  if (descendants.length !== 1 || !(descendants[0] instanceof PDFDict) || users().get(descendants[0]) !== 1) return;
+  const [descendant] = descendants;
+  const values = items(ctx, getArray(descendant, 'W'));
+  // CID → width, a CID listed again taking the width given last, as viewers read it.
+  const widths = new Map();
+  const isInteger = (v) => v instanceof PDFNumber && Number.isInteger(v.asNumber());
+  for (let i = 0; i < values.length;) {
+    if (!isInteger(values[i])) return;
+    const start = values[i].asNumber();
+    if (values[i + 1] instanceof PDFArray) {
+      const listed = items(ctx, values[i + 1]);
+      if (!listed.every((w) => w instanceof PDFNumber)) return;
+      listed.forEach((w, k) => widths.set(start + k, w.asNumber()));
+      i += 2;
+    } else if (isInteger(values[i + 1]) && values[i + 2] instanceof PDFNumber) {
+      const last = values[i + 1].asNumber();
+      if (last < start || last - start > 0xFFFF) return;
+      for (let cid = start; cid <= last; cid++) widths.set(cid, values[i + 2].asNumber());
+      i += 3;
+    } else {
+      return;
+    }
+  }
+  if (![...widths.keys()].some(dropped)) return;
+  const left = [...widths].filter(([cid]) => !dropped(cid)).sort((a, b) => a[0] - b[0]);
+  const dw = getNumber(descendant, 'DW');
+  const missing = dw === undefined ? 1000 : Math.ceil(dw);
+  if (fixedPitch(left.map(([, w]) => w), missing) && !fixedPitch([...widths.values()], missing)) return;
+  // Each run of CIDs one after the other as `first [w1 w2 ...]`.
+  const list = [];
+  for (let k = 0; k < left.length;) {
+    let end = k;
+    while (end + 1 < left.length && left[end + 1][0] === left[end][0] + 1) end++;
+    list.push(PDFNumber.of(left[k][0]), ctx.obj(left.slice(k, end + 1).map(([, w]) => w)));
+    k = end + 1;
+  }
+  descendant.set(N('W'), ctx.obj(list));
+}
+
 // ---- Glyphs ----
 
 /**
@@ -1283,6 +1333,8 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     if (getName(font, 'Subtype') !== 'Type0') {
       pruneWidths(ctx, font, dropped);
       pruneDifferences(ctx, font, dropped);
+    } else {
+      pruneCompositeWidths(ctx, font, dropped, usersOnce);
     }
   }
 }

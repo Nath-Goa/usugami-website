@@ -2547,6 +2547,41 @@ async function theFontsAreReadPageByPage({ page, url }) {
   equal(result.stopped, 'cancelled', 'It stops where its tick throws');
 }
 
+/**
+ * A composite font whose glyphs keep the numbers the font has as sold (Word keeps them), and whose
+ * /W lists the widths of the glyphs the text used: those numbers name the letters, through the
+ * font anyone can get. /W forgets the glyphs only the pages left out showed.
+ */
+async function aCompositeFontsWidthsForgetThePagesLeftOut({ call, page, url }) {
+  const program = await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf'));
+  const sold = fontkit.create(program);
+  const glyph = (letter) => sold.glyphForCodePoint(letter.codePointAt(0)).id;
+  const texts = ['Alpha', 'Zebra quiz'];
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const W = [...new Set(texts.join(''))].flatMap((letter) => [glyph(letter), [Math.round(sold.getGlyph(glyph(letter)).advanceWidth * 1000 / sold.unitsPerEm)]]);
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'LiberationSans', Flags: 32, FontBBox: [-200, -300, 1200, 1000], ItalicAngle: 0, Ascent: 905, Descent: -212, CapHeight: 700, StemV: 80, FontFile2: ctx.register(ctx.flateStream(program, { Length1: program.length })) });
+  const descendant = ctx.obj({ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: 'LiberationSans', CIDSystemInfo: { Registry: S('Adobe'), Ordering: S('Identity'), Supplement: 0 }, FontDescriptor: descriptor, CIDToGIDMap: 'Identity', W });
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'LiberationSans', Encoding: 'Identity-H', DescendantFonts: [descendant] }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font } }));
+  const hex = (text) => `<${[...text].map((letter) => glyph(letter).toString(16).padStart(4, '0')).join('')}>`;
+  texts.forEach((text, i) => textPage(doc, `PAGE ${i + 1}`, { resources, extra: `BT /F2 24 Tf 72 600 Td ${hex(text)} Tj ET` }));
+  const bytes = await save(doc);
+  const listed = async (out) => {
+    const w = (await load(out)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('F2')).lookup(N('DescendantFonts')).lookup(0, PDFDict).lookup(N('W')).asArray();
+    const cids = [];
+    for (let i = 0; i < w.length; i += 2) w[i + 1].asArray().forEach((_, k) => cids.push(w[i].asNumber() + k));
+    return cids.sort((a, b) => a - b);
+  };
+  const alpha = [...new Set([...'Alpha'].map(glyph))].sort((a, b) => a - b);
+  const kept = await call('reorganizePdf', pdfIn('word.pdf', bytes), pagesOf(0));
+  const [part] = await call('splitPdf', pdfIn('word.pdf', bytes), { groups: [[0]] });
+  for (const [what, out] of [['Page 2 removed', kept.bytes], ['The part of page 1', part.bytes]]) {
+    equal(await listed(out), alpha, `${what}: /W lists the glyphs of Alpha only`);
+    await looksAsBefore(page, url, bytes, out, [[0, 0]], what);
+  }
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
   splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
@@ -2555,7 +2590,7 @@ const AUDIT_TESTS = [
   anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
   eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
   aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aMapThatWouldBeLeftEmptyStaysWhole,
-  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage,
+  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut,
 ];
 
 async function auditTests(page, url) {

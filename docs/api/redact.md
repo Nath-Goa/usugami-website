@@ -61,11 +61,14 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   widths and map go with it);
 - a font they do use loses the codes they never show: their entries in `/ToUnicode` (only the
   `bfchar` and `bfrange` sections are written again, the entries left as they were written) and in
-  `/Widths` (which stay whole where the widths left would all be one and weren't before: pdf.js
-  then takes the font for a fixed-pitch one, and draws one that isn't embedded so, as a part
-  showing only digits would be), and their glyph names in `/Encoding /Differences` become `/.notdef` (each code stays
-  listed: pdf.js reads a font whose list is empty, and has no `/BaseEncoding`, as one without an
-  encoding); and their glyphs are blanked where a code leads to its
+  `/Widths`, or for a composite font with `Identity-H`/`-V` whose descendant font is its own, in
+  `/W` (where its glyphs keep the numbers the font has as sold, as Word's do, /W named the letters
+  through the font anyone can get). Widths stay whole where those left would all be one and
+  weren't before (with `/MissingWidth`, or `/DW`, counted): pdf.js then takes the font for a
+  fixed-pitch one, and draws one that isn't embedded so, as a part showing only digits would be.
+  Their glyph names in `/Encoding /Differences` become `/.notdef` (each code stays listed: pdf.js
+  reads a font whose list is empty, and has no `/BaseEncoding`, as one without an encoding). And
+  their glyphs are blanked where a code leads to its
   glyph beyond doubt: a composite font with `Identity-H`/`-V` and TrueType outlines (`CIDFontType2`,
   `/CIDToGIDMap` `Identity` or a stream; the program's own `cmap` and `post` tables lose the blanked
   glyphs' characters and names too), a one-byte TrueType font that is symbolic, has no `/Encoding`
@@ -73,8 +76,8 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   a Type 3 font whose `/Differences` name every code that stays. The TrueType program is written
   again with the same tables, `glyf` and `loca` anew, checksums set;
 - every other kind keeps its program byte for byte (Type 1, CFF/`FontFile3`, TrueType fonts with a
-  named or Unicode encoding): only its map, widths and differences are cut. A composite font's `/W`
-  and the widths in a program's `hmtx` are left.
+  named or Unicode encoding): only its map, widths and differences are cut. A composite font's
+  `/W2` (vertical metrics) and the widths in a program's `hmtx` are left.
 
 A page that stays must look and copy out exactly as before, so anything not fully understood leaves
 fonts whole: an operator with operands the PDF format doesn't give it, a resource name that leads
