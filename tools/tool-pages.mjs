@@ -212,9 +212,11 @@ const PAGES = [
     ],
   },
   {
+    // Text recognition is a part of Images to PDF and Scan document (Home's card for it is under
+    // Everywhere, with a link here): its page is a kind of Images to PDF's.
     id: 'ocr',
     slug: 'ocr-pdf',
-    card: 'ocr',
+    variantOf: 'images',
     opens: 'images',
     name: 'Text recognition (OCR)',
     title: 'OCR images to searchable PDF in your browser: Usugami',
@@ -248,14 +250,43 @@ const PAGES = [
     ],
   },
   {
+    // One card for the Word, PowerPoint, Excel and EPUB converters, as in the Android app since
+    // 2.0.0. Each converter keeps its page, as a kind of this one (variantOf: 'documents').
+    id: 'documents',
+    slug: 'documents-to-pdf',
+    card: 'documents',
+    opens: 'documents',
+    name: 'Documents to PDF',
+    title: 'Word, PowerPoint, Excel and EPUB to PDF: Usugami',
+    description: 'Convert Word, PowerPoint, Excel and EPUB files to PDF for free in your browser, several at once, each into a PDF of its own. Nothing is uploaded.',
+    h1: 'Convert documents to PDF',
+    lead: 'Documents to PDF turns Word documents (.docx), PowerPoint presentations (.pptx), Excel workbooks (.xlsx) and EPUB e-books into PDFs in your browser, one PDF for each file.',
+    howToHeading: 'How to convert documents to PDF',
+    steps: [
+      { title: 'Choose your documents', html: 'Press <strong>Choose documents</strong> and pick one or more Word, PowerPoint, Excel or EPUB files. Usugami converts files of one kind at a time: the kind most of the files you pick are. It names any file it leaves out.' },
+      { title: 'Convert to PDF', html: 'Check each <strong>File name</strong>, then press <strong>Convert to PDF</strong>. With several files the button says how many, such as <strong>Convert 3 files to PDF</strong>, and each one becomes a PDF of its own.' },
+      { title: 'Save your PDFs', html: 'Press <strong>Save to Downloads</strong>. Several PDFs can also go into one ZIP file with <strong>Share or save as ZIP</strong>.' },
+    ],
+    featuresHeading: 'What you can do with Documents to PDF',
+    features: [
+      'Word documents keep their page size and margins, headings and other styles, lists, tables, pictures, page breaks, and headers and footers with page numbers.',
+      'PowerPoint presentations give one page per slide, in order and at the size of the slides, with backgrounds, shapes, pictures and tables. Hidden slides are left out.',
+      'Excel workbooks give each visible sheet on pages as Excel prints it, with <strong>Fit columns to page width</strong> and <strong>Gridlines</strong> to choose.',
+      'EPUB e-books are laid out on <strong>A5</strong> or <strong>A4</strong> pages, the cover first, with the table of contents as the PDF’s bookmarks.',
+      'Text stays real text that you can search and select. Usugami’s own fonts stand in for the document’s.',
+    ],
+    faq: [
+      { q: 'Which files can Documents to PDF convert?', a: 'Word documents (.docx), PowerPoint presentations (.pptx), Excel workbooks (.xlsx) and EPUB e-books. Old .doc, .ppt and .xls files, files protected with a password and books with DRM (copy protection) can’t be converted.' },
+    ],
+  },
+  {
     // Word to PDF was a tool of its own until Documents to PDF took over the four converters (as in
-    // the Android app): the button opens Documents to PDF, by this tool's old address (core/tools.js's
-    // MOVED_TOOLS), and the files picked there open the Word converter, as this page describes it.
+    // the Android app): its page stays, as a kind of Documents to PDF, and its button opens Documents
+    // to PDF, where Word files open the Word converter, as this page describes it.
     id: 'word',
     slug: 'word-to-pdf',
-    card: 'word',
-    opens: 'word',
-    button: 'Open Documents to PDF',
+    variantOf: 'documents',
+    opens: 'documents',
     name: 'Word to PDF',
     title: 'Word to PDF in your browser, no uploads: Usugami',
     description: 'Convert Word to PDF for free in your browser. Styles, tables, pictures, headers and footers carry over, and links stay clickable. Nothing is uploaded.',
@@ -286,12 +317,11 @@ const PAGES = [
     ],
   },
   {
-    // A converter behind Documents to PDF, as Word to PDF is.
+    // A converter behind Documents to PDF, and a kind of its page, as Word to PDF is.
     id: 'powerpoint',
     slug: 'powerpoint-to-pdf',
-    card: 'powerpoint',
-    opens: 'powerpoint',
-    button: 'Open Documents to PDF',
+    variantOf: 'documents',
+    opens: 'documents',
     name: 'PowerPoint to PDF',
     title: 'PowerPoint to PDF in your browser, no uploads: Usugami',
     description: 'Convert PowerPoint to PDF for free in your browser: one page per slide, with backgrounds, shapes, pictures and tables. Nothing is uploaded.',
@@ -322,12 +352,11 @@ const PAGES = [
     ],
   },
   {
-    // A converter behind Documents to PDF, as Word to PDF is.
+    // A converter behind Documents to PDF, and a kind of its page, as Word to PDF is.
     id: 'excel',
     slug: 'excel-to-pdf',
-    card: 'excel',
-    opens: 'excel',
-    button: 'Open Documents to PDF',
+    variantOf: 'documents',
+    opens: 'documents',
     name: 'Excel to PDF',
     title: 'Excel to PDF in your browser, no uploads: Usugami',
     description: 'Convert Excel to PDF for free in your browser, sheet by sheet as Excel prints them, with page size and gridline options. Nothing is uploaded.',
@@ -358,12 +387,11 @@ const PAGES = [
     ],
   },
   {
-    // A converter behind Documents to PDF, as Word to PDF is.
+    // A converter behind Documents to PDF, and a kind of its page, as Word to PDF is.
     id: 'epub',
     slug: 'epub-to-pdf',
-    card: 'epub',
-    opens: 'epub',
-    button: 'Open Documents to PDF',
+    variantOf: 'documents',
+    opens: 'documents',
     name: 'EPUB to PDF',
     title: 'EPUB to PDF in your browser, no uploads: Usugami',
     description: 'Convert EPUB to PDF for free in your browser, on A5 or A4 pages, with the cover first and the table of contents as bookmarks. Nothing is uploaded.',
@@ -573,12 +601,38 @@ const PAGES = [
     ],
   },
   {
-    // Edit PDF became the Annotate of Read and annotate (as in the Android app): the button opens
-    // it, by this tool's old address (core/tools.js's MOVED_TOOLS), which leads to the reader in
-    // Annotate. The rest of this page is made again in round four.
+    id: 'reader',
+    slug: 'pdf-reader',
+    card: 'reader',
+    opens: 'reader',
+    name: 'Read and annotate',
+    title: 'Read PDF files in your browser, and annotate them: Usugami',
+    description: 'Read PDF, Word, Excel, PowerPoint and EPUB files in your browser: zoom, find and copy text, and annotate a PDF. Free, and nothing is uploaded.',
+    h1: 'Read and annotate PDF files',
+    lead: 'Open a PDF, or a Word, Excel, PowerPoint or EPUB file, and read it in your browser: zoom, go to a page, find text and copy it. <strong>Annotate</strong> adds text, drawings, highlights, shapes and pictures to a PDF.',
+    howToHeading: 'How to read a PDF in your browser',
+    steps: [
+      { title: 'Choose a file', html: 'Press <strong>Choose a file</strong> and pick a PDF, or a Word, Excel, PowerPoint or EPUB file. A file that isn’t a PDF is shown as Usugami lays it out as a PDF.' },
+      { title: 'Read, find and copy', html: 'Scroll through the pages and zoom in or out. <strong>Find text</strong> looks for a word on every page, and <strong>More</strong> has <strong>Go to page</strong>. Select text on a page and press <strong>Copy</strong>.' },
+    ],
+    featuresHeading: 'What you can do with Read and annotate',
+    features: [
+      'Opens PDFs, and Word (.docx), Excel (.xlsx), PowerPoint (.pptx) and EPUB files, shown as Usugami lays them out as a PDF. <strong>Save as PDF</strong> keeps that PDF.',
+      '<strong>Annotate</strong> adds text, drawings, highlights, shapes and pictures, with <strong>Undo</strong> and <strong>Redo</strong>. <strong>Save PDF</strong> makes a new PDF, such as <code>Report_annotated.pdf</code>, and the file you opened stays as it is.',
+      '<strong>Find text</strong> marks every match on the pages and counts them, such as “3 of 17”.',
+      'For a PDF opened as it is, <strong>More</strong> also has <strong>Print</strong>, where your browser can print.',
+    ],
+    faq: [
+      { q: 'Can I change the text already in a PDF?', a: 'No. <strong>Annotate</strong> adds text, drawings, shapes and pictures on top of the pages, and what is already on them stays in the file. To remove something for good, use Redact PDF.' },
+    ],
+  },
+  {
+    // Edit PDF became the Annotate of Read and annotate (as in the Android app): its page stays, as
+    // a kind of Read and annotate's, and its button opens the reader by this tool's old address
+    // (core/tools.js's MOVED_TOOLS and MOVED_PARAMS), which leads to the reader in Annotate.
     id: 'edit',
     slug: 'edit-pdf',
-    card: 'edit',
+    variantOf: 'reader',
     opens: 'edit',
     button: 'Open Read and annotate',
     name: 'Edit PDF',
@@ -609,6 +663,33 @@ const PAGES = [
       { q: 'Is the text I add searchable?', a: 'Yes. It’s saved as real text in the Noto Sans fonts that come with Usugami, so you can search and select it, and Hindi works too. Characters those fonts don’t have, such as Chinese or emoji, are drawn by your browser as a picture, with the text kept invisibly over it so it can still be found. If your device has no font for some characters, Usugami asks you to try different text.' },
       { q: 'How do I add an image to a PDF?', a: 'Press <strong>Picture</strong> and choose an image, or on a computer drop or paste one onto the page. It appears on the page ready to drag into place, and its handles or the <strong>Size</strong> slider change its size.' },
       { q: 'Can I add things to more than one page?', a: 'Yes. Pick another page from the page previews and add to it. Pages with additions are marked, and <strong>Save PDF</strong> puts everything into one new PDF.' },
+    ],
+  },
+  {
+    id: 'page-layout',
+    slug: 'crop-pdf',
+    card: 'layout',
+    opens: 'page-layout',
+    name: 'Page layout',
+    title: 'Crop PDF pages, or put several on a sheet: Usugami',
+    description: 'Crop PDF pages by dragging a box, or put 2, 4, 6 or 9 pages on each sheet of A4 or US Letter paper, for free in your browser. Nothing is uploaded.',
+    h1: 'Crop PDF pages, or put several on a sheet',
+    lead: 'Page layout has two modes. <strong>Crop</strong> hides what is outside a box you drag on the page. <strong>Pages per sheet</strong> puts 2, 4, 6 or 9 pages on each sheet of A4 or US Letter paper.',
+    howToHeading: 'How to crop a PDF or put pages on a sheet',
+    steps: [
+      { title: 'Choose your PDF', html: 'Press <strong>Choose PDF</strong> and pick the PDF. If it has a password, Usugami asks for it.' },
+      { title: 'Pick a mode', html: 'Pick <strong>Crop</strong> and drag the sides or corners of the <strong>Crop box</strong>, or pick <strong>Pages per sheet</strong>, how many pages go on each sheet and the <strong>Paper size</strong>.' },
+      { title: 'Save the new PDF', html: 'Press <strong>Crop PDF</strong> in Crop, or <strong>Save PDF</strong> in Pages per sheet, then <strong>Save to Downloads</strong>.' },
+    ],
+    featuresHeading: 'What you can do with Page layout',
+    features: [
+      'The crop box takes the same share of every page you crop: <strong>All pages</strong>, or <strong>Some pages</strong>, such as <code>2,5-7</code>.',
+      'Cropping only hides what is outside the box, which stays in the file. To remove it for good, use Redact PDF.',
+      'With <strong>Pages per sheet</strong>, text stays sharp and can still be selected and searched, and <strong>Border around each page</strong> draws a line around each page.',
+      'The new PDF is named after yours, such as <code>Report_layout.pdf</code>, and you can change the <strong>File name</strong> first.',
+    ],
+    faq: [
+      { q: 'Does cropping remove what is outside the box?', a: 'No. Cropping only hides it, and it stays in the file. To remove something for good, use Redact PDF.' },
     ],
   },
   {
@@ -818,6 +899,59 @@ const PAGES = [
       { q: 'Can I edit the form after flattening it?', a: 'No, the flattened fields are part of the page. The flattened PDF is a new file (<code>form_flattened.pdf</code> for <code>form.pdf</code>, unless you rename it), and the PDF you picked isn’t changed, so keep it if you may need to edit the form again.' },
       { q: 'Why is a field still fillable after flattening?', a: 'If Usugami would have to draw a field’s text and the form’s font can’t show it, for example Hindi typed into a form made for English, it leaves that field fillable so the text isn’t lost, and tells you so.' },
       { q: 'Can Usugami flatten XFA forms?', a: 'Not dynamic XFA forms. If a PDF has nothing else to flatten, Usugami says it can’t flatten it; if it also has ordinary form fields or comments, the XFA form is removed and the rest is flattened.' },
+    ],
+  },
+  {
+    id: 'document-info',
+    slug: 'pdf-metadata',
+    card: 'info',
+    opens: 'document-info',
+    name: 'Document info',
+    title: 'Change or remove PDF metadata in your browser: Usugami',
+    description: 'See, change or remove a PDF’s title, author, subject and keywords for free in your browser, or remove all its info at once. Nothing is uploaded.',
+    h1: 'See, change or remove PDF metadata',
+    lead: 'Document info shows what a PDF says about itself: its title, author, subject and keywords, when it was created and changed, and what made it. Change them, or remove all of it.',
+    howToHeading: 'How to change or remove the info in a PDF',
+    steps: [
+      { title: 'Choose your PDF', html: 'Press <strong>Choose PDF</strong> and pick the PDF. If it has a password, Usugami asks for it.' },
+      { title: 'Change the info', html: 'Type in <strong>Title</strong>, <strong>Author</strong>, <strong>Subject</strong> and <strong>Keywords</strong>, or press <strong>Remove all info</strong>.' },
+      { title: 'Save the new PDF', html: 'Press <strong>Save PDF</strong>, then <strong>Save to Downloads</strong>.' },
+    ],
+    featuresHeading: 'What you can do with Document info',
+    features: [
+      '<strong>About this PDF</strong> shows when it was <strong>Created</strong> and <strong>Changed</strong>, what it was <strong>Made with</strong>, its <strong>Pages</strong>, <strong>PDF version</strong> and <strong>File size</strong>.',
+      '<strong>Remove all info</strong> removes the title, author, subject, keywords, dates and app names, and the hidden info other apps keep in a PDF. Pages, comments, form fields and signatures are kept.',
+      'What you change or remove is changed or removed in the PDF’s XMP metadata too.',
+      'The new PDF is named after yours, such as <code>Report_info.pdf</code>, and the PDF you picked isn’t changed.',
+    ],
+    faq: [
+      { q: 'Does a signed PDF stay signed?', a: 'No. Saving makes a new PDF, and the signature won’t be valid in it. Your original file isn’t changed.' },
+    ],
+  },
+  {
+    id: 'from-pdf',
+    slug: 'pdf-to-images',
+    card: 'from-pdf',
+    opens: 'from-pdf',
+    name: 'PDF to images or text',
+    title: 'PDF to JPG, PNG or text in your browser: Usugami',
+    description: 'Turn PDF pages into JPG or PNG images in three sizes, or get their text to copy or save as a .txt file, for free in your browser. Nothing is uploaded.',
+    h1: 'Convert PDF to images or text',
+    lead: 'PDF to images or text saves the pages of a PDF as JPG or PNG images, or gives you their text, in reading order, to copy or to save as a .txt file.',
+    howToHeading: 'How to turn a PDF into images or text',
+    steps: [
+      { title: 'Choose your PDF', html: 'Press <strong>Choose PDF</strong> and pick the PDF. If it has a password, Usugami asks for it.' },
+      { title: 'Pick what to make', html: 'Under <strong>Convert to</strong>, pick <strong>Images</strong> or <strong>Text</strong>. Leave <strong>Pages</strong> empty for all pages, or type some, such as <code>1,3,5-8</code>.' },
+      { title: 'Convert', html: 'For images, pick a <strong>Format</strong> and an <strong>Image size</strong> and press <strong>Convert to images</strong>. For text, press <strong>Convert to text</strong>.' },
+    ],
+    featuresHeading: 'What you can do with PDF to images or text',
+    features: [
+      '<strong>JPG</strong> for smaller files, best for photos and scans, or <strong>PNG</strong> for the sharpest text and drawings.',
+      '<strong>Small</strong> (100 dpi), <strong>Medium</strong> (200 dpi) or <strong>Large</strong> (300 dpi). Each image adds its page number to its name, such as <code>Report_p3.jpg</code>, and <strong>Share or save as ZIP</strong> puts them all in one ZIP file.',
+      '<strong>Read pages without text</strong> reads scanned pages with text recognition, which can make mistakes.',
+    ],
+    faq: [
+      { q: 'Can it get the text of a scanned PDF?', a: 'Yes. Turn on <strong>Read pages without text</strong>, and scanned pages are read with text recognition. The first time you use a language, its data is downloaded from this website.' },
     ],
   },
 ];

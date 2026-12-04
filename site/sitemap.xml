@@ -3,12 +3,15 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://usugami.com/</loc></url>
   <url><loc>https://usugami.com/app/</loc></url>
+  <url><loc>https://usugami.com/pdf-reader/</loc></url>
+  <url><loc>https://usugami.com/edit-pdf/</loc></url>
   <url><loc>https://usugami.com/scan-to-pdf/</loc></url>
   <url><loc>https://usugami.com/images-to-pdf/</loc></url>
   <url><loc>https://usugami.com/jpg-to-pdf/</loc></url>
   <url><loc>https://usugami.com/png-to-pdf/</loc></url>
   <url><loc>https://usugami.com/heic-to-pdf/</loc></url>
   <url><loc>https://usugami.com/ocr-pdf/</loc></url>
+  <url><loc>https://usugami.com/documents-to-pdf/</loc></url>
   <url><loc>https://usugami.com/word-to-pdf/</loc></url>
   <url><loc>https://usugami.com/powerpoint-to-pdf/</loc></url>
   <url><loc>https://usugami.com/excel-to-pdf/</loc></url>
@@ -18,13 +21,15 @@
   <url><loc>https://usugami.com/reorganize-pdf/</loc></url>
   <url><loc>https://usugami.com/delete-pdf-pages/</loc></url>
   <url><loc>https://usugami.com/rotate-pdf/</loc></url>
-  <url><loc>https://usugami.com/edit-pdf/</loc></url>
+  <url><loc>https://usugami.com/crop-pdf/</loc></url>
   <url><loc>https://usugami.com/sign-pdf/</loc></url>
   <url><loc>https://usugami.com/add-page-numbers-to-pdf/</loc></url>
   <url><loc>https://usugami.com/watermark-pdf/</loc></url>
   <url><loc>https://usugami.com/compress-pdf/</loc></url>
   <url><loc>https://usugami.com/redact-pdf/</loc></url>
   <url><loc>https://usugami.com/flatten-pdf/</loc></url>
+  <url><loc>https://usugami.com/pdf-metadata/</loc></url>
+  <url><loc>https://usugami.com/pdf-to-images/</loc></url>
   <url><loc>https://usugami.com/download/</loc></url>
   <url><loc>https://usugami.com/privacy/</loc></url>
 </urlset>
