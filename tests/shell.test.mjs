@@ -215,6 +215,29 @@ await test('shared files are routed as SharedFiles.kt routes them', async () => 
   assert(Object.values(SHARE_TARGETS).every((path) => path === '/choose' || TOOLS[path.replace('/tool/', '')]), 'every target is a tool or Choose a tool');
 });
 
+await test('the registry has Read and annotate, Page layout, Document info and PDF to images or text, in no section yet; the two functions of Print', async () => {
+  // [icon, accepts, name key]: the app's HomeScreen.kt icons; the reader opens documents as well as PDFs.
+  const added = {
+    reader: ['menu_book', 'reader', 'tool_reader'], 'page-layout': ['view_quilt', 'pdf', 'tool_page_layout'],
+    'document-info': ['info', 'pdf', 'tool_document_info'], 'from-pdf': ['image', 'pdf', 'tool_pdf_to_images_or_text'],
+  };
+  const icons = await readFile(join(root, 'site', 'app', 'js', 'core', 'icons.js'), 'utf8');
+  for (const [id, [icon, accepts, title]] of Object.entries(added)) {
+    const tool = TOOLS[id];
+    eq([tool?.id, tool?.icon, tool?.accepts, tool?.module, tool?.title, !!tool?.multiple, !!tool?.batch], [id, icon, accepts, `tools/${id}/index.js`, title, false, false], `${id} in TOOLS`);
+    assert(icons.includes(`
+  ${icon}: '`), `${icon} (${id}'s icon) is in icons.js`);
+    // Not listed yet: Home, Choose a tool and the search show the tools of SECTIONS only.
+    eq(SECTIONS.some((section) => section.tools.includes(id)), false, `${id} is in no section yet`);
+  }
+  eq(SHOWN_SECTIONS.flatMap((section) => section.tools).filter((id) => id in added), [], 'Home lists none of them yet');
+  for (const key of ['scan_id_card', 'print', 'print_file', 'print_failed', 'msg_no_printing', 'web_print_failed', 'web_msg_no_printing', 'copy_text', 'result_heading_text_many', 'shortcut_discard_files']) assert(typeof common[key] === 'string', `${key} in common.js`);
+  // Print (core/print.js, C3): canPrint() and printPdf(file), which the result fills in (it needs
+  // the page, so its source is read here, not imported).
+  const print = await readFile(join(root, 'site', 'app', 'js', 'core', 'print.js'), 'utf8');
+  assert(/export (async )?function canPrint\(/.test(print) && /export (async )?function printPdf\(/.test(print), 'print.js exports canPrint and printPdf');
+});
+
 await test('common strings hold every tool, section and Home string', async () => {
   for (const tool of Object.values(TOOLS)) {
     for (const key of [tool.title, tool.detail, tool.keywords]) assert(typeof common[key] === 'string', `${key} in common.js`);
@@ -401,7 +424,7 @@ for (const browser of browsers) {
         await onScreen(page, 'home');
         const sections = await page.$$eval('.home-sections section', (els) => els.map((s) => ({
           heading: s.querySelector('h2').textContent,
-          tools: Array.from(s.querySelectorAll('.ui-card-title'), (c) => c.textContent),
+          tools: Array.from(s.querySelectorAll('.ui-list-title'), (c) => c.textContent),
         })));
         // A section with no tool yet (View, Convert from PDF) doesn't show.
         eq(sections, SHOWN_SECTIONS.map((s) => ({ heading: common[s.heading], tools: s.tools.map((id) => common[TOOLS[id].title]) })), 'sections');
@@ -418,9 +441,9 @@ for (const browser of browsers) {
           }
         }
         if (label === 'desktop') {
-          // Several cards to a row on wide screens.
-          const tops = await page.$$eval('.home-sections section:first-child .ui-card', (els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-          assert(new Set(tops).size < tops.length, 'cards share rows on a desktop');
+          // As on a phone: one column at most 592 px wide, centred, each section one sheet of rows.
+          const box = await page.$eval('.home-page', (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.left + r.width / 2)]; });
+          eq(box, [592, Math.round(DESKTOP.width / 2)], 'Home 592 px wide, centred');
           // "/" goes to the search field.
           await page.locator('body').press('/');
           eq(await page.evaluate(() => document.activeElement?.id), 'home-search', '/ focuses search');
@@ -430,11 +453,149 @@ for (const browser of browsers) {
   }
 }
 
+await test('Home: its blocks in order, one sheet of rows a section, the Scan block on its under-sheets, and the ID card button', async () => {
+  await withPage(async (page, url) => {
+    await fakeTools(page);
+    await openApp(page, url);
+    await onScreen(page, 'home');
+    // The wordmark bar with Settings, then the subtitle, Scan document, Recent files (none yet), the
+    // search well, the sections.
+    eq(await page.$eval('.ui-topbar', (b) => [b.classList.contains('ui-topbar--wordmark'), b.querySelector('h1').textContent, Array.from(b.querySelectorAll('.ui-topbar-actions button'), (x) => x.getAttribute('aria-label'))]),
+      [true, 'Usugami', ['Settings']], 'the wordmark bar with Settings');
+    const blocks = await page.$eval('.home-page', (p) => Array.from(p.querySelectorAll('.home-subtitle, .home-scan, .home-recent, .home-search, .home-results, .home-sections'), (e) => [e.className.split(' ')[0], !e.hidden]));
+    eq(blocks, [['home-subtitle', true], ['home-scan', true], ['home-recent', false], ['home-search', true], ['home-results', false], ['home-sections', true]], 'blocks in order');
+    // Each section a heading over ONE sheet holding its rows, with hairlines between them.
+    const sections = await page.$$eval('.home-sections > section', (els) => els.map((s) => {
+      const sheets = s.querySelectorAll(':scope > .ui-surface');
+      return [s.querySelector(':scope > h2.ui-section-heading')?.textContent, sheets.length, sheets[0]?.classList.contains('ui-divided'), sheets[0]?.querySelectorAll(':scope > .ui-list-item').length];
+    }));
+    eq(sections, SHOWN_SECTIONS.map((s) => [common[s.heading], 1, true, s.tools.length]), 'one divided sheet of rows a section');
+    // A tool row: the 24 px icon, the name over its line, the whole row one button, 56 px at least.
+    const row = await page.$eval('.home-sections [data-tool-card="merge"]', (r) => [r.querySelectorAll('button').length, Math.round(r.getBoundingClientRect().height) >= 56, r.querySelector('.ui-list-title').textContent]);
+    eq(row, [1, true, common.tool_merge], 'a tool row');
+    // Scan document: lilac, on two under-sheets, the name and line one heading, its three buttons.
+    eq(await page.$eval('.home-scan', (b) => [
+      !!b.querySelector('.ui-stack[data-sheets="2"] > .scan-card.ui-surface--lilac'),
+      b.querySelector('h2.scan-card-heading').textContent.replace(/\s+/g, ' ').trim(),
+      Array.from(b.querySelectorAll('button'), (x) => x.textContent.trim()),
+    ]), [true, `${common.scan_title} ${common.scan_detail}`, [common.add_from_camera, common.scan_upload, common.scan_id_card]], 'the Scan block');
+    const tops = await page.$$eval('.scan-card-buttons > .ui-btn', (els) => els.map((e) => [Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().height)]));
+    eq(tops[0], tops[1], 'Take photo and Upload images side by side, as tall as each other');
+    // Much larger text on a narrow phone: the buttons go one above the other.
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await page.waitForSelector('.home-scan .scan-card-buttons.is-stacked');
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    await page.waitForSelector('.home-scan .scan-card-buttons:not(.is-stacked)');
+    // The ID card's quiet button: 4 px under the two, in the block's own colour (onLilac).
+    eq(await page.$eval('.home-scan .scan-card-id', (b) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--u-on-lilac)';
+      document.body.append(probe);
+      const onLilac = getComputedStyle(probe).color;
+      probe.remove();
+      const buttons = b.parentElement.querySelector('.scan-card-buttons').getBoundingClientRect();
+      return [Math.round(b.getBoundingClientRect().top - buttons.bottom), getComputedStyle(b).color === onLilac];
+    }), [4, true], 'the ID card button: 4 px under the two, in onLilac');
+    // "ID card: both sides on one page" opens the images tool's card flow (C6).
+    await page.click('.home-scan .scan-card-id');
+    await onScreen(page, 'tool', 'scan');
+    eq([await hashOf(page), await page.evaluate(() => window.__tool.params.card)], ['#/tool/scan', '1'], 'the ID card flow: its address and card=1');
+  }, { browser: BROWSER, viewport: PHONE });
+});
+
+await test('screen changes: one screen in the page, the new one slides over the old, Back slides it away; none under reduced motion', async () => {
+  for (const reduced of [false, true]) {
+    await withPage(async (page, url) => {
+      if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
+      // The layer of the screen left holds its picture in a closed shadow root: the test keeps a
+      // handle on each such root as it is made, to read the picture's animations.
+      await page.addInitScript(() => {
+        const attach = Element.prototype.attachShadow;
+        window.__layerRoots = new WeakMap();
+        Element.prototype.attachShadow = function (options) {
+          const shadow = attach.call(this, options);
+          window.__layerRoots.set(this, shadow);
+          return shadow;
+        };
+      });
+      await openApp(page, url);
+      await onScreen(page, 'home');
+      // Watches the page while a change runs: how many screens, the layer of the one left, its classes.
+      const watch = () => page.evaluate(() => {
+        window.__seen = { screens: 0, layers: 0, over: false, under: false, inert: true, layerOver: false, layerUnder: false, slideIn: null, undim: null, layerBg: null, dimBg: null, dim: null, slideOut: null };
+        // An element's own animation's keyframe at `offset` (0, its "from"; 1, its "to").
+        const frame = (e, offset, prop) => e?.getAnimations().map((a) => a.effect.getKeyframes()).find((k) => k.length)?.find((k) => k.offset === offset)?.[prop] ?? null;
+        const look = () => {
+          const seen = window.__seen;
+          seen.screens = Math.max(seen.screens, document.querySelectorAll('.screen').length);
+          const layers = document.querySelectorAll('.screen-leaving');
+          seen.layers = Math.max(seen.layers, layers.length);
+          for (const l of layers) {
+            seen.inert &&= l.inert && l.getAttribute('aria-hidden') === 'true';
+            seen.layerOver ||= l.classList.contains('is-over');
+            seen.layerUnder ||= l.classList.contains('is-under');
+            // The picture inside the layer's closed root (caught as it was made, by the init script).
+            const scroller = window.__layerRoots?.get(l)?.querySelector('.screen-leaving-scroller');
+            if (l.classList.contains('is-under')) seen.dim ??= frame(scroller, 1, 'opacity');
+            if (l.classList.contains('is-over')) seen.slideOut ??= frame(scroller, 1, 'transform');
+            if (l.classList.contains('is-under') && seen.layerBg === null) {
+              seen.layerBg = getComputedStyle(l).backgroundColor;
+              const probe = document.createElement('div');
+              probe.style.background = 'var(--u-screen-dim)';
+              document.body.append(probe);
+              seen.dimBg = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+            }
+          }
+          const over = document.querySelector('.screen.screen-over');
+          const under = document.querySelector('.screen.screen-under');
+          seen.over ||= !!over;
+          seen.under ||= !!under;
+          seen.slideIn ??= frame(over, 0, 'transform');
+          seen.undim ??= frame(under, 0, 'opacity');
+        };
+        window.__watch?.disconnect();
+        window.__watch = new MutationObserver(look);
+        window.__watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+      });
+      await watch();
+      await page.click('.ui-topbar button[aria-label="Settings"]');
+      await onScreen(page, 'settings');
+      // The screen left is no part of the page: nothing finds its rows.
+      eq(await page.$$eval('.home-sections, .scan-card', (els) => els.length), 0, `${reduced}: nothing of Home is found`);
+      await page.waitForTimeout(800);
+      let seen = await page.evaluate(() => window.__seen);
+      const after = await page.evaluate(() => [document.querySelectorAll('.screen').length, document.querySelectorAll('.screen-leaving').length, !!document.querySelector('.screen-over, .screen-under')]);
+      eq(after, [1, 0, false], `${reduced}: one screen once the change is over`);
+      if (reduced) eq([seen.screens, seen.layers, seen.over], [1, 0, false], 'reduced motion: no slide, no picture of the screen left');
+      else {
+        eq([seen.screens, seen.layers, seen.over, seen.layerUnder, seen.inert], [1, 1, true, true, true], 'forward: the new screen comes over the old, which takes no input');
+        // From the end edge (the right in English), while the one under it fades to 0.88 over screenDim.
+        eq(seen.slideIn, 'translateX(100%)', 'forward: the new screen slides in from the end edge');
+        eq([Number(seen.dim), seen.layerBg], [0.88, seen.dimBg], 'forward: the screen left fades to 0.88 over screenDim');
+      }
+      await watch();
+      await page.goBack();
+      await onScreen(page, 'home');
+      await page.waitForTimeout(800);
+      seen = await page.evaluate(() => window.__seen);
+      if (reduced) eq([seen.layers, seen.under], [0, false], 'reduced motion: Back at once');
+      else {
+        eq([seen.screens, seen.layers, seen.under, seen.layerOver], [1, 1, true, true], 'back: the screen left slides away over Home');
+        // Out by the end edge, while Home comes back from 0.88.
+        eq([seen.slideOut, Number(seen.undim)], ['translateX(100%)', 0.88], 'back: the screen left slides out by the end edge; Home comes back from 0.88');
+      }
+      eq(await page.evaluate(() => document.querySelectorAll('.screen, .screen-leaving').length), 1, `${reduced}: one screen after Back`);
+    }, { browser: BROWSER, viewport: PHONE });
+  }
+});
+
 await test('search finds tools by name, keyword and accent-free text, and Back clears it', async () => {
   await withPage(async (page, url) => {
     await fakeTools(page);
     await openApp(page, url);
-    const results = async () => page.$$eval('.home-results .ui-card-title, .home-results .scan-card-title', (els) => els.map((e) => e.textContent));
+    const results = async () => page.$$eval('.home-results .ui-list-title, .home-results .scan-card-title', (els) => els.map((e) => e.textContent));
     const type = async (q) => {
       await page.fill('#home-search', q);
       await page.waitForTimeout(50);
@@ -442,7 +603,9 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     await type('merge');
     eq(await results(), ['Merge PDF'], 'by name');
     eq(await page.textContent('.home-results-count'), '1 tool found', 'count');
-    assert(await page.isHidden('.home-sections') && await page.isHidden('.scan-card-buttons >> nth=0').catch(() => true), 'sections hidden');
+    assert(await page.isHidden('.home-sections'), 'sections hidden');
+    // Scan document leaves the top as a section (it closes upwards on the ui spring).
+    await page.waitForSelector('.home-scan', { state: 'hidden' });
     await type('join');
     eq(await results(), ['Merge PDF'], 'by keyword');
     await type('MÉRGÉ');
@@ -475,7 +638,7 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     eq(await page.textContent('.home-results-count'), 'No tools match "zebra"', 'none');
     // A tool opened from the results, then Back: the results are as they were.
     await type('split');
-    await page.click('.home-results .ui-card-main');
+    await page.click('.home-results .ui-list-main');
     await onScreen(page, 'tool', 'split');
     await page.goBack();
     await onScreen(page, 'home');
@@ -509,7 +672,7 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
     await fakeTools(page);
     await openApp(page, url);
     // A tool card opens the tool's module.
-    await page.click('.home-sections .ui-card-main:has-text("Images to PDF")');
+    await page.click('.home-sections .ui-list-main:has-text("Images to PDF")');
     await onScreen(page, 'tool', 'images');
     eq(await hashOf(page), '#/tool/images', 'hash');
     eq(await page.evaluate(() => window.__tool), { id: 'images', params: {}, files: null, from: null, mounted: 1 }, 'ctx');
@@ -519,7 +682,7 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
     eq(await page.evaluate(() => window.__unmounts), 1, 'unmounted');
     // Documents to PDF picks Word, PowerPoint, Excel and EPUB files together, several at once, and
     // opens with them (the tool sorts them by kind), as the app's card does.
-    const documentsCard = '.home-sections [data-tool-card="documents"] .ui-card-main';
+    const documentsCard = '.home-sections [data-tool-card="documents"] .ui-list-main';
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(documentsCard)]);
     eq(chooser.isMultiple(), true, 'several at once');
     const accept = await chooser.element().getAttribute('accept');
@@ -550,7 +713,7 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
     await page.evaluate(() => window.scrollTo(0, 400));
     const y = await page.evaluate(() => window.scrollY);
     // Clicked without scrolling it into view first.
-    await page.evaluate(() => Array.from(document.querySelectorAll('.home-sections .ui-card-main')).find((b) => b.textContent.includes('Compress PDF')).click());
+    await page.evaluate(() => Array.from(document.querySelectorAll('.home-sections .ui-list-main')).find((b) => b.textContent.includes('Compress PDF')).click());
     await onScreen(page, 'tool', 'compress');
     await page.click('.fake-back');
     await onScreen(page, 'home');
@@ -578,7 +741,7 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
     await onScreen(page, 'home');
     assert(['', '#/'].includes(await hashOf(page)), 'left after discarding');
     // A tool's inner step: Back returns to the step before, staying in the tool.
-    await page.click('.home-sections .ui-card-main:has-text("Split PDF")');
+    await page.click('.home-sections .ui-list-main:has-text("Split PDF")');
     await onScreen(page, 'tool', 'split');
     await page.click('.fake-step');
     await page.goBack();
@@ -614,8 +777,9 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
     }
     eq(await page.evaluate(async () => {
       const { parsePath } = await import('./js/core/router.js');
-      return [parsePath('/tool/rotate')?.path, parsePath('/tool/delete-pages')?.id, parsePath('/tool/nothing'), parsePath('/tool/powerpoint')?.path, parsePath('/tool/excel')?.id];
-    }), ['/tool/reorganize', 'reorganize', null, '/tool/documents', 'documents'], 'parsePath');
+      return [parsePath('/tool/rotate')?.path, parsePath('/tool/delete-pages')?.id, parsePath('/tool/nothing'), parsePath('/tool/powerpoint')?.path, parsePath('/tool/excel')?.id,
+        parsePath('/tool/reader?annotate=1')?.id, parsePath('/tool/page-layout')?.path, parsePath('/tool/document-info')?.id, parsePath('/tool/from-pdf')?.path];
+    }), ['/tool/reorganize', 'reorganize', null, '/tool/documents', 'documents', 'reader', '/tool/page-layout', 'document-info', '/tool/from-pdf'], 'parsePath');
     // Opened straight at an address (a new tab), the back arrow leads up.
     const tab = await context.newPage();
     await tab.goto(url + 'app/#/settings/about/licenses');
@@ -655,10 +819,11 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     const items = await page.$$eval('.settings-list .ui-list-title', (els) => els.map((e) => e.textContent.trim()));
     eq(items, ['Language', 'Appearance', 'Source code on GitHub (opens in a new tab)', 'Donate', 'About Usugami'], 'rows');
     await page.click('.ui-list-main:has-text("Appearance")');
-    await page.waitForSelector('dialog[open] [role="listbox"]');
-    eq(await page.$$eval('dialog[open] [role="option"]', (els) => els.map((e) => [e.textContent, e.getAttribute('aria-selected')])),
-      [['System default', 'true'], ['Light', 'false'], ['Dark', 'false']], 'choices');
-    await page.click('dialog[open] [role="option"]:has-text("Dark")');
+    await page.waitForSelector('dialog[open] [role="radiogroup"]');
+    eq(await page.$$eval('dialog[open] .ui-radio-row', (els) => els.map((e) => [e.textContent, e.querySelector('input[type="radio"]').checked])),
+      [['System default', true], ['Light', false], ['Dark', false]], 'choices: radio rows');
+    eq(await page.$eval('dialog[open] [role="radiogroup"]', (g) => g.getAttribute('aria-label')), 'Appearance', 'the group is named');
+    await page.click('dialog[open] .ui-radio-row:has-text("Dark")');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
     eq(await page.getAttribute('html', 'data-theme'), 'dark', 'dark at once');
     eq(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(20, 19, 24)', 'dark background');
@@ -670,26 +835,39 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     // With the keyboard: Light.
     await page.focus('.ui-list-main:has-text("Appearance")');
     await page.keyboard.press('Enter');
-    await page.waitForSelector('dialog[open] [role="listbox"]');
-    eq(await page.evaluate(() => document.activeElement.textContent), 'Dark', 'focus on the choice made');
+    await page.waitForSelector('dialog[open] [role="radiogroup"]');
+    eq(await page.evaluate(() => document.activeElement.closest('.ui-radio-row')?.textContent), 'Dark', 'focus on the choice made');
+    // An arrow key moves the choice and the dialog stays; Enter chooses it.
     await page.keyboard.press('ArrowUp');
+    // Longer than the dialog's way out (150 ms): a dialog that closed would be gone by now.
+    await page.waitForTimeout(300);
+    eq(await page.evaluate(() => [
+      !!document.querySelector('dialog[open]:not(.is-closing) [role="radiogroup"]'),
+      document.querySelector('dialog[open] input:checked')?.closest('.ui-radio-row')?.textContent ?? null,
+      document.documentElement.dataset.theme,
+    ]), [true, 'Light', 'dark'], 'an arrow key only moves: the dialog stays, Light marked, the theme still dark');
     await page.keyboard.press('Enter');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
     eq(await page.getAttribute('html', 'data-theme'), 'light', 'light');
     eq(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(241, 236, 250)', 'light background');
     // System default follows the device.
     await page.click('.ui-list-main:has-text("Appearance")');
-    await page.click('dialog[open] [role="option"]:has-text("System default")');
+    await page.click('dialog[open] .ui-radio-row:has-text("System default")');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
     eq(await page.getAttribute('html', 'data-theme'), null, 'system');
     // Language: English only, chosen.
     await page.click('.ui-list-main:has-text("Language")');
-    eq(await page.$$eval('dialog[open] [role="option"]', (els) => els.map((e) => e.textContent)), ['English'], 'languages');
+    eq(await page.$$eval('dialog[open] .ui-radio-row', (els) => els.map((e) => [e.textContent, e.querySelector('[lang]')?.lang])), [['English', 'en']], 'languages, each in its own language');
     await page.click('dialog[open] button:has-text("Cancel")');
     // About and its links.
     await page.click('.ui-list-main:has-text("About Usugami")');
     await onScreen(page, 'about');
     assert((await page.textContent('.about-header')).includes('Version 4.0.0'), 'version: the Android app\'s it follows');
+    // Space.gap (12 px) before and after the privacy sheet.
+    eq(await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      return [Math.round(box('.about-privacy').top - box('.about-header').bottom), Math.round(box('.about-list').top - box('.about-privacy').bottom)];
+    }), [12, 12], 'About: 12 px between the header, the privacy sheet and the rows');
     const links = await page.$$eval('#app a[href]', (els) => els.map((a) => [a.textContent.replace(' (opens in a new tab)', '').trim(), new URL(a.href).pathname.replace(/^\/usugami-website/, '') || a.href, a.target]));
     const hrefs = Object.fromEntries(links.map(([text, href]) => [text.split(/\s{2,}|(?<=[a-z])(?=github)/)[0], href]));
     assert(Object.values(hrefs).includes('/privacy/'), 'privacy policy ../privacy/: ' + JSON.stringify(links));
@@ -862,7 +1040,7 @@ await test('Buy me a coffee stays at the bottom corner of the app\'s own screens
     assert(await coffeeFloat(page), 'back on Settings');
     // Under a dialog it can't be reached.
     await page.click('.ui-list-main:has-text("Appearance")');
-    await page.waitForSelector('dialog[open] [role="listbox"]');
+    await page.waitForSelector('dialog[open] [role="radiogroup"]');
     eq((await coffeeFloat(page)).tappable, false, 'under the dialog');
     await page.click('dialog[open] button:has-text("Cancel")');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
@@ -939,6 +1117,11 @@ await test('Recent files: added, listed newest first (at most 50), removed and c
     await page.click('.home-recent button:has-text("See all")');
     await onScreen(page, 'recent');
     eq(await page.$$eval('.recent-list .recent-name', (els) => els.map((e) => e.textContent)), ['Two.pdf', 'Four.pdf', 'Three.pdf', 'One.pdf'], 'all of them');
+    // Times and sizes in tabular figures; the web's storage note 12 px under the sheet.
+    eq(await page.evaluate(() => [
+      getComputedStyle(document.querySelector('.recent-list .recent-detail')).fontVariantNumeric,
+      Math.round(document.querySelector('.recent-note').getBoundingClientRect().top - document.querySelector('.recent-list').getBoundingClientRect().bottom),
+    ]), ['tabular-nums', 12], 'tabular details; the note 12 px under the sheet');
     // Open, share and remove from a row's menu.
     await page.click('.recent-row:has-text("Three.pdf") .recent-open');
     await page.waitForFunction(() => window.__opened);
@@ -971,12 +1154,13 @@ await test('Recent files: added, listed newest first (at most 50), removed and c
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('.recent-list .recent-row').length === 2);
     await page.waitForFunction(() => document.activeElement?.closest('.recent-row'));
-    eq(await page.evaluate(() => [document.activeElement.className, document.activeElement.closest('.recent-row').querySelector('.recent-name').textContent]), ['recent-open', before[2]], 'the focus on the row now in its place');
+    eq(await page.evaluate(() => [document.activeElement.classList.contains('recent-open'), document.activeElement.closest('.recent-row').querySelector('.recent-name').textContent]), [true, before[2]], 'the focus on the row now in its place');
     // Clear list, a text button as in the app, asks first.
     eq(await page.$$eval('.ui-topbar-actions button', (els) => els.map((b) => [b.textContent.trim(), !!b.querySelector('svg')])), [['Clear list', false]], 'Clear list is a text button');
     await page.click('.ui-topbar button:has-text("Clear list")');
     await page.waitForSelector('dialog[open] .ui-dialog-title');
     eq(await page.textContent('dialog[open] .ui-dialog-title'), 'Clear the list?', 'asks');
+    eq(await page.$$eval('dialog[open] .ui-btn--danger', (els) => els.map((b) => b.textContent.trim())), [common.recent_clear], 'its Clear list in the danger colour');
     await page.click('dialog[open] button:has-text("Cancel")');
     eq(await page.$$eval('.recent-list .recent-row', (els) => els.length), 2, 'kept');
     await page.click('.ui-topbar button:has-text("Clear list")');
@@ -984,6 +1168,14 @@ await test('Recent files: added, listed newest first (at most 50), removed and c
     await page.waitForSelector('.recent-empty:not([hidden])');
     eq(await page.textContent('.recent-empty'), common.recent_empty, 'empty');
     eq(await runInPage(page, url, 'app/js/core/recent.js', 'listRecent'), [], 'cleared');
+    // Each row has the icon of its file's kind (FileIcon): a ZIP file, an image, a text file, a PDF.
+    await addRecent(page, 'Pages.zip', 20, 'application/zip');
+    await addRecent(page, 'Page 1.png', 20, 'image/png');
+    await addRecent(page, 'Text.txt', 20, 'text/plain');
+    await addRecent(page, 'Five.pdf', 20);
+    await page.waitForFunction(() => document.querySelectorAll('.recent-list .recent-row').length === 4);
+    eq(await page.$$eval('.recent-list .recent-row', (els) => els.map((r) => [r.querySelector('.recent-name').textContent, r.querySelector('.ui-list-icon [data-icon]')?.dataset.icon])),
+      [['Five.pdf', 'picture_as_pdf'], ['Text.txt', 'text_snippet'], ['Page 1.png', 'image'], ['Pages.zip', 'folder_zip']], 'the icon of each kind of file');
     // At most 50, the oldest going first.
     await page.evaluate(async () => {
       const { addRecent } = await import('./js/core/recent.js');
@@ -1039,10 +1231,10 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     await page.waitForSelector('.choose-tools:not([hidden]) section');
     eq(await page.textContent('.ui-file-name'), 'Report.pdf', 'file listed');
     await page.waitForFunction(() => /1 page · /.test(document.querySelector('.ui-file-detail')?.textContent ?? ''));
-    const one = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-card-title'), (c) => c.textContent)));
+    const one = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-list-title'), (c) => c.textContent)));
     eq(one, [['Merge PDF', 'Split PDF', 'Reorganize PDF'], ['Edit PDF', 'Sign PDF', 'Add page numbers', 'Add watermark'], ['Compress PDF', 'Redact PDF', 'Flatten PDF']], 'every PDF tool');
     // A tool opened from here gets the PDFs, and goes back here.
-    await page.click('.choose-tools .ui-card-main:has-text("Split PDF")');
+    await page.click('.choose-tools .ui-list-main:has-text("Split PDF")');
     await onScreen(page, 'tool', 'split');
     eq(await page.evaluate(() => [window.__tool.files, window.__tool.from]), [['Report.pdf'], '/choose'], 'tool from Choose a tool');
     await page.click('.fake-back');
@@ -1062,7 +1254,7 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     await page.waitForSelector('.choose-tools:not([hidden]) section');
     eq(await page.$$eval('.ui-file-name', (els) => els.map((e) => e.textContent)), ['a.pdf', 'b.pdf'], 'the PDFs');
     eq(await page.textContent('.choose-hint'), common.share_several_hint, 'hint');
-    const several = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-card-title'), (c) => c.textContent)));
+    const several = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-list-title'), (c) => c.textContent)));
     eq(several, [['Merge PDF'], ['Add page numbers', 'Add watermark'], ['Compress PDF', 'Flatten PDF']], 'tools for several');
     const snacks = await page.$$eval('.ui-snackbar-text', (els) => els.map((e) => e.textContent));
     const queued = snacks.join(' | ');
@@ -1174,7 +1366,7 @@ await test('the service worker registers, serves the app offline, and receives s
       await context.setOffline(true);
       await page.reload();
       await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
-      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline in Firefox');
+      eq(await page.$$eval('.home-sections .ui-list-item', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline in Firefox');
     } finally {
       await browser.close();
       await server.close();
@@ -1191,7 +1383,7 @@ await test('the service worker registers, serves the app offline, and receives s
     await page.reload();
     await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
     await onScreen(page, 'home');
-    eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline');
+    eq(await page.$$eval('.home-sections .ui-list-item', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline');
     await page.click('.ui-topbar button[aria-label="Settings"]');
     await onScreen(page, 'settings');
     await context.setOffline(false);
@@ -1428,7 +1620,7 @@ await test('a deploy that arrives while the connection or the server fails: the 
       await context.setOffline(true);
       await page.reload();
       await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
-      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, `${way}: Home offline after the update that failed`);
+      eq(await page.$$eval('.home-sections .ui-list-item', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, `${way}: Home offline after the update that failed`);
       await go(page, '/tool/split');
       await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty, #app .screen[data-tool="split"] .shell-problem');
       eq(await page.$eval('#app .screen[data-tool="split"]', (s) => s.querySelector('.shell-problem')?.textContent ?? ''), '', `${way}: Split PDF opens offline after the update that failed`);
@@ -1896,7 +2088,7 @@ await test('the service worker keeps what is fetched on first use: text recognit
       await context.setOffline(true);
       await page.reload();
       await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
-      eq(await page.$$eval('.home-sections .ui-card', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline after one visit');
+      eq(await page.$$eval('.home-sections .ui-list-item', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home offline after one visit');
     }, { serviceWorkers: 'allow', browser: BROWSER });
     return;
   }
@@ -1988,7 +2180,7 @@ await test('Back closes an open dialog or menu first, and answers the discard qu
     await onScreen(page, 'home');
     assert(['', '#/'].includes(await hashOf(page)), 'Discard goes Home, not out of the app');
     // Back from a tool opened from Home puts the focus back on its card.
-    await page.focus('.home-sections [data-tool-card="compress"] .ui-card-main');
+    await page.focus('.home-sections [data-tool-card="compress"] .ui-list-main');
     await page.keyboard.press('Enter');
     await onScreen(page, 'tool', 'compress');
     await page.goBack();
@@ -2082,7 +2274,7 @@ await test('a second language: first launch asks, then goes on to the address an
     await receiveOn(page, [{ name: 'Wait.pdf', type: 'application/pdf', bytes: pdf1 }]);
     await page.waitForTimeout(200);
     await onScreen(page, 'language');
-    await page.click('.language-page .ui-card-main:has-text("Français")');
+    await page.click('.language-page .ui-list-main:has-text("Français")');
     await onScreen(page, 'choose');
     eq(await page.textContent('.ui-file-name'), 'Wait.pdf', 'the file shared meanwhile opens after the choice');
     await page.click('.ui-topbar-nav');
@@ -2099,7 +2291,7 @@ await test('a second language: first launch asks, then goes on to the address an
     await page.goto(url + 'app/index.html#/tool/merge');
     await page.waitForSelector('html[data-ready="true"]');
     await onScreen(page, 'language');
-    await page.click('.language-page .ui-card-main:has-text("English")');
+    await page.click('.language-page .ui-list-main:has-text("English")');
     await onScreen(page, 'tool', 'merge');
   }, { browser: BROWSER });
 });
@@ -2214,7 +2406,7 @@ await test('Contrast themes and the keyboard: shell parts keep their outlines; T
   await withPage(async (page, url) => {
     await openApp(page, url);
     await page.emulateMedia({ forcedColors: 'active' });
-    const borders = await page.evaluate(() => ['.scan-card', '.home-search'].map((s) => getComputedStyle(document.querySelector(s)).borderTopWidth));
+    const borders = await page.evaluate(() => ['.scan-card', '.home-search .ui-field-outline'].map((s) => getComputedStyle(document.querySelector(s)).borderTopWidth));
     eq(borders.every((w) => parseFloat(w) >= 1), true, 'scan card and search bar outlined: ' + borders);
     await page.emulateMedia({ forcedColors: 'none' });
     const padding = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop));

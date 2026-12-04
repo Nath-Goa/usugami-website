@@ -3,8 +3,9 @@
 // later in Settings.
 import { h } from '../core/dom.js';
 import { t, setLanguage, LANGUAGES } from '../core/i18n.js';
-import { card } from '../core/ui.js';
+import { listItem, sheet } from '../core/ui.js';
 import { nativeName } from './settings.js';
+import { appIcon } from './about.js';
 
 /** Renders the language choice. */
 export async function mount(ctx) {
@@ -19,10 +20,12 @@ export async function mount(ctx) {
     const next = typeof ctx.params?.next === 'string' && ctx.params.next.startsWith('/') && ctx.params.next !== '/language' ? ctx.params.next : '/';
     ctx.navigate(next, { replace: true });
   };
+  // No top bar: the app icon, the title, the line, then one sheet of the languages' own names,
+  // hairlines between them from 16 px.
   ctx.root.append(h('main', { class: 'language-page', 'data-main': '' },
-    h('div', { class: 'app-icon' }, h('img', { src: new URL('../../icons/icon-maskable-512.png', import.meta.url).href, alt: '' })),
-    h('h1', null, t('language_title')),
-    h('p', null, t('language_subtitle')),
-    LANGUAGES.map((l) => card({ title: nativeName(l), onClick: () => choose(l.code) }))));
+    h('div', { class: 'language-icon' }, appIcon()),
+    h('h1', { class: 'language-title' }, t('language_title')),
+    h('p', { class: 'language-subtitle' }, t('language_subtitle')),
+    sheet({ cls: 'language-list', divided: true, inset: 16, content: LANGUAGES.map((l) => listItem({ title: nativeName(l), onClick: () => choose(l.code) })) })));
   return { unmount() {}, hasUnsavedWork: () => false };
 }

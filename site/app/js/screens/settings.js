@@ -5,7 +5,7 @@ import { h } from '../core/dom.js';
 import { t, getLanguage, setLanguage, LANGUAGES } from '../core/i18n.js';
 import { getSetting, setSetting, onSettingChange } from '../core/settings.js';
 import { icon } from '../core/icons.js';
-import { topBar, listItem, alertDialog } from '../core/ui.js';
+import { topBar, listItem, alertDialog, radioRows, sheet } from '../core/ui.js';
 
 /** Where the web app's source code is published. */
 export const WEBSITE_SOURCE_URL = 'https://github.com/Nath-Goa/usugami-website';
@@ -35,52 +35,50 @@ export function nativeName(language) {
 }
 
 /**
- * A dialog of choices, each row a radio choice, as the app's: tapping one chooses it and closes
- * the dialog; Cancel keeps what was chosen. Resolves with the value chosen, or null.
- * @param {{ title: string, options: { value: string, label: string|Node }[], value: string }} o
+ * A dialog of choices (UsugamiDialog with RadioRow): its title, the choices as radio rows (each a
+ * whole row, the ring, 16 px, the label in bodyLarge) and Cancel. Tapping one chooses it and closes
+ * the dialog, once; from the keyboard the arrow keys move through them and Enter or Space chooses
+ * the one focused. Cancel, Escape or Back keep what was chosen. The list scrolls when it doesn't fit.
+ * Resolves with the value chosen, or null.
+ * @param {{ title: string, options: { value: string, label: string|Node, lang?: string }[], value: string }} o
  */
 export async function chooseDialog({ title, options, value }) {
   let chosen = null;
-  const rows = options.map((o) => h('div', {
-    class: 'choice-row',
-    role: 'option',
-    'aria-selected': String(o.value === value),
-    tabindex: o.value === value ? '0' : '-1',
-    dataset: { value: o.value },
-  }, h('span', { class: 'choice-radio', 'aria-hidden': 'true' }), h('span', null, o.label)));
-  const list = h('div', { class: 'choice-list', role: 'listbox', 'aria-label': title }, rows);
-  const close = () => list.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
-  const pick = (row) => {
+  let byKey = false;
+  const close = () => rows.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
+  const pick = (v) => {
     // Once: a second tap before the dialog has gone finds it answered.
     if (chosen !== null) return;
-    chosen = row.dataset.value;
-    for (const r of rows) r.setAttribute('aria-selected', String(r === row));
+    chosen = v;
     close();
   };
-  rows.forEach((row, i) => {
-    row.addEventListener('click', () => pick(row));
-    row.addEventListener('keydown', (e) => {
-      let next = null;
-      if (e.key === 'ArrowDown') next = (i + 1) % rows.length;
-      else if (e.key === 'ArrowUp') next = (i - 1 + rows.length) % rows.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = rows.length - 1;
-      else if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        pick(row);
-        return;
-      }
-      if (next === null) return;
+  const rows = radioRows({
+    label: title,
+    value,
+    options,
+  });
+  rows.classList.add('choice-list');
+  // A tap chooses, also the choice already made; an arrow key only moves the choice.
+  rows.addEventListener('click', (e) => {
+    const at = rows.inputs.indexOf(e.target);
+    if (at >= 0 && !byKey) pick(options[at].value);
+  });
+  rows.addEventListener('keydown', (e) => {
+    if (/^Arrow|^Home$|^End$/.test(e.key)) {
+      byKey = true;
+      setTimeout(() => { byKey = false; });
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const at = rows.inputs.indexOf(document.activeElement);
+      if (at < 0) return;
       e.preventDefault();
-      rows.forEach((r, j) => r.setAttribute('tabindex', j === next ? '0' : '-1'));
-      rows[next].focus();
-    });
+      pick(options[at].value);
+    }
   });
   // The list of choices isn't a description of the dialog: read as one, the choices would be
   // read out run together before the one focused.
-  const closed = alertDialog({ title, message: list, confirm: t('cancel'), describe: false });
+  const closed = alertDialog({ title, message: rows, confirm: t('cancel'), describe: false });
   // The focus starts on the choice made, as a radio group's does.
-  (rows.find((r) => r.dataset.value === value) ?? rows[0])?.focus();
+  (rows.inputs[options.findIndex((o) => o.value === value)] ?? rows.inputs[0])?.focus();
   await closed;
   return chosen;
 }
@@ -101,20 +99,23 @@ export async function chooseLanguage() {
   const value = getLanguage();
   const chosen = await chooseDialog({
     title: t('settings_language'),
-    options: LANGUAGES.map((l) => ({ value: l.code, label: nativeName(l) })),
+    options: LANGUAGES.map((l) => ({ value: l.code, label: l.name, lang: l.code })),
     value,
   });
   if (chosen && chosen !== value) await setLanguage(chosen);
 }
 
-/** A row that opens another site (or page) in a new tab, with the app's "opens elsewhere" icon. */
+/**
+ * A row that opens another site (or page) in a new tab (ListRow with `external`): its words, then
+ * 16 px and the 20 px "opens elsewhere" glyph in the quiet colour.
+ */
 export function externalRow({ icon: name, title, detail, href }) {
   const row = listItem({
     icon: name,
     title: [title, h('span', { class: 'visually-hidden' }, ' ' + t('web_opens_elsewhere'))],
     detail,
     href,
-    trailing: h('span', { class: 'settings-external', 'aria-hidden': 'true' }, icon('open_in_new')),
+    trailing: h('span', { class: 'settings-external', 'aria-hidden': 'true' }, icon('open_in_new', { size: 20 })),
   });
   const link = row.querySelector('a');
   if (link) {
@@ -132,15 +133,17 @@ export async function mount(ctx) {
 
   const appearanceRow = () => listItem({ icon: 'brightness_medium', title: t('settings_appearance'), detail: appearanceLabel(), onClick: chooseAppearance });
   let appearance = appearanceRow();
-  const list = h('div', { class: 'settings-list' },
+  // One sheet of five rows, with hairlines between them from 56 px.
+  const list = sheet({ cls: 'settings-list', divided: true, content: [
     listItem({ icon: 'language', title: t('settings_language'), detail: nativeName(language()), onClick: chooseLanguage }),
     appearance,
     externalRow({ icon: 'code', title: t('settings_github'), detail: t('web_source_detail'), href: WEBSITE_SOURCE_URL }),
     listItem({ icon: 'volunteer_activism', title: t('settings_donate'), onClick: () => ctx.navigate('/settings/donate') }),
-    listItem({ icon: 'info_outline', title: t('about'), detail: t('settings_about_detail'), onClick: () => ctx.navigate('/settings/about') }));
+    listItem({ icon: 'info_outline', title: t('about'), detail: t('settings_about_detail'), onClick: () => ctx.navigate('/settings/about') }),
+  ] });
   ctx.root.append(
     topBar({ title: t('settings'), onBack: () => ctx.back() }),
-    h('div', { class: 'page page--narrow page--list', 'data-main': '' }, list));
+    h('div', { class: 'page', 'data-main': '' }, list));
 
   // The row says the appearance chosen, also when it changes in another tab.
   const stop = onSettingChange('appearance', () => {

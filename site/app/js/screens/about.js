@@ -1,9 +1,11 @@
-// About (AboutScreen.kt): the app's version, what it does with data, its privacy policy, the
-// open-source licenses, its license, and where its source code and the Android app are.
+// About (AboutScreen.kt): the header (the app icon, the name, the version and the edition's line,
+// read as one), the privacy sheet, one sheet of rows (privacy policy, the open-source licenses,
+// the third-party notices, its license, and where its source code and the Android app are), and
+// the copyright line.
 import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { icon } from '../core/icons.js';
-import { topBar, listItem } from '../core/ui.js';
+import { topBar, listItem, sheet } from '../core/ui.js';
 import { externalRow, WEBSITE_SOURCE_URL, WEBSITE_NOTICES_URL } from './settings.js';
 
 /** The web app's version, shown on About: the version of the Android app it follows. */
@@ -28,11 +30,15 @@ export async function mount(ctx) {
     h('p', { class: 'about-name' }, t('about_edition_name_standard')),
     h('p', { class: 'about-line' }, t('about_version', APP_VERSION)),
     h('p', { class: 'about-line' }, t('web_about_edition')));
-  const privacy = h('div', { class: 'about-privacy' },
-    icon('lock'),
-    h('div', null,
-      h('p', null, t('web_about_privacy')),
-      h('p', null, t('web_about_storage'))));
+  const privacy = sheet({
+    cls: 'about-privacy',
+    content: [
+      h('span', { class: 'about-privacy-icon', 'aria-hidden': 'true' }, icon('lock')),
+      h('div', { class: 'about-privacy-text' },
+        h('p', null, t('web_about_privacy')),
+        h('p', null, t('web_about_storage'))),
+    ],
+  });
   const rows = [
     externalRow({ icon: 'policy', title: t('about_privacy_policy'), href: site('../privacy/') }),
     listItem({ icon: 'library_books', title: t('about_licenses'), detail: t('about_licenses_detail'), onClick: () => ctx.navigate('/settings/about/licenses') }),
@@ -44,9 +50,9 @@ export async function mount(ctx) {
   ];
   ctx.root.append(
     topBar({ title: t('about_title'), onBack: () => ctx.back() }),
-    h('div', { class: 'page page--narrow page--list', 'data-main': '' },
+    h('div', { class: 'page about-page', 'data-main': '' },
       header, privacy,
-      h('div', { class: 'settings-list' }, rows),
+      sheet({ cls: 'settings-list about-list', divided: true, content: rows }),
       h('p', { class: 'about-copyright' }, t('about_copyright'))));
   return { unmount() {}, hasUnsavedWork: () => false };
 }

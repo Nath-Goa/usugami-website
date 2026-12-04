@@ -1,4 +1,5 @@
-// Open-source licenses (the app's THIRD_PARTY_NOTICES, for the web app): Usugami's own license,
+// Open-source licenses (the app's THIRD_PARTY_NOTICES, for the web app), a legal text lying on the
+// ground as the app's LegalDocumentScreen sets it: Usugami's own license,
 // then each library, font, icon set and data file the web app is built with, its version, license
 // and copyright, with its license text (served with the site) and its project page, and a link to
 // the site's full notices (THIRD_PARTY_NOTICES.md), which also name the code inside the libraries.
@@ -114,7 +115,7 @@ export async function mount(ctx) {
   });
   ctx.root.append(
     topBar({ title: t('about_licenses'), onBack: () => ctx.back() }),
-    h('div', { class: 'page page--narrow', 'data-main': '' },
+    h('div', { class: 'page page--legal licenses', 'data-main': '' },
       h('p', { class: 'licenses-intro' }, t('web_licenses_intro')),
       // The code bundled inside the libraries (MIT, BSD, IJG, Leptonica...) is named there, with
       // its notices.

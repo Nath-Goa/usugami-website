@@ -1,11 +1,10 @@
-// Recent files (RecentFilesScreen.kt): every file on the list, newest first, each opened with a
-// tap and shared or taken off the list from its menu, and Clear list, which asks first. Home shows
-// the last three with the same rows (recentRow).
+// Recent files (RecentFilesScreen.kt): every file on the list, newest first, as slices of one
+// sheet, each opened with a tap and shared or taken off the list from its menu, and Clear list,
+// which asks first. Home shows the last three with the same rows (recentRow).
 import { h } from '../core/dom.js';
 import { t, formatSize, formatDate } from '../core/i18n.js';
-import { icon } from '../core/icons.js';
 import { listRecent, getRecentBytes, removeRecent, clearRecent, onRecentChange } from '../core/recent.js';
-import { topBar, alertDialog, menu, snackbar } from '../core/ui.js';
+import { topBar, alertDialog, menu, snackbar, iconButton, listItem, note } from '../core/ui.js';
 
 const ZIP = 'application/zip';
 
@@ -91,23 +90,28 @@ function failSoftly(promise, fallback = 'web_recent_open_failed') {
   });
 }
 
+/** The glyph of a file's kind (FileIcon): a ZIP file, a PDF, an image or a text file. */
+export function kindIcon(type) {
+  if (type === ZIP) return 'folder_zip';
+  if (/^image\//.test(type ?? '')) return 'image';
+  if (/^text\//.test(type ?? '')) return 'text_snippet';
+  return 'picture_as_pdf';
+}
+
 /**
- * A file on the list: an icon for its kind, its name, when it was saved and its size. A tap opens
- * it; its menu also shares it (where this browser can share files) or takes it off the list.
+ * A file on the list (RecentFileRow), a slice of the list's one sheet: an icon for its kind, its
+ * name (two lines at most), when it was saved and its size. A tap anywhere on the row opens it; its
+ * menu also shares it (where this browser can share files) or takes it off the list.
  * @param {{ id: string, name: string, type: string, size: number, savedAt: number }} file
  */
 export function recentRow(file, now = new Date()) {
   const when = savedWhen(file.savedAt, now);
   const size = file.size >= 0 ? formatSize(file.size) : null;
   const details = size ? t('result_details', when, size) : when;
-  const more = h('button', {
-    type: 'button',
-    class: 'recent-menu',
-    'aria-label': t('web_more_options_for', file.name),
-    'aria-haspopup': 'menu',
-    'aria-expanded': 'false',
-    title: t('web_more_options'),
-  }, icon('more_vert'));
+  const more = iconButton({ icon: 'more_vert', label: t('web_more_options_for', file.name), cls: 'recent-menu' });
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  more.title = t('web_more_options');
   more.addEventListener('click', () => {
     menu(more, [
       { label: t('open'), icon: 'open_in_new', onClick: () => failSoftly(openRecent(file)) },
@@ -116,13 +120,14 @@ export function recentRow(file, now = new Date()) {
     ].filter(Boolean));
   });
   // The button is named by what it shows: the file's name, then when it was saved and its size.
-  return h('li', { class: 'recent-row', dataset: { id: file.id } },
-    h('button', { type: 'button', class: 'recent-open', onClick: () => failSoftly(openRecent(file)) },
-      icon(file.type === ZIP ? 'folder_zip' : 'picture_as_pdf', { size: 26 }),
-      h('span', { class: 'recent-text' },
-        h('span', { class: 'recent-name' }, file.name),
-        h('span', { class: 'recent-detail' }, details))),
-    more);
+  const row = listItem({ icon: kindIcon(file.type), title: file.name, detail: details, onClick: () => failSoftly(openRecent(file)), trailing: more });
+  row.classList.add('recent-item');
+  const open = row.querySelector('.ui-list-main');
+  open.classList.add('recent-open');
+  row.querySelector('.ui-list-text')?.classList.add('recent-text');
+  row.querySelector('.ui-list-title')?.classList.add('recent-name');
+  row.querySelector('.ui-list-detail')?.classList.add('recent-detail');
+  return h('li', { class: 'recent-row', dataset: { id: file.id } }, row);
 }
 
 /**
@@ -155,9 +160,11 @@ export function keepRowFocus(list, fallback) {
 
 /** Renders the Recent files screen. */
 export async function mount(ctx) {
-  const listEl = h('ul', { class: 'recent-list' });
+  const listEl = h('ul', { class: 'recent-list ui-slices' });
   const empty = h('p', { class: 'recent-empty', 'aria-live': 'polite' });
-  const note = h('p', { class: 'recent-note' }, icon('info_outline', { size: 20 }), h('span', null, t('web_recent_note')));
+  // Web only: where the copies are kept, and that clearing the list deletes them.
+  const storage = note(t('web_recent_note'));
+  storage.classList.add('recent-note');
   let files = [];
 
   const confirmClear = async () => {
@@ -167,6 +174,8 @@ export async function mount(ctx) {
       message: t('recent_clear_body'),
       confirm: t('recent_clear'),
       dismiss: t('cancel'),
+      // "Clear list" in the danger colour, as the app's.
+      destructive: true,
     });
     if (ok) await clearRecent();
   };
@@ -190,7 +199,7 @@ export async function mount(ctx) {
     const refocus = keepRowFocus(listEl, () => bar.querySelector('h1'));
     listEl.replaceChildren(...files.map((f) => recentRow(f, now)));
     listEl.hidden = !files.length;
-    note.hidden = !files.length;
+    storage.hidden = !files.length;
     if (clearButton) clearButton.hidden = !files.length;
     // Also once the list is cleared: a screen reader hears it.
     empty.textContent = files.length ? '' : t('recent_empty');
@@ -198,7 +207,7 @@ export async function mount(ctx) {
     refocus();
   };
 
-  ctx.root.append(bar, h('div', { class: 'page page--narrow', 'data-main': '' }, empty, listEl, note));
+  ctx.root.append(bar, h('div', { class: 'page recent-page', 'data-main': '' }, empty, listEl, storage));
   await render();
   const stop = onRecentChange(() => { render(); });
   // Today moves on: "17:21" for a file saved yesterday becomes its day.

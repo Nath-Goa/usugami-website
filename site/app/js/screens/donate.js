@@ -1,6 +1,7 @@
-// Donate (DonateScreen.kt): how to donate through Buy Me a Coffee, in four steps, the first with
-// the button that opens Usugami's page there (core/coffee.js draws it). Under the steps, the other
-// way to donate, GitHub Sponsors, opens a page of its own (sponsors.js).
+// Donate (DonateScreen.kt): how to donate through Buy Me a Coffee, in four steps on one sheet, the
+// first with the button that opens Usugami's page there (core/coffee.js draws it, in Buy Me a
+// Coffee's own yellow, as the owner wants it). Under the steps, "Thank you!" and the other way to
+// donate, GitHub Sponsors, which opens a page of its own (sponsors.js).
 import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { coffeeButton } from '../core/coffee.js';
@@ -29,10 +30,11 @@ function donateStep(number, { text, address, link }) {
 export function donatePage(ctx, { title, intro, steps, after = null }) {
   ctx.root.append(
     topBar({ title, onBack: () => ctx.back() }),
-    h('div', { class: 'page page--narrow donate', 'data-main': '' },
+    h('div', { class: 'page donate', 'data-main': '' },
       h('p', { class: 'donate-intro' }, intro),
-      // A list still, with its markers drawn as the circles (Safari drops the role otherwise).
-      h('ol', { class: 'donate-steps', role: 'list' }, steps.map((step, i) => donateStep(i + 1, step))),
+      // One sheet of the steps, hairlines between them from where their words start. A list still,
+      // with its markers drawn as the circles (Safari drops the role otherwise).
+      h('ol', { class: 'donate-steps ui-surface', role: 'list' }, steps.map((step, i) => donateStep(i + 1, step))),
       h('p', { class: 'donate-thanks' }, t('donate_thanks')),
       after));
   return { unmount() {}, hasUnsavedWork: () => false };

@@ -16,7 +16,7 @@ export async function mount(ctx) {
         text: t('donate_github_step_open'),
         address: t('about_source_detail'),
         // The page with the Sponsor button the next step names, as in the app.
-        link: linkButton({ href: ANDROID_SOURCE_URL, label: t('donate_open_github'), icon: 'open_in_new', cls: 'ui-btn ui-btn--filled donate-open' }),
+        link: linkButton({ href: ANDROID_SOURCE_URL, label: t('donate_open_github'), icon: 'open_in_new', iconSize: 20, cls: 'ui-btn ui-btn--filled donate-open' }),
       },
       { text: t('donate_github_step_sponsor') },
       { text: t('donate_github_step_amount') },

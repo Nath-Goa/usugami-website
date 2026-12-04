@@ -325,6 +325,174 @@ async function whyNotLoaded(url) {
   }
 }
 
+/** Whether the person asked for less motion: screens then change at once. */
+function reducedMotion() {
+  try {
+    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return true;
+  }
+}
+
+/** A duration token of tokens.css in ms (--u-dur-move...), or `fallback`. */
+function tokenMs(name, fallback) {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const ms = raw.endsWith('ms') ? parseFloat(raw) : raw.endsWith('s') ? parseFloat(raw) * 1000 : NaN;
+  return Number.isFinite(ms) ? ms : fallback;
+}
+
+/** The layer holding the screen being left, and its timers, while a change runs. */
+let leavingLayer = null;
+let changeTimers = [];
+let changingRoot = null;
+
+/** Ends a screen change at once: the screen left goes, the one showing stays as it is. */
+function endChange() {
+  for (const timer of changeTimers) clearTimeout(timer);
+  changeTimers = [];
+  leavingLayer?.remove();
+  leavingLayer = null;
+  changingRoot?.classList.remove('screen-over', 'screen-under');
+  changingRoot = null;
+  container?.classList.remove('is-dimming');
+}
+
+/**
+ * Copies of the page's style sheets for the picture of a screen being left, made once each: from
+ * the sheet's own text where it has been read (warmSheets), else from its rules. (A rule's cssText
+ * can lose what it set: Chromium writes `font: var(--x)` followed by `line-height` in the same rule
+ * as longhands with no values, which a copy then drops.)
+ */
+const sheetCopies = new WeakMap();
+/** The text of each style sheet the page has loaded, read once: href → constructed sheet. */
+const sheetTexts = new Map();
+
+/** Whether this browser lets a shadow root adopt constructed style sheets. */
+function adoptsSheets() {
+  return typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in Document.prototype && 'replaceSync' in CSSStyleSheet.prototype;
+}
+
+/**
+ * A constructed sheet of `text` (its fonts left out, which are the page's already, and @import,
+ * which a constructed sheet doesn't take), its url()s resolved from `href`; null if it can't be made.
+ */
+function constructed(text, href, media) {
+  try {
+    const sheet = new CSSStyleSheet({ ...(media ? { media } : {}), ...(href ? { baseURL: href } : {}) });
+    sheet.replaceSync(text.replace(/@font-face\s*\{[^}]*\}/gi, '').replace(/@import[^;]*;/gi, ''));
+    return sheet;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads the text of the page's style sheets not read yet (from the cache the service worker or the
+ * browser keeps), so the next screen change can copy them whole. Called as each screen shows.
+ */
+function warmSheets() {
+  if (!adoptsSheets()) return;
+  for (const sheet of document.styleSheets) {
+    const href = sheet.href;
+    if (!href || sheetTexts.has(href) || new URL(href).origin !== location.origin) continue;
+    sheetTexts.set(href, null);
+    // From what the service worker keeps, else from the browser's cache: never one more request
+    // to the server for it.
+    const kept = globalThis.caches?.match(href).catch(() => null) ?? Promise.resolve(null);
+    kept.then((hit) => hit ?? fetch(href, { cache: 'force-cache' })).then((res) => (res?.ok ? res.text() : null)).then((text) => {
+      const copy = text == null ? null : constructed(text, href, sheet.media?.mediaText);
+      if (copy) sheetTexts.set(href, copy);
+      else sheetTexts.delete(href);
+    }, () => sheetTexts.delete(href));
+  }
+}
+
+/**
+ * The page's style sheets as constructed sheets a shadow root can adopt (the tokens, the shell's,
+ * the kit's and every tool's loaded so far), or null where the browser can't.
+ */
+function copiedSheets() {
+  if (!adoptsSheets()) return null;
+  const copies = [];
+  for (const sheet of document.styleSheets) {
+    if (sheet.disabled) continue;
+    let copy = (sheet.href && sheetTexts.get(sheet.href)) || sheetCopies.get(sheet);
+    if (!copy) {
+      let text;
+      try {
+        text = Array.from(sheet.cssRules, (rule) => rule.cssText).join('\n');
+      } catch {
+        continue;
+      }
+      copy = constructed(text, sheet.href, sheet.media?.mediaText);
+      if (!copy) continue;
+      sheetCopies.set(sheet, copy);
+    }
+    copies.push(copy);
+  }
+  return copies;
+}
+
+/**
+ * Takes the screen being left out of the app, as a picture of itself (Motion.kt's screenTransition):
+ * in a layer of its own after #app, scrolled where it was, so its bars stay where they were. The
+ * layer holds it in a closed shadow root, so it is no part of the page any more for scripts and
+ * selectors (one screen is in the page at any time), and it takes no input and is hidden from
+ * screen readers. Null when screens change at once (reduced motion, or a browser without shadow
+ * roots that adopt style sheets).
+ */
+function leave(oldRoot) {
+  endChange();
+  if (reducedMotion() || !container || !oldRoot?.isConnected) return null;
+  const sheets = copiedSheets();
+  if (!sheets) return null;
+  const scrolled = window.scrollY;
+  const layer = h('div', { class: 'screen-leaving', 'aria-hidden': 'true' });
+  layer.inert = true;
+  let shadow;
+  try {
+    shadow = layer.attachShadow({ mode: 'closed' });
+    shadow.adoptedStyleSheets = sheets;
+  } catch {
+    return null;
+  }
+  oldRoot.className = 'screen-picture';
+  oldRoot.removeAttribute('aria-busy');
+  const scroller = h('div', { class: 'screen-leaving-scroller' }, oldRoot);
+  shadow.append(scroller);
+  container.after(layer);
+  scroller.scrollTop = scrolled;
+  leavingLayer = layer;
+  return layer;
+}
+
+/**
+ * Plays a screen change (Part E, "Navigation and screen changes"). Going deeper, the new screen is
+ * in its place from the first frame and only its picture slides in from the end edge over the
+ * whole width on the move spring (360 ms), above the screen left, which dims to 0.88 over screenDim
+ * in 600 ms (enter easing). Going back, the screen left slides out to the end edge on the move
+ * spring, above the new one, which comes back from 0.88 to 1 over 600 ms. Mirrored right to left.
+ * The screen left goes once its slide has ended: from then on nothing of it can be seen.
+ */
+function changeScreens(root, layer, forward) {
+  const move = tokenMs('--u-dur-move', 360);
+  const dim = tokenMs('--u-dur-screen', 600);
+  changingRoot = root;
+  if (forward) {
+    layer.classList.add('is-under');
+    root.classList.add('screen-over');
+  } else {
+    layer.classList.add('is-over');
+    root.classList.add('screen-under');
+    container.classList.add('is-dimming');
+  }
+  changeTimers.push(setTimeout(() => {
+    leavingLayer?.remove();
+    leavingLayer = null;
+  }, move));
+  changeTimers.push(setTimeout(endChange, Math.max(move, dim)));
+}
+
 /** Shows the screen for `path`, unmounting the one before. */
 async function show(path, state, { files = null, params = null, initial = false } = {}) {
   const token = ++navToken;
@@ -356,12 +524,15 @@ async function show(path, state, { files = null, params = null, initial = false 
   const forward = !prev || depth >= prev.depth;
   // Busy until mounted, so assistive technology waits for the screen to be complete.
   const root = h('div', {
-    class: ['screen', initial ? null : (forward ? 'screen-forward' : 'screen-back')],
+    class: 'screen',
     dataset: { route: route.name, ...(route.id ? { tool: route.id } : {}) },
     'aria-busy': 'true',
   });
   const progress = h('div', { class: 'route-progress', role: 'progressbar', 'aria-hidden': 'true' });
+  // The screen left stays a moment, as a picture, while the new one comes over it or it slides away.
+  const leaving = !initial && prev && prev.path !== route.path ? leave(prev.root) : null;
   container.replaceChildren(root, progress);
+  if (leaving) changeScreens(root, leaving, forward);
   const tool = route.name === 'tool' ? TOOLS[route.id] : null;
   const allParams = { ...(tool?.params ?? {}), ...route.query, ...(params ?? {}) };
   current = {
@@ -422,6 +593,8 @@ async function show(path, state, { files = null, params = null, initial = false 
   progress.remove();
   root.removeAttribute('aria-busy');
   current.handle = handle;
+  // The style sheets the screen loaded are read for the next change's picture of it.
+  warmSheets();
   markMain(root);
   setTitle(route, root);
   if (route.name === 'home' && homeScroll != null) window.scrollTo(0, homeScroll);

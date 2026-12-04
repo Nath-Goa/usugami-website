@@ -1,12 +1,14 @@
-// Choose a tool (ShareScreen.kt): the PDFs shared to or opened with the app, and under Home's
-// headings the tools that take them: every PDF tool for one PDF; for several, Merge PDF and the
+// Choose a tool (ShareScreen.kt): the PDFs shared to or opened with the app, a sheet each with its
+// first page and the others fanned under it, and under Home's headings, each over one sheet of rows,
+// the tools that take them: every PDF tool for one PDF; for several, Merge PDF and the
 // tools that work on several PDFs at once. Those with a password are asked for in turn. The tool
 // chosen opens with the PDFs in it, and goes back here when the user leaves it.
 import { h } from '../core/dom.js';
 import { t, tp, tWeb, formatSize } from '../core/i18n.js';
 import { TOOLS, SECTIONS } from '../core/tools.js';
 import { onRouteChange } from '../core/router.js';
-import { topBar, card, fileCard, linearProgress } from '../core/ui.js';
+import { topBar, listItem, sheet, sectionHeading, fileCard, linearProgress } from '../core/ui.js';
+import { showSection } from './section.js';
 import { getSharedPdfs, setSharedPdfs, clearSharedPdfs } from '../core/share-inbox.js';
 
 /**
@@ -72,6 +74,8 @@ export async function mount(ctx) {
   const filesEl = h('div', { class: 'choose-files' });
   const busy = h('div', { class: 'choose-busy' }, linearProgress({ value: null, label: t('web_share_receiving') }));
   const tools = h('div', { class: 'choose-tools' });
+  /** Set once the screen is drawn: from then on the bar and the tools come and go as sections. */
+  let drawn = false;
 
   const leave = () => {
     clearSharedPdfs();
@@ -81,19 +85,25 @@ export async function mount(ctx) {
 
   ctx.root.append(
     topBar({ title: t('share_title'), onBack: leave }),
-    h('div', { class: 'page', 'data-main': '' }, busy, filesEl, tools));
+    h('div', { class: 'page choose-page', 'data-main': '' }, busy, filesEl, tools));
 
   const renderTools = (count) => {
     const sections = toolsForShared(count).map((s) => {
         const id = 'choose-section-' + s.id;
+        const heading = sectionHeading(t(s.heading));
+        heading.id = id;
         return h('section', { 'aria-labelledby': id, dataset: { section: s.id } },
-          h('h2', { class: 'home-section-heading', id }, t(s.heading)),
-          h('div', { class: 'home-grid' }, s.tools.map((toolId) => card({
-            icon: TOOLS[toolId].icon,
-            title: t(TOOLS[toolId].title),
-            detail: tWeb(TOOLS[toolId].detail),
-            onClick: () => ctx.navigate('/tool/' + toolId, { files: getSharedPdfs(), from: '/choose' }),
-          }))));
+          heading,
+          sheet({ cls: 'home-tools', divided: true, content: s.tools.map((toolId) => {
+            const row = listItem({
+              icon: TOOLS[toolId].icon,
+              title: t(TOOLS[toolId].title),
+              detail: tWeb(TOOLS[toolId].detail),
+              onClick: () => ctx.navigate('/tool/' + toolId, { files: getSharedPdfs(), from: '/choose' }),
+            });
+            row.dataset.toolCard = toolId;
+            return row;
+          }) }));
     });
     const hint = count > 1 ? [h('p', { class: 'choose-hint' }, t('share_several_hint'))] : [];
     tools.replaceChildren(...hint, ...sections);
@@ -108,6 +118,7 @@ export async function mount(ctx) {
         name: item.name,
         detail: pages ? t('result_details', pages, formatSize(item.size)) : formatSize(item.size),
         size: 'small',
+        pages: source?.pageCount,
         thumbnail: source ? source.thumbnail(0, 44).catch(() => null) : undefined,
         onRemove: () => {
           setSharedPdfs(getSharedPdfs().filter((x) => x !== item));
@@ -129,8 +140,8 @@ export async function mount(ctx) {
   const openAll = async () => {
     const waiting = getSharedPdfs().filter((item) => !opened.has(item));
     if (!waiting.length) return;
-    busy.hidden = false;
-    tools.hidden = true;
+    showSection(busy, true, { animate: drawn });
+    showSection(tools, false, { animate: drawn });
     const problems = [];
     const dropped = new Set();
     for (const item of waiting) {
@@ -157,8 +168,8 @@ export async function mount(ctx) {
     if (!alive) return;
     if (problems.length) reportFileProblems(problems);
     setSharedPdfs(getSharedPdfs().filter((item) => !dropped.has(item)));
-    busy.hidden = true;
-    tools.hidden = false;
+    showSection(busy, false, { animate: drawn });
+    showSection(tools, true, { animate: drawn });
     // None could be opened (or each password was cancelled): nothing to choose a tool for.
     if (!getSharedPdfs().length) {
       ctx.navigate('/', { replace: true });
@@ -175,6 +186,7 @@ export async function mount(ctx) {
     render();
     openAll();
   }
+  drawn = true;
   return {
     unmount() {
       alive = false;

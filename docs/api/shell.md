@@ -16,7 +16,7 @@ The shell throws no `UserError`s. It defines `pdf_import_failed` (thrown by
 |---|---|
 | `index.html` | The page: a Content-Security-Policy `<meta>` first (only this site, `blob:`/`data:` for images, fonts, workers and fetches, `'wasm-unsafe-eval'` for pdf.js, libheif and Tesseract, `'unsafe-inline'` styles for the kit's style attributes, the inline script by its hash: `node tools/check-site.mjs` prints the new hash when it changes), `referrer` `no-referrer`, tokens.css, css/app.css, css/components.css, a `modulepreload` for every module Home starts with (tests/shell.test.mjs checks the list against the imports), js/main.js; theme and language set before the first paint from `localStorage['usugami.settings']`, and plain-http `usugami.com` sent to https; manifest, icons, theme colours, a noscript message. |
 | `js/main.js` | Boot: appearance, `initI18n()` + the `kit` and `mark` strings, skip link, the floating "Buy me a coffee" button (`core/coffee.js`, added after `#app`), router, share inbox, service worker; installed (`display-mode: standalone`, or on `appinstalled`) it asks for `navigator.storage.persist()`, so the service worker that keeps shared files on the device isn't cleared away. With more than one language and none chosen, the first launch shows `#/language?next=<the address opened>`. Sets `<html data-ready="true">` once started (tests wait for it). |
-| `js/core/{dom,i18n,settings,router,icons,coffee,recent,names,search,share-inbox}.js` | Below. |
+| `js/core/{dom,i18n,settings,router,icons,coffee,recent,names,search,share-inbox,print}.js`, `js/core/tools.js` | Below. |
 | `js/lib/{pdfjs,tesseract}.js` | Wrappers of the vendored pdf.js and Tesseract (below). |
 | `js/screens/{home,recent,settings,language,about,licenses,donate,sponsors,choose}.js` | The shell's screens, each `mount(ctx)` like a tool. |
 | `css/app.css` | Page basics, screen transitions, the shell's screens. |
@@ -41,6 +41,11 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
 ```
 - `svg(tag, props?, ...children)` *extra*: always SVG namespace (for `a`, `title`, `style` inside an SVG).
 - `clear(el)`: removes all children, returns `el`.
+- `liveProperty(obj, name, get)` *extra*: a read-only property that is `get()` each time it is read
+  (a field's `value`, a grid's `count`), returns `obj`. Use it, not `Object.defineProperty` with a
+  getter of its own, on an element: Chromium keeps the first accessor given to elements built the
+  same way in the shape they share, so a getter closing over one screen's state kept that screen
+  in memory while any other screen had such an element. The accessor here is one per name, shared.
 - `ensureCss(url): Promise<void>`: adds `<link rel="stylesheet">` once per URL (URL or string);
   resolves when loaded (or failed). `await ensureCss(new URL('./split.css', import.meta.url))`.
 - `nextFrame(): Promise<void>`: next animation frame (or 100 ms, when the tab is hidden).
@@ -111,7 +116,10 @@ Routes (hash): `#/` Home, `#/tool/<id>` (any id in `core/tools.js`'s `TOOLS`; an
 `MOVED_TOOLS` leads to the tool that does that work now: `rotate` and `delete-pages` to
 Reorganize PDF, `word`, `powerpoint`, `excel` and `epub` to Documents to PDF; the address bar is
 put right in the same history entry, and its `?a=b` kept; followed while that tool already shows,
-the router steps back over the new entry, so the screen and its work stay and one Back leaves),
+the router steps back over the new entry, so the screen and its work stay and one Back leaves;
+`reader`, `page-layout`, `document-info` and `from-pdf` are ids of `TOOLS` before any screen
+lists them: the router imports `tools/<id>/index.js` for them as for any tool, and an address
+whose module isn't there yet shows the tool's "isn't available in the web app yet" screen),
 `#/recent`, `#/settings`,
 `#/settings/about`, `#/settings/about/licenses`, `#/settings/donate` (Donate),
 `#/settings/donate/github` (GitHub Sponsors; route name `sponsors`), `#/choose` (Choose a tool),
@@ -168,6 +176,26 @@ resolves (tests can wait for `:not([aria-busy])`); a thin progress bar shows aft
 loading. After mounting, the focus moves to the screen's first `h1` (the kit's top bar title).
 Home's scroll position comes back when Home shows again.
 
+**The screen change** (Part E, "Navigation and screen changes"; Motion.kt's `screenTransition`).
+Depths as the app's: Home and the first-run language 0; a tool opened from Home, Recent files,
+Settings and Choose a tool 1; About, Donate and a tool opened from Choose a tool 2; the licenses
+and GitHub Sponsors 3. Going deeper (or as deep), the new screen is in its place from the first
+frame (`.screen.screen-over`) and only its picture slides in from the end edge over the whole
+width on the move spring (`--u-dur-move`, 360 ms), above the screen left, which dims to 0.88 over
+`--u-screen-dim` in 600 ms (`--u-ease-enter`). Going back, the screen left slides out to the end
+edge on the move spring, above the new one (`.screen.screen-under`), which comes back from 0.88 to
+1 over 600 ms on `#app.is-dimming`'s screenDim. Mirrored right to left. The screen left is moved
+out of `#app` into `<div class="screen-leaving" aria-hidden="true" inert>` after it, held in a
+**closed shadow root** that adopts copies of the page's style sheets (each read whole from its
+file once a screen has loaded it, its fonts left out, its `url()`s resolved from where it was
+loaded), scrolled where it was: it is
+no part of the page any more, so `document.querySelector`, the tests' selectors and screen
+readers find exactly one screen at any time, and it takes no input. It goes once its slide has
+ended (360 ms), when nothing of it can be seen any more. Nothing of this under
+`prefers-reduced-motion: reduce`, on the first screen, when the same screen is drawn again (a new
+language, `force`) or in a browser without shadow roots that adopt style sheets: the screens then
+change at once. Input is never held up: the new screen takes taps from its first frame.
+
 The handle may have, besides `unmount()` and `hasUnsavedWork()`:
 - `onStep(step)` *extra*: see pushStep.
 - `restoreFocus(): boolean` *extra*: called when the screen shows again on the way back; true
@@ -196,12 +224,12 @@ your internet connection and try again.") or `web_tool_crashed`, with Try again 
   Material Icons (Round style, from @material-design-icons/svg, Apache-2.0; icons.js's header says
   so); `aria-hidden` unless `label` names it (`role="img"`).
   Icons that point a way (arrow_back, arrow_forward, open_in_new, undo, redo, rotate_left/right,
-  sort, chevrons...) get `icon-mirrored` and turn round in right-to-left languages. An unknown
+  sort, chevrons, and the app's AutoMirrored ones: menu_book, view_quilt, text_snippet...) get `icon-mirrored` and turn round in right-to-left languages. An unknown
   name draws a rounded-square placeholder and warns once in the console.
 - `hasIcon(name)`, `iconNames()` *extra*.
 - `ICON_SET` *extra*: `{ name: 'Material Icons', style: 'Round', package: '@material-design-icons/svg',
   version, license: 'Apache-2.0', copyright: 'Copyright Google LLC' }`, for the licenses screen.
-- 240 icons: every icon of the Android app (snake_case, e.g. `document_scanner`), plus
+- 246 icons: every icon of the Android app (snake_case, e.g. `document_scanner`), plus
   `settings_outline` and `info_outline` (the app's Outlined.Settings and Outlined.Info), plus
   many the web screens may need (zoom_in, drag_indicator, expand_more, upload_file, chevron_left...).
 - **Adding icons**: use the name in your code, then run `node tools/build-icons.mjs --js`; the
@@ -210,6 +238,46 @@ your internet connection and try again.") or `web_tool_crashed`, with Try again 
   `icon(busy ? 'sync' : 'done')`) and lists the names the Material set doesn't have.
   (`--android <path to the app>` checks that every Android icon is listed; `--png` renders only
   the app icons.) tests/shell.test.mjs fails when a name used isn't in icons.js.
+
+## core/tools.js (the registry)
+
+`TOOLS` holds every tool's address and strings: `id`, `title`, `detail` and `keywords` (keys of
+`locales/en/common.js`), `icon`, `module` (its screen, `tools/<id>/index.js`), and `accepts`
+(`'pdf'`, `'image'`, `'documents'`, or `'reader'` for Read and annotate, which opens a PDF or a
+Word, PowerPoint, Excel or EPUB file). `SECTIONS` says which tools Home and Choose a tool list, and
+in what order. Round three (W3) adds four ids to `TOOLS` that are in no section yet, so their
+addresses open for the screens being built while Home, Choose a tool and the search stay as they were:
+
+| id | address | name (`title`) | icon | accepts | strings in |
+|---|---|---|---|---|---|
+| `reader` | `#/tool/reader` | Read and annotate (`tool_reader`) | `menu_book` | `'reader'` | `locales/en/reader.js` |
+| `page-layout` | `#/tool/page-layout` | Page layout (`tool_page_layout`) | `view_quilt` | `'pdf'` | `locales/en/page-layout.js` |
+| `document-info` | `#/tool/document-info` | Document info (`tool_document_info`) | `info` | `'pdf'` | `locales/en/document-info.js` |
+| `from-pdf` | `#/tool/from-pdf` | PDF to images or text (`tool_pdf_to_images_or_text`) | `image` | `'pdf'` | `locales/en/from-pdf.js` |
+
+Their `tool_*`, `tool_*_detail` and `search_keywords_*` strings are in `common.js`, as every
+tool's are. `PDF_TOOLS` (Choose a tool's list) is made from `SECTIONS`, so it doesn't hold them
+either. Listing them (View, Organize, Optimize and protect, Convert from PDF) is the shell's
+round-three work, in the app's order: Read and annotate under View, Page layout after Reorganize
+PDF, Document info after Flatten PDF, PDF to images or text under Convert from PDF.
+
+## core/print.js
+
+Printing a PDF, where the browser can (the app's `PdfPrinting`): the result, Recent files and the
+reader show a Print button or menu row only while `canPrint()` is true.
+
+- `canPrint(): boolean`: true wherever the browser has `window.print`.
+- `printPdf(file): Promise<void>`: `file` is an OutputFile or FileItem (`{ name, bytes }`, with
+  `password` for a locked PDF, which is used to open it), named by `file.name`; resolves once the
+  print screen is up (in browsers whose `print()` waits, once it is closed). Where the browser's
+  own viewer can't print it in a frame (the page's policy has `frame-src 'none'`; phones), its
+  pages are drawn into pictures that only print shows, after 400 ms with "Getting ready to print…"
+  and Cancel. Throws `UserError('print_failed')` when the PDF couldn't be sent to print (shown as
+  `tWeb('print_failed')`, "…the device's storage may be full"), and `CancelledError` when Cancel was
+  tapped while the pages were drawn: a caller then says nothing (Recent files' Print too).
+  `tWeb('msg_no_printing')` says "Printing isn't available on this device." for a tap that could
+  not start it.
+- It is in `sw.js`'s `SHELL` because `output.js` imports it.
 
 ## core/coffee.js
 
@@ -351,7 +419,12 @@ the tool. Open it with `openPdf(item, { password: item.password })` so the user 
 ## Screens (js/screens/)
 
 Each exports `mount(ctx)`. Also exported, for reuse:
-- `recent.js`: `recentRow(file, now?)` (a Recent files row: open, menu with Open, Share (only where
+- `recent.js`: `recentRow(file, now?)` (RecentFileRow: an `<li class="recent-row">`, a slice of the
+  list's one sheet (`<ul class="recent-list ui-slices">`), holding a kit row (`listItem`): the
+  24 px glyph of the file's kind (`kindIcon(type)` *extra*: `picture_as_pdf`, `image`,
+  `text_snippet`, `folder_zip`), the name (`.recent-name`, two lines at most) over "when · size"
+  (`.recent-detail`, tabular), the whole row one button (`.recent-open`) but for the 48 px menu
+  button at its end (`.recent-menu`); open, menu with Open, Share (only where
   the browser can share files, as the result screen), Remove from list; the row's button is named
   by its visible text; a failure says the UserError's words, `web_share_failed` or
   `web_recent_open_failed`; a share whose tap the browser no longer counts offers one more tap,
@@ -360,21 +433,28 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   `fallback()`; Home and Recent files use it), `savedWhen(ms, now?)` (time today, "Nov 3" this year, "Nov 3, 2025" before),
   `openRecent(file)`, `shareRecent(file)` (through the kit's output.js `openFile` / `share`; a file
   whose copy is gone gets "Can't open this file" with Remove from list / Keep).
-- `settings.js`: `chooseDialog({ title, options: [{ value, label }], value }): Promise<value|null>`
-  (the app's radio-choice dialog: tapping a choice closes it; Cancel; the list of choices isn't
-  given as the dialog's description), `chooseAppearance()`,
+- `settings.js`: `chooseDialog({ title, options: [{ value, label, lang? }], value }): Promise<value|null>`
+  (the app's radio-choice dialog, built with the kit's `radioRows()`: a `radiogroup` named by the
+  title, a radio row a choice, the focus starting on the one chosen; a tap chooses (also the one
+  already chosen) and closes it, once; the arrow keys only move the choice, Enter or Space chooses
+  the one focused; Cancel; the list scrolls when the dialog is too short; it isn't given as the
+  dialog's description), `chooseAppearance()`,
   `chooseLanguage()`, `nativeName(language)`, `externalRow({ icon, title, detail, href })` (a list
-  row opening a new tab, `rel="noopener noreferrer"`, with the open_in_new icon), `APPEARANCES`, `currentAppearance()`,
+  row opening a new tab, `rel="noopener noreferrer"`, with the 20 px open_in_new glyph in
+  `onSurfaceVariant` 16 px after its words), `APPEARANCES`, `currentAppearance()`,
   `WEBSITE_SOURCE_URL` (https://github.com/Nath-Goa/usugami-website), `WEBSITE_NOTICES_URL`
   *extra* (its THIRD_PARTY_NOTICES.md on GitHub).
-- `settings.js`'s rows are the app's: Language, Appearance, Source code on GitHub, Donate (no detail
-  line since the app's 4.0.3, as its page leads to GitHub Sponsors too), About Usugami.
+- `settings.js`'s rows are the app's, on one sheet (`sheet({ divided: true })`, `.settings-list`):
+  Language, Appearance, Source code on GitHub, Donate (no detail line since the app's 4.0.3, as its
+  page leads to GitHub Sponsors too), About Usugami.
 - `donate.js` (DonateScreen.kt's `DonateScreen`): how to donate through Buy Me a Coffee in four
   numbered steps on one sheet, the first with the address and the "Buy me a coffee" button
   (`coffeeButton('donate-coffee')`, in place of the app's "Open Buy Me a Coffee"), "Thank you!",
   then a text button, "Donate with GitHub Sponsors instead", to `#/settings/donate/github`.
   `donatePage(ctx, { title, intro, steps: [{ text, address?, link? }], after? })` draws such a
-  page (the steps are an `<ol role="list">`, each number a circle).
+  page (the steps are an `<ol role="list" class="donate-steps ui-surface">`, each number a lilac
+  circle at least 32 px across, the hairlines between steps starting where their words do). The
+  yellow Buy Me a Coffee button stays, by the owner's wish, in place of the app's primary button.
 - `sponsors.js` (`GitHubSponsorsScreen`): the other way, in four steps, the first with "Open
   GitHub" to `ANDROID_SOURCE_URL`: the app's repository, whose Sponsor button the second step
   names (its `.github/FUNDING.yml` lists both ways), as in the app.
@@ -384,8 +464,10 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   carries the trademark sign, as on the Android app's About screen. About links the
   website's source code and its third-party notices as ordinary links (new tab), as the
   MIT/BSD/IJG/Leptonica licenses of code inside the libraries want their notices reachable.
-- `language.js`: after the choice, goes on to `ctx.params.next` (the address the app was opened
-  at), else Home.
+- `language.js` (LanguageScreen.kt): no top bar; the app icon, "Choose your language" (display),
+  its line, then one sheet of the languages' own names as rows (each marked with its language,
+  hairlines from 16 px). After the choice (a second tap is ignored), goes on to `ctx.params.next`
+  (the address the app was opened at), else Home.
 - `licenses.js`: `THIRD_PARTY` rows `{ name, version (a vendor/VERSIONS.json package, whose version
   shows) or fixedVersion, packages? (every VERSIONS.json package the row covers, when more than
   `version`), purpose (string key), license, copyright, text (license file served with the
@@ -393,13 +475,36 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   bundled in it too), home }`; `packagesOf(row)` *extra*. Add a row when adding a
   library: tests/shell.test.mjs fails when a VERSIONS.json package isn't covered. The screen also
   links the website's source code and THIRD_PARTY_NOTICES.md. The icons' row takes its name and
-  version from icons.js's `ICON_SET`.
+  version from icons.js's `ICON_SET`. The text lies on the ground as the app's legal texts
+  (`.page--legal`: 24 px at the sides, 544 px at most, 10 px between blocks, headings in
+  titleMedium, the rest bodyMedium), fading in over 250 ms.
+- `about.js`'s screen: the header (icon, name, version, the edition's line), the privacy sheet (the
+  lock glyph and the web's two lines), one sheet of rows, the copyright line.
 - `recent.js`'s Recent files screen has Clear list as a text button in its top bar, as the app
   (a topBar action with a label and no icon).
+- `home.js` (HomeScreen.kt), top to bottom: the wordmark bar (`topBar({ wordmark: true })`) with
+  Settings; the subtitle; Scan document (`.home-scan`): a lilac sheet (`.scan-card`) on two
+  under-sheets (`.ui-stack data-sheets="2"`), the 44 px scanner glyph beside one `<h2>` holding the
+  name and its line, Take photo and Upload images side by side (both labels shrink together in
+  half-sp steps while a word doesn't fit, and the buttons stack, `.scan-card-buttons.is-stacked`,
+  where they would go under 11 sp: WholeWords.kt), and the quiet "ID card: both sides on one page"
+  (`.scan-card-id`), which calls `navigate('/tool/scan', { params: { card: '1' } })` (C6); Recent
+  files (`.home-recent`: the heading and See all on one baseline over one sheet of the three
+  newest rows); the search well (`searchField()`, `#home-search`, with the "/" key shown on
+  computers); then the sections, each a heading (16 px above, 8 below) over one sheet of rows
+  (`listItem`, `[data-tool-card="<id>"]`, 10 px above and below). Scan document and Recent files
+  come and go as sections (`section.js`); the search's results cross-fade with the sections over
+  150 ms: a count line (polite), Scan document first when found, one sheet of rows. Home is 592 px
+  at most, each block carrying its own 16 px margin.
+- `section.js` *extra*: `showSection(el, show, { animate })` (Motion.kt's sectionEnter and
+  sectionExit: fading in over 120 ms while opening downwards on the ui spring; fading out while
+  closing upwards; at once under reduced motion; a section leaving is inert and hidden from screen
+  readers until it is gone), `sectionShown(el)`, `reducedMotion()`, `duration(token, fallback)`.
 - `home.js`: the sections of `core/tools.js`'s `SECTIONS` that have tools (`SHOWN_SECTIONS`), in
-  the app's order: View (empty until Read and annotate), Create PDF (Images to PDF, Documents to
-  PDF), Organize, Edit and sign, Optimize and protect, Convert from PDF (empty until PDF to images
-  or text). The search looks through Scan document and those tools, each by its name, then its
+  the app's order: View (empty until Read and annotate is listed), Create PDF (Images to PDF,
+  Documents to PDF), Organize, Edit and sign, Optimize and protect, Convert from PDF (empty until
+  PDF to images or text is listed). Read and annotate, Page layout, Document info and PDF to images
+  or text are in `TOOLS` but in no section yet (see core/tools.js). The search looks through Scan document and those tools, each by its name, then its
   detail and keywords (`tWeb`), with the names, details and keywords of the tools it stands for
   (`alsoFoundAs`: Documents to PDF's four converters, `CONVERTERS`) and the words that also find
   it (`alsoFoundBy`), and `search_keywords_batch` for the tools for several files; Scan document
@@ -410,7 +515,7 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   onDocuments and pickDocuments).
 - `home.js`: "/" goes to the search field only while no control has the focus (the page, or the
   heading the router focused): a "/" typed or spoken on a card stays there (WCAG 2.1.4). Back from
-  a tool opened from a card focuses that card (`restoreFocus`). Take photo opens the camera (a picker on computers) and goes to
+  a tool opened from a row focuses that row (`restoreFocus`). Take photo opens the camera (a picker on computers) and goes to
   `navigate('/tool/scan', { files, params: { camera: '1' } })`, the scan's Photos screen (Take
   another, Done), then Crop page for each photo and one Filters screen; Upload images goes to
   `navigate('/tool/scan', { files })`, which starts at Crop page (docs/api/images-ui.md). The
@@ -419,29 +524,37 @@ Each exports `mount(ctx)`. Also exported, for reuse:
 - `choose.js`: opens the shared PDFs with a `signal` its unmount aborts, so leaving takes a password
   question with it; PDFs opened for a list since replaced are closed. `takesShared(id, count)` (ShareScreen.takesShared: any PDF tool for one PDF;
   Merge PDF and the batch tools for several), `toolsForShared(count)`: under Home's headings in the
-  app's order (PdfToolSections), those with no tool for PDFs left out.
+  app's order (PdfToolSections), those with no tool for PDFs left out. The screen (ShareScreen.kt):
+  the 4 px bar while files arrive and the tools once all are in come and go as sections; a sheet
+  per PDF (`fileCard` with `pages`, so its other pages fan under the thumbnail); with several, the
+  hint; then the sections as on Home (a heading over one sheet of rows).
 
 ## CSS (css/app.css)
 
-For everyone: `[hidden]` always hides; `.visually-hidden`; `.page` (a screen's content under its
-top bar: 20 px sides on phones, centred at `--content-max` on wide screens, safe-area bottom),
-`.page--narrow` (760 px), `.page--list` (no side padding, for full-width list rows); `.icon`.
-The rest (`.home-*`, `.scan-card`, `.recent-*`, `.choice-*`, `.about-*`, `.license*`, `.donate-*`,
-`.coffee-float`, `.choose-*`, `.shell-*`, `.screen*`, `.route-progress`) is the shell's own. Screens slide in as
-Motion.kt's screen change (24 px, 300 ms; none with reduced motion). `html` has a
-`scroll-padding` clear of the sticky top bar, and of the bottom bar while a screen has one, so a
-control reached with Tab isn't left under them. In Windows' contrast themes (forced colours) the
-shell's parts drawn by a background (Scan document, the search bar, filled buttons) get a border,
-and the chosen choice shows in `Highlight`.
+Drawn in the `--u-*` tokens only (no old alias, no raw colour but Buy Me a Coffee's own yellow,
+`--coffee`; no hover, no shadow; logical properties). For everyone: `[hidden]` always hides;
+`.visually-hidden`; `.page` (a screen's content under its top bar: 16 px at the sides, 8 above,
+16 below with the safe area, centred at most 560 px wide), `.page--legal` (the legal text: 24 px
+at the sides, 544 px at most); `.icon`; `.screen` is the ground, so one screen covers another.
+The rest (`.home-*`, `.scan-*`, `.recent-*`, `.choice-list`, `.about-*`, `.license*`, `.donate-*`,
+`.language-*`, `.coffee-float`, `.choose-*`, `.shell-*`, `.screen-*`, `.route-progress`) is the
+shell's own; the screen change's rules are under "The screen change" above (`:host()` rules
+style the picture of the screen left inside its shadow root). `html` has a `scroll-padding` clear
+of the sticky top bar, and of the bottom bar while a screen has one, so a control reached with Tab
+isn't left under them. In Windows' contrast themes (forced colours) the shell's own parts drawn by
+a background (filled buttons, the steps' circles, the coffee button) get a border; the kit's
+sheets and wells draw their own.
 
 ## Strings (locales/en/common.js)
 
 Shared by every screen; don't redefine these keys in another namespace. Copied from strings.xml
 (same keys and English): `app_name back cancel cancelling ok open open_file share share_file
 share_all save save_file keep discard undo redo`; Home (`home_title home_subtitle settings
-scan_title scan_detail scan_upload add_from_camera home_section_* home_search_*`); every tool's
+scan_title scan_detail scan_upload add_from_camera scan_id_card home_section_* home_search_*`); every tool's
 and converter's `tool_*`, `tool_*_detail`, `search_keywords_*` and `search_keywords_batch`
-(`tool_documents`, `tool_documents_detail` for Documents to PDF); Recent files
+(`tool_documents`, `tool_documents_detail` for Documents to PDF; `tool_reader`, `tool_page_layout`,
+`tool_document_info` and `tool_pdf_to_images_or_text` with their `_detail` and `search_keywords_*`
+for the tools Home will list); Recent files
 (`recent_*`); Settings, Donate and About (`language_* settings_* appearance_* donate_* about*`); sharing
 (`share_title share_several_hint share_unsupported share_other_kind msg_share_unreadable
 share_waits tool_discard_title pdf_discard_title share_discard_* pdf_discard_shared_*`); picking
@@ -451,12 +564,18 @@ pdf_password_* pdf_unlock pdf_password_removed open_no_space[_many]`); work (`pd
 batch_progress batch_failed progress_pages progress_files page_count pdf_process_failed
 file_problem`); the result screen (`result_* save_to_downloads save_as save_all_to_folder zip_*
 back_to_editing start_over start_over_title not_saved_note pdf_saved_downloads msg_saved*
-msg_not_saved msg_save_failed`); errors (`msg_convert_failed msg_image_unreadable
+msg_not_saved msg_save_failed`, and the result of images and text: `result_heading_image_one`, `result_heading_image_many`,
+`result_heading_text_one`, `result_heading_text_many`, `result_text_title copy copy_text show_more show_less
+result_text_more msg_text_copied msg_text_too_long msg_copy_failed`); Print (`print print_file
+print_failed msg_no_printing`); the installed app's shortcuts (`shortcut_scan shortcut_images
+shortcut_merge shortcut_compress shortcut_busy shortcut_discard_body shortcut_discard_changes
+shortcut_discard_files`); errors (`msg_convert_failed msg_image_unreadable
 msg_out_of_memory msg_out_of_space msg_unknown_error pdf_import_failed`). Web-only keys start with
 `web_` (`web_more_options` "More options", `web_more_options_for`, `web_try_again`, `web_page_title` "{1} –
 Usugami", `web_home_title`, `web_recent_open_failed`, `web_recent_share_ready`,
 `web_opens_elsewhere`, `web_size_*`, `web_home_subtitle`, `web_tool_documents_detail` and
-`web_tool_word_detail` (their lines on a device, where the app says phone),
+`web_tool_word_detail` (their lines on a device, where the app says phone), `web_print_failed` and
+`web_msg_no_printing` (Print's two lines, read through `tWeb`),
 `web_search_keywords_compress` (Compress PDF's search words without the app's "black and white,
 grayscale...", which the web app's Compress PDF can't do yet: Home shows a tool's detail and
 reads its keywords through `tWeb`, so a `web_` twin stands in for the app's string in English
@@ -485,7 +604,8 @@ me a coffee" (the button's words), `web_licenses_notices`,
   they agree): each language's `common`, `kit` and `mark` strings are in `SHELL`, so the app opens
   offline in the language chosen.
 - Install: keeps the shell in `usugami-shell-<VERSION>`: index, CSS (`mark.css` too), every module
-  main.js and the shell's screens import (core, screens, the kit with output.js's result-mark.js,
+  main.js and the shell's screens import (core, screens, the kit with output.js's result-mark.js and
+  print.js,
   engine/mark-layout.js and its outlines, engine/mark-glyphs.js, and what files.js imports from
   engine/images/), fflate, the common,
   kit and mark strings, icons. A module added to that import graph, or imported by a module in
@@ -532,11 +652,15 @@ me a coffee" (the button's words), `web_licenses_notices`,
 `node tests/shell.test.mjs` (`--quick`: Chromium only, no screenshots). Covers the ported unit
 tests (ToolSearch, FileNames, SharedFiles), common.js against strings.xml, Home in Chromium,
 Firefox and WebKit at 360 and 1366 px (every tool in its section, in the app's order, no outside
-requests, no sideways scroll), search (Scan document first whatever its rank, Documents to PDF
+requests, no sideways scroll; 592 px and centred on a desktop), Home's blocks in order with one
+divided sheet of rows a section, the Scan block on its under-sheets with its buttons side by side
+and stacked under 200 % text at 320 px, the ID card button's address and `card=1`, the screen
+change (one screen in the page, the new one over the old and the old taking no input, Back
+sliding it away, nothing of it left once over, none at all under reduced motion), search (Scan document first whatever its rank, Documents to PDF
 found by its converters' words, Edit PDF by its own), routes and Back with the unsaved-work
 question and steps, Documents to PDF's picker on Home (the four kinds, several at once; none of
 them: Home stays), the old addresses of the converters, Rotate PDF and Delete pages, missing tool
-modules, Settings (appearance applied and kept, language, About links, licenses), Donate and
+modules, Settings (appearance applied and kept from its radio rows by tap and by keys, language, About links, licenses), Donate and
 GitHub Sponsors (steps, the two links, Back), the floating "Buy me a coffee" button (where it
 shows and hides, its place, size and words at 360, 768 and 1366 px, the room under each screen's
 content, snackbars above or beside it), Recent files
