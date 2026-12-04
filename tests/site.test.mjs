@@ -635,10 +635,11 @@ function checkContent() {
   for (const t of TOOL_PAGE_LIST) if (existsSync(join(root, 'site', t.slug, 'index.html'))) pages[t.slug] = read(`${t.slug}/index.html`);
 
   // Every footer links to the website's source code and its third-party notices (only site/ is
-  // deployed, and some licenses ask for their notices to be reachable from it), and to the app's.
+  // deployed, and some licenses ask for their notices to be reachable from it), to the app's, and
+  // to the app on Google Play.
   for (const [name, html] of Object.entries(pages)) {
     const links = hrefs(part(html, /<footer[\s\S]*?<\/footer>/));
-    for (const l of [SOURCE, NOTICES, 'https://github.com/Nath-Goa/usugami']) check(links.includes(l), `${name}: the footer doesn't link to ${l}`);
+    for (const l of [SOURCE, NOTICES, 'https://github.com/Nath-Goa/usugami', 'https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami']) check(links.includes(l), `${name}: the footer doesn't link to ${l}`);
     // The "Buy me a coffee" button at the bottom corner of every page: a link, once.
     check(hrefs(html).filter((l) => /buymeacoffee\.com/.test(l)).join() === 'https://buymeacoffee.com/usugami', `${name}: needs one link to https://buymeacoffee.com/usugami (the coffee button)`);
     // Links to other sites don't tell them that the visitor came from Usugami.

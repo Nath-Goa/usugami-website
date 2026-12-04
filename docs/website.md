@@ -95,7 +95,7 @@ into the tool pages (the tests fail until you do):
    one is displayed at a time, so screen readers meet it once.
 3. `<main id="main">` with the page's sections. Each page has exactly one `h1`, and headings go
    down one level at a time (the tests check this).
-4. The footer: the icon, two groups of links (`.footer-nav`): "Android app" (source code,
+4. The footer: the icon, two groups of links (`.footer-nav`): "Android app" (Google Play, source code,
    releases, questions and ideas, report a problem) and "This website and the web app" (its source
    code, https://github.com/Nath-Goa/usugami-website, its third-party notices,
    `.../blob/main/THIRD_PARTY_NOTICES.md`, and privacy), "No cookies · No tracking · No ads", the
