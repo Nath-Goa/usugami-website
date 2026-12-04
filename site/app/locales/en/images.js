@@ -132,6 +132,9 @@ export default {
   ocr_french: 'French',
   ocr_spanish: 'Spanish',
   ocr_hindi: 'Hindi',
+  ocr_german: 'German',
+  ocr_portuguese: 'Portuguese',
+  ocr_indonesian: 'Indonesian',
 
   progress_images: { one: '{1} of {2} image', other: '{1} of {2} images' },
   ocr_downloading: 'Downloading text recognition…',

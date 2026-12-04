@@ -357,10 +357,11 @@ export default {
   web_lic_pdfjs: 'Shows PDF pages and finds their text',
   web_lic_tesseract: 'Text recognition (OCR)',
   web_lic_tesseract_core: 'The text recognition engine: Tesseract OCR, with Leptonica and the image libraries it is built with',
-  web_lic_tessdata: 'Text recognition data for English, French, Spanish and Hindi',
+  web_lic_tessdata: 'Text recognition data for English, French, Spanish, Hindi, German, Portuguese and Indonesian',
   web_lic_libheif: 'Reads HEIC and HEIF photos',
   web_lic_noto: 'Fonts for the text Usugami puts into PDFs, and its invisible text recognition font made from Noto Sans',
   web_lic_roboto: 'The font of the web app and the website',
+  web_lic_noto_screens: 'The font of the web app in Hindi',
   web_lic_icons: 'Icons',
 
   // ---- Shared by several tools ----

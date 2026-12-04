@@ -3,12 +3,16 @@
 // - every literal key the code uses (t, tp, tWeb, new UserError) is defined;
 // - tools/import-strings.mjs reads Android's strings.xml the way the app does;
 // - when the Android app's repository is next to this one (../pdfer, not on GitHub's runners),
-//   every app-named English string equals its strings.xml text, and its French, Spanish and
-//   Hindi translations import cleanly.
+//   every app-named English string equals its strings.xml text, and its six translations
+//   (French, Spanish, Hindi, German, Portuguese and Indonesian) import cleanly;
+// - in every language folder: only keys English has, each in the file English has it in, the same
+//   {1} {2} as English, a plural with "other" and every form its language's plural rules pick, and
+//   no text that is just its key; tp() picks the right form for 0, 1, 2 and 1 000 000 in each
+//   language; a browser set to pt-PT, pt-BR, id-ID or the old "in" gets pt or id.
 //
 //   node tests/strings.test.mjs
 //   USUGAMI_APP_REPO=<folder> node tests/strings.test.mjs   the app's repository is elsewhere
-import { readFile, readdir, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, cp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,7 +21,7 @@ import { assert, root } from './harness.mjs';
 import { stripJsComments } from '../tools/check-site.mjs';
 import {
   parseStringsXml, androidUnescape, androidToPlaceholders, placeholders, importLanguage, readLocale,
-  writeLocale, compareLocales, checkTranslation,
+  writeLocale, compareLocales, checkTranslation, valuesFolder,
 } from '../tools/import-strings.mjs';
 
 const started = Date.now();
@@ -77,6 +81,7 @@ await test('every English key is defined in exactly one locales/en file, as a st
       assert(isString(v) || isPlural(v), `${ns}.js: ${k} is a string or { one, other... }: ${JSON.stringify(v)}`);
       const forms = isString(v) ? [v] : Object.values(v);
       for (const s of forms) assert(!/%(\d+\$)?[sd]/.test(s), `${ns}.js: ${k} uses {1}, not Android's %1$s: ${s}`);
+      assert(!forms.includes(k), `${ns}.js: ${k} is just its own key`);
     }
   }
 });
@@ -99,8 +104,82 @@ await test('other languages: each listed in locales/languages.js has a folder, w
         assert(k in english.get(ns), `${lang}/${ns}.js: ${k} is in locales/en/${definedIn.get(k) ?? '(none)'}, not in ${ns}.js`);
         const why = checkTranslation(english.get(ns)[k], v);
         assert(!why, `${lang}/${ns}.js: ${k} ${why}`);
+        assert(!(isString(v) ? [v] : Object.values(v)).includes(k), `${lang}/${ns}.js: ${k} is just its own key`);
       }
     }
+  }
+});
+
+// The plural form each language's rules pick for 0, 1, 2 and 1 000 000 (CLDR's, written out here
+// so that a wrong rule shows): French, Spanish and Portuguese have "many" for millions, Hindi and
+// German no "many", Indonesian one form only.
+const FORMS = {
+  fr: ['one', 'one', 'other', 'many'],
+  es: ['other', 'one', 'other', 'many'],
+  pt: ['one', 'one', 'other', 'many'],
+  hi: ['one', 'one', 'other', 'other'],
+  de: ['other', 'one', 'other', 'other'],
+  id: ['other', 'other', 'other', 'other'],
+};
+const COUNTS = [0, 1, 2, 1000000];
+
+await test('plurals: each language has the forms its rules pick, and tp() gives the right one for 0, 1, 2 and 1 000 000', async () => {
+  // The app's own i18n.js and settings.js, in a folder with the real locales and a languages.js that
+  // lists every language there is a folder for (the real one stays as it is until they are switched on).
+  const dir = await mkdtemp(join(tmpdir(), 'usugami-i18n-'));
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    await writeFile(join(dir, 'package.json'), '{ "type": "module" }\n');
+    await mkdir(join(dir, 'js/core'), { recursive: true });
+    for (const f of ['i18n.js', 'settings.js']) await cp(join(appJs, 'core', f), join(dir, 'js/core', f));
+    await cp(locales, join(dir, 'locales'), { recursive: true });
+    const codes = ['en', ...[...all.keys()].filter((c) => c !== 'en')];
+    await writeFile(join(dir, 'locales/languages.js'), `export const LANGUAGES = ${JSON.stringify(codes.map((code) => ({ code, name: code, dir: 'ltr' })))};\n`);
+    const i18n = await import(pathToFileURL(join(dir, 'js/core/i18n.js')).href);
+
+    // A browser's language: the language alone, the first one we have, "in" for Indonesian.
+    const browserGets = async (...tags) => {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { languages: tags, language: tags[0] } });
+      await i18n.initI18n();
+      return i18n.getLanguage();
+    };
+    for (const [tags, want] of [
+      [['pt-PT'], 'pt'], [['pt-BR'], 'pt'], [['id-ID'], 'id'], [['in'], 'id'], [['in-ID'], 'id'], [['id'], 'id'],
+      [['zh-CN', 'pt-PT', 'en'], 'pt'], [['ja', 'in-ID'], 'id'], [['de-CH'], 'de'], [['es-419'], 'es'], [['hi-IN'], 'hi'],
+      [['fr-CA', 'en'], 'fr'], [['en-GB', 'fr'], 'en'], [['nl', 'ja'], 'en'], [[], 'en'],
+    ]) assert(await browserGets(...tags) === want, `a browser set to ${JSON.stringify(tags)} gets ${want}, not ${i18n.getLanguage()}`);
+
+    for (const lang of codes.filter((c) => c !== 'en')) {
+      const rules = new Intl.PluralRules(lang);
+      const categories = new Set(rules.resolvedOptions().pluralCategories);
+      // The forms the files have: every one the rules can pick (else a count falls back to "other"
+      // and reads wrong), and none they never pick.
+      const plurals = [];
+      for (const [ns, strings] of all.get(lang)) {
+        for (const [k, v] of Object.entries(strings)) if (!isString(v)) plurals.push([ns, k, v]);
+      }
+      assert(plurals.length > 40, `${lang}: plurals found: ${plurals.length}`);
+      for (const [ns, k, v] of plurals) {
+        assert(Object.keys(v).sort().join() === [...categories].sort().join(), `${lang}/${ns}.js: ${k} has ${Object.keys(v)}, the rules pick ${[...categories]}`);
+      }
+      if (FORMS[lang]) assert(COUNTS.map((n) => rules.select(n)).join() === FORMS[lang].join(), `${lang}: this Node picks ${COUNTS.map((n) => rules.select(n))} for ${COUNTS}`);
+
+      await i18n.setLanguage(lang);
+      await i18n.loadStrings(...all.get(lang).keys());
+      assert(i18n.getLanguage() === lang, `language ${lang} is shown`);
+      for (const [ns, k, v] of plurals) {
+        COUNTS.forEach((n, i) => {
+          const form = FORMS[lang]?.[i] ?? rules.select(n);
+          const want = v[form].replace(/\{(\d+)\}/g, (m, d) => [n, 'A', 'B'][Number(d) - 1] ?? m);
+          const got = i18n.tp(k, n, n, 'A', 'B');
+          assert(got === want, `${lang}/${ns}.js: tp('${k}', ${n}) is ${JSON.stringify(got)}, not the "${form}" form ${JSON.stringify(want)}`);
+          assert(!/\{\d+\}/.test(got), `${lang}/${ns}.js: tp('${k}', ${n}) leaves a number out: ${got}`);
+        });
+      }
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -234,9 +313,10 @@ if (!existsSync(appXml)) {
     assert(result.translated === appNamed && appNamed > 500, `app strings compared: ${result.translated} of ${appNamed}`);
   });
 
-  await test('the app\'s French, Spanish and Hindi import with every placeholder in place', async () => {
+  await test('the app\'s six translations import with every placeholder in place (Indonesian from values-in)', async () => {
+    assert(valuesFolder('id') === 'values-in' && valuesFolder('pt') === 'values-pt' && valuesFolder('en') === 'values', 'the resource folders');
     const { untranslatable } = parseStringsXml(await readFile(appXml, 'utf8'));
-    for (const lang of ['fr', 'es', 'hi']) {
+    for (const lang of ['fr', 'es', 'hi', 'de', 'pt', 'id']) {
       const result = await importLanguage({ lang, appDir: appRepo, localesDir: locales, existingDir: join(tmpdir(), 'usugami-no-such-folder') });
       assert(!result.problems.length, `${lang}: ${result.problems.join('\n')}`);
       const app = result.missing.filter((k) => !k.startsWith('web_'));
