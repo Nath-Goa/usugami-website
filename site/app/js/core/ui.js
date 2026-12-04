@@ -2,7 +2,7 @@
 // Fields.kt, Bars.kt, Overlays.kt, Press.kt; ui/Options.kt, SegmentLabel.kt). Every component is
 // built from real elements with their roles, works with a keyboard and a screen reader, and takes
 // text already translated. The look is in css/components.css.
-import { h, clear, ensureCss, announce } from './dom.js';
+import { h, clear, ensureCss, announce, liveProperty } from './dom.js';
 import { t, tp } from './i18n.js';
 import { icon } from './icons.js';
 import { toFileItems, fileKind, kindOfName, kindOfType, ACCEPT } from './files.js';
@@ -40,8 +40,8 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
 // whole document; nothing to do for a screen.
 
 // Paper parts too: page tiles, swatches, the dashed blank sheet, a clickable empty state and the
-// reader's page pill (their :active rules in components.css are only a fallback).
-const PRESSABLE = '.ui-btn, .ui-icon-btn, .ui-tool-btn, .ui-chip, .ui-segment, .ui-menu-item, .ui-card-main, .ui-list-main, .ui-surface--clickable, .ui-switch-row, .ui-check-row, .ui-radio-row, .ui-page, .ui-swatch, button.ui-blank, .ui-empty.is-clickable, .ui-page-pill';
+// reader's page pill, and Add page numbers' spots (their :active rules are only a fallback).
+const PRESSABLE = '.ui-btn, .ui-icon-btn, .ui-tool-btn, .ui-chip, .ui-segment, .ui-menu-item, .ui-card-main, .ui-list-main, .ui-surface--clickable, .ui-switch-row, .ui-check-row, .ui-radio-row, .ui-page, .ui-swatch, button.ui-blank, .ui-empty.is-clickable, .ui-page-pill, .page-numbers-spot';
 const SCALED = '.ui-btn, .ui-icon-btn, .ui-page-pill';
 const PRESS_LANDS = 140;
 const pressedAt = new WeakMap();
@@ -448,7 +448,7 @@ function radioGroup(group, options, buttons, value, onChange, onRender) {
   });
   render();
   group.setValue = (v) => { current = v; render(); };
-  Object.defineProperty(group, 'value', { get: () => current, configurable: true });
+  liveProperty(group, 'value', () => current);
   group.setDisabled = (v, d) => {
     // setDisabled(true) turns off the whole group; setDisabled(value, true) one option.
     if (d === undefined) buttons.forEach((b) => { b.disabled = !!v; });
@@ -576,7 +576,7 @@ export function dropdown({ label, options, value, onChange, disabled } = {}) {
   render();
   chip.setValue = (v) => { current = v; render(); };
   chip.setDisabled = (d, shown = null) => { chip.disabled = !!d; note = d ? shown : null; render(); };
-  Object.defineProperty(chip, 'value', { get: () => current, configurable: true });
+  liveProperty(chip, 'value', () => current);
   return chip;
 }
 
@@ -600,10 +600,17 @@ export function fadeEdges(row) {
   const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
   watch?.observe(row);
   for (const child of row.children) watch?.observe(child);
+  // Children added later (chips or pages put in after the row was made) are watched too.
+  const added = typeof MutationObserver === 'function' ? new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) watch?.observe(n);
+    update();
+  }) : null;
+  added?.observe(row, { childList: true });
   update();
   return () => {
     row.removeEventListener('scroll', update);
     watch?.disconnect();
+    added?.disconnect();
     row.classList.remove('ui-fade-edges');
   };
 }
@@ -647,7 +654,7 @@ export function switchRow({ label, detail, checked, onChange, disabled } = {}) {
   row.setDetail = (s) => { if (detailEl) detailEl.textContent = s; };
   // The switch is named by this text, so its name changes with it.
   row.setLabel = (s) => { labelEl.textContent = s ?? ''; };
-  Object.defineProperty(row, 'checked', { get: () => state, configurable: true });
+  liveProperty(row, 'checked', () => state);
   row.switch = sw;
   return row;
 }
@@ -665,7 +672,7 @@ export function checkboxRow({ label, checked, onChange, disabled } = {}) {
   input.addEventListener('change', () => onChange?.(input.checked));
   row.setChecked = (b) => { input.checked = !!b; };
   row.setDisabled = (b) => { input.disabled = !!b; };
-  Object.defineProperty(row, 'checked', { get: () => input.checked, configurable: true });
+  liveProperty(row, 'checked', () => input.checked);
   row.input = input;
   return row;
 }
@@ -693,7 +700,7 @@ export function radioRows({ options, value, onChange, label, labelledBy } = {}) 
     return input;
   });
   group.setValue = (v) => { current = v; inputs.forEach((input, i) => { input.checked = options[i].value === v; }); };
-  Object.defineProperty(group, 'value', { get: () => current, configurable: true });
+  liveProperty(group, 'value', () => current);
   group.inputs = inputs;
   return group;
 }
@@ -733,7 +740,7 @@ export function slider({ label, min = 0, max = 100, step = 1, value = min, onCha
   render();
   wrap.setValue = (v) => { input.value = String(v); render(); };
   wrap.setDisabled = (b) => { input.disabled = !!b; render(); };
-  Object.defineProperty(wrap, 'value', { get: () => Number(input.value), configurable: true });
+  liveProperty(wrap, 'value', () => Number(input.value));
   wrap.input = input;
   return wrap;
 }
@@ -746,7 +753,7 @@ export function slider({ label, min = 0, max = 100, step = 1, value = min, onCha
  * <textarea>), disabled, spellcheck, onChange (on blur after a change), compact (44 px, keeping its
  * resting edge while focused: the reader's Find).
  * el.setValue(v), el.setError(text|null), el.setHelper(text), el.setLabel(text), el.setDisabled(b),
- * el.focus(), el.value, el.input.
+ * el.setSuffix(text|null), el.focus(), el.value, el.input.
  */
 export function textField({
   label, value = '', suffix, prefix, helper, error, placeholder, inputmode, onInput, onEnter, onChange,
@@ -754,7 +761,7 @@ export function textField({
 } = {}) {
   const id = uid('field');
   const supportId = id + '-support';
-  const suffixId = suffix ? id + '-suffix' : null;
+  const suffixId = id + '-suffix';
   const input = multiline
     ? el('textarea', { class: 'ui-field-input', id, rows: String(rows) })
     : el('input', { class: 'ui-field-input', id, type });
@@ -769,7 +776,6 @@ export function textField({
     input.setAttribute('autocorrect', 'off');
     input.spellcheck = false;
   }
-  input.setAttribute('aria-describedby', [suffixId, supportId].filter(Boolean).join(' '));
   input.value = value ?? '';
   input.disabled = !!disabled;
   // The label names the input (for=) and is drawn over the well by components.css; as text it is
@@ -778,17 +784,31 @@ export function textField({
   // The well's edge, drawn over it.
   const outline = el('span', { class: 'ui-field-outline', 'aria-hidden': 'true' });
   // The suffix is for the eye; a screen reader hears it in the field's description, "(.pdf)".
+  let suffixEl = null;
   let suffixSaid = null;
-  if (suffix) {
-    suffixSaid = el('span', { id: suffixId }, `(${suffix})`);
-    suffixSaid.hidden = true;
-  }
   const box = el('div', { class: 'ui-field-box' },
     labelEl,
     prefix ? el('span', { class: 'ui-field-prefix' }, prefix) : null,
-    input,
-    suffix ? el('span', { class: 'ui-field-suffix', 'aria-hidden': 'true' }, suffix) : null,
-    suffixSaid, outline);
+    input, outline);
+  /** Shows `s` after the value (and says it in the field's description), or no suffix for null. */
+  const setSuffix = (s) => {
+    if (s) {
+      if (!suffixEl) {
+        suffixEl = el('span', { class: 'ui-field-suffix', 'aria-hidden': 'true' });
+        suffixSaid = el('span', { id: suffixId });
+        suffixSaid.hidden = true;
+        input.after(suffixEl, suffixSaid);
+      }
+      suffixEl.textContent = s;
+      suffixSaid.textContent = `(${s})`;
+    } else {
+      suffixEl?.remove();
+      suffixSaid?.remove();
+      suffixEl = suffixSaid = null;
+    }
+    input.setAttribute('aria-describedby', [suffixSaid ? suffixId : null, supportId].filter(Boolean).join(' '));
+  };
+  setSuffix(suffix);
   const support = el('div', { class: 'ui-field-support', id: supportId, 'aria-live': 'polite' });
   const field = el('div', { class: 'ui-field' + (multiline ? ' ui-field--multiline' : '') + (label ? '' : ' ui-field--nolabel') + (compact ? ' ui-field--compact' : '') }, box, support);
   field.classList.toggle('is-disabled', !!disabled);
@@ -824,8 +844,9 @@ export function textField({
     field.classList.toggle('ui-field--nolabel', !s);
   };
   field.setDisabled = (b) => { input.disabled = !!b; field.classList.toggle('is-disabled', !!b); };
+  field.setSuffix = setSuffix;
   field.focus = (o) => input.focus(o);
-  Object.defineProperty(field, 'value', { get: () => input.value, configurable: true });
+  liveProperty(field, 'value', () => input.value);
   field.input = input;
   return field;
 }
@@ -856,7 +877,7 @@ export function searchField({ placeholder, label, value = '', onInput, clearLabe
   });
   render();
   field.setValue = (v) => { input.value = v ?? ''; render(); };
-  Object.defineProperty(field, 'value', { get: () => input.value, configurable: true });
+  liveProperty(field, 'value', () => input.value);
   field.input = input;
   field.clearButton = clearBtn;
   return field;
@@ -1284,8 +1305,11 @@ function openModal(surface, { cls = '', role = 'dialog', labelledBy, describedBy
  * starts on the other one. Escape or a tap outside dismisses. Resolves true when confirmed.
  * describe (true): the message is the dialog's description; false for a message that is controls
  * (a list of choices), which a screen reader would otherwise read out whole as the description.
+ * canConfirm(): while it says no, the confirm button is off (asked again as anything in the message
+ * is typed in), and Enter in a field of the message confirms when it says yes. initialFocus: the
+ * element the focus starts on (a field of the message), else a button as above.
  */
-export function alertDialog({ title, message, confirm, dismiss, destructive, describe = true } = {}) {
+export function alertDialog({ title, message, confirm, dismiss, destructive, describe = true, canConfirm, initialFocus } = {}) {
   const id = uid('alert');
   const cancelBtn = dismiss ? button({ label: dismiss, variant: 'text' }) : null;
   const okBtn = button({ label: confirm ?? t('ok'), variant: 'text', tone: destructive ? 'danger' : null });
@@ -1298,10 +1322,22 @@ export function alertDialog({ title, message, confirm, dismiss, destructive, des
     labelledBy: title ? id + '-title' : null,
     describedBy: message != null && describe ? id + '-body' : null,
     dismissResult: false,
-    initialFocus: destructive && cancelBtn ? cancelBtn : okBtn,
+    initialFocus: initialFocus ?? (destructive && cancelBtn ? cancelBtn : okBtn),
   });
+  const can = () => !canConfirm || !!canConfirm();
+  if (canConfirm) {
+    const render = () => { okBtn.disabled = !can(); };
+    render();
+    // After the field's own handler (which may change what was typed).
+    surface.addEventListener('input', render);
+    surface.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'INPUT' || !surface.querySelector('.ui-dialog-body')?.contains(e.target)) return;
+      e.preventDefault();
+      if (can()) modal.close(true);
+    });
+  }
   cancelBtn?.addEventListener('click', () => modal.close(false));
-  okBtn.addEventListener('click', () => modal.close(true));
+  okBtn.addEventListener('click', () => { if (can()) modal.close(true); });
   return modal.closed.then((r) => r === true);
 }
 

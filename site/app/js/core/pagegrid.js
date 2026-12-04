@@ -6,7 +6,7 @@
 // (touch), a drag (mouse), Ctrl and the arrow keys, or the move-earlier and move-later buttons each
 // page has for keyboards and screen readers. Held to be moved, a tile lifts (the one place a shadow
 // stays). Also here, for every screen that draws pages: the seal and the page-number badge.
-import { h, announce } from './dom.js';
+import { h, announce, liveProperty } from './dom.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { iconButton, uid, stackCount } from './ui.js';
@@ -742,6 +742,6 @@ export function pageGrid(o) {
     for (const tile of tiles) tile.unload();
     removeWindowListeners();
   };
-  Object.defineProperty(grid, 'count', { get: () => count, configurable: true });
+  liveProperty(grid, 'count', () => count);
   return grid;
 }

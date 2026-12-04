@@ -1,22 +1,33 @@
-// The result screen (ui/ResultScreen.kt) and the ways a finished file leaves the app: opened in a
-// new tab, shared (Web Share, where the browser can share files), downloaded ("Save to Downloads"),
-// saved with the browser's "Save as" picker or into a folder where it has them, or several put
-// in one ZIP file (data/ResultZip.kt, core/ZipArchive.kt). Every file saved goes on Recent files.
-// With the PDFs, the Usugami watermark's card (core/result-mark.js): the PDFs show, open, share and
-// save with the mark the setting asks for.
-import { h, clear, yieldToUI, ensureCss } from './dom.js';
-import { t, tp, formatSize, loadStrings } from './i18n.js';
+// The result screen (ui/ResultScreen.kt, FromPdfResult.kt) and the ways a finished file leaves the
+// app: a PDF opened in the reader's preview (a new tab where that can't load, and for other files),
+// shared (Web Share, where the browser can share files), downloaded ("Save to Downloads"), saved
+// with the browser's "Save as" picker or into a folder where it has them, printed (core/print.js),
+// or several put in one ZIP file (data/ResultZip.kt, core/ZipArchive.kt). Every file saved goes on
+// Recent files. With the PDFs, the Usugami watermark's card (core/result-mark.js): the PDFs show,
+// open, share, save and print with the mark the setting asks for.
+import { h, clear, yieldToUI, ensureCss, liveProperty } from './dom.js';
+import { t, tp, tWeb, formatSize, loadStrings } from './i18n.js';
 import { icon } from './icons.js';
 import { sanitizeName } from './names.js';
 import { topBar, button, iconButton, menu, snackbar, alertDialog, progressDialog, uid, sheet, listItem } from './ui.js';
 import { seal, stackCount } from './pagegrid.js';
 import { UserError, CancelledError, checkCancelled } from './errors.js';
+import { canPrint, printPdf } from './print.js';
 import {
   ResultMarker, markCard, drawFirstPage, getMarkSetting, wantedMark, setMarkOn, setMarkStyle, onMarkSettingChange,
 } from './result-mark.js';
 
 const PDF = 'application/pdf';
 const ZIP = 'application/zip';
+
+const isPdf = (file) => (file.type || PDF).toLowerCase() === PDF;
+
+/** At most this many characters of a text file show on its card (ExportText.PREVIEW_CHARS). */
+export const TEXT_PREVIEW_CHARS = 20_000;
+/** A longer text isn't copied (ExportText.COPY_MAX_CHARS): the file is the way to it then. */
+export const TEXT_COPY_MAX_CHARS = 200_000;
+/** How many lines of the text the card shows until it is opened up (FromPdfResult.kt's PREVIEW_LINES). */
+const TEXT_LINES = 12;
 
 // The watermark card's styles and strings, ready by the time a result shows (the shell loads the
 // strings at start too).
@@ -134,6 +145,28 @@ export function openFile(file) {
   const tab = window.open(objectUrl(file), '_blank');
   if (!tab) snackbar(t('web_open_blocked'));
   return !!tab;
+}
+
+/**
+ * Opens a file of a result: a PDF in the reader's preview (tools/reader/preview.js, loaded when
+ * first asked for), over the screen, with Back closing it and the focus going back to
+ * `returnFocus`; anything else, or a PDF where the preview can't load (offline before the reader
+ * was ever used, say), as openFile does. Open always does something.
+ * @param {{ name: string, bytes: Uint8Array, type?: string }} file
+ * @param {{ returnFocus?: HTMLElement }} [options]
+ * @returns {Promise<void>}
+ */
+export async function openResultFile(file, { returnFocus } = {}) {
+  if (isPdf(file)) {
+    try {
+      const { openPreview } = await import('../tools/reader/preview.js');
+      openPreview(file, { returnFocus });
+      return;
+    } catch {
+      // The preview couldn't load or open: the browser's own tab.
+    }
+  }
+  openFile(file);
 }
 
 /**
@@ -571,22 +604,34 @@ function settle(ms, signal) {
 
 /**
  * Shows the result screen in `root` (emptied first), as the app's (ResultScreen.kt): "Done" with a
- * back arrow ("Back to editing", onBack), "Your PDF is ready" (or "Your PDFs are ready", or
- * `heading`), then the files on a top sheet, the first lying on its pages (the fanned stack) and
- * carrying the seal, each with its pages and size and what `details(file)` says (else, from a
- * file's originalSize or keptOriginal, how much smaller it got or that its original was kept);
- * the Usugami watermark's card (under one file, above several); then:
+ * back arrow ("Back to editing", onBack), the headline for what the files are (resultHeading: "Your
+ * PDF is ready", "Your PDFs are ready", "Your image is ready", "Your images are ready", "Your text
+ * file is ready", "Your text files are ready", as the first file's type says; or `heading`), then
+ * the files on a top sheet, the first lying on its pages (the fanned stack) and carrying the seal,
+ * each with its type's icon (PDF, image, text file), its pages and size (an image or text file:
+ * its size alone) and what `details(file)` says (else, from a file's originalSize or keptOriginal,
+ * how much smaller it got or that its original was kept); the Usugami watermark's card (under one
+ * file, above several; only when some file is a PDF); for `text`, the Text card; the notes; then:
  * - one file: Open (primary) and Share (tonal) side by side, then one sheet of rows: Save to
- *   Downloads, Save as…;
+ *   Downloads, Save as…, and Print for a PDF;
  * - several: Share all (primary), then the rows Save to Downloads, Save to folder…, Share or save
- *   as ZIP (Share ZIP, Save ZIP to Downloads, Save ZIP as…); each file has its own Open, Share and
- *   Save (Save to Downloads, Save as…) as a row of quiet buttons under it (with wording 'images',
- *   as Images to PDF's: an Open button at the end of its row).
- * The app's Print (a row, and a button of each PDF's own) comes with printing, at a later stage.
- * Share shows only where the browser can share files, Save as… and Save to folder… only where it
- * has those pickers. "Not saved yet…" shows until every file is saved; Start over asks first
- * until then. `message` is a note under the files; passwordRemoved adds "The new PDF has no
- * password." `zipName` names the ZIP file (the run's name, such as "Report_split").
+ *   as ZIP (Share ZIP, Save ZIP to Downloads, Save ZIP as…); each file has its own Open, Share,
+ *   Save (Save to Downloads, Save as…) and, a PDF, Print as a row of quiet buttons under it (with
+ *   wording 'images', as Images to PDF's: Open, and Print for a PDF, as glyph buttons at the end of
+ *   its row).
+ * Open shows a PDF in the reader's preview (openResultFile; a new tab where it can't load) and any
+ * other file in a new tab. Print shows only while canPrint() (core/print.js), and is off only while
+ * the watermark changes the PDFs. Share shows only where the browser can share files, Save as… and
+ * Save to folder… only where it has those pickers. "Not saved yet…" shows until every file is
+ * saved; Start over asks first until then. `message` is a note under the files; passwordRemoved
+ * adds "The new PDF has no password."; `notes` (strings) are paragraphs after them (PDF to images
+ * or text's exportNotes). `zipName` names the ZIP file (the run's name, such as "Report_split").
+ *
+ * `text`: the whole text of the text file shown (PDF to images or text), for its card
+ * (FromPdfResult.kt's ResultTextCard): "Text" with Copy, the text's beginning (at most
+ * TEXT_PREVIEW_CHARS characters, cut at a line break, as textPreview) on 12 lines with Show more
+ * and Show less, and "This is the beginning. The file has all of the text." where the file has
+ * more. Copy puts all of it on the clipboard, or says it is too long past TEXT_COPY_MAX_CHARS.
  *
  * Its arrival plays once per result (by its first file), as the screen first shows: the headline
  * rises, the first file comes down onto its pages, which fan out under it, and the seal lands
@@ -614,6 +659,7 @@ function settle(ms, signal) {
  */
 export function showResult(root, {
   files, title, message, details, onStartOver, onBack, zipName, passwordRemoved = false, heading, onReady, wording = 'pdf',
+  text, notes,
 } = {}) {
   clear(root);
   const marker = new ResultMarker(files);
@@ -622,6 +668,8 @@ export function showResult(root, {
   const current = () => marker.files;
   const single = files.length === 1;
   const shareable = canShareFiles();
+  // Read as the screen is made: a Print button shows only where the browser can print.
+  const printable = canPrint();
   // Images to PDF's several PDFs: an Open button at the end of each row (FileRow); the PDF
   // tools': Open, Share and Save under each (OwnFileRow).
   const ownButtons = !single && wording !== 'images';
@@ -646,7 +694,7 @@ export function showResult(root, {
     backLabel: t('back_to_editing'),
   });
   const headingId = uid('result');
-  const headingEl = h('h2', { class: 'ui-result-heading', id: headingId, tabindex: '-1' }, heading ?? t(single ? 'result_heading_one' : 'result_heading_many'));
+  const headingEl = h('h2', { class: 'ui-result-heading', id: headingId, tabindex: '-1' }, heading ?? t(resultHeading(files, single)));
   // The files on a top sheet (one, or slices of one), the first on its pages, with the seal.
   const list = h('ul', { class: 'ui-result-files' + (single ? ' is-one' : ' is-many'), 'aria-labelledby': headingId });
   const sealEl = h('span', { class: 'ui-result-seal' }, seal({ size: 44 }));
@@ -765,6 +813,22 @@ export function showResult(root, {
     }
   };
 
+  // Print: not while the watermark changes the PDF; reading it doesn't disturb a save.
+  const doPrint = async (file) => {
+    if (marking) return;
+    try {
+      await printPdf(file);
+    } catch (e) {
+      if (!(e instanceof CancelledError)) snackbar(tWeb('print_failed'));
+    }
+  };
+
+  // Open: a PDF in the reader's preview, the focus coming back to the button that opened it.
+  const doOpen = (file, from) => {
+    if (marking) return;
+    openResultFile(file, { returnFocus: from });
+  };
+
   // `one`: a file's own Save, which says its name with either wording (saveOneToDownloads).
   const saveDownloads = (saving, { one = false } = {}) => run(async () => {
     for (let i = 0; i < saving.length; i++) {
@@ -864,8 +928,9 @@ export function showResult(root, {
   // shows and answers meanwhile.
   const makeRow = (i) => {
     const row = fileRow(current()[i] ?? files[i], {
-      single, own: ownButtons, shareable, details, first: i === 0,
-      onOpen: () => { if (!marking) openFile(row.file); },
+      single, own: ownButtons, shareable, printable, details, first: i === 0,
+      onOpen: (from) => doOpen(row.file, from),
+      onPrint: () => doPrint(row.file),
       onShare: () => doShare([row.file]),
       onSave: (anchor) => {
         if (marking) return;
@@ -877,6 +942,7 @@ export function showResult(root, {
       },
     });
     if (row.openButton) markBlocked.push(row.openButton);
+    if (row.printButton) markBlocked.push(row.printButton);
     if (row.saveButton) busyButtons.push(row.saveButton);
     if (row.shareButton) zipBlocked.push(row.shareButton);
     if (ownButtons && savedNames.has(row.file)) row.setSaved(true);
@@ -908,14 +974,24 @@ export function showResult(root, {
     })();
   }
 
+  // The text of a text file made (PDF to images or text), under it: "Text", Copy, its beginning.
+  let textCard = null;
+  if (typeof text === 'string') {
+    textCard = resultTextCard(text);
+    busyButtons.push(textCard.copyButton);
+    content.append(textCard.el);
+  }
+
+  // The notes: the tool's message and the password's, then each of `notes` a paragraph of its own.
   const note = [message, passwordRemoved ? tp('pdf_password_removed', files.length) : null].filter(Boolean).join(' ');
-  if (note) content.append(h('p', { class: 'ui-result-note' }, note));
+  const paragraphs = [note, ...[].concat(notes ?? [])].filter(Boolean);
+  if (paragraphs.length) content.append(h('div', { class: 'ui-result-note' }, ...paragraphs.map((p) => h('p', {}, p))));
 
   // The main buttons: Open and Share side by side for one file, Share all for several.
   const actions = h('div', { class: 'ui-result-actions' });
   let pair = null;
   if (single) {
-    const open = button({ label: t('open'), icon: 'open_in_new', variant: 'filled', onClick: () => { if (!marking) openFile(current()[0]); } });
+    const open = button({ label: t('open'), icon: 'open_in_new', variant: 'filled', onClick: () => doOpen(current()[0], open) });
     markBlocked.push(open);
     pair = h('div', { class: 'ui-result-pair' }, open);
     if (shareable) {
@@ -944,8 +1020,13 @@ export function showResult(root, {
   keep(saveRow('download', t('save_to_downloads'), () => saveDownloads(current())));
   if (single) {
     if (canSaveAs()) keep(saveRow('save_as', t('save_as'), () => saveOneAs(current()[0])));
-    // The app's third row, "Print" for a PDF, comes here with printing (a later stage): off only
-    // while the watermark changes the PDF (markBlocked), as reading it doesn't disturb a save.
+    // A row of its own (a third button beside Open and Share wouldn't fit longer languages): off
+    // only while the watermark changes the PDF, as reading it doesn't disturb a save.
+    if (printable && isPdf(files[0])) {
+      const printRow = saveRow('print', t('print'), () => doPrint(current()[0]));
+      markBlocked.push(printRow.button);
+      saveRows.push(printRow);
+    }
   } else {
     if (canSaveToFolder()) keep(saveRow('save_as', t('save_all_to_folder'), saveAllToFolder));
     const zipRow = saveRow('folder_zip', t('zip_button'), () => {
@@ -1121,7 +1202,7 @@ export function showResult(root, {
     objectUrls.clear();
     screen.remove();
   };
-  Object.defineProperty(screen, 'files', { get: current, configurable: true });
+  liveProperty(screen, 'files', current);
   screen.ready = ready;
   screen.markCard = card;
   return screen;
@@ -1133,6 +1214,128 @@ function defaultExtra(file) {
   if (pct != null) return t('compressed_from', formatSize(file.originalSize), pct);
   if (file.keptOriginal) return t('original_kept');
   return null;
+}
+
+/**
+ * The line under a PDF Black and white left partly in colour (FileDetails, in the error colour):
+ * how many pages, and which, as typed ("2,5-7"), cut after eight of those with "…". Null for any
+ * other file.
+ */
+function grayLine(file) {
+  const pages = file.gray?.colorPages ?? [];
+  if (!pages.length) return null;
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  const parts = [];
+  for (let i = 0; i < sorted.length;) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    parts.push(j === i ? `${sorted[i] + 1}` : `${sorted[i] + 1}-${sorted[j] + 1}`);
+    i = j + 1;
+  }
+  const text = parts.length > 8 ? parts.slice(0, 8).join(',') + '…' : parts.join(',');
+  return tp('gray_color_left', pages.length, pages.length, text);
+}
+
+/** The headline's key for `files` (ResultScreen.kt's resultHeading): what they are is what the first is. */
+function resultHeading(files, single) {
+  const type = (files[0]?.type || PDF).toLowerCase();
+  if (type.startsWith('image/')) return single ? 'result_heading_image_one' : 'result_heading_image_many';
+  if (type.startsWith('text/')) return single ? 'result_heading_text_one' : 'result_heading_text_many';
+  return single ? 'result_heading_one' : 'result_heading_many';
+}
+
+/**
+ * What of `text` the Text card shows (ExportText.preview, as engine/from-pdf/export.js's
+ * textPreview): all of it when it has at most TEXT_PREVIEW_CHARS characters, else its first ones cut
+ * back to the last line break in them, never between the two halves of a character; without the
+ * line breaks that end it. `whole`: whether that is all of the text.
+ * @param {string} text
+ * @returns {{ text: string, whole: boolean }}
+ */
+export function resultTextPreview(text) {
+  let shown = text;
+  if (text.length > TEXT_PREVIEW_CHARS) {
+    const lineBreak = text.lastIndexOf('\n', TEXT_PREVIEW_CHARS);
+    if (lineBreak > 0) shown = text.slice(0, lineBreak);
+    else {
+      const code = text.charCodeAt(TEXT_PREVIEW_CHARS - 1);
+      shown = text.slice(0, code >= 0xd800 && code <= 0xdbff ? TEXT_PREVIEW_CHARS - 1 : TEXT_PREVIEW_CHARS);
+    }
+  }
+  return { text: shown.replace(/\n+$/, ''), whole: text.length <= TEXT_PREVIEW_CHARS };
+}
+
+/**
+ * The card under a text file (FromPdfResult.kt's ResultTextCard): "Text" with Copy, which puts all
+ * of `text` on the clipboard; the text's first 12 lines, each paragraph set as its writing goes,
+ * opened up with Show more (on the ui spring) and closed with Show less; "This is the beginning…"
+ * where the file has more than the card. Not selectable: Copy copies it all.
+ * Returns { el, copyButton }.
+ */
+function resultTextCard(text) {
+  const preview = resultTextPreview(text);
+  const copyButton = button({ label: t('copy'), icon: 'content_copy', variant: 'text', ariaLabel: t('copy_text'), cls: 'ui-result-text-copy' });
+  copyButton.addEventListener('click', async () => {
+    if (text.length > TEXT_COPY_MAX_CHARS) {
+      snackbar(t('msg_text_too_long'));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      snackbar(t('msg_text_copied'));
+    } catch {
+      // No clipboard here, or the browser turned it down.
+      snackbar(t('msg_copy_failed'));
+    }
+  });
+  const titleEl = h('h3', { class: 'ui-result-text-title' }, t('result_text_title'));
+  const body = h('p', { class: 'ui-result-text-body' }, preview.text);
+  const more = h('p', { class: 'ui-result-text-more' }, t('result_text_more'));
+  const toggle = button({ label: t('show_more'), variant: 'text', cls: 'ui-result-text-toggle' });
+  toggle.setAttribute('aria-expanded', 'false');
+  const space = h('div', { class: 'ui-result-text-space', 'aria-hidden': 'true' });
+  const el = sheet({ content: [h('div', { class: 'ui-result-text-head' }, titleEl, copyButton), body, more, toggle, space], cls: 'ui-result-text-card' });
+  let expanded = false;
+  // Whether the first lines leave some of the text out, as its layout tells while they show alone.
+  let cut = false;
+  const show = () => {
+    body.classList.toggle('is-clamped', !expanded);
+    more.hidden = preview.whole || !(expanded || !cut);
+    toggle.hidden = !(expanded || cut);
+    space.hidden = !toggle.hidden;
+    toggle.setLabel?.(t(expanded ? 'show_less' : 'show_more'));
+    toggle.setAttribute('aria-expanded', String(expanded));
+  };
+  const measure = () => {
+    if (expanded || !body.isConnected) return;
+    const now = body.scrollHeight > body.clientHeight + 1;
+    if (now !== cut) {
+      cut = now;
+      show();
+    }
+  };
+  toggle.addEventListener('click', () => {
+    const from = body.getBoundingClientRect().height;
+    expanded = !expanded;
+    show();
+    // Opens and closes on the ui spring: from the height it had to the one it has now.
+    const to = body.getBoundingClientRect().height;
+    const css = getComputedStyle(document.documentElement);
+    const duration = reducedMotion() ? 0 : parseFloat(css.getPropertyValue('--u-dur-ui')) || 0;
+    if (!duration || Math.abs(to - from) < 0.5 || typeof body.animate !== 'function') return;
+    const frames = [{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }];
+    try {
+      body.animate(frames, { duration, easing: css.getPropertyValue('--u-spring').trim() || 'ease' });
+    } catch {
+      // A browser without linear() curves.
+      body.animate(frames, { duration, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+    }
+  });
+  show();
+  // Measured once it is laid out, and again as its width changes.
+  requestAnimationFrame(measure);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => measure()).observe(body);
+  return { el, copyButton };
 }
 
 /** The icon a file of this type shows beside its name (OutputType.icon): a PDF, an image, a text file. */
@@ -1151,19 +1354,24 @@ function typeIcon(type) {
  * The first (`first`) keeps its details clear of the seal. row.update(file) shows another version
  * of it (the watermark put on or taken off); row.setPages(n) once its pages are counted.
  */
-function fileRow(file, { single, own, shareable, details, first, onOpen, onShare, onSave }) {
-  const isPdf = (file.type || PDF) === PDF;
+function fileRow(file, { single, own, shareable, printable, details, first, onOpen, onPrint, onShare, onSave }) {
+  const pdf = isPdf(file);
+  // A PDF's own Print, where the browser prints.
+  const withPrint = printable && pdf && !single;
   const sizeLine = h('span', { class: 'ui-result-details' });
   const extraEl = h('span', { class: 'ui-result-extra' });
+  const warningEl = h('span', { class: 'ui-result-warning' });
   const savedMark = own ? h('span', { class: 'ui-result-saved' }, icon('check', { size: 16 }), h('span', {}, t('msg_saved'))) : null;
   if (savedMark) savedMark.hidden = true;
-  const text = h('div', { class: 'ui-result-text' + (first ? ' is-sealed' : '') }, h('span', { class: 'ui-result-name' }, file.name), sizeLine, savedMark);
+  // With Open and Print at the end of a row, the seal lies above them rather than over the details.
+  const sealClass = first ? (withPrint && !own ? ' is-sealed is-clear' : ' is-sealed') : '';
+  const text = h('div', { class: 'ui-result-text' + sealClass }, h('span', { class: 'ui-result-name' }, file.name), sizeLine, savedMark);
   const lead = h('span', { class: 'ui-result-icon', 'aria-hidden': 'true' }, icon(typeIcon(file.type), { size: 24 }));
   const top = h('div', { class: 'ui-result-row-top' }, lead, text);
   const sheetEl = h('div', { class: 'ui-result-sheet' }, top);
   const look = single ? 'one' : own ? 'own' : 'glyph';
   const li = h('li', { class: `ui-result-file ui-result-file--${look}` }, sheetEl);
-  const row = { el: li, file, isPdf, needsCount: isPdf && typeof file.pageCount !== 'number' };
+  const row = { el: li, file, isPdf: pdf, needsCount: pdf && typeof file.pageCount !== 'number' };
   let pages = typeof file.pageCount === 'number' ? file.pageCount : null;
   row.pages = pages;
   const render = () => {
@@ -1173,11 +1381,19 @@ function fileRow(file, { single, own, shareable, details, first, onOpen, onShare
     // In the row only while there is something to say.
     if (!extra) {
       extraEl.remove();
-      return;
+    } else {
+      extraEl.textContent = extra;
+      extraEl.classList.toggle('is-plain', !!row.file.keptOriginal && !details);
+      if (extraEl.parentNode !== text) sizeLine.after(extraEl);
     }
-    extraEl.textContent = extra;
-    extraEl.classList.toggle('is-plain', !!row.file.keptOriginal && !details);
-    if (extraEl.parentNode !== text) sizeLine.after(extraEl);
+    // The pages Black and white left partly in colour, after the size and that line, before "Saved".
+    const warning = grayLine(row.file);
+    if (!warning) {
+      warningEl.remove();
+    } else {
+      warningEl.textContent = warning;
+      if (warningEl.parentNode !== text) (extraEl.parentNode === text ? extraEl : sizeLine).after(warningEl);
+    }
   };
   render();
   row.setPages = (n) => {
@@ -1191,12 +1407,10 @@ function fileRow(file, { single, own, shareable, details, first, onOpen, onShare
     row.file = next;
     render();
   };
-  // With printing (a later stage), a PDF's own Print comes after Save here, and after Open at the
-  // end of a row (the app's print_file, "Print Report.pdf"); a glyph row then keeps no room for the seal.
   if (own) {
     // Under the details and across the sheet, so a long name, a long translation or a large font
     // wraps the buttons onto another line instead of squeezing the name. Each names its file.
-    row.openButton = button({ label: t('open'), icon: 'open_in_new', variant: 'text', ariaLabel: t('open_file', file.name), onClick: onOpen });
+    row.openButton = button({ label: t('open'), icon: 'open_in_new', variant: 'text', ariaLabel: t('open_file', file.name), onClick: () => onOpen(row.openButton) });
     const buttons = h('div', { class: 'ui-result-row-buttons' }, row.openButton);
     if (shareable) {
       row.shareButton = button({ label: t('share'), icon: 'share', variant: 'text', ariaLabel: t('share_file', file.name), onClick: onShare });
@@ -1205,11 +1419,19 @@ function fileRow(file, { single, own, shareable, details, first, onOpen, onShare
     row.saveButton = button({ label: t('save'), icon: 'download', variant: 'text', ariaLabel: t('save_file', file.name) });
     row.saveButton.addEventListener('click', () => onSave(row.saveButton));
     buttons.append(row.saveButton);
+    if (withPrint) {
+      row.printButton = button({ label: t('print'), icon: 'print', variant: 'text', ariaLabel: t('print_file', file.name), onClick: onPrint });
+      buttons.append(row.printButton);
+    }
     sheetEl.append(buttons);
   } else if (!single) {
     // At the end of the row, the seal lying above it.
-    row.openButton = iconButton({ icon: 'open_in_new', label: t('open_file', file.name), onClick: onOpen });
+    row.openButton = iconButton({ icon: 'open_in_new', label: t('open_file', file.name), onClick: () => onOpen(row.openButton) });
     top.append(row.openButton);
+    if (withPrint) {
+      row.printButton = iconButton({ icon: 'print', label: t('print_file', file.name), onClick: onPrint });
+      top.append(row.printButton);
+    }
   }
   return row;
 }

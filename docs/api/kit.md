@@ -1,4 +1,4 @@
-# UI kit API (core/ui.js, files.js, pdfdoc.js, pagegrid.js, output.js, batch.js)
+# UI kit API (core/ui.js, files.js, pdfdoc.js, pagegrid.js, output.js, print.js, batch.js)
 
 The kit is what tool screens are built from: the Android app 3.0.0's kit (`ui/kit/`: sheets and
 their rows, buttons, controls, wells, bars, dialogs and sheets; real paper, the dashed blank sheet,
@@ -159,7 +159,8 @@ there sits 4 px from the edge, anything else 16). At least 56 px tall, 16 px at 
 above and below. With `onClick` (or `href`) the row is one button (or link) named by its texts;
 its press tint and focus ring cover the whole row, trailing part included. `action`: an action
 row ("Add PDFs", the result's rows), its words in one line of bodyLarge, 52 px tall at least;
-`'primary'` also draws them in primary. Rows have no chevrons.
+`'primary'` also draws them in primary. Rows have no chevrons. A row's button `disabled`, or
+marked `aria-disabled="true"` to keep the focus on it, shows its content at 38 % and takes no press.
 
 **`card({ icon, title, detail?, onClick?, href?, trailing? })`** — a sheet holding one such row
 (Home's tools today); the row is one button (or link with `href`); `trailing` (a node) sits
@@ -211,7 +212,8 @@ pages, the looks) fade at a side where more of it lies beyond the edge, over min
 its width), each side coming and going over 120 ms; nothing at rest at its start or when it all
 shows. It adds the class `ui-fade-edges`, which also gives the row 16 px of room above and below
 (taken back with margins) so focus rings and page edges show. It sets `--fade-start` and
-`--fade-end` (registered numbers) on the row.
+`--fade-end` (registered numbers) on the row, and follows the row's size and its children's,
+those added later too.
 
 ### Switches, check boxes, radio buttons, sliders and fields
 
@@ -256,7 +258,8 @@ A screen reader hears the field once: the label names the input (`for=`) but is 
 text, and the suffix is drawn `aria-hidden` and said in the description instead, "(.pdf)".
 `compact`: 44 px, keeping its resting edge while focused (the reader's Find). `el.setValue(v)`,
 `el.setError(text|null)`, `el.setHelper(text)`, `el.setLabel(text)` (the field and what is typed
-stay), `el.setDisabled(b)`, `el.focus()`, `el.value`, `el.input`.
+stay), `el.setDisabled(b)`, `el.setSuffix(text|null)` (shown and said anew, or none), `el.focus()`,
+`el.value`, `el.input`.
 ```js
 const name = textField({ label: t('file_name'), value: defaultPdfName(), suffix: '.pdf', onInput: (v) => (fileName = v) });
 ```
@@ -282,7 +285,8 @@ here", PdfToolScreen's BlankSheet): no fill, a 1.5 px dashed hairlineStrong outl
 4 px gaps) inside 16 px corners, 168 px tall at least, 16 px inside; a 32 px glyph in primary, 12 px,
 the title in titleMedium, the detail in bodySmall 4 px under it. With `onClick` and no `actions`
 the whole sheet is one button (the app's "Choose PDF"), with the press tint inside its corners and
-the focus ring 2 px in; off, at half strength. With `onFiles(fileItems)` it is also a drop zone
+the focus ring 2 px in; off (`disabled`, or `aria-disabled="true"` to keep the focus on it), at
+half strength and not tinted. With `onFiles(fileItems)` it is also a drop zone
 (see `dropZone`), and on computers it says "Or drop files here"; files held over it light it up
 lilac with a 2 px primary edge. `el.detachDrop()`. On desktops it is at most 640 px wide, centred
 in whatever column the tool gives it.
@@ -328,10 +332,13 @@ phone), 24 px inside: its title in headlineSmall, 16 px, its text in bodyMedium 
 24 px, then quiet buttons at the end, 8 px apart (a second line of them 12 px below). The page
 behind dims black, 32 % (55 % in the dark theme). Nothing inside animates as it opens.
 
-**`alertDialog({ title, message: string | Node, confirm = 'OK', dismiss?, destructive?, describe = true })`** → `Promise<boolean>`
+**`alertDialog({ title, message: string | Node, confirm = 'OK', dismiss?, destructive?, describe = true, canConfirm?, initialFocus? })`** → `Promise<boolean>`
 `destructive`: the confirm button a quiet one in the error colour, focus starting on the dismiss button. `describe: false`
 for a message that is controls (Settings' list of choices): the dialog then has no
-`aria-describedby`, which would read the whole list out as its description.
+`aria-describedby`, which would read the whole list out as its description. `canConfirm()`: the
+confirm button is off while it says no (asked again on each input in the dialog), and Enter in a
+field of the message confirms when it says yes (the reader's Go to page). `initialFocus`: the
+element the focus starts on, such as that field's input.
 ```js
 if (await alertDialog({ title: t('tool_discard_title'), message: t('...'), confirm: t('discard'), dismiss: t('cancel'), destructive: true })) leave();
 ```
@@ -628,12 +635,14 @@ is defined in ui.js (with `fileCard`, which uses it) and exported from both modu
 An **OutputFile** is `{ name, bytes, type }`, optionally with `pageCount` (else counted with pdf.js
 for the result screen), `originalSize` and `keptOriginal` (Compress PDF).
 
-**`showResult(root, { files, title?, heading?, message?, details?(file), onStartOver?, onBack?, zipName?, passwordRemoved?, onReady?(files), wording = 'pdf' })`** → element
+**`showResult(root, { files, title?, heading?, message?, details?(file), onStartOver?, onBack?, zipName?, passwordRemoved?, onReady?(files), wording = 'pdf', text?, notes? })`** → element
 Empties `root` and shows the app's result screen (ResultScreen.kt): "Done" (`title`) with a back
 arrow named "Back to editing" (`onBack`; off while saving). The list is 16 px in at the sides, 8 px
 under the bar, at most 480 px wide, centred:
-- the headline in display, "Your PDF is ready"/"Your PDFs are ready" (or `heading`: "Your images
-  are ready"…), 8 px in, then 28 px of room for the stack and the seal;
+- the headline in display for what the files are, as the first file's `type` says
+  (ResultScreen.kt's `resultHeading`): "Your PDF is ready"/"Your PDFs are ready", "Your image is
+  ready"/"Your images are ready" (`image/*`), "Your text file is ready"/"Your text files are ready"
+  (`text/*`); `heading` overrides it. 8 px in, then 28 px of room for the stack and the seal;
 - the files on a **top sheet**: one file a sheet of its own, several the slices of one (round only
   at the top of the first and the bottom of the last, a full-width hairline between them). The
   first lies on its pages, the **fanned stack** (one under-sheet for a two-page PDF, two for more,
@@ -643,12 +652,27 @@ under the bar, at most 480 px wide, centred:
   lines at most), "3 pages · 619 kB" in bodySmall, tabular (an image or text file: its size), and
   `details(file)` (else "Compressed from 2.4 MB (62% smaller)" in primary from `originalSize`, or
   "Already compact: the original was kept" from `keptOriginal`);
-- the Usugami watermark's card, 12 px under one file (above several, see below);
-- `message` and "The new PDF has no password." (`passwordRemoved`) in bodySmall, 12 px above;
+- the Usugami watermark's card, 12 px under one file (above several, see below), only when some
+  file is a PDF (images and text files have neither the card nor the 28 px under it);
+- for **`text`** (a string: the whole text of the one text file shown, PDF to images or text), the
+  **Text card** 12 px below (FromPdfResult.kt's `ResultTextCard`, `.ui-result-text-card`): a sheet
+  padded 4 px; "Text" in titleSmall 12 px in and a quiet **Copy** (copy glyph, named "Copy the
+  text"); the text's beginning in bodyMedium on its first 12 lines (each paragraph set as its
+  writing goes, not selectable); **Show more** / **Show less** (`aria-expanded`) opening it on the ui
+  spring, or 12 px of room when it all shows; "This is the beginning. The file has all of the
+  text." where the file has more than the card. The beginning is `resultTextPreview(text)` (at most
+  `TEXT_PREVIEW_CHARS`, 20,000, cut at a line break, as `engine/from-pdf/export.js`'s
+  `textPreview`; a test checks they agree). Copy puts all of `text` on the clipboard and says "Text
+  copied"; past `TEXT_COPY_MAX_CHARS` (200,000) "This text is too long to copy in one go…"; a
+  clipboard that says no, "Couldn't copy the text…". Off while saving;
+- `message` and "The new PDF has no password." (`passwordRemoved`), then each of **`notes`**
+  (strings: PDF to images or text's `exportNotes`) a paragraph of its own, a line apart, in
+  bodySmall, 8 px in, 12 px above (`.ui-result-note > p`);
 - 16 px, then for one file **Open** (primary) and **Share** (tonal), equal halves 10 px apart, each
   label shrinking (to 11 px) rather than being cut; for several **Share all** (primary, across);
 - 12 px, the ways to save as **rows of one sheet** (`listItem({ action: true })` rows in
-  `sheet({ divided: true })`, `.ui-result-saves`): one file **Save to Downloads**, **Save as…**;
+  `sheet({ divided: true })`, `.ui-result-saves`): one file **Save to Downloads**, **Save as…**, and
+  **Print** for a PDF where the browser prints;
   several **Save to Downloads**, **Save to folder…**, **Share or save as ZIP** (a menu: Share ZIP,
   Save ZIP to Downloads, Save ZIP as…);
 - "Not saved yet…", which leaves as a section (fading as its height closes) once saved;
@@ -657,8 +681,15 @@ under the bar, at most 480 px wide, centred:
 Several files from a PDF tool: each has its own Open, Share and Save as quiet buttons under its
 details (6 px across, 18 px glyphs; Save offers Downloads and Save as…, or downloads at once where
 there is no Save as picker), named after it ("Share Report_p1.jpg"), and is marked "✓ Saved" once
-saved. With wording `'images'` (Images to PDF) each instead has a 48 px Open button at the end of
-its row ("Open Report.pdf"), as the app's.
+saved; a PDF also has **Print** ("Print Report_p1.pdf"). With wording `'images'` (Images to PDF)
+each instead has 48 px Open and Print glyph buttons at the end of its row ("Open Report.pdf",
+"Print Report.pdf"), the seal lying above them, as the app's.
+
+**Open** shows a PDF in the reader's preview (`openResultFile`), and an image, a text file or a
+PDF whose preview can't load (offline before the reader was ever used) in a new tab. **Print**
+(core/print.js) shows only while `canPrint()`, and is off only while the watermark changes the
+PDFs (reading the PDF doesn't disturb a save); a failure says `tWeb('print_failed')` ("…or the
+device's storage may be full."), a Cancel nothing.
 
 **The arrival** plays once per result (by its first file), as the screen first shows: the
 headline fades in (120 ms) and rises 8 px (move spring) from 120 ms; the first file fades in
@@ -668,10 +699,6 @@ out at 260 and 320 ms (settle spring); the seal shows at 520 ms at 1.6 times its
 160 ms from 560 ms. The screen carries `.is-arriving` meanwhile (800 ms). Only pictures move: every
 control is in place and usable from the first frame. With reduced motion it all shows at rest at
 once, and the vibration comes at once. A result shown again (the same first file) is at rest.
-
-**Not yet:** the app's **Print** (a row under Save as… for one PDF, and a Print button of each
-PDF's own) comes with printing at a later stage (it needs the strings `print` and `print_file`);
-output.js marks where. The text card of PDF to text comes with that tool's screen.
 
 Share shows only where the browser shares files; Save as… and Save to folder… only where it has
 those pickers (`showSaveFilePicker`, `showDirectoryPicker`); without Share, several files have no
@@ -707,6 +734,12 @@ const result = showResult(ctx.root, { files: outputs, zipName: 'Compressed_PDFs'
   onBack: () => renderTool(), onStartOver: () => startOver() });
 ```
 
+**`openResultFile(file, { returnFocus? })`** → `Promise<void>` — the result's Open: a PDF in
+`tools/reader/preview.js`'s `openPreview(file, { returnFocus })` (loaded when first asked for; Back
+closes it and the focus goes to `returnFocus`), anything else, or a PDF whose preview fails to load
+or open, through `openFile`. Call it from a click. Open always does something; where the preview
+took long to load, the browser may block the tab, and `openFile` says so.
+**`resultTextPreview(text)`** → `{ text, whole }`, **`TEXT_PREVIEW_CHARS`**, **`TEXT_COPY_MAX_CHARS`**: the Text card's beginning and limits.
 **`download(file, { recent = true })`** → `Promise<void>` — a download under its name; goes on Recent files
 unless `recent` is false.
 **`openFile(file)`** → boolean — opens it in a new tab (call from a click; a ZIP is downloaded, without
@@ -738,6 +771,40 @@ Every save (download, Save as, folder, ZIP) goes on Recent files through `core/r
 
 ---
 
+## core/print.js
+
+The app's Print (data/PdfPrinting.kt): the result's Print row and buttons, and Recent files' and the
+reader's. Strings: `print`, `print_file` (common.js), `web_print_failed` read as
+`tWeb('print_failed')`, `web_print_preparing` (kit.js).
+
+**`canPrint()`** → boolean — whether to show a Print button or menu row: the page has `print()`.
+Read it as a screen is drawn.
+
+**`printPdf(file)`** → `Promise<void>` — the browser's print screen for `file` (`{ name, bytes,
+password? }`), from a tap. Resolves once the print screen is up (or, where `print()` waits, once it
+closes); a second call while one gets ready gets the same promise. Throws `UserError('print_failed')`
+when the PDF can't be read or drawn (show `tWeb(e.key)`), `CancelledError` after Cancel (say
+nothing). Two ways, chosen for each call:
+- **The browser's own viewer**, in a hidden 1 px frame of the PDF (`.ui-print-frame`): the PDF
+  printed as it is, its pages and sizes, text as text. Only where the page's Content-Security-Policy
+  lets a `blob:` frame load (`frame-src blob:`; `object-src 'none'` can stay) and the browser is
+  desktop Chromium with its viewer (`navigator.pdfViewerEnabled`, `userAgentData`, not mobile):
+  Chrome and Edge print the PDF's own pages from it (tried by hand: the print preview counts the
+  PDF's sheets). A frame that doesn't come to show the PDF falls back to the second way. The frame
+  stays until the next print, as the print screen may still read it.
+- **The pages drawn** everywhere else (Firefox, Safari, phones, and Chromium while the policy has
+  `frame-src 'none'`, as `app/index.html` has now): pdf.js draws each page (with the comments and
+  fields marked for print) into a PNG at 150 dpi (110 for more than 100 pages, 3,000 px at most on
+  a side) in `.ui-print-layer`, a layer only print shows; `@page` sizes name each page's own size
+  (one sheet a page where the browser takes named pages; elsewhere every sheet is the first page's
+  size and each picture is fitted to it); `html.is-printing` hides everything else in print; the
+  page's title is the file's name meanwhile (the job's name, and what "Save as PDF" suggests).
+  "Getting the pages ready to print…" with "3 of 12 pages" and Cancel shows after 400 ms.
+  Everything goes on `afterprint` (or at the next print). The pages are pictures: their text
+  can't be selected in a PDF saved from the print screen.
+
+---
+
 ## core/batch.js
 
 **`batchList({ items: [{ id, name, detail?, pages?, thumbnail?, icon? }], nameOf(id), onRename(id, name), onRemove(id), onAdd?, addLabel?, choice?, options?(id), suffix = '.pdf', thumbnails = true })`** → element
@@ -747,7 +814,7 @@ fanned under it when `pages` says how many there are; name, detail, "Remove name
 as segmented buttons under `label` — then "File name" with ".pdf" (`nameOf(id)`, typing calls
 `onRename`), named for screen readers after its file, "File name for Report.pdf"
 (`web_file_name_for`), as its Remove button is. `onAdd`: an "Add PDFs" button (`addLabel`) after
-the list. Two columns on desktops.
+the list. One column at every width, as the app lists files.
 `el.setItems(items)` (cards keep what is typed; only cards out of place are moved, so a card being
 typed in keeps the focus while PDFs are added or removed around it; the focus of a removed card
 moves to the next Remove button), `el.refreshChoices()` (after a choice for all), `el.refreshNames()`,
@@ -803,14 +870,16 @@ Also `PasswordError` (`openPdf` with `ask: false`) and `CancelledError` (aborted
 `locales/en/kit.js` defines: `option_value`, `file_name`, `pdf_page_number`, `move_page_earlier`,
 `move_page_later`, `compressed_from`, `original_kept`, `web_drop_hint`, `web_files_unreadable`,
 `web_page_moved`, `web_reorder_hint`, `web_file_name_for`, `web_open_blocked`, `web_share_failed`,
-`web_zip_download`, `web_zip_ready`, `web_sheet_close`. Don't redefine them in a tool's namespace. The kit also uses these from
+`web_zip_download`, `web_zip_ready`, `web_print_preparing`, `web_sheet_close`. Don't redefine them in a tool's namespace. The kit also uses these from
 `common.js`: back, cancel, cancelling, ok, open, open_file, share, share_file, share_all, save,
 save_file, remove_file, add_pdfs, web_more_options, share_unsupported, pdf_import_failed(_many),
 pdf_certificate_unsupported(_many), pdf_password_title, pdf_password_body, pdf_password_hint,
 pdf_unlock, pdf_wrong_password, pdf_password_removed, pdf_working(_many), batch_progress,
 batch_failed, progress_files, page_count, pdf_process_failed, file_problem, result_*,
 save_to_downloads, save_as, save_all_to_folder, zip_*, back_to_editing, start_over*,
-not_saved_note, msg_saved*, pdf_saved_downloads, msg_save_failed.
+not_saved_note, msg_saved*, pdf_saved_downloads, msg_save_failed, print, print_file,
+web_print_failed (as tWeb('print_failed')), progress_pages, result_text_title, copy, copy_text, show_more,
+show_less, result_text_more, msg_text_copied, msg_text_too_long, msg_copy_failed.
 
 ## Styles worth knowing (components.css)
 

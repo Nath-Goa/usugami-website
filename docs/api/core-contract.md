@@ -149,8 +149,19 @@ pageGrid({
 showResult(root, {
   files: OutputFile[], title?, message?, details?(file): string,   // e.g. '62% smaller'
   onStartOver?(), onBack?(),
-})  // Open, Share, Save to Downloads, Save as…, and for several files Save to folder… and Share or save as ZIP
-download(file), share(files), openFile(file), saveAs(file), saveToFolder(files), zipFiles(files, zipName): OutputFile
+  text?: string, notes?: string[],                                 // PDF to images or text: the Text card, the notes
+})  // the headline by the files' type; Open (a PDF in the reader's preview), Share, Save to Downloads, Save as…,
+    // Print (PDFs, while canPrint()), and for several files Save to folder… and Share or save as ZIP
+download(file), share(files), openFile(file), openResultFile(file, { returnFocus? }), saveAs(file), saveToFolder(files),
+zipFiles(files, zipName): OutputFile
+```
+
+## core/print.js (kit)
+
+```js
+canPrint(): boolean                    // show Print only while true
+printPdf(file): Promise<void>          // the browser's print screen; throws UserError('print_failed') (show tWeb(e.key)),
+                                       // CancelledError after Cancel
 ```
 
 ## core/batch.js (kit)

@@ -31,6 +31,7 @@ export default {
   scan_detail: 'Take photos or upload images, then crop and clean them up',
   scan_upload: 'Upload images',
   add_from_camera: 'Take photo',
+  scan_id_card: 'ID card: both sides on one page',
   home_section_view: 'View',
   home_section_create: 'Create PDF',
   home_section_organize: 'Organize',
@@ -75,6 +76,14 @@ export default {
   tool_redact_detail: 'Black out text and pictures for good',
   tool_flatten: 'Flatten PDF',
   tool_flatten_detail: 'Make forms and comments part of the page',
+  tool_reader: 'Read and annotate',
+  tool_reader_detail: 'Open a PDF or document to search, copy text, draw and highlight',
+  tool_page_layout: 'Page layout',
+  tool_page_layout_detail: 'Crop pages, or put two or more on a sheet',
+  tool_document_info: 'Document info',
+  tool_document_info_detail: 'See, change or remove the title, author and more',
+  tool_pdf_to_images_or_text: 'PDF to images or text',
+  tool_pdf_to_images_or_text_detail: 'Save pages as JPG or PNG, or copy the text',
 
   // Hidden words that also find a tool in Home's search, separated by commas.
   search_keywords_images: 'photo, picture, JPEG, JPG, PNG, HEIC, WebP, scan, scanner, camera, gallery, document, black and white, OCR',
@@ -93,6 +102,10 @@ export default {
   search_keywords_compress: 'shrink, reduce size, smaller, optimize, file size, email, black and white, grayscale, gray, grey, monochrome',
   search_keywords_redact: 'redact, black out, hide, censor, conceal, private, sensitive',
   search_keywords_flatten: 'form, fields, annotations, comments, lock, fillable',
+  search_keywords_reader: 'open, view, viewer, reader, look at, edit, annotation, note, write, type, pen, markup, shape, arrow, picture, select, find, zoom',
+  search_keywords_page_layout: 'crop, trim, cut off, margins, edges, border, n-up, 2-up, 4-up, pages per sheet, side by side, handout, print, paper',
+  search_keywords_document_info: 'metadata, properties, details, title, author, subject, keywords, tags, creator, producer, date, privacy, anonymous, clean, remove info, XMP',
+  search_keywords_pdf_to_images_or_text: 'JPG, JPEG, PNG, picture, photo, image, export, extract, convert, text, txt, copy, words, screenshot',
   search_keywords_batch: 'batch, many, several, multiple, bulk, at once, all at once',
 
   // Recent files
@@ -203,6 +216,10 @@ export default {
   result_title: 'Done',
   result_heading_one: 'Your PDF is ready',
   result_heading_many: 'Your PDFs are ready',
+  result_heading_image_one: 'Your image is ready',
+  result_heading_image_many: 'Your images are ready',
+  result_heading_text_one: 'Your text file is ready',
+  result_heading_text_many: 'Your text files are ready',
   result_details: '{1} · {2}',
   save_to_downloads: 'Save to Downloads',
   save_as: 'Save as…',
@@ -225,12 +242,39 @@ export default {
   msg_saved_folder: { one: 'Saved {1} PDF to the folder', other: 'Saved {1} PDFs to the folder' },
   msg_save_failed: "Couldn't save the PDF. Check that there is enough free storage.",
 
+  // Print (the app's wording says "phone": web_print_failed and web_msg_no_printing are the web app's)
+  print: 'Print',
+  print_file: 'Print {1}',
+  print_failed: "Couldn't send this PDF to print. It may have been moved or deleted, or the phone's storage may be full.",
+  msg_no_printing: "Printing isn't available on this phone.",
+
+  // The Text card on the result of PDF to images or text, and Copy
+  result_text_title: 'Text',
+  copy: 'Copy',
+  copy_text: 'Copy the text',
+  show_more: 'Show more',
+  show_less: 'Show less',
+  result_text_more: 'This is the beginning. The file has all of the text.',
+  msg_text_copied: 'Text copied',
+  msg_text_too_long: 'This text is too long to copy in one go. Open, share or save the file instead.',
+  msg_copy_failed: "Couldn't copy the text. Open, share or save the file instead.",
+
   // Errors
   msg_convert_failed: "Couldn't create the PDF: {1}",
   msg_image_unreadable: '"{1}" could not be read',
   msg_out_of_memory: 'not enough memory for an image this large',
   msg_out_of_space: 'not enough free storage',
   msg_unknown_error: 'an unexpected error occurred',
+
+  // Shortcuts: the names the installed app's icon menu gives four tools, and what the app says when something is in their way
+  shortcut_scan: 'Scan',
+  shortcut_images: 'Images',
+  shortcut_merge: 'Merge',
+  shortcut_compress: 'Compress',
+  shortcut_busy: 'Usugami is still working. Use the shortcut again once it is done.',
+  shortcut_discard_body: "This PDF isn't saved yet. Save it first if you want to keep it.",
+  shortcut_discard_changes: 'Opening another tool discards your changes to this PDF.',
+  shortcut_discard_files: "What you just made isn't saved yet. Save it first if you want to keep it.",
 
   // ---- The web app's own strings (the Android app has none like them) ----
 
@@ -277,6 +321,10 @@ export default {
 
   // Files shared to Usugami or opened with it
   web_share_receiving: 'Opening the files you shared…',
+
+  // Print, where the app's words say "phone"
+  web_print_failed: "Couldn't send this PDF to print. It may have been moved or deleted, or the device's storage may be full.",
+  web_msg_no_printing: "Printing isn't available on this device.",
 
   // Settings and About
   web_source_detail: 'github.com/Nath-Goa/usugami-website',

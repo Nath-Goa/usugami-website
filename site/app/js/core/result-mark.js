@@ -7,7 +7,7 @@
 // the result screen keeps each one as it was made and shows, opens, shares and saves the version
 // the setting asks for: marked from the PDF as made (engine/page-mark.js), or the PDF as made again,
 // byte for byte, when it is turned off.
-import { h, announce, yieldToUI } from './dom.js';
+import { h, announce, yieldToUI, liveProperty } from './dom.js';
 import { t } from './i18n.js';
 import { getSetting, setSetting, onSettingChange } from './settings.js';
 import { switchRow, slider, iconButton, linearProgress, uid } from './ui.js';
@@ -448,7 +448,7 @@ export function markCard({ setting, onOn, onStyle, page }) {
     refreshControls();
   };
   card.open = (b = true) => setOpen(b);
-  Object.defineProperty(card, 'isOpen', { get: () => open, configurable: true });
+  liveProperty(card, 'isOpen', () => open);
   card.sliders = { size: sizeSlider, opacity: opacitySlider };
   card.arrow = arrow;
   card.row = row;

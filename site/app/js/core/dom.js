@@ -100,6 +100,30 @@ export function clear(el) {
   return el;
 }
 
+/** The functions of each object's liveProperty()s, by name. */
+const LIVE = Symbol('live');
+/** One getter for each property name, shared by every object that has it. */
+const liveGetters = new Map();
+
+/**
+ * Gives `obj` a read-only property `name` that is get() each time it is read (a field's value, a
+ * grid's count). The accessor itself is shared by every object with that property and reads `get`
+ * from the object: a getter of its own would close over one screen's state, and the browser keeps
+ * the first accessor an element was given in the shape that every element made the same way after
+ * it shares (V8's hidden classes), so the first screen to make a text field stayed in memory as
+ * long as any other screen had one.
+ */
+export function liveProperty(obj, name, get) {
+  (obj[LIVE] ??= Object.create(null))[name] = get;
+  let getter = liveGetters.get(name);
+  if (!getter) {
+    getter = function () { return this[LIVE][name](); };
+    liveGetters.set(name, getter);
+  }
+  Object.defineProperty(obj, name, { get: getter, configurable: true });
+  return obj;
+}
+
 const stylesheets = new Map();
 
 /**

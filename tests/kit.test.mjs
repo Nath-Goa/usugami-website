@@ -160,7 +160,7 @@ const TEST_PAGE = `<!doctype html>
   const { initI18n, loadStrings } = await import('./js/core/i18n.js');
   await initI18n();
   await loadStrings('kit');
-  const names = ['ui', 'files', 'pdfdoc', 'pagegrid', 'output', 'batch', 'errors', 'dom', 'i18n', 'icons'];
+  const names = ['ui', 'files', 'pdfdoc', 'pagegrid', 'output', 'print', 'batch', 'errors', 'dom', 'i18n', 'icons'];
   const mods = await Promise.all(names.map((n) => import('./js/core/' + n + '.js')));
   window.kit = Object.fromEntries(names.map((n, i) => [n, mods[i]]));
   window.fx = {};
@@ -1515,6 +1515,249 @@ async function stubPickers(page, { share = true } = {}) {
   }, share);
 }
 
+/**
+ * The reader's preview (tools/reader/preview.js, C4's openPreview) as a stand-in, so the result's
+ * Open is tested on its own: it notes what it was asked to show, or fails while window.previewFails.
+ */
+async function stubPreview(page) {
+  await page.route('**/js/tools/reader/preview.js', (route) => route.fulfill({
+    contentType: 'text/javascript; charset=utf-8',
+    body: `export function openPreview(file, options) {
+      if (window.previewFails) throw new Error('No preview here');
+      window.previewed = { name: file.name, size: file.bytes.length, focus: options?.returnFocus?.textContent ?? null };
+      return { closed: Promise.resolve(), close() {} };
+    }`,
+  }));
+}
+
+/**
+ * Images and text files made (PDF to images or text): the headline, the icon and size of each, no
+ * watermark and no Print; the Text card's lines, Show more and less, Copy and its three messages;
+ * the notes; Open in a tab for what isn't a PDF.
+ */
+async function testResultKinds(page) {
+  await stubPreview(page);
+  await stubPickers(page);
+  let r = await page.evaluate(() => {
+    const jpg = (n) => ({ name: `Report_p${n}.jpg`, bytes: new Uint8Array(1500 * n), type: 'image/jpeg' });
+    const shown = [];
+    const look = (files, more = {}) => {
+      const screen = kit.output.showResult(document.getElementById('root'), { files, zipName: 'Report_images', onStartOver: () => {}, ...more });
+      const iconOf = (li) => li.querySelector('.ui-result-icon svg').innerHTML;
+      const out = {
+        heading: screen.querySelector('.ui-result-heading').textContent,
+        icons: [...screen.querySelectorAll('.ui-result-file')].map((li) => ['picture_as_pdf', 'image', 'text_snippet'].find((n) => kit.icons.icon(n).innerHTML === iconOf(li))),
+        details: [...screen.querySelectorAll('.ui-result-details')].map((d) => d.textContent),
+        mark: !!screen.querySelector('.ui-mark'),
+        print: [...screen.querySelectorAll('button')].filter((b) => /^Print/.test(b.getAttribute('aria-label') || b.textContent.trim())).length,
+        buttons: [...screen.querySelectorAll('.ui-result-actions .ui-btn, .ui-result-actions .ui-list-main')].map((b) => b.textContent),
+        rowButtons: [...screen.querySelectorAll('.ui-result-file')].map((li) => [...li.querySelectorAll('.ui-result-row-buttons .ui-btn')].map((b) => b.textContent).join('/')),
+        // The headline's 28 px still makes room for the seal; nothing comes between it and the files.
+        // (As laid out: the arrival moves them meanwhile.)
+        gap: screen.querySelector('.ui-result-files').offsetTop - screen.querySelector('.ui-result-heading').offsetTop - screen.querySelector('.ui-result-heading').offsetHeight,
+      };
+      shown.push(screen);
+      return out;
+    };
+    const one = look([jpg(1)]);
+    const many = look([jpg(1), jpg(2), jpg(3)]);
+    const text = look([{ name: 'Report.txt', bytes: new TextEncoder().encode('Hello'), type: 'text/plain' }], { text: 'Hello' });
+    const texts = look([{ name: 'a.txt', bytes: new Uint8Array(3), type: 'text/plain' }, { name: 'b.txt', bytes: new Uint8Array(4), type: 'text/plain' }]);
+    for (const s of shown) s.destroy();
+    return { one, many, text, texts };
+  });
+  check('an image: its headline, icon and size alone, no watermark, no Print', r.one.heading === 'Your image is ready' && r.one.icons.join() === 'image'
+    && /^1[.,]5\s?kB$/.test(r.one.details[0]) && !r.one.mark && r.one.print === 0 && r.one.buttons.join('|') === 'Open|Share|Save to Downloads|Save as…' && r.one.gap === 28, JSON.stringify(r.one));
+  check('images: their headline, each its own Open, Share and Save, no watermark above them', r.many.heading === 'Your images are ready' && r.many.icons.join() === 'image,image,image'
+    && !r.many.mark && r.many.print === 0 && r.many.rowButtons[0] === 'Open/Share/Save' && r.many.details.every((d) => !/page/.test(d)) && r.many.gap === 28, JSON.stringify(r.many));
+  check('text files: their headlines and icon', r.text.heading === 'Your text file is ready' && r.text.icons.join() === 'text_snippet' && r.texts.heading === 'Your text files are ready'
+    && !r.text.mark && !r.texts.mark && r.text.print === 0, JSON.stringify([r.text, r.texts]));
+
+  // The Text card (ResultTextCard): "Text" and Copy; 12 lines, then Show more; opened, all of the
+  // beginning shown, "This is the beginning…" when the file has more, and Show less.
+  const lines = Array.from({ length: 3000 }, (_, i) => `Line ${i + 1} of the text, with some words to fill it`);
+  r = await page.evaluate((long) => {
+    window.copied = [];
+    window.clipboardFails = false;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s) => { if (window.clipboardFails) throw new DOMException('no', 'NotAllowedError'); window.copied.push(s); } } });
+    window.textResult = kit.output.showResult(document.getElementById('root'), {
+      files: [{ name: 'Report.txt', bytes: new TextEncoder().encode(long), type: 'text/plain' }],
+      text: long, notes: ['Pages 2 and 5 have no text.', 'Form fields and comments were left out.'], onStartOver: () => {},
+    });
+    return true;
+  }, lines.join('\n') + '\n');
+  await page.waitForFunction(() => !document.querySelector('.ui-result-text-toggle')?.hidden);
+  const card = () => page.evaluate(() => {
+    const c = document.querySelector('.ui-result-text-card');
+    const body = c.querySelector('.ui-result-text-body');
+    const lh = parseFloat(getComputedStyle(body).lineHeight);
+    const pad = parseFloat(getComputedStyle(body).paddingTop);
+    return {
+      title: c.querySelector('.ui-result-text-title').textContent,
+      copy: [c.querySelector('.ui-result-text-copy').textContent, c.querySelector('.ui-result-text-copy').getAttribute('aria-label')],
+      lines: Math.round((body.clientHeight - pad) / lh),
+      chars: body.textContent.length,
+      more: !c.querySelector('.ui-result-text-more').hidden,
+      toggle: c.querySelector('.ui-result-text-toggle').hidden ? null : [c.querySelector('.ui-result-text-toggle').textContent, c.querySelector('.ui-result-text-toggle').getAttribute('aria-expanded')],
+      after: !!(document.querySelector('.ui-result-files').compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING),
+      gap: c.offsetTop - document.querySelector('.ui-result-files').offsetTop - document.querySelector('.ui-result-files').offsetHeight,
+      notes: [...document.querySelectorAll('.ui-result-note > p')].map((p) => p.textContent),
+      notesAfter: !!(c.compareDocumentPosition(document.querySelector('.ui-result-note')) & Node.DOCUMENT_POSITION_FOLLOWING),
+      select: getComputedStyle(body).userSelect,
+    };
+  });
+  r = await card();
+  check('the Text card: its title, Copy, the first 12 lines and Show more', r.title === 'Text' && r.copy.join('|') === 'Copy|Copy the text' && r.lines === 12
+    && !r.more && JSON.stringify(r.toggle) === '["Show more","false"]' && r.after && r.gap === 12 && r.select === 'none', JSON.stringify(r));
+  check('the notes, each a paragraph, under the card', r.notes.join('|') === 'Pages 2 and 5 have no text.|Form fields and comments were left out.' && r.notesAfter, JSON.stringify(r.notes));
+  await page.click('.ui-result-text-toggle');
+  await page.waitForTimeout(400);
+  r = await card();
+  // 20,000 characters at most, cut at a line break.
+  check('Show more: the beginning, and that the file has more', r.lines > 12 && r.chars <= 20000 && r.chars > 19900 && r.more
+    && JSON.stringify(r.toggle) === '["Show less","true"]', JSON.stringify({ ...r, notes: undefined }));
+  await page.click('.ui-result-text-toggle');
+  await page.waitForTimeout(400);
+  r = await card();
+  check('Show less', r.lines === 12 && !r.more && r.toggle[0] === 'Show more', JSON.stringify(r));
+  // resultTextPreview cuts as the engine's textPreview does.
+  r = await page.evaluate(async () => {
+    const { textPreview } = await import('./js/engine/from-pdf/export.js');
+    const cases = ['short\n', 'x'.repeat(20001), 'a\n'.repeat(15000), 'x'.repeat(19999) + '😀' + 'y', 'é'.repeat(20000)];
+    return cases.map((c) => kit.output.resultTextPreview(c).text === textPreview(c).replace(/\n+$/, '') && kit.output.resultTextPreview(c).whole === (c.length <= 20000));
+  });
+  check('the card\'s beginning is the engine\'s textPreview', r.every(Boolean), JSON.stringify(r));
+  // Copy: all of the text, and says so; a text too long, and a clipboard that says no.
+  await page.click('.ui-result-text-copy');
+  await snackWith(page, 'Text copied');
+  check('Copy puts all of the text on the clipboard', await page.evaluate((n) => window.copied.length === 1 && window.copied[0].length === n, lines.join('\n').length + 1));
+  await clearSnacks(page);
+  await page.evaluate(() => { window.clipboardFails = true; });
+  await page.click('.ui-result-text-copy');
+  await snackWith(page, 'Couldn\'t copy the text. Open, share or save the file instead.');
+  await clearSnacks(page);
+  await page.evaluate(() => {
+    window.textResult.destroy();
+    const huge = 'word '.repeat(40001);
+    window.textResult = kit.output.showResult(document.getElementById('root'), { files: [{ name: 'Huge.txt', bytes: new Uint8Array(10), type: 'text/plain' }], text: huge });
+  });
+  await page.click('.ui-result-text-copy');
+  await snackWith(page, 'This text is too long to copy in one go. Open, share or save the file instead.');
+  await clearSnacks(page);
+  // A short text: no Show more, but 12 px under it; nothing said of more.
+  r = await page.evaluate(async () => {
+    window.textResult.destroy();
+    window.textResult = kit.output.showResult(document.getElementById('root'), { files: [{ name: 'Short.txt', bytes: new Uint8Array(5), type: 'text/plain' }], text: 'Hello\nworld\n' });
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const c = document.querySelector('.ui-result-text-card');
+    return { body: c.querySelector('.ui-result-text-body').textContent, toggle: c.querySelector('.ui-result-text-toggle').hidden, more: c.querySelector('.ui-result-text-more').hidden, space: c.querySelector('.ui-result-text-space').getBoundingClientRect().height };
+  });
+  check('a short text shows whole', r.body === 'Hello\nworld' && r.toggle && r.more && r.space === 12, JSON.stringify(r));
+  // Open: a text file (or an image) in a tab, not the PDF preview.
+  await page.evaluate(() => { window.previewed = null; window.realOpen = window.open; window.open = (u, target) => { window.opened = [u, target]; return {}; }; });
+  await page.click('.ui-result-actions >> text=Open');
+  await page.waitForFunction(() => window.opened);
+  r = await page.evaluate(async () => { const [u] = window.opened; const blob = await (await fetch(u)).blob(); window.open = window.realOpen; window.opened = null; return { type: blob.type, previewed: window.previewed }; });
+  check('a text file opens in a tab', r.type === 'text/plain' && !r.previewed, JSON.stringify(r));
+  await page.evaluate(() => window.textResult.destroy());
+  await page.screenshot({ path: join(shots, 'result-text-phone.png'), fullPage: false });
+}
+
+/**
+ * Print (core/print.js) where the browser prints the page: shown only while canPrint(); the PDF's
+ * pages drawn into the print-only layer, each a sheet of its page's size, the job named after the
+ * file; all of it gone once the print screen closes; a PDF that can't be read says so; Cancel.
+ */
+async function testPrint(page, fx, { pdfCheck = false } = {}) {
+  await page.evaluate(() => {
+    window.realPrint = window.print;
+    window.printed = null;
+    window.print = () => {
+      const layer = document.querySelector('.ui-print-layer');
+      window.printed = {
+        pictures: [...layer.querySelectorAll('img')].map((i) => [i.naturalWidth > 100, i.style.width, i.style.height, i.style.page || '']),
+        style: layer.querySelector('style').textContent, title: document.title, on: document.documentElement.classList.contains('is-printing'),
+        hidden: layer.getAttribute('aria-hidden'), shown: getComputedStyle(layer).display,
+      };
+    };
+  });
+  let r = await page.evaluate(() => kit.output.showResult(document.getElementById('root'), {
+    files: [{ name: 'Report_signed.pdf', bytes: fx.plain, type: 'application/pdf', pageCount: 3 }], onStartOver: () => {},
+  }) && [...document.querySelectorAll('.ui-result-actions .ui-list-main')].map((b) => b.textContent));
+  check('Print: a row for one PDF where the browser prints', r.join('|').endsWith('Print'), JSON.stringify(r));
+  const title = await page.title();
+  await page.click('.ui-result-actions .ui-list-main:has-text("Print")');
+  await page.waitForFunction(() => window.printed, null, { timeout: 20000 });
+  r = await page.evaluate(() => window.printed);
+  // fx.plain: A4, A4 landscape turned upright, US Letter.
+  check('Print draws each page as a picture, the job named after the PDF', r.pictures.length === 3 && r.pictures.every((p) => p[0])
+    && r.pictures.map((p) => p.slice(1, 3).join(' ')).join('|') === '595pt 842pt|595pt 842pt|612pt 792pt'
+    && /@page \{ size: 595pt 842pt; margin: 0; \}/.test(r.style) && /@page ui-print-1 \{ size: 612pt 792pt; margin: 0; \}/.test(r.style)
+    && r.title === 'Report_signed' && r.on && r.hidden === 'true' && r.shown === 'none', JSON.stringify(r));
+  // What print shows: the pictures alone, each its sheet.
+  await page.emulateMedia({ media: 'print' });
+  r = await page.evaluate(() => ({ layer: getComputedStyle(document.querySelector('.ui-print-layer')).display, root: getComputedStyle(document.getElementById('root')).display }));
+  check('print shows the pages alone', r.layer === 'block' && r.root === 'none', JSON.stringify(r));
+  if (pdfCheck) {
+    // Chromium's own print of it: three sheets, each its page's size (named pages).
+    const pdf = Buffer.from(await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+    const boxes = [...pdf.matchAll(/\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/g)].map((m) => `${Math.round(m[1])}x${Math.round(m[2])}`);
+    check('the sheets printed: one a page, each its size', boxes.join('|') === '595x842|595x842|612x792', boxes.join('|'));
+  }
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  r = await page.evaluate(() => ({ layer: !!document.querySelector('.ui-print-layer'), on: document.documentElement.classList.contains('is-printing'), title: document.title }));
+  check('once the print screen closes, the layer goes and the title comes back', !r.layer && !r.on && r.title === title, JSON.stringify(r));
+
+  // A PDF that can't be read: the web app's own words (no phone).
+  await page.evaluate(() => kit.output.showResult(document.getElementById('root'), {
+    files: [{ name: 'Broken.pdf', bytes: fx.damaged, type: 'application/pdf', pageCount: 1 }],
+  }));
+  await page.click('.ui-result-actions .ui-list-main:has-text("Print")');
+  await snackWith(page, 'Couldn\'t send this PDF to print. It may have been moved or deleted, or the device\'s storage may be full.');
+  await clearSnacks(page);
+  // Cancel while the pages are drawn (a long PDF): nothing printed, nothing said. The first page's
+  // picture is held until Cancel is tapped, so the dialog stays however fast the browser draws.
+  await page.evaluate(() => {
+    window.printed = null;
+    window.realToBlob = HTMLCanvasElement.prototype.toBlob;
+    window.blobGate = new Promise((resolve) => { window.releaseBlobs = resolve; });
+    HTMLCanvasElement.prototype.toBlob = function (...args) { window.blobGate.then(() => window.realToBlob.apply(this, args)); };
+  });
+  await page.evaluate(() => kit.output.showResult(document.getElementById('root'), {
+    files: [{ name: 'Long.pdf', bytes: fx.many, type: 'application/pdf', pageCount: 60 }],
+  }));
+  await page.click('.ui-result-actions .ui-list-main:has-text("Print")');
+  await page.waitForSelector('dialog[open].is-shown .ui-btn:has-text("Cancel")', { timeout: 10000 });
+  r = await page.evaluate(() => [document.querySelector('dialog[open] .ui-dialog-title').textContent, document.querySelector('dialog[open] .ui-progress-label').textContent]);
+  check('drawing the pages says so, with the pages drawn', r[0] === 'Getting the pages ready to print…' && /^\d+ of 60 pages$/.test(r[1]), JSON.stringify(r));
+  await page.click('dialog[open] .ui-btn:has-text("Cancel")');
+  await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = window.realToBlob; window.releaseBlobs(); });
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await page.waitForTimeout(300);
+  r = await page.evaluate(() => ({ printed: window.printed, layer: !!document.querySelector('.ui-print-layer'), snacks: window.snacks() }));
+  check('Cancel: nothing printed or said', !r.printed && !r.layer && !r.snacks.length, JSON.stringify(r));
+
+  // Where the browser can't print: no Print anywhere.
+  r = await page.evaluate(() => {
+    window.print = undefined;
+    const can = kit.print.canPrint();
+    const one = kit.output.showResult(document.getElementById('root'), { files: [{ name: 'A.pdf', bytes: fx.plain, type: 'application/pdf', pageCount: 3 }] });
+    const rows = [...one.querySelectorAll('.ui-result-actions .ui-list-main')].map((b) => b.textContent);
+    one.destroy();
+    const many = kit.output.showResult(document.getElementById('root'), { files: [1, 2].map((n) => ({ name: `P${n}.pdf`, bytes: fx.plain, type: 'application/pdf', pageCount: 3 })) });
+    const own = [...many.querySelectorAll('.ui-result-row-buttons .ui-btn')].map((b) => b.getAttribute('aria-label'));
+    many.destroy();
+    const glyph = kit.output.showResult(document.getElementById('root'), { files: [1, 2].map((n) => ({ name: `P${n}.pdf`, bytes: fx.plain, type: 'application/pdf', pageCount: 3 })), wording: 'images' });
+    const ends = [...glyph.querySelectorAll('.ui-result-file button')].map((b) => b.getAttribute('aria-label'));
+    const clear = parseFloat(getComputedStyle(glyph.querySelector('.ui-result-text')).paddingInlineEnd);
+    glyph.destroy();
+    window.print = window.realPrint;
+    return { can, rows, own, ends, clear, back: kit.print.canPrint() };
+  });
+  check('no printing: no Print row or buttons', !r.can && r.back && !r.rows.includes('Print') && !r.own.some((l) => /^Print/.test(l)) && r.ends.join('|') === 'Open P1.pdf|Open P2.pdf' && r.clear === 8, JSON.stringify(r));
+}
+
 async function testOutput(page, fx, { wide }) {
   // ZipArchive's names and the ZIP file itself.
   let r = await page.evaluate(() => {
@@ -1555,7 +1798,9 @@ async function testOutput(page, fx, { wide }) {
   // Stored, with sizes and checksum in each local header (method 0, flag 0x800, no data descriptor).
   check('ZIP entries stored', zipBytes.readUInt32LE(0) === 0x04034b50 && zipBytes.readUInt16LE(8) === 0 && zipBytes.readUInt16LE(6) === 0x0800 && zipBytes.readUInt32LE(22) === 1_500_000);
 
-  // One PDF: Open, Share, Save to Downloads, Save as.
+  // One PDF: Open, Share, Save to Downloads, Save as, Print. Open's preview is the reader's
+  // (tools/reader/preview.js): a stand-in here, which fails while window.previewFails is set.
+  await stubPreview(page);
   await stubPickers(page);
   await page.evaluate(() => {
     window.log = [];
@@ -1578,7 +1823,7 @@ async function testOutput(page, fx, { wide }) {
   }));
   check('result screen: its content is the main landmark', r.mains.join('|') === 'content', JSON.stringify(r.mains));
   check('result screen for one PDF', r.title === 'Done' && r.back && r.heading === 'Your PDF is ready' && r.focus === 'ui-result-heading'
-    && r.buttons.join('|') === 'Open|Share|Save to Downloads|Save as…' && r.start === 'Start over', JSON.stringify(r));
+    && r.buttons.join('|') === 'Open|Share|Save to Downloads|Save as…|Print' && r.start === 'Start over', JSON.stringify(r));
   check('its details', /^3 pages · \d/.test(r.details) && /^Compressed from .+ \(75% smaller\)$/.test(r.extra) && r.note === 'The new PDF has no password.'
     && r.unsaved.startsWith('Not saved yet.'), JSON.stringify(r));
   // The look (ResultScreen.kt): the file on a top sheet lying on its three pages, the seal across
@@ -1604,15 +1849,23 @@ async function testOutput(page, fx, { wide }) {
   });
   check('the file on its pages, the seal, the card under it, rows of one sheet', r.sheets === '2' && r.stack && r.fanned.every(Boolean)
     && JSON.stringify(r.seal) === JSON.stringify([16, 22, 44, 'true']) && r.fill === 'rgb(255, 255, 255)' && r.markAfter
-    && r.rows.length === 2 && r.rows.every(Boolean) && r.oneSheet && r.clear === 44, JSON.stringify(r));
+    && r.rows.length === 3 && r.rows.every(Boolean) && r.oneSheet && r.clear === 44, JSON.stringify(r));
   await page.screenshot({ path: join(shots, `result-one-${wide ? 'desktop' : 'phone'}.png`), fullPage: true });
+  // Open shows the PDF in the reader's preview, which gives the focus back to Open.
+  await page.click('.ui-result-actions >> text=Open');
+  await page.waitForFunction(() => window.previewed);
+  r = await page.evaluate(() => window.previewed);
+  check('Open shows the PDF in the reader\'s preview', r.name === 'Report_compressed.pdf' && r.size === fx.plain.length && r.focus === 'Open', JSON.stringify(r));
+  // Where the preview can't load, the browser's tab: Open always does something.
+  await page.evaluate(() => { window.previewFails = true; window.previewed = null; });
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('.ui-result-actions >> text=Open')]);
   await popup.close();
   // What the tab was opened on: the PDF itself, as a PDF.
   await page.evaluate(() => { window.realOpen = window.open; window.open = (u, target) => { window.opened = [u, target]; return {}; }; });
   await page.click('.ui-result-actions >> text=Open');
-  r = await page.evaluate(async () => { const [u, target] = window.opened; const blob = await (await fetch(u)).blob(); window.open = window.realOpen; return { u, target, type: blob.type, size: blob.size }; });
-  check('Open shows the PDF in a new tab', r.u.startsWith('blob:') && r.target === '_blank' && r.type === 'application/pdf' && r.size === fx.plain.length, JSON.stringify(r));
+  await page.waitForFunction(() => window.opened);
+  r = await page.evaluate(async () => { const [u, target] = window.opened; const blob = await (await fetch(u)).blob(); window.open = window.realOpen; window.opened = null; window.previewFails = false; return { u, target, type: blob.type, size: blob.size, previewed: window.previewed }; });
+  check('Open shows the PDF in a new tab when the preview can\'t open', r.u.startsWith('blob:') && r.target === '_blank' && r.type === 'application/pdf' && r.size === fx.plain.length && !r.previewed, JSON.stringify(r));
   await page.click('.ui-result-actions >> text=Share');
   check('Share hands the PDF over', (await page.evaluate(() => JSON.stringify(window.shared))) === JSON.stringify([[`Report_compressed.pdf:${fx.plain.length}`]]));
   // Start over asks first while not saved.
@@ -1691,7 +1944,7 @@ async function testOutput(page, fx, { wide }) {
     details: [...document.querySelectorAll('.ui-result-details')].map((d) => d.textContent.split(' · ')[0]),
   }));
   check('result screen for several PDFs', r.heading === 'Your PDFs are ready' && r.buttons.join('|') === 'Share all|Save to Downloads|Save to folder…|Share or save as ZIP'
-    && r.rows[0] === 'Open Report_split_1.pdf/Share Report_split_1.pdf/Save Report_split_1.pdf' && r.details.join() === '1 page,2 pages,3 pages', JSON.stringify(r));
+    && r.rows[0] === 'Open Report_split_1.pdf/Share Report_split_1.pdf/Save Report_split_1.pdf/Print Report_split_1.pdf' && r.details.join() === '1 page,2 pages,3 pages', JSON.stringify(r));
   // Slices of one top sheet: round only at the top of the first and the bottom of the last; the
   // first lies on two sheets and carries the seal; the watermark's card above them.
   r = await page.evaluate(() => {
@@ -1747,9 +2000,14 @@ async function testOutput(page, fx, { wide }) {
     window.folderFiles = {};
     window.result = kit.output.showResult(document.getElementById('root'), { files: window.parts.map((p) => ({ ...p })), zipName: 'Images', wording: 'images' });
   });
-  // Each of its PDFs has an Open button of its own at the end of its row (FileRow), no Share or Save.
-  r = await page.evaluate(() => [...document.querySelectorAll('.ui-result-file')].map((li) => [...li.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).join('/')));
-  check('Images to PDF: each PDF its Open', r.join('|') === 'Open Report_split_1.pdf|Open Report_split_2.pdf|Open Report_split_3.pdf', JSON.stringify(r));
+  // Each of its PDFs has Open and Print buttons of its own at the end of its row (FileRow), no
+  // Share or Save; the seal lies above them, so the first row's details keep no room for it.
+  r = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll('.ui-result-file')].map((li) => [...li.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).join('/')),
+    clear: parseFloat(getComputedStyle(document.querySelector('.ui-result-text')).paddingInlineEnd),
+  }));
+  check('Images to PDF: each PDF its Open and Print', r.rows.join('|') === 'Open Report_split_1.pdf/Print Report_split_1.pdf|Open Report_split_2.pdf/Print Report_split_2.pdf|Open Report_split_3.pdf/Print Report_split_3.pdf'
+    && r.clear === 0, JSON.stringify(r));
   await Promise.all([page.waitForEvent('download'), page.click('.ui-result-actions >> text=Save to Downloads')]);
   await snackWith(page, 'Saved 3 PDFs to Downloads');
   await clearSnacks(page);
@@ -1814,7 +2072,7 @@ async function testOutput(page, fx, { wide }) {
     rows: [...document.querySelectorAll('.ui-result-file')][0].querySelectorAll('.ui-result-row-buttons .ui-btn').length,
   }));
   // No Share all (nothing to share with), so no main button: the rows alone.
-  check('only what the browser can do', !r.buttons.length && r.saves.join('|') === 'Save to Downloads|Share or save as ZIP' && r.rows === 2, JSON.stringify(r));
+  check('only what the browser can do', !r.buttons.length && r.saves.join('|') === 'Save to Downloads|Share or save as ZIP' && r.rows === 3, JSON.stringify(r));
   const [direct] = await Promise.all([page.waitForEvent('download'), page.click('[aria-label="Save Report_split_1.pdf"]')]);
   check('Save goes straight to Downloads without a picker', direct.suggestedFilename() === 'Report_split_1.pdf');
   await clearSnacks(page);
@@ -2709,6 +2967,8 @@ await withPage(async (page, url) => {
   await step('touch reordering', () => testTouchReorder(page));
   await step('paper, tiles, the stack and the seal', () => testPaper(page));
   await step('output', () => testOutput(page, fx, { wide: false }));
+  await step('result: images and text', () => testResultKinds(page));
+  await step('print', () => testPrint(page, fx, { pdfCheck: true }));
   await step('memory', () => testMemory(page));
   await step('focus clear of the bars', () => testFocusClear(page));
   await step('batch', () => testBatch(page));
@@ -2743,6 +3003,8 @@ for (const browser of ['firefox', 'webkit']) {
     await step(`${browser}: kit additions`, () => testKitMore(page, { wide: false }));
     await step(`${browser}: page grid`, () => testPageGrid(page, { wide: false }));
     await step(`${browser}: paper, tiles, the stack and the seal`, () => testPaper(page));
+    await step(`${browser}: result: images and text`, () => testResultKinds(page));
+    await step(`${browser}: print`, () => testPrint(page, fx));
     await step(`${browser}: gallery`, () => gallery(page, `phone-${browser}`));
     if (browser === 'firefox') await step(`${browser}: focus clear of the bars`, () => testFocusClear(page));
   }, { browser, viewport: PHONE });

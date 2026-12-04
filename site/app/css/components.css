@@ -874,8 +874,14 @@
   color: var(--u-on-surface);
 }
 
-.ui-list-main:disabled > * {
+.ui-list-main:disabled > *,
+.ui-list-main[aria-disabled="true"] > * {
   opacity: 0.38;
+}
+
+/* Marked off but keeping the focus (aria-disabled): drawn as when disabled, and not pressed. */
+.ui-list-main[aria-disabled="true"] {
+  cursor: default;
 }
 
 /* An action row ("Add PDFs", the result's rows): one line of bodyLarge, 52 px tall at least. */
@@ -1891,8 +1897,8 @@ button.ui-blank,
 
 button.ui-blank:not(:disabled):active::before,
 button.ui-blank.is-pressed::before,
-.ui-empty.is-clickable:not(:disabled):active::before,
-.ui-empty.is-clickable.is-pressed::before {
+.ui-empty.is-clickable:not(:disabled, [aria-disabled="true"]):active::before,
+.ui-empty.is-clickable.is-pressed:not([aria-disabled="true"])::before {
   opacity: 1;
   transition: none;
 }
@@ -1905,7 +1911,8 @@ button.ui-blank:focus-visible,
 
 button.ui-blank:disabled,
 .ui-blank[aria-disabled="true"],
-.ui-empty.is-clickable:disabled {
+.ui-empty.is-clickable:disabled,
+.ui-empty.is-clickable[aria-disabled="true"] {
   cursor: default;
   opacity: 0.5;
 }
@@ -3144,14 +3151,6 @@ html.ui-modal-open {
   gap: var(--u-space-gap);
 }
 
-@media (min-width: 840px) {
-  .ui-batch-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-    align-items: start;
-  }
-}
-
 .ui-batch-options {
   display: flex;
   flex-direction: column;
@@ -3345,6 +3344,13 @@ html.ui-modal-open {
   color: var(--u-on-surface-variant);
 }
 
+/* Under a PDF Black and white left partly in colour: which pages, in bodySmall, error. */
+.ui-result-warning {
+  color: var(--u-error);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
 /* "✓ Saved": a 16 px check, 4 px, and the word, in primary. */
 .ui-result-saved {
   display: inline-flex;
@@ -3391,12 +3397,99 @@ html.ui-modal-open {
   pointer-events: none;
 }
 
+/* With Open and Print at the end of the sealed row, the seal lies above the two buttons: the
+   details need no room of their own (FileRow's clearOfSeal, 60 - 4 - 2 × 48 < 0). */
+.ui-result-file--glyph .ui-result-text.is-sealed.is-clear {
+  padding-inline-end: 0;
+}
+
+/* The notes: 8 px in, 12 px above; each paragraph a line apart, as the app's joined by a blank line. */
 .ui-result-note {
   margin: 0;
   padding: 12px 8px 0;
   color: var(--u-on-surface-variant);
   font: var(--u-type-body-small);
   letter-spacing: var(--u-track-body-small);
+}
+
+.ui-result-note > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-result-note > p + p {
+  margin-top: 16px;
+  margin-top: 1lh;
+}
+
+/* The Text card (FromPdfResult.kt's ResultTextCard), 12 px under the file: a sheet padded 4 px;
+   "Text" in titleSmall 12 px in, Copy at the end; the text in bodyMedium, 12 px at the sides and
+   4 above, its first 12 lines, each paragraph set as its writing goes; "This is the beginning…" in
+   bodySmall 8 px under it; then Show more or Show less, or 12 px of room. */
+.ui-result-text-card {
+  margin-top: var(--u-space-gap);
+  padding: 4px;
+}
+
+.ui-result-text-head {
+  display: flex;
+  align-items: center;
+}
+
+.ui-result-text-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-inline-start: 12px;
+  color: var(--u-on-surface);
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
+}
+
+/* A quiet button led by a glyph: 16 px at its sides (ButtonWithGlyphPadding). */
+.ui-result-text-copy > .ui-btn-pill {
+  padding-inline: 16px;
+}
+
+.ui-result-text-body {
+  margin: 0;
+  padding: 4px 12px 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  user-select: none;
+}
+
+.ui-result-text-body.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  line-clamp: 12;
+}
+
+.ui-result-text-more {
+  margin: 0;
+  padding: 8px 12px 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+.ui-result-text-toggle {
+  align-self: flex-start;
+}
+
+.ui-result-text-card > [hidden] {
+  display: none;
+}
+
+.ui-result-text-space {
+  height: 12px;
 }
 
 .ui-result-actions {
@@ -3534,6 +3627,58 @@ html.ui-modal-open {
   0% { stroke-dashoffset: 1; opacity: 0; }
   1% { opacity: 1; }
   100% { stroke-dashoffset: 0; opacity: 1; }
+}
+
+/* ---- Print (core/print.js) ----
+   The browser's viewer prints a PDF from a frame that takes no room and can't be seen or reached.
+   Otherwise the PDF's pages, drawn as pictures, are a layer only print shows: while it is on the
+   page (html.is-printing) print shows nothing else, each picture on a sheet of its own, at its
+   page's size (print.js names a page size for each), made to fit a sheet of another size. */
+
+.ui-print-frame {
+  position: fixed;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ui-print-layer {
+  display: none;
+}
+
+@media print {
+  html.is-printing,
+  html.is-printing body {
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+  }
+
+  html.is-printing body > :not(.ui-print-layer) {
+    display: none !important;
+  }
+
+  html.is-printing .ui-print-layer {
+    display: block;
+  }
+
+  .ui-print-layer > img {
+    display: block;
+    max-width: 100vw;
+    max-height: 100vh;
+    margin: 0;
+    object-fit: contain;
+    break-inside: avoid;
+  }
+
+  .ui-print-layer > img ~ img {
+    break-before: page;
+  }
 }
 
 /* ---- Focus never under the sticky bars ----

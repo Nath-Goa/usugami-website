@@ -61,6 +61,8 @@ const SHELL = [
   'js/core/files.js',
   'js/core/pdfdoc.js',
   'js/core/pagegrid.js',
+  // Print, where the browser can (the result, Recent files and the reader use it).
+  'js/core/print.js',
   'js/core/output.js',
   'js/core/result-mark.js',
   'js/core/batch.js',
@@ -77,6 +79,8 @@ const SHELL = [
   'js/screens/sponsors.js',
   'js/screens/choose.js',
   'js/screens/language.js',
+  // How the shell's screens show and hide a block (Home's Scan document and Recent files).
+  'js/screens/section.js',
   'js/lib/fflate.js',
   'vendor/fflate/fflate.esm.js',
   'vendor/VERSIONS.json',

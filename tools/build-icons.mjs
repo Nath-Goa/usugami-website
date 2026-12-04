@@ -38,6 +38,9 @@ const ANDROID_ICONS = [
   'rotate_right', 'save_as', 'search', 'share', 'slideshow', 'sort', 'south', 'splitscreen', 'square',
   'table_chart', 'text_fields', 'undo', 'visibility_off', 'west', 'brightness_medium',
   'keyboard_arrow_down', 'volunteer_activism',
+  // Added with the app's reader, Page layout, Document info, ID card and Print (v4.0.3 and after).
+  'apps', 'badge', 'content_copy', 'credit_card', 'image', 'keyboard_arrow_up', 'menu_book',
+  'pageview', 'print', 'text_snippet', 'translate', 'view_quilt',
 ];
 
 // The Android app's Icons.Outlined ones, from the outlined set, by these names.
@@ -50,7 +53,7 @@ const MIRRORED = [
   'chevron_right', 'navigate_before', 'navigate_next', 'first_page', 'last_page', 'keyboard_arrow_left',
   'keyboard_arrow_right', 'arrow_back_ios', 'arrow_forward_ios', 'send', 'launch', 'logout', 'login',
   'format_list_numbered', 'format_list_bulleted', 'short_text', 'wrap_text', 'notes', 'subject',
-  'help', 'help_outline',
+  'help', 'help_outline', 'menu_book', 'view_quilt', 'text_snippet',
 ];
 
 // More the web app's screens may need (desktop, files, editing), on top of those found in its code.
