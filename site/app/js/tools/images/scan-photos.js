@@ -28,12 +28,13 @@ export function createScanPhotos({ model, actions }) {
   const coming = [];
   let shownCount = null;
 
-  const bar = topBar({ title: t('scan_photos_title'), onBack: () => back(), backLabel: t('back') });
+  const bar = topBar({ title: t('scan_photos_title'), onBack: () => back(), backLabel: t('back'), line: 'never' });
   const hint = h('p', { class: 'images-photos-hint' }, t('scan_photos_hint'));
   const hintItem = h('div', { class: 'images-photos-hint-item' }, hint);
   const grid = h('div', { class: 'images-photos-grid', role: 'list', 'aria-label': t('scan_photos_title') });
   // A photo goes here: the camera is opening.
-  const outline = h('div', { class: 'images-photos-outline', 'aria-hidden': 'true' }, icon('photo_camera', { size: 32 }));
+  // A photo goes here: the dashed blank sheet, 88 x 112, with a camera.
+  const outline = h('div', { class: 'ui-blank ui-blank--picture images-photos-outline', 'aria-hidden': 'true' }, icon('photo_camera', { size: 32 }));
   const empty = h('div', { class: 'images-photos-empty' }, outline);
   const area = h('div', { class: 'images-photos-area' }, hintItem, grid, empty);
   const buttons = stepButtons(
@@ -94,7 +95,7 @@ export function createScanPhotos({ model, actions }) {
     const paper = h('div', { class: 'images-photo-paper' }, canvas);
     const picture = h('div', { class: 'images-photo-picture', role: 'img' }, paper);
     const number = h('span', { class: 'images-photo-number', 'aria-hidden': 'true' });
-    const remove = iconButton({ icon: 'close', label: '', variant: 'tonal', cls: 'images-photo-remove', onClick: () => removePhoto(item.id) });
+    const remove = iconButton({ icon: 'close', label: '', variant: 'paper', cls: 'images-photo-remove', onClick: () => removePhoto(item.id) });
     const tile = h('div', { class: 'images-photo', role: 'listitem' }, picture, number, remove);
     tile.number = number;
     tile.picture = picture;

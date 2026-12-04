@@ -1,10 +1,16 @@
-/* Scan document and Images to PDF: the editor, the crop screen's two steps and the Create PDF sheet,
-   drawn as the Android app's (EditorScreen.kt, CropScreen.kt, FilterScreen.kt, ConvertSheet.kt).
-   Phone first; wider screens get more page columns, and the crop steps put their controls beside
-   the picture when it is wider than tall. Colours come from tokens.css. */
+/* Scan document and Images to PDF: the editor, the crop screen's two steps, a scan's Photos and
+   Filters, and the Create PDF sheet, drawn as the Android app's (EditorScreen.kt, CropScreen.kt,
+   FilterScreen.kt, ScanPhotosScreen.kt, ScanLooksScreen.kt, ConvertSheet.kt, PagePreview.kt).
+   Thin paper on the ground: every screen lies on the ground; pages are tiles (a sheet with a
+   hairline, 12 px corners) holding real white paper; what is still to come is a dashed blank sheet
+   (the kit's .ui-blank). Colours, type, shapes and motion come from the --u-* tokens of tokens.css
+   only. Phone first; wider screens get more page columns, and the steps put their controls in a
+   320 px column beside the picture when it is wider than tall. */
 
 /* ---- Screens ---- */
 
+/* A scan's later stage or image comes in over the one before; going back, the one before comes
+   from the other side: the move spring, no movement with reduced motion (the tokens are 0 then). */
 @keyframes images-in-forward {
   from { opacity: 0; transform: translateX(24px); }
 }
@@ -14,11 +20,11 @@
 }
 
 .images-in-forward {
-  animation: images-in-forward calc(var(--duration) * 1.5) cubic-bezier(0.05, 0.7, 0.1, 1) both;
+  animation: images-in-forward var(--u-dur-move) var(--u-spring) both;
 }
 
 .images-in-back {
-  animation: images-in-back calc(var(--duration) * 1.5) cubic-bezier(0.05, 0.7, 0.1, 1) both;
+  animation: images-in-back var(--u-dur-move) var(--u-spring) both;
 }
 
 [dir="rtl"] .images-in-forward { animation-name: images-in-back; }
@@ -31,20 +37,37 @@
   }
 }
 
-/* A circular progress indicator. */
+/* The busy ring (CircularProgress), as the kit's busyRing: a 2.5 px arc with round ends and no
+   track, turning; primary, or paperInk over a page or a photo. Drawn as a mask over currentColor,
+   so the element keeps the role and name each screen gives it. */
 .images-spinner {
+  --images-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='18.75' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-dasharray='84 200'/%3E%3C/svg%3E");
+  box-sizing: border-box;
   width: 40px;
   height: 40px;
-  border: 4px solid color-mix(in srgb, var(--primary) 20%, transparent);
-  border-top-color: var(--primary);
-  border-radius: 50%;
-  animation: images-spin 900ms linear infinite;
+  background: currentColor;
+  color: var(--u-primary);
+  -webkit-mask: var(--images-ring) center / 100% 100% no-repeat;
+  mask: var(--images-ring) center / 100% 100% no-repeat;
+  animation: images-spin 1568ms linear infinite;
 }
 
 .images-spinner--small {
   width: 24px;
   height: 24px;
-  border-width: 2.5px;
+}
+
+.images-spinner--tiny {
+  width: 20px;
+  height: 20px;
+}
+
+/* Over a white page or a photo: ink purple, which shows on white in both themes. */
+.images-card-spinner,
+.images-filter-busy,
+.images-photo-ring,
+.images-scan-page-ring {
+  color: var(--u-paper-ink);
 }
 
 .images-spinner[hidden] {
@@ -52,12 +75,13 @@
 }
 
 @keyframes images-spin {
-  to { transform: rotate(360deg); }
+  to { rotate: 360deg; }
 }
 
+/* What runs without end stands still, whole, as the kit's ring. */
 @media (prefers-reduced-motion: reduce) {
   .images-spinner {
-    animation-duration: 3s;
+    animation: none;
   }
 }
 
@@ -70,9 +94,10 @@
   min-height: 100dvh;
 }
 
+/* While images are being added: a 4 px bar across the screen right under the top bar. */
 .images-import-progress {
   position: sticky;
-  top: calc(64px + env(safe-area-inset-top, 0px));
+  top: calc(60px + env(safe-area-inset-top, 0px));
   z-index: 9;
   flex: none;
 }
@@ -84,15 +109,9 @@
   min-width: 0;
 }
 
-.images-main.is-dragover {
-  outline: 2px dashed var(--primary);
-  outline-offset: -8px;
-  background: color-mix(in srgb, var(--primary) 6%, transparent);
-}
-
 .images-content {
   width: 100%;
-  max-width: var(--content-max);
+  max-width: 1120px;
   margin-inline: auto;
 }
 
@@ -102,21 +121,31 @@
   display: none;
 }
 
-/* The page size, orientation and margin chips, in a row that scrolls sideways. It stays under the
-   top bar while the pages scroll, as the app's (only its page grid scrolls); the import progress
-   (z-index 9) goes over its top edge. Each chip takes 48 px to tap, as the app's (4 dp of padding
-   around a 48 dp chip): the 12 px of padding keep the chips' tap area inside the scroller, which
-   would clip it. */
-.images-options {
+/* The page size, orientation and margin chips (OptionsRow): a row that scrolls sideways, 16 px in at
+   its ends and 8 px between chips, its edges fading where more of it lies beyond them (fadeEdges).
+   It lies on a band of the ground that stays under the top bar while the pages scroll (in the app
+   only the grid scrolls), 4 px above and below the chips' 48 px; the import bar (z-index 9) goes
+   over its top edge. The kit's fading row takes 16 px of room above and below for focus rings; here
+   the band is the room, so the row keeps 4 px: each chip's 48 px tap box stays inside it. */
+.images-options-bar {
   position: sticky;
-  top: calc(64px + env(safe-area-inset-top, 0px));
+  top: calc(60px + env(safe-area-inset-top, 0px));
   z-index: 8;
+  padding-block: 4px;
+  background: var(--u-ground);
+}
+
+.images-options {
   display: flex;
-  gap: var(--space-2);
+  gap: 8px;
   overflow-x: auto;
-  padding: var(--space-3);
-  background: var(--surface);
+  padding: 4px 16px;
   scrollbar-width: none;
+}
+
+.images-options.ui-fade-edges {
+  padding-block: 4px;
+  margin-block: 0;
 }
 
 .images-options::-webkit-scrollbar {
@@ -127,122 +156,107 @@
   flex: none;
 }
 
+/* "Long-press a page and drag to reorder": bodySmall, 8 px further in than the grid. */
 .images-reorder-hint {
-  margin: var(--space-1) 0 0;
-  padding: 0 var(--space-4);
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  margin: 4px 0 0;
+  padding: 0 24px;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .images-reorder-hint[hidden] {
   display: none;
 }
 
-/* Before the first image. */
+/* Before the first image: centred both ways, scrolling, 32 px in. The dashed blank sheet (88 x 112,
+   the kit's .ui-blank--picture) with its glyph in primary, the title in headline style, the text in
+   bodyMedium, the three buttons at least 220 px wide, the tip in bodySmall. */
 .images-empty {
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-6);
+  padding: 32px;
   text-align: center;
 }
 
-.images-empty-icon {
-  display: grid;
-  place-items: center;
-  padding: var(--space-5);
-  border-radius: var(--radius-xl);
-  background: var(--primary-container);
-  color: var(--on-primary-container);
-}
-
 .images-empty-title {
-  margin: var(--space-5) 0 0;
-  font-size: 1.5rem;
-  font-weight: 400;
-  line-height: 2rem;
+  margin: 24px 0 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-headline);
+  letter-spacing: var(--u-track-headline);
 }
 
 .images-empty-body {
   max-width: 34em;
-  margin: var(--space-3) 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  margin: 12px 0 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
 
 .images-empty-buttons {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-6);
+  gap: 8px;
+  margin-top: 32px;
 }
 
 .images-empty-buttons > .ui-btn {
   min-width: 220px;
 }
 
-/* Off while images are being added, as the app's, yet keeping the focus on the button pressed
-   (`disabled` would throw it out): drawn as a disabled button. */
-.images-empty-buttons > .ui-btn[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.images-empty-buttons > .ui-btn--filled[aria-disabled="true"],
-.images-empty-buttons > .ui-btn--tonal[aria-disabled="true"] {
-  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
-  box-shadow: none;
-}
-
-.images-empty-buttons > .ui-btn[aria-disabled="true"]::before {
-  display: none;
-}
-
 .images-empty-hint {
   max-width: 34em;
-  margin: var(--space-5) 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  margin: 24px 0 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 /* ---- The pages ---- */
 
+/* As many columns as fit at 150 px, 12 px apart; 16 px at the sides, 4 above, 16 below. */
 .images-grid {
   position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--space-3);
-  padding: var(--space-1) var(--space-3) var(--space-4);
+  gap: 12px;
+  padding: 4px 16px 16px;
 }
 
 /* A page's control brought into view (by the keyboard) clears the top bar and the chips over the
    pages, and the bottom bar. */
 .images-grid :is(button, [tabindex]) {
-  scroll-margin-block: calc(136px + env(safe-area-inset-top, 0px)) calc(88px + env(safe-area-inset-bottom, 0px));
+  scroll-margin-block: calc(124px + env(safe-area-inset-top, 0px)) calc(88px + env(safe-area-inset-bottom, 0px));
 }
 
+/* A computer's window gives the grid far more room than a phone (web only). */
 @media (min-width: 840px) {
   .images-grid {
     grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-    gap: var(--space-4);
-    padding-inline: var(--space-4);
+    gap: 16px;
   }
 }
 
+/* A page's tile: a sheet with a hairline edge and 12 px corners. Held to be moved it lifts: 1.04 on
+   the ui spring, the top sheet with a stronger edge (over 120 ms) and the lift's shadow, the one
+   shadow a tile has; let go, it settles back on the flick spring. */
 .images-card {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-radius: var(--radius-m);
-  background: var(--surface-low);
-  box-shadow: var(--shadow);
-  transition: transform var(--ui-medium) var(--ease), box-shadow var(--ui-short);
+  border-radius: var(--u-radius-tile);
+  background: var(--u-sheet);
+  box-shadow: inset 0 0 0 1px var(--u-hairline);
+  transition:
+    transform var(--u-dur-move) var(--u-spring),
+    scale var(--u-dur-flick) var(--u-spring-flick),
+    background-color var(--u-dur-appear) var(--u-ease-standard),
+    box-shadow var(--u-dur-flick) var(--u-ease-standard);
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
@@ -250,8 +264,13 @@
 
 .images-card.is-dragging {
   z-index: 3;
-  box-shadow: var(--shadow-high), 0 8px 24px rgb(0 0 0 / 0.18);
-  transition: box-shadow var(--ui-short);
+  scale: 1.04;
+  background: var(--u-sheet-top);
+  box-shadow: inset 0 0 0 1px var(--u-hairline-strong), var(--u-shadow-lift);
+  transition:
+    scale var(--u-dur-ui) var(--u-spring),
+    background-color var(--u-dur-appear) var(--u-ease-standard),
+    box-shadow var(--u-dur-appear) var(--u-ease-standard);
   cursor: grabbing;
 }
 
@@ -259,13 +278,13 @@
   cursor: grabbing;
 }
 
+/* The page's area: width to height 0.85, 12 px in; the badge and the crop button lie over its
+   corners, inside that padding, as the app's Box(padding(12)) aligns them. */
 .images-card-picture {
   position: relative;
-  overflow: hidden;
   aspect-ratio: 0.85;
-  border-start-start-radius: var(--radius-m);
-  border-start-end-radius: var(--radius-m);
-  background: var(--surface-highest);
+  border-start-start-radius: var(--u-radius-tile);
+  border-start-end-radius: var(--u-radius-tile);
 }
 
 .images-card-handle {
@@ -281,28 +300,37 @@
 }
 
 .images-card-handle:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--u-focus);
   outline-offset: -2px;
 }
 
+/* The page-number badge (PageNumberBadge), as the kit's .ui-page-number: a pill in pill colour, the
+   number in labelMedium, tabular, 8 x 2 px in. */
 .images-card-number {
   position: absolute;
-  top: var(--space-3);
-  inset-inline-start: var(--space-3);
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1rem;
+  top: 12px;
+  inset-inline-start: 12px;
+  box-sizing: border-box;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 2px 8px;
+  border-radius: var(--u-radius-pill);
+  background: var(--u-pill);
+  box-shadow: 0 0 0 1px var(--u-pill-edge);
+  color: var(--u-on-pill);
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
   pointer-events: none;
 }
 
+/* The crop button: the kit's paper icon button (a 40 px disc in its 48 px box) at the area's top end
+   corner. */
 .images-card-crop {
   position: absolute;
-  top: var(--space-1);
-  inset-inline-end: var(--space-1);
+  top: 12px;
+  inset-inline-end: 12px;
 }
 
 .images-card-spinner {
@@ -311,25 +339,21 @@
   left: calc(50% - 20px);
 }
 
-/* Move earlier and later: there for keyboards and screen readers, shown with the focus or a pointer. */
+/* Move earlier and later (web only): there for keyboards and screen readers, shown with the focus or
+   a pointer over the page, as paper icon buttons. */
 .images-card-moves {
   position: absolute;
-  inset-inline: 0;
+  inset-inline: 4px;
   top: calc(50% - 24px);
   display: flex;
   justify-content: space-between;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--ui-short);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
 .images-card-moves[hidden] {
   display: none;
-}
-
-.images-card-moves .ui-icon-btn {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  box-shadow: var(--shadow);
 }
 
 .images-card-moves:focus-within {
@@ -358,12 +382,13 @@
   }
 }
 
+/* The file name: labelMedium, one line, cut in its middle; 12 px at the sides, 8 above. */
 .images-card-name {
   min-width: 0;
-  padding: var(--space-2) var(--space-3) 0;
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1rem;
+  padding: 8px 12px 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
 }
 
 .images-name-shown {
@@ -383,16 +408,18 @@
   white-space: pre;
 }
 
+/* Rotate left, Rotate right and Remove: three 48 px glyph buttons spread across, 2 px in. */
 .images-card-actions {
   display: flex;
   justify-content: space-between;
   padding: 0 2px;
 }
 
-/* A page as it will come out: a white page of the layout's shape, its image in its place. */
+/* A page as it will come out (PagePreview): real white paper of the layout's shape, its 1 px edge
+   just outside, 2 px corners, its image in its place. */
 .images-preview {
   position: absolute;
-  inset: var(--space-3);
+  inset: 12px;
   display: grid;
   place-items: center;
   container-type: size;
@@ -403,16 +430,18 @@
   position: relative;
   width: min(100cqw, calc(100cqh * var(--ratio, 0.707)));
   aspect-ratio: var(--ratio, 0.707);
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
-  outline: 0.5px solid rgb(0 0 0 / 0.13);
+  overflow: hidden;
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
 }
 
+/* Until its picture is drawn, the image's place shows in surfaceVariant (the app's placeholder). */
 .images-preview-image {
   position: absolute;
   overflow: hidden;
-  background: var(--surface-variant);
-  transition: background-color var(--ui-short);
+  background: var(--u-surface-variant);
+  transition: background-color var(--u-dur-short) var(--u-ease-standard);
 }
 
 .images-preview-image.has-picture {
@@ -426,70 +455,28 @@
   display: block;
   max-width: none;
   opacity: 0;
-  transition: opacity var(--ui-short), transform var(--ui-medium) var(--ease);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard), transform var(--u-dur-ui) var(--u-spring);
 }
 
 .images-preview-image.has-picture .images-preview-canvas {
   opacity: 1;
 }
 
-/* Add more: an outlined card at the end. */
+/* Add more: the kit's dashed blank sheet (a button opening the add menu), a tile's width at 0.85. */
 .images-add-more {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
   width: 100%;
   aspect-ratio: 0.85;
-  padding: var(--space-3);
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  color: var(--on-surface);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  cursor: pointer;
 }
 
-.images-add-more::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--on-surface);
-  opacity: 0;
-  transition: opacity var(--ui-short) linear;
-}
-
-@media (hover: hover) {
-  .images-add-more:hover::before {
-    opacity: 0.08;
-  }
-}
-
-.images-add-more:active::before,
-.images-add-more:focus-visible::before {
-  opacity: 0.12;
-}
-
-.images-add-more-icon {
-  color: var(--primary);
-}
-
-/* The bar at the bottom: Add images as wide as its label, Convert to PDF taking the rest. It slides
-   up when the first image arrives. */
+/* The action bar (the kit's bottomBar): Add images as wide as its label, Convert to PDF taking the
+   rest, 12 px apart. Its picture rises from below its own height on the move spring when the first
+   image arrives. */
 .images-bottombar {
   align-items: center;
-  gap: var(--space-3);
-  background: var(--surface-container);
-  box-shadow: 0 -1px 4px rgb(0 0 0 / 0.1);
-  animation: images-slide-up var(--ui-medium) var(--ui-ease-enter);
+  animation: images-rise var(--u-dur-move) var(--u-spring);
 }
 
-@keyframes images-slide-up {
+@keyframes images-rise {
   from { transform: translateY(100%); }
 }
 
@@ -498,41 +485,33 @@
   min-width: 0;
 }
 
-.images-bottombar > .images-add-button .ui-btn-label {
+/* One line each, Add images giving way first. */
+.images-bottombar > .ui-btn .ui-btn-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .images-bottombar > .images-convert-button {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
+  min-width: min-content;
 }
 
-/* On the narrowest phones the buttons keep their labels whole with less padding. */
+/* On the narrowest phones the buttons keep their labels whole with less padding, and smaller down
+   to 11 px rather than wrap. */
 @media (max-width: 380px) {
-  .images-bottombar {
-    gap: var(--space-2);
-    padding-inline: var(--space-4);
-  }
-
   .images-bottombar > .ui-btn {
-    padding-inline: var(--space-3) var(--space-4);
+    padding-inline: 12px 16px;
   }
 }
 
-@media (min-width: 840px) {
-  .images-bottombar > .images-add-button,
-  .images-bottombar > .images-convert-button {
-    flex: none;
-    min-width: 0;
-  }
-
-  .images-bottombar > .images-convert-button {
-    min-width: 240px;
+@media (max-width: 340px) {
+  .images-bottombar > .ui-btn .ui-btn-label {
+    font-size: 0.75rem;
   }
 }
 
-/* ---- The crop screen ---- */
+/* ---- The crop screen, and every scan screen: on the ground, the whole window ---- */
 
 .images-crop {
   display: flex;
@@ -540,7 +519,7 @@
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  background: var(--surface);
+  background: var(--u-ground);
 }
 
 .images-crop > .ui-topbar {
@@ -572,7 +551,7 @@
   flex: none;
   flex-direction: column;
   max-height: 50%;
-  padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
 .images-step.is-wide .images-step-panel {
@@ -592,26 +571,26 @@
   flex: 1;
 }
 
+/* The step's buttons (StepButtons): 16 px at the sides, 4 above and below. */
 .images-step-buttons {
   flex: none;
-  padding: var(--space-1) var(--space-4);
+  padding: 4px 16px;
 }
 
 .images-step-button-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
+  gap: 8px 12px;
 }
 
 .images-step-button {
   flex: 1 1 100%;
-  min-height: 40px;
   height: auto;
   white-space: normal;
 }
 
-/* Side by side, a label breaking between its words if it must (in a 320 px column, say); stacked,
-   the main one last, once a word would break. */
+/* Side by side, equal, 12 px apart, a label breaking between its words if it must (in a 320 px
+   column, say); stacked, 8 px apart, the main one last, once a word would break. */
 .images-step-button-row.has-two .images-step-button {
   flex: 1 1 calc(50% - 6px);
   min-width: min-content;
@@ -621,7 +600,7 @@
   text-align: center;
 }
 
-/* Next's arrow comes after its label. */
+/* Next's 20 px arrow comes 8 px after its label. */
 .images-step-button.has-icon-after > .icon {
   margin-inline: 0 -8px;
 }
@@ -655,15 +634,17 @@
     position: sticky;
     inset-block-end: 0;
     z-index: 1;
-    padding-block-end: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
-    background: var(--surface);
+    padding-block-end: calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--u-ground);
   }
 }
 
+/* The hint: bodyMedium, onSurfaceVariant (error when the corners make no page), centred, 16 px at
+   the sides and 8 above and below; as tall as the longer of its two texts. */
 .images-crop-hint {
   display: grid;
   flex: none;
-  padding: var(--space-2) var(--space-4);
+  padding: 8px 16px;
   text-align: center;
 }
 
@@ -674,9 +655,9 @@
 .images-crop-hint-text {
   grid-area: 1 / 1;
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
 
 .images-crop-hint-spare {
@@ -684,7 +665,7 @@
 }
 
 .images-crop-hint.is-error .images-crop-hint-text {
-  color: var(--error);
+  color: var(--u-error);
 }
 
 .images-crop-canvas {
@@ -709,7 +690,8 @@
   pointer-events: none;
 }
 
-/* Each handle's place for the keyboard and screen readers; the picture draws the handle itself. */
+/* Each handle's place for the keyboard and screen readers (a 56 px item); the picture draws the
+   handle itself. Focused, a ring in the focus colour on a pale disc, which shows on any photo. */
 .images-crop-handle {
   position: absolute;
   width: 56px;
@@ -723,44 +705,48 @@
 }
 
 .images-crop-handle:focus-visible {
-  outline: 3px solid var(--primary);
+  outline: 3px solid var(--u-paper-ink);
   outline-offset: -6px;
-  box-shadow: inset 0 0 0 9px rgb(255 255 255 / 0.55);
+  background: color-mix(in srgb, var(--u-page) 55%, transparent);
 }
 
+/* The chosen handle's name (titleSmall) and its four arrows: 16 px in at the start, 4 at the end. */
 .images-crop-moves {
   display: flex;
   align-items: center;
-  padding-inline: var(--space-4) var(--space-2);
+  padding-inline: 16px 4px;
 }
 
 .images-crop-handle-name {
   flex: 1;
   min-width: 0;
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
 }
 
+/* Reset and Whole image, quiet buttons centred and wrapping, 8 px in; 8 px under them. */
 .images-crop-resets {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  padding-inline: var(--space-2);
+  padding-inline: 8px;
+  padding-bottom: 8px;
 }
 
 /* ---- Filters ---- */
 
+/* The page large: fitted and centred, 16 px in. */
 .images-filter-area {
-  padding: var(--space-4);
+  padding: 16px;
 }
 
 .images-filter-canvas {
   position: absolute;
-  inset: var(--space-4);
+  inset: 16px;
   display: block;
-  width: calc(100% - 2 * var(--space-4));
-  height: calc(100% - 2 * var(--space-4));
+  width: calc(100% - 32px);
+  height: calc(100% - 32px);
   max-width: none;
   object-fit: contain;
 }
@@ -771,69 +757,97 @@
   left: calc(50% - 20px);
 }
 
+/* While it is made again: a 24 px ring at its top end corner. */
 .images-filter-busy {
   position: absolute;
-  top: var(--space-4);
-  inset-inline-end: var(--space-4);
+  top: 16px;
+  inset-inline-end: 16px;
 }
 
+/* "Look": a heading in the section style, 16 px from the edge, 2 above and 4 below. */
 .images-look-title {
-  margin: var(--space-1) var(--space-4) 0;
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  margin: 2px 16px 4px;
+  color: var(--u-on-surface);
+  font: var(--u-type-section);
+  letter-spacing: var(--u-track-section);
 }
 
+/* The looks (LooksRow): a row that scrolls sideways, its edges fading, 12 px in at its ends and 4 px
+   between choices. */
 .images-looks {
   display: flex;
-  gap: var(--space-1);
+  gap: 4px;
   overflow-x: auto;
-  padding: var(--space-1) var(--space-3);
-  scrollbar-width: thin;
+  padding-inline: 12px;
+  scrollbar-width: none;
 }
 
+.images-looks::-webkit-scrollbar {
+  display: none;
+}
+
+/* A look (LookChoice): 80 px wide, 4 px in, 10 px corners for the press tint. */
 .images-look {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   align-items: center;
   width: 80px;
   margin: 0;
-  padding: var(--space-1);
+  padding: 4px;
   border: 0;
   border-radius: 10px;
   background: none;
-  color: var(--on-surface);
+  color: var(--u-on-surface);
+  font: inherit;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.images-look::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--u-press-tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
+}
+
+.images-look:active::before {
+  opacity: 1;
+  transition: none;
 }
 
 .images-look:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 0;
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
 }
 
-@media (hover: hover) {
-  .images-look:hover {
-    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
-  }
-}
-
+/* Its tile, 72 x 72 with 12 px corners: unchosen a sheet with a hairline; chosen lilac with a 2 px
+   primary edge, its seal at the top end corner 4 px in (over 120 ms). The look on the page, 6 px in:
+   the grid's one cell is sized, so the canvas's 100 % is the tile's inside, not the bitmap's height. */
 .images-look-sample {
   position: relative;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
+  box-sizing: border-box;
   width: 72px;
   height: 72px;
-  padding: 5px;
-  border: 1px solid var(--outline-variant);
-  border-radius: 10px;
-  background: var(--surface-highest);
+  padding: 6px;
+  border-radius: var(--u-radius-tile);
+  background: var(--u-sheet);
+  box-shadow: inset 0 0 0 1px var(--u-hairline);
   overflow: hidden;
+  transition: background-color var(--u-dur-appear) var(--u-ease-standard), box-shadow var(--u-dur-appear) var(--u-ease-standard);
 }
 
 .images-look.is-selected .images-look-sample {
-  padding: 3px;
-  border: 3px solid var(--primary);
+  background: var(--u-lilac);
+  box-shadow: inset 0 0 0 2px var(--u-primary);
 }
 
 .images-look-canvas {
@@ -846,64 +860,63 @@
 
 .images-look-check {
   position: absolute;
-  top: 3px;
-  inset-inline-end: 3px;
-  display: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--primary);
-  color: var(--on-primary);
+  top: 4px;
+  inset-inline-end: 4px;
+  display: block;
+  opacity: 0;
+  scale: 0.6;
+  transition: opacity var(--u-dur-short) var(--u-ease-standard), scale var(--u-dur-short) var(--u-ease-standard);
 }
 
 .images-look.is-selected .images-look-check {
-  display: grid;
+  opacity: 1;
+  scale: 1;
 }
 
+/* Its name, 4 px below: labelMedium, centred; chosen, bold and primary. */
 .images-look-label {
-  margin-top: var(--space-1);
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1rem;
+  margin-top: 4px;
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
   text-align: center;
 }
 
 .images-look.is-selected .images-look-label {
-  color: var(--primary);
+  color: var(--u-primary);
   font-weight: 700;
 }
 
-/* Brightness and contrast: 0 in the middle, filled from the middle to the thumb either way. The name
-   and value over the slider and its reset button; on a scan's Filters, while there is room
-   (fitSliders: the slider keeps at least 160 px), the name, slider, value and reset on one line. */
+/* Brightness and contrast (AdjustmentSlider): a row 16 px in at the start and 4 at the end, aligned
+   to its foot: the name and the value (labelLarge, the value tabular in onSurfaceVariant) over the
+   slider, then its reset. On a scan's Filters, while there is room (fitSliders: the slider keeps at
+   least 160 px), the name, slider, value and reset on one line. */
 .images-adjust {
   display: grid;
   grid-template-areas:
     "label value ."
     "input input reset";
-  grid-template-columns: minmax(0, 1fr) auto var(--touch);
+  grid-template-columns: minmax(0, 1fr) auto 48px;
   align-items: center;
-  column-gap: var(--space-1);
-  padding-top: var(--space-1);
-  padding-inline: var(--space-4) var(--space-1);
+  column-gap: 4px;
+  padding-top: 4px;
+  padding-inline: 16px 4px;
 }
 
 .images-adjust-label,
 .images-adjust-value {
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
 
 .images-adjust-label {
   grid-area: label;
   min-width: 0;
+  color: var(--u-on-surface);
 }
 
 .images-adjust-value {
   grid-area: value;
-  color: var(--on-surface-variant);
+  color: var(--u-on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
 
@@ -917,7 +930,7 @@
 
 .images-adjust.is-inline {
   grid-template-areas: "label input value reset";
-  grid-template-columns: var(--label-width, 96px) minmax(0, 1fr) calc(var(--value-width, 32px) + var(--space-2)) var(--touch);
+  grid-template-columns: var(--label-width, 96px) minmax(0, 1fr) calc(var(--value-width, 32px) + 8px) 48px;
   column-gap: 0;
   padding-top: 0;
 }
@@ -926,17 +939,27 @@
   text-align: end;
 }
 
+/* The slider, drawn as the kit's (ui.js's slider, centered): a 6 px track in the stronger hairline,
+   13 px in at either end (where the thumb's middle stops) with round ends, filled in primary from its
+   middle to the thumb either way; the thumb a 22 px disc ringed 2 px in primary, 26 px while held or
+   focused. The fill's stops are fractions of the track between the round ends, so --at is the
+   thumb's middle. The ends stay in the hairline: when the fill reaches one, the thumb covers it. */
 .images-adjust-input {
   --at: 50%;
-  --track: linear-gradient(to right,
-    var(--secondary-container) min(50%, var(--at)),
-    var(--primary) min(50%, var(--at)),
-    var(--primary) max(50%, var(--at)),
-    var(--secondary-container) max(50%, var(--at)));
+  --images-track: linear-gradient(to right,
+    var(--u-hairline-strong) min(50%, var(--at)),
+    var(--u-primary) min(50%, var(--at)),
+    var(--u-primary) max(50%, var(--at)),
+    var(--u-hairline-strong) max(50%, var(--at)));
+  --images-rail:
+    var(--images-track) 13px 0 / calc(100% - 26px) 100% no-repeat,
+    radial-gradient(circle at 100% 50%, var(--u-hairline-strong) 2.5px, transparent 3px) 10px 0 / 3px 100% no-repeat,
+    radial-gradient(circle at 0 50%, var(--u-hairline-strong) 2.5px, transparent 3px) right 10px top 0 / 3px 100% no-repeat;
   flex: 1;
   min-width: 0;
-  height: 44px;
+  height: 48px;
   margin: 0;
+  padding: 0;
   background: transparent;
   cursor: pointer;
   appearance: none;
@@ -944,11 +967,11 @@
 }
 
 [dir="rtl"] .images-adjust-input {
-  --track: linear-gradient(to left,
-    var(--secondary-container) min(50%, var(--at)),
-    var(--primary) min(50%, var(--at)),
-    var(--primary) max(50%, var(--at)),
-    var(--secondary-container) max(50%, var(--at)));
+  --images-track: linear-gradient(to left,
+    var(--u-hairline-strong) min(50%, var(--at)),
+    var(--u-primary) min(50%, var(--at)),
+    var(--u-primary) max(50%, var(--at)),
+    var(--u-hairline-strong) max(50%, var(--at)));
 }
 
 .images-adjust-input:focus-visible {
@@ -956,82 +979,79 @@
 }
 
 .images-adjust-input::-webkit-slider-runnable-track {
-  height: 16px;
-  border-radius: 8px;
-  background: var(--track);
-}
-
-.images-adjust-input::-webkit-slider-thumb {
-  width: 4px;
-  height: 44px;
-  margin-top: -14px;
-  border: 0;
-  border-radius: 2px;
-  background: var(--primary);
-  -webkit-appearance: none;
+  height: 6px;
+  background: var(--images-rail);
 }
 
 .images-adjust-input::-moz-range-track {
-  height: 16px;
-  border-radius: 8px;
-  background: var(--track);
+  height: 6px;
+  background: var(--images-rail);
+}
+
+.images-adjust-input::-moz-range-progress {
+  background: transparent;
+}
+
+.images-adjust-input::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--u-thumb) padding-box;
+  outline: 2px solid var(--u-primary);
+  outline-offset: -4px;
+  transition: border-width var(--u-dur-press) var(--u-spring), outline-offset var(--u-dur-press) var(--u-spring);
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .images-adjust-input::-moz-range-thumb {
-  width: 4px;
-  height: 44px;
-  border: 0;
-  border-radius: 2px;
-  background: var(--primary);
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--u-thumb) padding-box;
+  outline: 2px solid var(--u-primary);
+  outline-offset: -4px;
+  transition: border-width var(--u-dur-press) var(--u-spring), outline-offset var(--u-dur-press) var(--u-spring);
 }
 
+.images-adjust-input:active::-webkit-slider-thumb,
 .images-adjust-input:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
+  border-width: 0;
+  outline-offset: -2px;
 }
 
+.images-adjust-input:active::-moz-range-thumb,
 .images-adjust-input:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
+  border-width: 0;
+  outline-offset: -2px;
 }
 
-.images-all-pages {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 48px;
-  padding: var(--space-2) var(--space-4);
-  font-size: 1rem;
-  line-height: 1.5rem;
-  cursor: pointer;
-}
-
+/* "Apply to all pages": the kit's check box row, 16 px at the sides and 8 above and below. */
 .images-all-pages[hidden] {
   display: none;
 }
 
-.images-all-pages-box {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0 3px;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
-
-/* While a scan waits for its next image. */
+/* While a scan waits for its next image: a centred ring and "Adding images…" in bodyLarge, 24 px in. */
 .images-waiting-body {
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
-  padding: var(--space-5);
+  gap: 16px;
+  padding: 24px;
 }
 
 .images-waiting-text {
   margin: 0;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
   text-align: center;
 }
 
@@ -1061,14 +1081,15 @@
   overscroll-behavior: contain;
 }
 
+/* The hint: bodyMedium, onSurfaceVariant, 16 px at the sides and 8 above and below, in lines of about
+   the same length rather than a last word alone. */
 .images-photos-hint {
   margin: 0;
-  padding: var(--space-2) var(--space-4);
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  padding: 8px 16px;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
   text-align: center;
-  /* In lines of about the same length, rather than a last word alone. */
   text-wrap: balance;
 }
 
@@ -1083,12 +1104,12 @@
 .images-photos-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: var(--space-3);
-  padding: 0 var(--space-4) var(--space-4);
+  gap: 12px;
+  padding: 0 16px 16px;
 }
 
 .images-photos.is-wide .images-photos-grid {
-  padding-top: var(--space-4);
+  padding-top: 16px;
 }
 
 /* A computer's screen is far larger than a phone's held sideways: the photos are as large as the
@@ -1104,36 +1125,27 @@
   display: none;
 }
 
-/* With no photo: a dashed page outline with a camera, in the room left. */
+/* With no photo: the dashed blank sheet with a camera (.ui-blank--picture), in the room left. */
 .images-photos-empty {
   display: grid;
   flex: 1;
   place-items: center;
-  padding: var(--space-4);
+  padding: 16px;
 }
 
-.images-photos-outline {
-  display: grid;
-  place-items: center;
-  width: 88px;
-  height: 112px;
-  border: 1.5px dashed var(--outline);
-  border-radius: var(--radius-m);
-  color: var(--primary);
-}
-
-/* A photo's tile: the photo as taken on white paper, its number at the top start, ✕ at the top end. */
+/* A photo's tile: a sheet with a hairline and 12 px corners, 3 : 4, 8 px in; the photo as taken on
+   white paper; its number at the top start, the paper ✕ at the top end, both inside the 8 px. */
 .images-photo {
   position: relative;
   aspect-ratio: 3 / 4;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-m);
-  background: var(--surface-low);
+  border-radius: var(--u-radius-tile);
+  background: var(--u-sheet);
+  box-shadow: inset 0 0 0 1px var(--u-hairline);
 }
 
 .images-photo-picture {
   position: absolute;
-  inset: var(--space-2);
+  inset: 8px;
   display: grid;
   place-items: center;
   container-type: size;
@@ -1146,8 +1158,9 @@
   width: min(100cqw, calc(100cqh * var(--ratio)));
   aspect-ratio: var(--ratio);
   overflow: hidden;
-  background: var(--paper);
-  box-shadow: 0 0 0 1px var(--outline-variant);
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
 }
 
 .images-photo-canvas {
@@ -1156,61 +1169,51 @@
   height: 100%;
   max-width: none;
   opacity: 0;
-  transition: opacity var(--ui-short);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
 .images-photo-paper.has-picture .images-photo-canvas {
   opacity: 1;
 }
 
+/* The numbers on a photo and on a scan's page in Filters' row: the page-number badge. */
 .images-photo-number,
 .images-scan-page-number {
   position: absolute;
-  top: var(--space-1);
-  inset-inline-start: var(--space-1);
+  top: 8px;
+  inset-inline-start: 8px;
+  box-sizing: border-box;
   min-width: 20px;
-  padding: 1px 6px;
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 0.75rem;
-  font-weight: 500;
+  min-height: 20px;
+  padding: 2px 8px;
+  border-radius: var(--u-radius-pill);
+  background: var(--u-pill);
+  box-shadow: 0 0 0 1px var(--u-pill-edge);
+  color: var(--u-on-pill);
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
   font-variant-numeric: tabular-nums;
-  line-height: 1rem;
   text-align: center;
   pointer-events: none;
 }
 
-/* The ring of a photo still being added, on the paper. */
-.images-photo-ring {
-  border-color: color-mix(in srgb, var(--primary) 20%, var(--paper));
-  border-top-color: var(--primary);
-}
-
-/* ✕, on a disc of the screen's surface over the photo: 48 px to tap. */
+/* ✕: the kit's paper icon button, inside the tile's 8 px. */
 .images-photo-remove {
   position: absolute;
-  top: 0;
-  inset-inline-end: 0;
-  color: var(--on-surface);
-}
-
-.images-photo-remove::after {
-  inset: 6px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  top: 8px;
+  inset-inline-end: 8px;
 }
 
 .images-photos-side {
   display: flex;
   flex: none;
   flex-direction: column;
-  padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
 .images-photos.is-wide .images-photos-side {
   width: 320px;
-  padding-top: var(--space-2);
+  padding-top: 8px;
   padding-inline-end: env(safe-area-inset-right, 0px);
 }
 
@@ -1243,11 +1246,11 @@
 
 .images-scan-looks-step.is-wide > .images-step-panel {
   max-height: none;
-  padding-top: var(--space-2);
+  padding-top: 8px;
 }
 
 .images-scan-looks-step.is-wide .images-scan-main {
-  padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Beside the column the page gives way before the row under it, as in the app (in a short window,
@@ -1257,10 +1260,10 @@
 }
 
 .images-scan-controls {
-  padding-top: var(--space-1);
+  padding-top: 4px;
 }
 
-/* While the page shown is still being cropped. */
+/* While the page shown is still being cropped: a ring, 16 px, then a line in bodyMedium. */
 .images-scan-cropping {
   position: absolute;
   inset: 0;
@@ -1268,8 +1271,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
-  padding: var(--space-4);
+  gap: 16px;
+  padding: 16px;
 }
 
 .images-scan-cropping[hidden],
@@ -1279,21 +1282,26 @@
 
 .images-scan-cropping-text {
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
   text-align: center;
 }
 
-/* The scan's pages: a row that scrolls sideways; each tile 64 px tall (more with larger text, up to
-   half as tall again), as wide as its page (0.7 to 1.5 times its height). */
+/* The scan's pages (PagesRow): a row that scrolls sideways, its edges fading, 16 px in at its ends
+   and 8 px apart. Each tile 64 px tall (more with larger text, up to half as tall again), as wide as
+   its page (0.7 to 1.5 times its height). */
 .images-scan-pages {
   display: flex;
   flex: none;
-  gap: var(--space-2);
+  gap: 8px;
   overflow-x: auto;
-  padding: var(--space-1) var(--space-4);
-  scrollbar-width: thin;
+  padding-inline: 16px;
+  scrollbar-width: none;
+}
+
+.images-scan-pages::-webkit-scrollbar {
+  display: none;
 }
 
 .images-scan-pages[hidden],
@@ -1301,6 +1309,8 @@
   display: none;
 }
 
+/* A page of the row, like a radio button: a tile (a sheet with a hairline, 12 px corners), chosen
+   lilac with a 2 px primary edge (over 120 ms); the page as real paper 6 px in. */
 .images-scan-page {
   --aspect: 0.707;
   --tile: clamp(64px, 4rem, 96px);
@@ -1308,33 +1318,48 @@
   display: grid;
   flex: none;
   place-items: center;
+  box-sizing: border-box;
   /* At least 48 px wide, to tap. */
-  width: clamp(max(var(--touch), calc(var(--tile) * 0.7)), calc(12px + (var(--tile) - 12px) * var(--aspect)), calc(var(--tile) * 1.5));
+  width: clamp(max(48px, calc(var(--tile) * 0.7)), calc(12px + (var(--tile) - 12px) * var(--aspect)), calc(var(--tile) * 1.5));
   height: var(--tile);
   margin: 0;
   padding: 6px;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-m);
-  background: var(--surface-highest);
+  border: 0;
+  border-radius: var(--u-radius-tile);
+  background: var(--u-sheet);
+  box-shadow: inset 0 0 0 1px var(--u-hairline);
+  color: var(--u-on-surface);
+  font: inherit;
   cursor: pointer;
-  transition: background-color 120ms linear, border-color 120ms linear;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--u-dur-appear) var(--u-ease-standard), box-shadow var(--u-dur-appear) var(--u-ease-standard);
+}
+
+.images-scan-page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--u-press-tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
+}
+
+.images-scan-page:active::before {
+  opacity: 1;
+  transition: none;
 }
 
 .images-scan-page.is-selected {
-  padding: 5px;
-  border: 2px solid var(--primary);
-  background: var(--primary-container);
+  background: var(--u-lilac);
+  box-shadow: inset 0 0 0 2px var(--u-primary);
 }
 
+/* 2 px in from the tile's edge, as the app's (focusInset = 2). */
 .images-scan-page:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-@media (hover: hover) {
-  .images-scan-page:hover {
-    border-color: var(--outline);
-  }
+  outline: 2px solid var(--u-focus);
+  outline-offset: -4px;
 }
 
 .images-scan-page-paper {
@@ -1342,8 +1367,9 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--paper);
-  box-shadow: 0 0 0 1px var(--outline-variant);
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
 }
 
 .images-scan-page-canvas {
@@ -1354,10 +1380,12 @@
   object-fit: contain;
 }
 
+/* In the tile's corner, rounded with it: 3 px in from its 12 px corner, 18 px tall, 6 x 1 px in. */
 .images-scan-page-number {
   top: 3px;
   inset-inline-start: 3px;
   min-width: 18px;
+  min-height: 18px;
   padding: 1px 6px;
 }
 
@@ -1365,53 +1393,143 @@
   position: absolute;
 }
 
-.images-spinner--tiny {
-  width: 20px;
-  height: 20px;
-  border-width: 2px;
+.images-scan-same {
+  padding-inline: 16px 12px;
 }
 
-.images-scan-same {
-  padding-inline: var(--space-4) var(--space-3);
+/* ---- The Create PDF sheet (ConvertSheet.kt) ----
+   Under the title: the summary 4 px below, a hairline 16 px below that; the merge switch row 8 px
+   below it (8 px above and below, flush with the sheet's 24 px); the File name field 16 px below;
+   "Compression" in titleMedium 20 px below, the track 8 px under it, its line 6 px under that; a
+   hairline 16 px below, the text recognition row 8 px under it, its language chip folding in. */
+
+/* The kit puts 16 px under a sheet's title; the summary sits 4 px under it. */
+.images-sheet .ui-dialog-title {
+  margin-bottom: 4px;
+}
+
+.images-sheet-summary {
+  margin: 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+.images-sheet .ui-divider {
+  margin-top: 16px;
+}
+
+.images-sheet .ui-switch-row {
+  margin-top: 8px;
+  padding-inline: 0;
+}
+
+.images-sheet-name {
+  margin-top: 16px;
+}
+
+.images-sheet-name[hidden],
+.images-sheet-ocr[hidden],
+.images-sheet .ui-switch-row[hidden],
+.images-sheet-adding[hidden] {
+  display: none;
+}
+
+.images-sheet-heading {
+  margin: 20px 0 8px;
+  color: var(--u-on-surface);
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
+}
+
+.images-sheet-note {
+  margin: 6px 0 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+/* The Text language chip, then the web's line on where recognition comes from. */
+.images-sheet-ocr > .ui-dropdown {
+  margin-top: 4px;
+}
+
+.images-sheet .ui-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding-top: 24px;
+}
+
+.images-sheet-adding {
+  margin: 0;
+}
+
+.images-create-button {
+  width: 100%;
+}
+
+.images-ocr-problem p {
+  margin: 0 0 12px;
+}
+
+.images-ocr-problem p:last-child {
+  margin-bottom: 0;
+}
+
+/* ---- The result ---- */
+
+.images-result {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* ---- Contrast themes (Windows' forced colours) ----
-   Fills and shadows are dropped there: the tiles and the outline keep borders in the system's
-   colours, what is chosen shows in its highlight colour, and the rings turn. */
+   Fills and shadows are dropped there: the tiles, the paper and the badges keep borders in the
+   system's colours, what is chosen shows in its highlight colour, and the rings turn. */
 
 @media (forced-colors: active) {
+  .images-card,
   .images-photo,
   .images-scan-page,
+  .images-look-sample,
+  .images-preview-page,
   .images-photo-paper,
   .images-scan-page-paper,
+  .images-card-number,
   .images-photo-number,
   .images-scan-page-number {
     border: 1px solid CanvasText;
   }
 
-  .images-photos-outline {
-    border-color: CanvasText;
-  }
-
-  .images-scan-page.is-selected {
-    padding: 4px;
+  .images-scan-page.is-selected,
+  .images-look.is-selected .images-look-sample {
     border: 3px solid Highlight;
   }
 
-  .images-look.is-selected .images-look-sample {
-    border-color: Highlight;
-  }
-
   .images-scan-page:focus-visible,
-  .images-look:focus-visible {
+  .images-look:focus-visible,
+  .images-card-handle:focus-visible,
+  .images-crop-handle:focus-visible {
     outline: 2px solid CanvasText;
     outline-offset: 2px;
   }
 
   .images-spinner {
     forced-color-adjust: none;
-    border-color: GrayText;
-    border-top-color: Highlight;
+    color: Highlight;
+  }
+
+  .images-look-check .ui-seal-disc {
+    fill: Highlight;
+  }
+
+  .images-look-check .ui-seal-tick {
+    stroke: HighlightText;
   }
 
   /* The sliders' track (a gradient) and thumb would go: drawn in the system's colours. */
@@ -1431,88 +1549,16 @@
 
   .images-adjust-input::-webkit-slider-thumb {
     background: Highlight;
+    outline-color: CanvasText;
   }
 
   .images-adjust-input::-moz-range-thumb {
     background: Highlight;
+    outline-color: CanvasText;
   }
 
   .images-adjust-input:focus-visible {
     outline: 2px solid CanvasText;
     outline-offset: 2px;
   }
-}
-
-/* ---- The Create PDF sheet ---- */
-
-.images-sheet-summary {
-  margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-
-.images-sheet .ui-switch-row {
-  margin-top: var(--space-3);
-}
-
-.images-sheet-name {
-  margin-top: var(--space-4);
-}
-
-.images-sheet-name[hidden],
-.images-sheet-ocr[hidden],
-.images-sheet .ui-switch-row[hidden],
-.images-sheet-adding[hidden] {
-  display: none;
-}
-
-.images-sheet-heading {
-  margin: var(--space-5) 0 var(--space-2);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-}
-
-.images-sheet-ocr .images-sheet-heading {
-  margin-top: var(--space-2);
-}
-
-.images-sheet-note {
-  margin: 6px 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-}
-
-.images-sheet .ui-sheet-actions {
-  flex-direction: column;
-  align-items: stretch;
-  flex-wrap: nowrap;
-  gap: var(--space-2);
-}
-
-.images-sheet-adding {
-  margin: 0;
-}
-
-.images-create-button {
-  width: 100%;
-}
-
-.images-ocr-problem p {
-  margin: 0 0 var(--space-3);
-}
-
-.images-ocr-problem p:last-child {
-  margin-bottom: 0;
-}
-
-/* ---- The result ---- */
-
-.images-result {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
 }

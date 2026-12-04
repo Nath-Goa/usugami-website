@@ -350,6 +350,43 @@ async function put(page, kind, files) {
   }, { kind, files: files.map(([name, buf]) => ({ name, type: 'image/png', b64: Buffer.from(buf).toString('base64') })) });
 }
 
+/** The colours [r, g, b] at points (CSS px, from the clip's corner) of a screenshot of `clip`. */
+async function pixelsAt(page, clip, points) {
+  const buf = await page.screenshot({ clip, scale: 'css' });
+  return page.evaluate(async ({ b64, points }) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    g.drawImage(bitmap, 0, 0);
+    return points.map(([x, y]) => [...g.getImageData(Math.floor(x), Math.floor(y), 1, 1).data.slice(0, 3)]);
+  }, { b64: buf.toString('base64'), points });
+}
+const far = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0);
+
+/**
+ * The looks' tiles show their whole page 6 px in (the canvas is the tile's inside, not cut off at
+ * its foot), and a slider's track, as the kit's, starts and ends 13 px in, where the thumb's middle
+ * stops: before it the ground, then the track's round end.
+ */
+async function looksAndSlidersDrawn(page, scope) {
+  const tiles = await page.$$eval(`${scope} .images-look-sample`, (els) => els.map((e) => {
+    const t = e.getBoundingClientRect();
+    const c = e.querySelector('.images-look-canvas').getBoundingClientRect();
+    return [c.left - t.left, c.top - t.top, t.right - c.right, t.bottom - c.bottom].map((v) => Math.round(v));
+  }));
+  ok(tiles.length > 0 && tiles.every((inset) => inset.every((v) => v === 6)), `each look's page whole, 6 px in (${JSON.stringify(tiles[0])})`);
+  const input = page.locator(`${scope} .images-adjust-input`).nth(0);
+  const box = await input.boundingBox();
+  const y = Math.round(box.height / 2);
+  const clip = { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) };
+  eq(await input.getAttribute('aria-valuetext'), '0', 'the slider at 0, its thumb in the middle');
+  const [ground, before, cap, track, after, ground2] = await pixelsAt(page, clip,
+    [[4, 4], [5, y], [11, y], [24, y], [clip.width - 6, y], [clip.width - 6, 4]]);
+  ok(far(before, ground) <= 12 && far(after, ground2) <= 12, `no track in the first and last 13 px (${before} / ${ground}, ${after} / ${ground2})`);
+  ok(far(track, ground) > 12, `the track from 13 px in (${track} / ${ground})`);
+  ok(far(cap, track) <= 24, `its end round, in the track's colour (${cap} / ${track})`);
+}
+
 async function openSheet(page) {
   await page.locator('.images-convert-button').click();
   await page.waitForSelector('dialog[open] .images-sheet', { timeout: 10000 });
@@ -550,7 +587,7 @@ await test('editor on a phone: add, sort, reorder by touch and keyboard, rotate,
 
 await test('scan on a phone: Upload images, Next on each image, one Filters screen for all, Save, one PDF', () => withPage(async (page, url) => {
   await openApp(page, url, '#/');
-  await choose(page, '.scan-card button:has-text("Upload images")', [asPng('Receipt.png', photo), asPng('Letter.png', photo), asPng('Note.png', red)]);
+  await choose(page, 'button:has-text("Upload images")', [asPng('Receipt.png', photo), asPng('Letter.png', photo), asPng('Note.png', red)]);
   eq(await cropReady(page), 'Page 1 of 3', 'first image of the scan');
   eq(await page.$eval('.images-crop h1', (e) => e.textContent), 'Crop page', 'Crop page title');
   eq(await hintText(page), 'Usugami found the page. Drag the corners or sides to adjust it.', 'the page was found');
@@ -633,6 +670,7 @@ await test('scan on a phone: Upload images, Next on each image, one Filters scre
   ok(await page.$eval('.images-scan-same', (e) => e.textContent.includes('Same filter for all pages')), 'the switch is named');
   await shots2(page, 'phone-scan-filters');
   await noSidewaysScroll(page, 'Filters');
+  await looksAndSlidersDrawn(page, '.images-scan-looks');
   // The row, the controls and Save take at most 60 % of the height, Save in sight.
   const panel = await page.$eval('.images-scan-panel', (e) => e.getBoundingClientRect().height / window.innerHeight);
   ok(panel <= 0.61, `the controls take at most 60 % of the height (${panel.toFixed(2)})`);
@@ -775,7 +813,7 @@ await test('scan on a phone: Upload images, Next on each image, one Filters scre
 
 await test('scan of images picked: Stop cropping and Back on the first image go on to Filters, the rest whole; nothing readable goes Home', () => withPage(async (page, url) => {
   await openApp(page, url, '#/');
-  await choose(page, '.scan-card button:has-text("Upload images")', [asPng('One.png', photo), asPng('Two.png', photo)]);
+  await choose(page, 'button:has-text("Upload images")', [asPng('One.png', photo), asPng('Two.png', photo)]);
   eq(await cropReady(page), 'Page 1 of 2', 'scan started');
   // Next on the first; Stop cropping on the second: it stays whole.
   await stepButton(page, 'Next').click();
@@ -800,7 +838,7 @@ await test('scan of images picked: Stop cropping and Back on the first image go 
   await page.waitForSelector('.screen[data-route="home"]');
 
   // The back arrow on the first image picked: on to Filters, every image whole.
-  await choose(page, '.scan-card button:has-text("Upload images")', [asPng('One.png', photo), asPng('Two.png', photo)]);
+  await choose(page, 'button:has-text("Upload images")', [asPng('One.png', photo), asPng('Two.png', photo)]);
   eq(await cropReady(page), 'Page 1 of 2', 'another scan');
   await page.locator('.images-crop .ui-topbar-nav').click();
   eq(await looksReady(page), 'Page 1 of 2', 'Back on the first image picked goes on to Filters');
@@ -826,7 +864,7 @@ await test('scan of images picked: Stop cropping and Back on the first image go 
   const held = [];
   let holding = true;
   await page.route((u) => u.pathname.includes('/vendor/libheif/'), (route) => (holding ? held.push(route) : route.continue()));
-  await choose(page, '.scan-card button:has-text("Upload images")', [asPng('One.png', photo), { name: 'turned.heic', mimeType: 'image/heic', buffer: await fixture('turned.heic') }]);
+  await choose(page, 'button:has-text("Upload images")', [asPng('One.png', photo), { name: 'turned.heic', mimeType: 'image/heic', buffer: await fixture('turned.heic') }]);
   eq(await cropReady(page), 'Page 1 of 2', 'the first image, the second still being added');
   for (let i = 0; i < 100 && !held.length; i++) await page.waitForTimeout(100);
   ok(held.length > 0, 'the HEIC photo waits for its decoder');
@@ -851,10 +889,130 @@ await test('scan of images picked: Stop cropping and Back on the first image go 
   await page.waitForSelector('.screen[data-route="home"]');
 
   // Nothing that could be read: the scan ends, and Home shows again, saying why.
-  await choose(page, '.scan-card button:has-text("Upload images")', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('text') }]);
+  await choose(page, 'button:has-text("Upload images")', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('text') }]);
   await snackWith(page, 'Skipped 1 file');
   await page.waitForSelector('.screen[data-route="home"]', { timeout: 15000 });
   ok(true, 'back on Home');
+}, { viewport: PHONE }));
+
+// ---------------------------------------------------------------------------------------------
+// The app's 4.0.2 (ScanFlowDeviceTest's two tests of ce37636b): the editor Scan document opened
+// stays a scan's until the tool is left. Empty again (Start over on the scan's PDF, or its pages
+// removed), the images picked with its Photos and Files are cropped one after another and given
+// their filters, as Home's Upload images; with pages in it, and in Images to PDF, they are added as
+// they are.
+
+/** Makes one PDF of the pages there and waits for the result. */
+async function pdfMade(page) {
+  await openSheet(page);
+  await create(page);
+}
+
+/** Start over on the result, whose PDF isn't saved, so it asks first; the empty editor then shows. */
+async function startOver(page) {
+  await page.locator('.ui-result .ui-btn:has-text("Start over")').click();
+  await page.waitForSelector('dialog[open] .ui-dialog-title');
+  eq(await page.$eval('dialog[open] .ui-dialog-title', (e) => e.textContent), 'Start over?', 'Start over asks first');
+  await page.locator('dialog[open] .ui-btn:has-text("Start over")').click();
+  await page.waitForSelector('.images-empty:not([hidden])');
+}
+
+/** Next on each of a scan's `n` images, then Save on Filters; the editor then shows the pages. */
+async function nextOnEach(page, n) {
+  for (let i = 1; i <= n; i++) {
+    eq(await cropReady(page), `Page ${i} of ${n}`, `image ${i} of the scan on Crop page`);
+    await stepButton(page, 'Next').click();
+  }
+  await looksReady(page);
+  await stepButton(page, 'Save').click();
+  await page.waitForSelector('.images-editor');
+}
+
+/** A page's look and turn, as the editor tells a screen reader: "Page 1" for an image added as it is. */
+const pageStates = (page) => handleLabels(page);
+
+await test('4.0.2: after Start over on a scan\'s PDF, or its pages removed, the images picked are a scan again; with pages there, as they are', () => withPage(async (page, url) => {
+  await openApp(page, url, '#/');
+  await choose(page, 'button:has-text("Upload images")', [asPng('First1.png', photo), asPng('First2.png', photo)]);
+  await nextOnEach(page, 2);
+  await settled(page, 2);
+  eq(await names(page), ['First1.png', 'First2.png'], 'the scan\'s pages');
+  await pdfMade(page);
+  await startOver(page);
+  ok((await page.evaluate(() => location.hash)).startsWith('#/tool/scan'), 'still Scan document');
+
+  // Photos on the empty editor: a scan, as Home's Upload images.
+  await choose(page, '.images-empty-buttons .ui-btn:has-text("Photos")', [asPng('Second1.png', photo), asPng('Second2.png', photo)]);
+  await nextOnEach(page, 2);
+  await settled(page, 2);
+  eq(await names(page), ['Second1.png', 'Second2.png'], 'only the new scan\'s pages');
+  eq(await pageStates(page), ['Page 1, Enhanced', 'Page 2, Enhanced'], 'cropped and given the scan\'s look');
+
+  // With pages there, the image picked joins them as it is: no crop screen, no look.
+  await pickFromMenu(page, '.images-add-button', 'Photos', [asPng('Third.png', photo)]);
+  await settled(page, 3);
+  ok(!(await page.$('.images-crop')), 'no crop screen for an image added to pages');
+  eq(await names(page), ['Second1.png', 'Second2.png', 'Third.png'], 'added after the pages');
+  eq(await pageStates(page), ['Page 1, Enhanced', 'Page 2, Enhanced', 'Page 3'], 'added as it is');
+
+  // Its pages removed (Remove all), Files on the empty editor is a scan again.
+  await page.locator('.ui-topbar [aria-label="Remove all"]').click();
+  await page.locator('dialog[open] .ui-btn:has-text("Remove all")').click();
+  await page.waitForSelector('.images-empty:not([hidden])');
+  await choose(page, '.images-empty-buttons .ui-btn:has-text("Files")', [asPng('Fourth.png', photo)]);
+  await nextOnEach(page, 1);
+  await settled(page, 1);
+  eq(await pageStates(page), ['Page 1, Enhanced'], 'Files after Remove all: a scan');
+
+  // On the web an image dropped or pasted is picked too: with pages there, added as it is...
+  await put(page, 'drop', [['Dropped.png', photo]]);
+  await settled(page, 2);
+  ok(!(await page.$('.images-crop')), 'no crop screen for an image dropped on pages');
+  eq(await pageStates(page), ['Page 1, Enhanced', 'Page 2'], 'dropped on pages: added as it is');
+  await put(page, 'paste', [['Pasted.png', photo]]);
+  await settled(page, 3);
+  eq(await pageStates(page), ['Page 1, Enhanced', 'Page 2', 'Page 3'], 'pasted on pages: added as it is');
+  // ...and on the empty editor, a scan, as Photos and Files.
+  await page.locator('.ui-topbar [aria-label="Remove all"]').click();
+  await page.locator('dialog[open] .ui-btn:has-text("Remove all")').click();
+  await page.waitForSelector('.images-empty:not([hidden])');
+  await put(page, 'drop', [['Dropped1.png', photo], ['Dropped2.png', photo]]);
+  await nextOnEach(page, 2);
+  await settled(page, 2);
+  eq(await names(page), ['Dropped1.png', 'Dropped2.png'], 'the images dropped, in order');
+  eq(await pageStates(page), ['Page 1, Enhanced', 'Page 2, Enhanced'], 'dropped on the empty editor: a scan');
+  await page.locator('.ui-topbar [aria-label="Remove all"]').click();
+  await page.locator('dialog[open] .ui-btn:has-text("Remove all")').click();
+  await page.waitForSelector('.images-empty:not([hidden])');
+  await put(page, 'paste', [['Pasted again.png', photo]]);
+  await nextOnEach(page, 1);
+  await settled(page, 1);
+  eq(await pageStates(page), ['Page 1, Enhanced'], 'pasted on the empty editor: a scan');
+}, { viewport: PHONE }));
+
+await test('4.0.2: Images to PDF adds the images picked as they are, also after a scan was left for Home and after Start over', () => withPage(async (page, url) => {
+  await openApp(page, url, '#/');
+  await choose(page, 'button:has-text("Upload images")', [asPng('Scanned.png', photo)]);
+  await nextOnEach(page, 1);
+  await settled(page, 1);
+  // Back, Discard: Home.
+  await page.locator('.images-editor .ui-topbar button').first().click();
+  await page.locator('dialog[open] .ui-btn:has-text("Discard")').click();
+  await page.waitForSelector('.screen[data-route="home"]', { timeout: 15000 });
+
+  await page.evaluate(async () => (await import('./js/core/router.js')).navigate('/tool/images'));
+  await page.waitForSelector('.screen[data-tool="images"]:not([aria-busy]) .images-empty:not([hidden])');
+  await choose(page, '.images-empty-buttons .ui-btn:has-text("Photos")', [asPng('Plain1.png', photo), asPng('Plain2.png', photo)]);
+  await settled(page, 2);
+  ok(!(await page.$('.images-crop')), 'no crop screen in Images to PDF');
+  eq(await pageStates(page), ['Page 1', 'Page 2'], 'added as they are');
+  await pdfMade(page);
+  await startOver(page);
+
+  await choose(page, '.images-empty-buttons .ui-btn:has-text("Photos")', [asPng('Again.png', photo)]);
+  await settled(page, 1);
+  ok(!(await page.$('.images-crop')), 'after Start over, still no crop screen');
+  eq(await pageStates(page), ['Page 1'], 'added as it is');
 }, { viewport: PHONE }));
 
 // ---------------------------------------------------------------------------------------------
@@ -1060,7 +1218,7 @@ await test('take photo on a phone: Photos, Remove, Take another, Done; Back to t
 await test('scan Filters: one page has no row and no switch; a slider reaches the pages when let go; every scan starts on Enhanced', () => withPage(async (page, url) => {
   await openApp(page, url, '#/');
   // One page: no row of pages, no Same filter for all pages, no place under the title.
-  await choose(page, '.scan-card button:has-text("Upload images")', [asPng('Only.png', photo)]);
+  await choose(page, 'button:has-text("Upload images")', [asPng('Only.png', photo)]);
   eq(await cropReady(page), 'Page 1 of 1', 'one image');
   await stepButton(page, 'Next').click();
   eq(await looksReady(page), null, 'no place for one page');
@@ -1334,7 +1492,7 @@ await test('OCR in English makes the PDF searchable', () => withPage(async (page
   eq(await page.$eval('dialog[open] .ui-field-input', (e) => e.value), 'Invoice', 'one image suggests its own name');
   await page.locator('dialog[open] .ui-switch-row:has-text("Make text searchable")').click();
   ok(await page.$eval('dialog[open] .images-sheet-ocr', (e) => !e.hidden), 'Text language shows');
-  eq(await page.$eval('dialog[open] .images-sheet-ocr .ui-segment[aria-checked="true"]', (e) => e.textContent), 'English', 'English by default');
+  eq(await page.$eval('dialog[open] .images-sheet-ocr .ui-dropdown', (e) => e.textContent), 'Text language: English', 'English by default, on a chip (OcrLanguageChip)');
   ok((await page.$eval('dialog[open] .images-sheet-ocr .images-sheet-note', (e) => e.textContent)).includes('downloaded from this site'), 'web wording of where recognition comes from');
   await shots2(page, 'desktop-sheet-ocr');
   await create(page);
@@ -1355,7 +1513,8 @@ await test('OCR that can\'t be downloaded says so and keeps the choices', () => 
   await openSheet(page);
   await page.locator('dialog[open] .ui-field-input').fill('Kept name');
   await page.locator('dialog[open] .ui-switch-row:has-text("Make text searchable")').click();
-  await page.locator('dialog[open] .images-sheet-ocr .ui-segment:has-text("French")').click();
+  await page.locator('dialog[open] .images-sheet-ocr .ui-dropdown').click();
+  await page.locator('.ui-menu-item:has-text("French")').click();
   await page.locator('dialog[open] .images-create-button').click();
   await page.waitForFunction(() => document.querySelector('dialog[open] .ui-dialog-title')?.textContent === "Text recognition isn't available", null, { timeout: 90000 });
   const body = await page.$eval('dialog[open] .ui-dialog-body', (e) => e.textContent);
@@ -1365,7 +1524,7 @@ await test('OCR that can\'t be downloaded says so and keeps the choices', () => 
   await page.locator('dialog[open] .ui-btn:has-text("OK")').click();
   await openSheet(page);
   eq(await page.$eval('dialog[open] .ui-field-input', (e) => e.value), 'Kept name', 'the name kept');
-  eq(await page.$eval('dialog[open] .images-sheet-ocr .ui-segment[aria-checked="true"]', (e) => e.textContent), 'French', 'OCR still on, in French');
+  eq(await page.$eval('dialog[open] .images-sheet-ocr .ui-dropdown', (e) => e.textContent), 'Text language: French', 'OCR still on, in French');
   ok(!errors.length, `no page errors (${errors.join('; ')})`);
 }, { viewport: PHONE, ignoreProblems: true }));
 
@@ -1718,13 +1877,13 @@ for (const browser of QUICK ? ['chromium'] : ['chromium', 'firefox', 'webkit']) 
   await test(`${browser}: Take photo on Home: Photos, Take another, Done, Next on each, Save; Back asks the scan's and the app's questions`, () => withPage(async (page, url) => {
     await openApp(page, url, '#/');
     // A scan whose only photo is removed on its Photos: nothing is left, so back to Home, asking nothing.
-    await choose(page, '.scan-card button:has-text("Take photo")', [asPng('image.png', photo)]);
+    await choose(page, 'button:has-text("Take photo")', [asPng('image.png', photo)]);
     await photosReady(page, 1);
     await page.locator('[aria-label="Remove page 1"]').click();
     await page.waitForSelector('.screen[data-route="home"]', { timeout: 15000 });
     ok(!(await page.$('dialog[open]')), 'the only photo removed: back on Home, nothing asked');
     // A scan whose only photo is discarded on the crop screen: nothing is left, so back to Home.
-    await choose(page, '.scan-card button:has-text("Take photo")', [asPng('image.png', photo)]);
+    await choose(page, 'button:has-text("Take photo")', [asPng('image.png', photo)]);
     await photosReady(page, 1);
     ok((await page.evaluate(() => location.hash)).startsWith('#/tool/scan'), 'Scan document opened on its Photos');
     await stepButton(page, 'Done').click();
@@ -1733,7 +1892,7 @@ for (const browser of QUICK ? ['chromium'] : ['chromium', 'firefox', 'webkit']) 
     await page.waitForSelector('.screen[data-route="home"]', { timeout: 15000 });
     ok(true, 'the only photo discarded: back on Home');
     // The browser's Back on the photos asks first; Discard goes back Home.
-    await choose(page, '.scan-card button:has-text("Take photo")', [asPng('image.png', photo)]);
+    await choose(page, 'button:has-text("Take photo")', [asPng('image.png', photo)]);
     await photosReady(page, 1);
     await page.goBack();
     await page.waitForSelector('dialog[open] .ui-dialog-title');
@@ -1742,7 +1901,7 @@ for (const browser of QUICK ? ['chromium'] : ['chromium', 'firefox', 'webkit']) 
     await page.waitForSelector('.screen[data-route="home"]', { timeout: 15000 });
     ok(true, 'Discard went back Home');
     // Another photo, Take another, then Done, Next on each, Save.
-    await choose(page, '.scan-card button:has-text("Take photo")', [asPng('image.png', photo)]);
+    await choose(page, 'button:has-text("Take photo")', [asPng('image.png', photo)]);
     await photosReady(page, 1);
     eq(await page.$$eval('.images-step-buttons .ui-btn', (els) => els.map((e) => e.textContent.trim())), ['Take another', 'Done'], 'Take another and Done');
     // An Android camera names its capture with a number: no name worth keeping either.
@@ -1793,7 +1952,7 @@ for (const browser of QUICK ? ['chromium'] : ['chromium', 'firefox', 'webkit']) 
 await test('scan screens: a wide desktop and 320 px, the keyboard, a screen reader, forced colours, reduced motion', () => withPage(async (page, url) => {
   await openApp(page, url, '#/');
   await watchAnnouncer(page);
-  await choose(page, '.scan-card button:has-text("Take photo")', [asPng('image.png', photo)]);
+  await choose(page, 'button:has-text("Take photo")', [asPng('image.png', photo)]);
   await photosReady(page, 1);
   // A screen reader: the screen's heading has the focus as it comes, as on every screen.
   eq(await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.textContent]), ['H1', 'Photos'], 'the focus on the Photos heading');

@@ -4,7 +4,7 @@
 // (and the text read), and what to say when something goes wrong.
 import { h } from '../../core/dom.js';
 import { t, tp, getLanguage } from '../../core/i18n.js';
-import { bottomSheet, switchRow, textField, segmented, button, progressDialog, alertDialog, uid } from '../../core/ui.js';
+import { bottomSheet, switchRow, textField, segmented, dropdown, divider, button, progressDialog, alertDialog, uid } from '../../core/ui.js';
 import { UserError, CancelledError, checkCancelled } from '../../core/errors.js';
 import { baseName, withSuffix, uniqueName } from '../../core/names.js';
 import { loadImage } from '../../engine/images/decode.js';
@@ -88,7 +88,6 @@ export function openConvertSheet(model, onCreate) {
   nameField.input.setAttribute('enterkeyhint', 'done');
   const nameBox = h('div', { class: 'images-sheet-name' }, nameField);
   const compressionId = uid('images-compression');
-  const languageId = uid('images-ocr-language');
   const compressionTitle = h('h3', { class: 'images-sheet-heading', id: compressionId }, t('compression_title'));
   const levels = segmented({
     labelledBy: compressionId, value: compression,
@@ -97,13 +96,13 @@ export function openConvertSheet(model, onCreate) {
   });
   const levelSummary = h('p', { class: 'images-sheet-note', 'aria-live': 'polite' });
   const ocrRow = switchRow({ label: t('ocr_title'), detail: t('ocr_detail'), checked: ocrOn, onChange: (on) => { ocrOn = on; render(); } });
-  const languages = segmented({
-    labelledBy: languageId, value: ocrLanguage,
+  // The languages don't fit a row of buttons: a chip that opens a menu of them (OcrLanguageChip).
+  const languages = dropdown({
+    label: t('ocr_language'), value: ocrLanguage,
     options: OCR_LANGUAGES.map((l) => ({ value: l, label: t(OCR_LANGUAGE_NAMES[l]) })),
     onChange: (v) => { ocrLanguage = v; },
   });
   const ocrBox = h('div', { class: 'images-sheet-ocr' },
-    h('h3', { class: 'images-sheet-heading', id: languageId }, t('ocr_language')),
     languages,
     h('p', { class: 'images-sheet-note' }, t('web_ocr_note')));
   const adding = h('p', { class: 'images-sheet-note images-sheet-adding' }, t('adding_images'));
@@ -112,7 +111,8 @@ export function openConvertSheet(model, onCreate) {
   const sheet = bottomSheet({
     title: t('convert_title'),
     cls: 'images-sheet',
-    content: [summaryEl, mergeRow, nameBox, compressionTitle, levels, levelSummary, ocrRow, ocrBox],
+    // Hairlines under the summary and over text recognition, as ConvertSheet's SheetDividers.
+    content: [summaryEl, divider(), mergeRow, nameBox, compressionTitle, levels, levelSummary, divider(), ocrRow, ocrBox],
     actions: [adding, createButton],
   });
   let open = true;

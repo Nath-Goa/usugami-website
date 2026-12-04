@@ -8,7 +8,7 @@
 // cropped shows a ring until it is made.
 import { h, announce } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { topBar, switchRow } from '../../core/ui.js';
+import { topBar, switchRow, fadeEdges } from '../../core/ui.js';
 import { CancelledError } from '../../core/errors.js';
 import { loadImage } from '../../engine/images/decode.js';
 import { applyLookAsync, LOOKS } from '../../engine/images/looks.js';
@@ -48,7 +48,7 @@ export function createScanLooks({ model, actions }) {
   let held = null;
 
   // ---- The bar ----
-  const bar = topBar({ title: t('filter_title'), onBack: () => actions.back(), backLabel: t('back') });
+  const bar = topBar({ title: t('filter_title'), onBack: () => actions.back(), backLabel: t('back'), line: 'never' });
 
   // ---- The large page ----
   const canvas = h('canvas', { class: 'images-filter-canvas', role: 'img', 'aria-label': t('filter_preview_description') });
@@ -64,6 +64,8 @@ export function createScanLooks({ model, actions }) {
   // ---- The pages row ----
   // A radio group, which needs a name: the app's row has none to give it, so the web's own.
   const strip = h('div', { class: 'images-scan-pages', role: 'radiogroup', 'aria-label': t('web_scan_pages') });
+  // Its edges fade where more of it lies beyond them (PagesRow's fadingEdges).
+  fadeEdges(strip);
   wheelAlong(strip);
   /** id → the page's tile in the row. */
   const tiles = new Map();
@@ -408,6 +410,8 @@ export function createScanLooks({ model, actions }) {
       else at = at.nextSibling;
       at = tile.nextSibling;
     }
+    // Its fading edges follow the tiles that came or went (fadeEdges reads them on a scroll).
+    strip.dispatchEvent(new Event('scroll'));
 
     // The controls.
     looks.setLook(page.look);

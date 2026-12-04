@@ -3,7 +3,7 @@
 The screens of **Scan document** and **Images to PDF**, ported from the app's `EditorScreen.kt`,
 `ScanPhotosScreen.kt`, `CropScreen.kt`, `FilterScreen.kt`, `ScanLooksScreen.kt`, `ConvertSheet.kt`,
 `PagePreview.kt`, `Options.kt`, the images part of `MainViewModel.kt` and `data/ImageItem.kt` (the
-app's 4.0.0). One module serves both tools (`core/tools.js` routes `scan` and `images` to
+app's 4.0.0), with 4.0.2's scan editor (`UsugamiApp.kt`'s `editorForScan` and `addPicked`). One module serves both tools (`core/tools.js` routes `scan` and `images` to
 `tools/images/index.js`). Strings: `locales/en/images.js`. Styles: `images.css` (classes prefixed
 `images-`). Tests: `node tests/images-ui.test.mjs` (`--quick`: Chromium only, no dark screenshots;
 `--only <words>`: the tests whose name has them). Besides each screen, they cover a scan through
@@ -19,7 +19,12 @@ see each picture read, and to make reading fail). Also: the chips over scrolled 
 48 px taps, the focus and scroll when the first pages come, the sheet's Back and Escape, messages
 announced after the progress dialog, the tool showing while pdf-lib, fontkit, pdf.js and
 Tesseract are held back, and Filters' wheel and Crop page's cursors (the sheet's and the wheel's
-tests in Chromium, Firefox and WebKit).
+tests in Chromium, Firefox and WebKit). And 4.0.2 (ScanFlowDeviceTest's two tests of `ce37636b`):
+after Start over on a scan's PDF, or Remove all, the images picked in Scan document's empty editor
+are a scan again, while with pages there they join as they are, and the same for images dropped or
+pasted on the editor; Images to PDF, also after a scan was left for Home and after Start over, adds
+them as they are. A scan's Filters also checks the look's tiles show their whole page 6 px in and the
+sliders' tracks start and end 13 px in (read from a screenshot).
 
 ## Opening the tools
 
@@ -31,11 +36,23 @@ tests in Chromium, Firefox and WebKit).
 | `#/tool/images` with `ctx.files` (shared, dropped on Home) | The editor, the images being added. |
 | `#/tool/scan` (`params.start === 'scan'`) with `ctx.files` | Home's Upload images: a scan of those images. Each goes through Crop page in turn ("Page 2 of 5", **Next** on every one), then the scan's one **Filters** screen, then **Save**. |
 | `#/tool/scan` with `ctx.files` and `params.camera` (`'1'`, `'true'` or `true`) | Home's Take photo: the file is the photo the camera gave, the first of a scan, which opens on its **Photos** screen. Home opens it so: `navigate('/tool/scan', { files, params: { camera: '1' } })`. A photo the browser gives no name worth keeping (`image.jpg`, a number such as `1731150000000.jpg`; `isUnnamedPhoto`) is named as the app names its photos, `Scan_yyyyMMdd_HHmmss.jpg`. |
-| `#/tool/scan` without files (a reload) | The empty editor. |
+| `#/tool/scan` without files (a reload; `params.card`, Home's ID card button, until the ID card flow comes) | The empty editor, a scan's (below). |
 
 When a scan from Home ends with no page (nothing readable, the photos discarded, the last photo
 removed or discarded, cropping stopped before an image came), the tool goes back to Home straight
 from the scan's screen, not by way of the empty editor; the messages saying why show there.
+
+## Scan document's editor (the app's 4.0.2)
+
+The editor Scan document opened (`ctx.tool.id === 'scan'`, or `params.start === 'scan'`: Home's Take
+photo and Upload images, and the address itself) stays a scan's until the tool is left. While it is
+empty (after Start over on the scan's PDF, or its pages removed), the images picked with its Photos
+and Files are a scan, as Home's Upload images: each through Crop page in turn ("Page n of m"), then
+Filters, then Save (`model.scanImages`). With pages in it, and in Images to PDF however it was opened,
+they are added as they are (`model.addImages`). On the web, images dropped or pasted on the editor
+count as picked (the app has no drop). Images shared to the app are always added as they are, as the
+app's. The app's `editorForScan` also ends when Home shows, or a tool opens over the empty editor;
+either leaves this tool on the web, and the next one opened is a new editor.
 
 ## A scan
 
@@ -131,6 +148,8 @@ On purpose, each for a reason:
 - **A scan isn't kept across a reload** (nor are the images; the app keeps both when Android stops it).
 - **Take photo is a file input** (`capture="environment"`): a browser can't open the camera app
   itself, and on a computer it picks an image.
+- **Dropped and pasted images count as picked** (4.0.2): in Scan document's empty editor they are a
+  scan, as Photos and Files are; the app can't drop.
 
 The handle:
 
@@ -173,11 +192,36 @@ sheet's step goes however the sheet closes (Escape, the scrim, a swipe, Create P
 later stage, or later image, slides in over the one before; Back brings the one before from the
 other side (none of it with reduced motion).
 
+### The look (the app's 4.0.0, Part C of the 3.0.0 brief)
+
+Every screen lies on the ground. `images.css` draws with the `--u-*` tokens only and the kit's parts:
+the empty editor's picture and the Photos screen's empty place are the dashed blank sheet
+(`.ui-blank--picture`, 88 x 112, a 32 px glyph in primary), and so is "Add more" (`button.ui-blank`);
+Photos is the primary button, Files and Take photo paper ones; a page's tile is a sheet with a
+hairline and 12 px corners, its page real white paper (`--u-page`, its `--u-page-edge` just
+outside), its number the page-number pill, its crop button (and a photo's ✕, and the web's move
+buttons) the paper icon button; held to be moved, the tile lifts (1.04, the top sheet, the stronger
+hairline and `--u-shadow-lift`) and settles back on the flick spring. The chips row fades at its
+edges (`fadeEdges`) on a band of the ground under the bar; so do the looks and a scan's pages. A
+look's tile is a sheet with a hairline, chosen lilac with a 2 px primary edge and the 20 px seal
+(`seal()`), its page whole 6 px in (the tile's grid cell is sized, so the canvas fills the inside
+rather than its bitmap's height); the "Look" heading is in the section style; Brightness and
+Contrast are drawn as the kit's centred slider, still one native range input: its 6 px track runs
+from 13 px in to 13 px before the end (where the thumb's middle stops) with round ends, so the
+fill's stop `--at` is the thumb's middle; "Apply to all pages" is the kit's `checkboxRow`. Crop page's outline is a 4 px
+paperInk line with a 2 px `#E8DEF8` line over it and its handles paperInk and white, in both themes
+(drawn on the photo, as CropScreen.kt does); Crop page, Filters, Photos and the wait never show the
+bar's hairline. The busy rings are the kit's arc (paperInk over a page or a photo). In the Create
+PDF sheet a hairline lies under the summary and another over text recognition, the switch rows are
+flush with the sheet's 24 px, and the text language is a drop-down chip ("Text language: English",
+OcrLanguageChip) over the web's line on where recognition comes from.
+
 ### The editor
 
 The page size, orientation and margin chips stay under the top bar while the pages scroll (in the
-app only the page grid scrolls), the import progress over their top edge; the row is 56 px tall
-as the app's (each chip takes 48 px to tap), and the keyboard's focus brought to a page clears it.
+app only the page grid scrolls), on a band of the ground (`.images-options-bar`, 4 px above and
+below the row `.images-options`), the import progress over their top edge; the band is 56 px tall
+as the app's row (each chip takes 48 px to tap), and the keyboard's focus brought to a page clears it.
 When the first pages arrive the editor starts at its top, and the focus, when it was on the empty
 screen's button pressed, goes to the first page. While images are being added the empty screen's
 buttons are off with `aria-disabled` (not `disabled`, which would throw the focus out of the
@@ -248,6 +292,7 @@ reload (nor are the images; the app keeps both when Android stops it).
 
 ```js
 const sheet = openConvertSheet(model, (choice) => convert(model, choice, { say: snackbar, signal }));
+// The language is chosen on a drop-down chip (the kit's dropdown) in `.images-sheet-ocr`.
 // choice: { merge, fileName, compression, ocrLanguage (null: OCR off) }
 // sheet: { update(), close(), open, closed (a promise, resolved once it has closed) }
 const made = await convert(model, choice, { say, signal }); // → { files, name } or null

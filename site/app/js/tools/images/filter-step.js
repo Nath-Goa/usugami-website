@@ -4,10 +4,10 @@
 // Contrast sliders, Apply to all pages, and the step's buttons. The large page is made again in the
 // background as the choices change, once a slider rests; the looks' small pages are made once for
 // the corners. The looks row and the sliders are also the scan's Filters screen's (scan-looks.js).
-import { h } from '../../core/dom.js';
+import { h, liveProperty } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { icon } from '../../core/icons.js';
-import { iconButton, uid } from '../../core/ui.js';
+import { iconButton, checkboxRow, fadeEdges, uid } from '../../core/ui.js';
+import { seal } from '../../core/pagegrid.js';
 import { CancelledError } from '../../core/errors.js';
 import { straighten, isCloseTo } from '../../engine/images/crop.js';
 import { applyLookAsync, LOOKS, LOOK_LABELS, MAX_ADJUSTMENT } from '../../engine/images/looks.js';
@@ -120,7 +120,7 @@ export function adjustmentSlider({ label, resetLabel, value, onChange, onRest = 
   render();
   el.held = false;
   el.setValue = (v) => { current = v; render(); };
-  Object.defineProperty(el, 'value', { get: () => current, configurable: true });
+  liveProperty(el, 'value', () => current);
   el.input = input;
   el.label = name;
   return el;
@@ -171,7 +171,8 @@ export function looksRow({ labelledBy, label, onChoose }) {
   let current = null;
   const buttons = LOOKS.map((look) => {
     const sample = h('canvas', { class: 'images-look-canvas', 'aria-hidden': 'true' });
-    const check = h('span', { class: 'images-look-check', 'aria-hidden': 'true' }, icon('check', { size: 14 }));
+    // The chosen look's seal (LookChoice): 20 px at the tile's top end corner, 4 px in.
+    const check = h('span', { class: 'images-look-check', 'aria-hidden': 'true' }, seal({ size: 20 }));
     const b = h('button', { type: 'button', role: 'radio', class: 'images-look', dataset: { look } },
       h('span', { class: 'images-look-sample' }, sample, check),
       h('span', { class: 'images-look-label' }, t(LOOK_LABELS[look])));
@@ -183,6 +184,8 @@ export function looksRow({ labelledBy, label, onChoose }) {
     return b;
   });
   const row = h('div', { class: 'images-looks', role: 'radiogroup', 'aria-labelledby': labelledBy, 'aria-label': labelledBy ? null : label }, ...buttons);
+  // Its edges fade where more of it lies beyond them (LooksRow's fadingEdges).
+  fadeEdges(row);
   // Beside a wide picture the row shows three or four looks: a mouse wheel scrolls along it.
   wheelAlong(row);
   row.addEventListener('keydown', (e) => {
@@ -281,10 +284,10 @@ export function createFilterStep({ photo: photoPromise, corners: getCorners, sta
     onChange: (v) => { state.adjustments = { ...state.adjustments, contrast: v }; refresh(); },
   });
 
-  const allBox = h('input', { type: 'checkbox', class: 'images-all-pages-box' });
-  allBox.checked = !!state.allPages;
-  allBox.addEventListener('change', () => { state.allPages = allBox.checked; });
-  const allRow = h('label', { class: 'images-all-pages' }, allBox, h('span', null, t('look_all_pages')));
+  // The kit's check box row (FilterScreen's checkbox row): the whole row is the control.
+  const allRow = checkboxRow({ label: t('look_all_pages'), checked: !!state.allPages, onChange: (on) => { state.allPages = on; } });
+  allRow.classList.add('images-all-pages');
+  allRow.input.classList.add('images-all-pages-box');
 
   const controls = h('div', { class: 'images-step-controls' },
     h('h2', { class: 'images-look-title', id: titleId }, t('look_title')),

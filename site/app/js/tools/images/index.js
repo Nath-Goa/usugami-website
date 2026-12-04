@@ -55,6 +55,8 @@ export async function mount(ctx) {
   let sheet = null;
   /** The tool was opened by Home's Scan document, whose scan is still going on. */
   let scanFromHome = false;
+  /** The editor is Scan document's (Home's Take photo, Upload images, and its address): see addPicked. */
+  const editorForScan = ctx.tool?.id === 'scan' || ctx.params?.start === 'scan';
   let editorScroll = 0;
   /** Set while the screens go back for the browser's Back, which has moved the history already. */
   let unwinding = false;
@@ -69,8 +71,21 @@ export async function mount(ctx) {
 
   // ---- Picking ----
 
-  const addPhotos = () => pickFiles({ accept: 'image', multiple: true }).then((files) => { if (!destroyed) model.addImages(files); });
-  const addFiles = () => pickFiles({ accept: IMAGE_ACCEPT, multiple: true }).then((files) => { if (!destroyed) model.addImages(files); });
+  /**
+   * The images picked in the editor (its Photos and Files, or dropped or pasted on it), as the app's
+   * addPicked (4.0.2): in the editor Scan document opened, while it is empty (after Start over on
+   * the scan's PDF, or its pages removed), they are a scan, cropped one after another and given
+   * their filters as Home's Upload images; with pages in it, and in Images to PDF, they are added as
+   * they are. The editor stays a scan's until the tool is left (the app's editorForScan, which Home
+   * showing, or a tool opened over the empty editor, ends: either leaves this tool on the web).
+   */
+  const addPicked = (files) => {
+    if (destroyed || !files?.length) return undefined;
+    if (editorForScan && !model.items.length && model.pending === 0) return model.scanImages(files);
+    return model.addImages(files);
+  };
+  const addPhotos = () => pickFiles({ accept: 'image', multiple: true }).then(addPicked);
+  const addFiles = () => pickFiles({ accept: IMAGE_ACCEPT, multiple: true }).then(addPicked);
   /**
    * Opens the camera app (a picker on computers) for the scan's next photo, a scan starting with it
    * if none is going on; the photo joins the scan's Photos when it comes back. Once per tap: not
@@ -144,7 +159,7 @@ export async function mount(ctx) {
 
   const editor = createEditor({
     model,
-    actions: { back: leaveEditor, addPhotos, addFiles, takePhoto, convert: openSheet, files: (files) => model.addImages(files) },
+    actions: { back: leaveEditor, addPhotos, addFiles, takePhoto, convert: openSheet, files: addPicked },
   });
 
   // ---- Inner screens ----

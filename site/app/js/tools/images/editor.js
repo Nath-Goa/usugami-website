@@ -5,7 +5,7 @@
 import { h } from '../../core/dom.js';
 import { t, tp, tWeb } from '../../core/i18n.js';
 import { icon } from '../../core/icons.js';
-import { topBar, button, dropdown, linearProgress, bottomBar, menu, alertDialog, dropZone } from '../../core/ui.js';
+import { topBar, button, dropdown, linearProgress, bottomBar, menu, alertDialog, dropZone, fadeEdges } from '../../core/ui.js';
 import { pageList } from './page-list.js';
 
 /** The page size, orientation and margin choices, in the app's order (PageSize, PageOrientation, Margin). */
@@ -69,6 +69,10 @@ export function createEditor({ model, actions }) {
     onChange: (v) => model.setLayout({ ...model.layout, margin: v }),
   });
   const options = h('div', { class: 'images-options' }, sizeChip, orientationChip, marginChip);
+  // Its edges fade where more of it lies beyond them (OptionsRow's fadingEdges); it lies on a band
+  // of the ground that stays under the top bar, 4 px above and below its chips' 48 px.
+  fadeEdges(options);
+  const optionsBar = h('div', { class: 'images-options-bar' }, options);
 
   // ---- Pages ----
   const hint = h('p', { class: 'images-reorder-hint' });
@@ -79,17 +83,18 @@ export function createEditor({ model, actions }) {
     onMove: (from, to) => model.move(from, to),
     onAddMore: (anchor) => addMenu(anchor),
   });
-  const content = h('div', { class: 'images-content' }, options, hint, pages);
+  const content = h('div', { class: 'images-content' }, optionsBar, hint, pages);
 
   // ---- Before the first image ----
   const emptyTitle = h('h2', { class: 'images-empty-title' });
   // Off while images are being added (aria-disabled, so the focus stays on the button pressed).
   const ready = (fn) => (e) => { if (e.currentTarget.getAttribute('aria-disabled') !== 'true') fn(); };
   const photosButton = button({ label: t('add_from_photos'), icon: 'photo_library', variant: 'filled', onClick: ready(() => actions.addPhotos()) });
-  const filesButton = button({ label: t('add_from_files'), icon: 'folder_open', variant: 'tonal', onClick: ready(() => actions.addFiles()) });
-  const cameraButton = button({ label: t('add_from_camera'), icon: 'photo_camera', variant: 'tonal', onClick: ready(() => actions.takePhoto()) });
+  const filesButton = button({ label: t('add_from_files'), icon: 'folder_open', variant: 'outlined', onClick: ready(() => actions.addFiles()) });
+  const cameraButton = button({ label: t('add_from_camera'), icon: 'photo_camera', variant: 'outlined', onClick: ready(() => actions.takePhoto()) });
   const empty = h('div', { class: 'images-empty' },
-    h('div', { class: 'images-empty-icon', 'aria-hidden': 'true' }, icon('add_photo_alternate', { size: 56 })),
+    // The dashed blank sheet where the pages will go (BlankSheet), 88 x 112.
+    h('div', { class: 'ui-blank ui-blank--picture images-empty-icon', 'aria-hidden': 'true' }, icon('add_photo_alternate', { size: 32 })),
     emptyTitle,
     h('p', { class: 'images-empty-body' }, tWeb('empty_body')),
     h('div', { class: 'images-empty-buttons' }, photosButton, filesButton, cameraButton),

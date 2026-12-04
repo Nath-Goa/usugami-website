@@ -31,6 +31,11 @@ const HANDLE_SIZE = 56;
 /** How far from a handle a press still takes it. */
 const HANDLE_REACH = 40;
 const MAGNIFIER_RADIUS = 56;
+/**
+ * The light line drawn over the page's outline (CropScreen.kt's OutlineLight), the same in both
+ * themes: what is drawn on a photo is the photo's, as ink on a page is.
+ */
+const OUTLINE_LIGHT = '#E8DEF8';
 const MAGNIFICATION = 2.5;
 /** A step of the arrow buttons: this much of the image's long side. */
 const STEP = 0.004;
@@ -325,11 +330,12 @@ class CropArea {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, width, height);
     const frame = this.frame();
-    const primary = cssColor('--primary', '#b3261e');
+    // On the photo, in both themes: ink purple (the dark theme's primary is lilac).
+    const ink = cssColor('--u-paper-ink', '#4A3F6B');
     const { corners, rotation, chosen } = this.state;
     if (this.photo) drawTurned(g, this.photo, frame, rotation);
     else {
-      g.fillStyle = cssColor('--surface-variant', '#f5ddda');
+      g.fillStyle = cssColor('--u-surface-variant', '#E4DEEF');
       g.fillRect(frame.left, frame.top, frame.width, frame.height);
     }
     const points = corners.map((p) => this.at(p, frame));
@@ -344,18 +350,23 @@ class CropArea {
     pagePath();
     g.fillStyle = 'rgba(0, 0, 0, 0.45)';
     g.fill('evenodd');
+    // The outline: a 4 px ink line with a 2 px light one over it, which shows on any photo.
     g.beginPath();
     pagePath();
+    g.lineJoin = 'round';
+    g.lineWidth = 4;
+    g.strokeStyle = ink;
+    g.stroke();
     g.lineWidth = 2;
-    g.strokeStyle = primary;
+    g.strokeStyle = OUTLINE_LIGHT;
     g.stroke();
     for (let side = 0; side < 4; side++) {
       const from = points[side];
       const to = points[(side + 1) % 4];
-      this.drawSideHandle(g, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, Math.atan2(to.y - from.y, to.x - from.x), chosen === CORNERS + side, primary);
+      this.drawSideHandle(g, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, Math.atan2(to.y - from.y, to.x - from.x), chosen === CORNERS + side, ink);
     }
-    points.forEach((p, i) => this.drawHandle(g, p, i === chosen, primary));
-    if (this.dragging && this.photo) this.drawMagnifier(g, frame, points, this.at(handleAt(corners, this.dragging.index), frame), primary);
+    points.forEach((p, i) => this.drawHandle(g, p, i === chosen, ink));
+    if (this.dragging && this.photo) this.drawMagnifier(g, frame, points, this.at(handleAt(corners, this.dragging.index), frame), ink);
     this.updateHandles();
   }
 
@@ -389,7 +400,7 @@ class CropArea {
     roundRect(g, -length / 2, -thickness / 2, length, thickness, thickness / 2);
     g.fillStyle = chosen ? color : '#fff';
     g.fill();
-    g.lineWidth = 2;
+    g.lineWidth = 2.5;
     g.strokeStyle = chosen ? '#fff' : color;
     g.stroke();
     g.restore();
@@ -571,6 +582,8 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
       // A scan's image: the image before.
       onBack: () => (session.staged ? actions.back() : filtersStep ? setStep('crop') : actions.close()),
       backLabel: t('back'),
+      // Crop page and Filters never show the bar's hairline (CropScreen.kt).
+      line: 'never',
       actions: [
         ...scanAction,
         { icon: 'rotate_left', label: t('crop_rotate_left'), onClick: () => turn(-90) },
@@ -744,6 +757,7 @@ export function createScanWaiting({ scan, onBack, onStop }) {
     subtitle: place(),
     onBack,
     backLabel: t('back'),
+    line: 'never',
     actions: stops ? [{ icon: 'close', label: t('crop_stop'), onClick: onStop }] : [],
   });
   if (stops) bar.actions[0].classList.add('images-scan-action');

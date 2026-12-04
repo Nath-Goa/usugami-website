@@ -52,9 +52,10 @@ export function pageList(o) {
   const hintId = uid('images-hint');
   const list = h('div', { class: 'images-grid', role: 'list', 'aria-label': t('editor_title') });
   const hint = h('span', { id: hintId, class: 'ui-visually-hidden' }, t('web_reorder_hint'));
-  const addMore = h('button', { type: 'button', class: 'images-add-more', 'aria-haspopup': 'menu' },
-    h('span', { class: 'images-add-more-icon', 'aria-hidden': 'true' }, icon('add', { size: 36 })),
-    h('span', { class: 'images-add-more-label' }, t('add_more')));
+  // A dashed blank sheet (AddMoreCard's BlankSheet): a 32 px plus over its words.
+  const addMore = h('button', { type: 'button', class: 'ui-blank images-add-more', 'aria-haspopup': 'menu' },
+    icon('add', { size: 32 }),
+    h('span', { class: 'ui-blank-label images-add-more-label' }, t('add_more')));
   addMore.addEventListener('click', () => o.onAddMore(addMore));
   const addItem = h('div', { class: 'images-add-more-item', role: 'listitem' }, addMore);
   const wrap = h('div', { class: 'images-grid-wrap' }, hint, list);
@@ -76,7 +77,7 @@ export function pageList(o) {
       this.preview = pagePreview();
       this.number = h('span', { class: 'images-card-number', 'aria-hidden': 'true' });
       this.handle = h('div', { class: 'images-card-handle', tabindex: '0', role: 'img', 'aria-describedby': hintId }, this.preview);
-      this.crop = iconButton({ icon: 'crop', label: '', variant: 'tonal', cls: 'images-card-crop', onClick: () => o.onCrop(this.id, this.crop) });
+      this.crop = iconButton({ icon: 'crop', label: '', variant: 'paper', cls: 'images-card-crop', onClick: () => o.onCrop(this.id, this.crop) });
       this.spinner = h('div', { class: 'images-spinner images-card-spinner', role: 'progressbar' });
       this.spinner.hidden = true;
       this.name = middleName();
@@ -85,8 +86,8 @@ export function pageList(o) {
       this.remove = iconButton({ icon: 'close', label: '', onClick: () => o.onRemove(this.id) });
       // A turn to the left is to the left whichever way the text runs (TurnIcon).
       for (const b of [this.left, this.right]) b.querySelector('.icon')?.classList.remove('icon-mirrored');
-      this.earlier = iconButton({ icon: 'arrow_back', label: '', cls: 'images-card-move', onClick: () => moveBy(this, -1, 'earlier') });
-      this.later = iconButton({ icon: 'arrow_forward', label: '', cls: 'images-card-move', onClick: () => moveBy(this, 1, 'later') });
+      this.earlier = iconButton({ icon: 'arrow_back', label: '', variant: 'paper', cls: 'images-card-move', onClick: () => moveBy(this, -1, 'earlier') });
+      this.later = iconButton({ icon: 'arrow_forward', label: '', variant: 'paper', cls: 'images-card-move', onClick: () => moveBy(this, 1, 'later') });
       this.moves = h('div', { class: 'images-card-moves' }, this.earlier, this.later);
       this.picture = h('div', { class: 'images-card-picture' }, this.handle, this.number, this.crop, this.moves, this.spinner);
       this.actions = h('div', { class: 'images-card-actions' }, this.left, this.right, this.remove);
