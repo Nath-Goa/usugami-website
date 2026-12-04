@@ -1,8 +1,10 @@
 // Compress PDF and Flatten PDF (js/tools/compress, js/tools/flatten): both screens driven in the
 // app as a person would, by touch at phone size and by mouse and keyboard at desktop size, with
 // several PDFs (one not a PDF, one damaged so it can't be read, one with nothing to compress or
-// flatten), each PDF's own level and name, and the PDFs made read back (names, sizes, image sizes,
-// text with pdf.js, the form left or gone with pdf-lib). Then Firefox and WebKit at phone size.
+// flatten), each PDF's own level and name, Black and white with one PDF and with several (the
+// switch, the line under a PDF left partly in colour, each of its messages), and the PDFs made read
+// back (names, sizes, image sizes, colours and text with pdf.js, the form left or gone with
+// pdf-lib). Then Firefox and WebKit at phone size and desktop size.
 //
 // Run with: node tests/batch-ui.test.mjs   (--quick: Chromium only, no screenshots)
 // Screenshots go to .tmp/batch-ui/screens/ to be looked at.
@@ -108,6 +110,39 @@ async function textPdf(text) {
   const doc = await PDFDocument.create();
   const page = doc.addPage(A4);
   await writeText(doc, page, text, 72, 760);
+  return doc.save();
+}
+
+/**
+ * As compress.test.mjs's compactPdf: a line of text in `colour` and a picture of 1-bit noise (which
+ * Compress leaves as it is), so the PDF can't be made smaller.
+ */
+async function compactColourPdf(colour) {
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  let s = 5;
+  const noise = Uint8Array.from({ length: 50 * 400 }, () => { s = (s * 1103515245 + 12345) >>> 0; return s >>> 24; });
+  const picture = ctx.register(ctx.flateStream(noise, { Type: 'XObject', Subtype: 'Image', Width: 400, Height: 400, BitsPerComponent: 1, ColorSpace: 'DeviceGray' }));
+  const page = doc.addPage([300, 400]);
+  page.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: font.ref }, XObject: { Noise: picture } }));
+  page.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(`BT /F1 18 Tf ${colour} 20 360 Td (Colour or not) Tj ET\nq 200 0 0 200 50 120 cm /Noise Do Q\n`)));
+  return doc.save();
+}
+
+/**
+ * Two pages: a red box on the first (turned gray), and on the second a fill in a palette whose
+ * table can't be read (left in colour: "Page 2 is still partly in color").
+ */
+async function partlyPdf() {
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const first = doc.addPage([300, 400]);
+  first.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream('1 0 0 rg 20 100 200 200 re f\n')));
+  const second = doc.addPage([300, 400]);
+  const table = ctx.register(ctx.stream(new Uint8Array(6), { Filter: 'NoSuchFilter' }));
+  second.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { Pal: ['Indexed', 'DeviceRGB', 1, table] } }));
+  second.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream('/Pal cs 1 sc 20 200 100 50 re f\n0 0 1 rg 20 100 100 50 re f\n')));
   return doc.save();
 }
 
@@ -222,6 +257,8 @@ async function fixtures() {
     tax: f('tax form.pdf', await xfaOnlyPdf()),
     visa: f('visa form.pdf', await xfaOnlyPdf()),
     permit: f('permit.pdf', await formPdf({ name: 'Ana Lima', xfa: true })),
+    red: f('red.pdf', await compactColourPdf('1 0 0 rg')),
+    partly: f('partly.pdf', await partlyPdf()),
   };
 }
 
@@ -281,6 +318,37 @@ async function readBack(page, bytes) {
     return out;
   }, Buffer.from(bytes).toString('base64'));
 }
+
+/**
+ * How many pixels of each of `pages` (0-based) are in colour (their channels more than 40 apart),
+ * drawn by pdf.js in the page.
+ */
+async function colourPixels(page, bytes, pages) {
+  return page.evaluate(async ([b64, pages]) => {
+    const { openPdfJs } = await import(new URL('js/lib/pdfjs.js', location.href).href);
+    const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const doc = await openPdfJs(data);
+    const out = [];
+    for (const i of pages) {
+      const p = await doc.getPage(i + 1);
+      const viewport = p.getViewport({ scale: 1 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const g = canvas.getContext('2d');
+      await p.render({ canvas, canvasContext: g, viewport }).promise;
+      const px = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      let n = 0;
+      for (let j = 0; j < px.length; j += 4) if (Math.max(px[j], px[j + 1], px[j + 2]) - Math.min(px[j], px[j + 1], px[j + 2]) > 40) n++;
+      out.push(n);
+    }
+    await doc.loadingTask.destroy();
+    return out;
+  }, [Buffer.from(bytes).toString('base64'), pages]);
+}
+
+/** The savedPercent rule: whether `now` bytes are at least 1 % fewer than `original`. */
+const smaller = (original, now) => Math.floor(((original - now) * 100) / original) >= 1;
 
 // ---------------------------------------------------------------------------------------------
 // Driving the app
@@ -364,6 +432,17 @@ async function levels(page) {
   });
 }
 const itemSelector = (i) => `.ui-batch-item:nth-child(${i + 1})`;
+/** Whether the PDFs' sheets lie in one column, one under another, as the app's. */
+const oneColumn = (page) => page.$$eval('.ui-batch-item', (items) => {
+  const boxes = items.map((i) => i.getBoundingClientRect());
+  return boxes.every((b, i) => Math.abs(b.left - boxes[0].left) < 1 && (i === 0 || b.top >= boxes[i - 1].bottom));
+});
+/** The Black and white switch: its state, name and the text that describes it. */
+const grayState = (page) => page.$eval('.compress-switch [role="switch"]', (sw) => ({
+  checked: sw.getAttribute('aria-checked'),
+  name: document.getElementById(sw.getAttribute('aria-labelledby'))?.textContent ?? null,
+  detail: document.getElementById(sw.getAttribute('aria-describedby'))?.textContent ?? null,
+}));
 const handleState = (page) => page.evaluate(async () => (await import(new URL('js/core/router.js', location.href).href)).currentHandle().state);
 
 /** The next snackbar's text (waiting for it), after which it is sent away. */
@@ -409,6 +488,7 @@ async function resultFiles(page) {
 const resultRows = (page) => page.$$eval('.ui-result-file', (rows) => rows.map((r) => ({
   name: r.querySelector('.ui-result-name').textContent,
   extra: r.querySelector('.ui-result-extra')?.textContent ?? null,
+  warning: r.querySelector('.ui-result-warning')?.textContent ?? null,
 })));
 
 async function backToEditing(page, { browserBack = false, touch = false } = {}) {
@@ -544,9 +624,11 @@ async function testCompress(page, url, fx, { touch, label }) {
   await checkNoSideways(page, 'several');
   await page.evaluate(() => window.scrollTo(0, 0));
   await themes(page, `compress-${label}-many`);
+  // One column at every width, as the app's, in the page's 560 px.
+  ok(await oneColumn(page), 'the PDFs\' sheets one under another');
   if (label === 'desktop') {
-    const columns = await page.$eval('.ui-batch-list', (l) => getComputedStyle(l).gridTemplateColumns.split(' ').length);
-    ok(columns >= 2, `cards side by side on a wide screen (${columns})`);
+    const width = await page.$eval('.compress-content', (c) => c.getBoundingClientRect().width);
+    ok(width <= 560.5, `several in the 560 px column (${width})`);
   }
 
   // Made one after another: the damaged one is named, the others are made.
@@ -606,12 +688,29 @@ async function testCompress(page, url, fx, { touch, label }) {
   eq(await levels(page), { each: [], all: 1 }, 'its level');
   eq(await nameFields(page), ['scan_compressed'], 'its name');
   eq(await runLabel(page), S.pdf_compress_action, 'Compress PDF');
-  ok(await page.isVisible('.compress-add'), 'Add PDFs under it');
+  ok(await page.isVisible('.compress-card .compress-foot .compress-add'), 'Add PDFs at the foot of its sheet');
+  // As the app lays it out: the PDF's sheet with its foot, "Compression" over the sheet of levels,
+  // their note, a hairline and Black and white, then File name.
+  eq(await page.$$eval('.compress-content > *', (els) => els.map((e) => e.className.split(' ')[0])), ['ui-file-card', 'compress-options', 'ui-field'], 'its sheet, the options, File name');
+  eq(await page.$eval('.compress-card .compress-foot', (f) => [...f.children].map((c) => c.className.split(' ')[0])), ['ui-divider', 'ui-list-item'], 'a hairline, then the Add PDFs row');
+  eq(await page.textContent('.compress-card .compress-foot .ui-list-title'), common.add_pdfs, 'Add PDFs');
+  eq(await page.$eval('.compress-options', (o) => [...o.children].map((c) => c.className.split(' ').pop())), ['compress-heading', 'compress-sheet'], 'the heading over its sheet');
+  eq(await page.$eval('.compress-sheet', (o) => [...o.children].map((c) => c.className.split(' ')[0])), ['compress-levels', 'ui-divider', 'ui-switch-row'], 'levels and note, a hairline, the switch');
+  eq(await page.$eval('.compress-options .compress-heading', (h) => h.tagName), 'H2', 'a real heading');
+  eq(await grayState(page), { checked: 'false', name: S.compress_gray, detail: S.compress_gray_detail }, 'Black and white, off');
+  {
+    const box = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; });
+    const card = await box('.compress-card .ui-file-head');
+    const foot = await box('.compress-card .compress-foot .ui-list-main');
+    const sheetBox = await box('.compress-card');
+    ok(foot.height >= 52 && Math.abs(foot.left - sheetBox.left - 1) < 1.5 && Math.abs(sheetBox.right - foot.right - 1) < 1.5, `the foot row across the sheet, 52 px at least (${JSON.stringify(foot)})`);
+    ok(Math.abs(foot.top - card.bottom - 17) < 1.5, `16 px and the hairline under the file's row (${foot.top - card.bottom})`);
+  }
   await checkNoSideways(page, 'one');
   await themes(page, `compress-${label}-one`);
   if (label === 'desktop') {
     const width = await page.$eval('.compress-content', (c) => c.getBoundingClientRect().width);
-    ok(width <= 640.5, `one PDF in a column of reading width (${width})`);
+    ok(width <= 560.5, `one PDF in the 560 px column (${width})`);
   }
 
   // One PDF at Extreme: smaller still, and nothing to say.
@@ -640,6 +739,114 @@ async function testCompress(page, url, fx, { touch, label }) {
   ok(files[0].keptOriginal && files[0].name === 'compact_compressed.pdf', 'kept, under its new name');
   eq((await resultRows(page))[0].extra, S.original_kept, 'says so under it');
   console.log(`ok compress ${label}`);
+}
+
+/**
+ * Black and white (GrayDeviceTest, BatchCompressDeviceTest): off each time the tool opens; with one
+ * PDF and with several, one switch for all of them; the PDFs read back gray; the line under a PDF
+ * left partly in colour; each message in the engine's order; off again, nothing turns gray.
+ */
+async function testBlackAndWhite(page, url, fx, { touch, label }) {
+  const opts = { touch };
+  await openTool(page, url, 'compress');
+  ok((await colourPixels(page, fx.red.buffer, [0]))[0] > 0, 'the red PDF has colour to begin with');
+  await pickWith(page, '.ui-empty', [fx.red], opts);
+  await listed(page, 1);
+  eq(await grayState(page), { checked: 'false', name: S.compress_gray, detail: S.compress_gray_detail }, 'off to start');
+  // A tap anywhere on the row turns it on (from the keyboard on a computer: Space on the switch).
+  if (touch) await press(page, '.compress-switch .ui-switch-text', opts);
+  else {
+    await page.focus('.compress-switch [role="switch"]');
+    await page.keyboard.press('Space');
+  }
+  eq((await grayState(page)).checked, 'true', 'on');
+  if (label === 'phone') await themes(page, 'compress-gray-one', { full: false });
+
+  // One PDF made all gray that can't get smaller: said so, nothing under it.
+  let files = await runToResult(page, opts);
+  await snack(page, S.pdf_gray_not_smaller, 'black and white now, no smaller');
+  await noSnack(page, 300);
+  ok(!files[0].keptOriginal, 'the gray PDF comes out, not the original');
+  eq(await colourPixels(page, files[0].bytes, [0]), [0], 'no colour left');
+  eq((await readBack(page, files[0].bytes))[0].text, 'Colour or not', 'the text stays text');
+  eq((await resultRows(page))[0].warning, null, 'nothing left in colour to say');
+
+  // Back: the switch is as it was. Start over keeps it too, as the app's (it goes with the tool).
+  await backToEditing(page, { touch });
+  eq((await grayState(page)).checked, 'true', 'still on');
+  await press(page, '.compress-card .ui-file-head .ui-icon-btn', opts);
+  await listed(page, 0);
+
+  // One PDF partly left in colour: said first, and its page named under it, in the error colour.
+  await pickWith(page, '.ui-empty', [fx.partly], opts);
+  await listed(page, 1);
+  eq((await grayState(page)).checked, 'true', 'still on after starting over');
+  files = await runToResult(page, opts);
+  await snack(page, S.pdf_gray_partial, 'some parts still in colour');
+  if (!smaller(fx.partly.buffer.length, files[0].bytes.length)) await snack(page, S.pdf_not_smaller, 'then: no smaller');
+  await noSnack(page, 300);
+  eq(await colourPixels(page, files[0].bytes, [0]), [0], 'the first page turned gray');
+  const partlyRow = (await resultRows(page))[0];
+  eq(partlyRow.warning, sayN('gray_color_left', 1, 1, '2'), 'Page 2 is still partly in color');
+  const colours = await page.$eval('.ui-result-warning', (w) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--u-error)';
+    w.parentNode.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    const order = [...w.parentNode.children].map((c) => c.className.split(' ')[0]);
+    return { got: getComputedStyle(w).color, want, order };
+  });
+  eq(colours.got, colours.want, 'in the error colour');
+  eq(colours.order.slice(0, 3), ['ui-result-name', 'ui-result-details', 'ui-result-warning'], 'under the PDF\'s pages and size');
+  if (label === 'phone') await themes(page, 'compress-gray-partly-result');
+
+  // Several, with the one switch for all of them.
+  await backToEditing(page, { touch });
+  await pickWith(page, '.compress-add', [fx.red, fx.scan], opts);
+  await listed(page, 3);
+  eq(await grayState(page), { checked: 'true', name: S.compress_gray, detail: S.compress_gray_detail_many }, 'one switch for all, on, its words for all');
+  eq(await page.$$eval('.compress-content > *', (els) => els.map((e) => e.className.split(' ')[0])), ['compress-options', 'ui-batch', 'ui-btn'], 'for all first, then the PDFs, then Add PDFs');
+  eq(await page.$$eval('.ui-batch-item [role="switch"]', (els) => els.length), 0, 'none of its own');
+  if (label === 'phone') await themes(page, 'compress-gray-many');
+  files = await runToResult(page, opts);
+  // Those left partly in colour, then those made gray that are no smaller, then the others no smaller.
+  await snack(page, sayN('batch_gray_partial', 1, 1, 'partly.pdf'), 'named: partly in colour');
+  await snack(page, sayN('batch_gray_not_smaller', 1, 1, 'red.pdf'), 'named: black and white now, no smaller');
+  if (!smaller(fx.partly.buffer.length, files[0].bytes.length)) await snack(page, sayN('batch_not_smaller', 1, 1, 'partly.pdf'), 'named: no smaller');
+  await noSnack(page, 300);
+  eq(files.map((f) => f.name), ['partly_compressed.pdf', 'red_compressed.pdf', 'scan_compressed.pdf'], 'all three made');
+  eq(await colourPixels(page, files[2].bytes, [0]), [0], 'the scan is gray');
+  ok(smaller(fx.scan.buffer.length, files[2].bytes.length), 'and smaller');
+  eq((await imagesOf(files[2].bytes)).map((i) => [i.width, i.filter]), [[800, '/DCTDecode']], 'its picture a JPEG at the level\'s size');
+  eq((await resultRows(page)).map((r) => r.warning), [sayN('gray_color_left', 1, 1, '2'), null, null], 'the line under the one left partly in colour');
+  // Forward to the result again: the line is still there.
+  await backToEditing(page, { touch });
+  await page.goForward();
+  await page.waitForSelector('.ui-result');
+  eq((await resultRows(page)).map((r) => r.warning), [sayN('gray_color_left', 1, 1, '2'), null, null], 'shown again with it');
+  await backToEditing(page, { browserBack: true });
+
+  // Off again, and down to the red PDF: nothing turns gray, so it is kept as it was.
+  await press(page, `${itemSelector(2)} .ui-file-head .ui-icon-btn`, opts);
+  await press(page, `${itemSelector(0)} .ui-file-head .ui-icon-btn`, opts);
+  await listed(page, 1);
+  eq(await grayState(page), { checked: 'true', name: S.compress_gray, detail: S.compress_gray_detail }, 'one PDF: its words for one');
+  await press(page, '.compress-switch .ui-switch-text', opts);
+  eq((await grayState(page)).checked, 'false', 'off');
+  files = await runToResult(page, opts);
+  await snack(page, S.pdf_no_reduction, 'already compact');
+  ok(files[0].keptOriginal && Buffer.from(files[0].bytes).equals(fx.red.buffer), 'the original, byte for byte, still red');
+
+  // Opened again: off.
+  await press(page, '.ui-result-startover', opts);
+  await press(page, `dialog[open] .ui-btn:has-text("${common.start_over}")`, opts);
+  await listed(page, 0);
+  await openTool(page, url, 'compress');
+  await pickWith(page, '.ui-empty', [fx.red], opts);
+  await listed(page, 1);
+  eq((await grayState(page)).checked, 'false', 'off each time the tool opens');
+  console.log(`ok compress black and white ${label}`);
 }
 
 /** PDFs with a password join once opened; those made have none; two that can't be read: no result. */
@@ -942,6 +1149,9 @@ async function testFlatten(page, url, fx, { touch, label }) {
   await listed(page, 4);
   eq(await cardNames(page), ['form.pdf', 'alpha.pdf', 'amounts.pdf', 'broken form.pdf'], 'listed');
   eq(await page.textContent('.compress-options .compress-text'), S.flatten_note, 'what it does');
+  eq(await page.$eval('.compress-options .compress-text', (p) => [getComputedStyle(p).paddingInlineStart, getComputedStyle(p).fontSize]), ['8px', '14px'], 'bodyMedium, 8 px in');
+  eq(await page.$$eval('.compress-content > *', (els) => els.map((e) => e.className.split(' ')[0])), ['compress-options', 'ui-batch', 'ui-btn'], 'the note, the PDFs, Add PDFs');
+  ok(!(await page.$('.compress-switch')), 'no switch');
   ok(!(await page.$('.ui-batch-item .ui-segmented')), 'no choices of its own');
   eq(await nameFields(page), ['form_flattened', 'alpha_flattened', 'amounts_flattened', 'broken form_flattened'], 'each named after itself');
   eq(await runLabel(page), sayN('pdf_flatten_action_many', 4), 'Flatten 4 PDFs');
@@ -972,6 +1182,7 @@ async function testFlatten(page, url, fx, { touch, label }) {
   await listed(page, 1);
   eq(await cardNames(page), ['alpha.pdf'], 'one left');
   eq(await page.textContent('.compress-options .compress-text'), S.flatten_note, 'the same note for one');
+  eq(await page.$$eval('.compress-content > *', (els) => els.map((e) => e.className.split(' ')[0])), ['ui-file-card', 'compress-options', 'ui-field'], 'its sheet, the note, File name');
   eq(await runLabel(page), S.pdf_flatten_action, 'Flatten PDF');
   await themes(page, `flatten-${label}-one`);
   await press(page, '.compress-run', opts);
@@ -1022,7 +1233,9 @@ async function testDesktopKeyboard(page, url, fx) {
   await page.keyboard.press('ArrowRight');
   eq(await levels(page), { each: [2, 2], all: 2 }, 'ArrowRight: Extreme for all');
   await page.keyboard.press('Tab');
-  // Tab moves on to the first PDF's own level, then its name.
+  // Tab moves on to Black and white, then to the first PDF's own level and its name.
+  ok(await page.evaluate(() => document.activeElement?.matches('.compress-switch [role="switch"]')), 'Tab: Black and white, under the levels');
+  await page.keyboard.press('Tab');
   ok(await page.evaluate(() => !!document.activeElement.closest('.ui-batch-item') || document.activeElement.closest('.ui-file-card') !== null), 'Tab moves on to the PDFs');
   await page.focus(`${itemSelector(1)} .ui-segment[aria-checked="true"]`);
   await page.keyboard.press('Home');
@@ -1070,6 +1283,7 @@ await withPage(async (page, url) => {
   await testCompress(page, url, fx, { touch: true, label: 'phone' });
   await testCompressMore(page, url, fx, { touch: true, label: 'phone' });
   await testCompressMark(page, url, fx, { touch: true });
+  await testBlackAndWhite(page, url, fx, { touch: true, label: 'phone' });
   await testScreenEdges(page, url, fx, { touch: true });
   await testFlatten(page, url, fx, { touch: true, label: 'phone' });
 }, { viewport: PHONE });
@@ -1078,6 +1292,7 @@ await withPage(async (page, url) => {
   await page.goto(url + 'app/');
   await page.waitForSelector('html[data-ready="true"]');
   await testCompress(page, url, fx, { touch: false, label: 'desktop' });
+  await testBlackAndWhite(page, url, fx, { touch: false, label: 'desktop' });
   await testFlatten(page, url, fx, { touch: false, label: 'desktop' });
   await testDesktopKeyboard(page, url, fx);
 }, { viewport: DESKTOP });
@@ -1087,7 +1302,11 @@ await withPage(async (page, url) => {
   await page.goto(url + 'app/');
   await page.waitForSelector('html[data-ready="true"]');
   await openTool(page, url, 'compress');
-  await pickWith(page, '.ui-empty', [fx.scan, fx.compact], { touch: true });
+  await pickWith(page, '.ui-empty', [fx.scan], { touch: true });
+  await listed(page, 1);
+  await checkNoSideways(page, '320 px, one');
+  await shot(page, 'compress-320-one');
+  await pickWith(page, '.compress-add', [fx.compact], { touch: true });
   await listed(page, 2);
   await checkNoSideways(page, '320 px');
   await shot(page, 'compress-320-many');
@@ -1105,11 +1324,18 @@ if (!QUICK) {
       await listed(page, 3);
       await press(page, `${itemSelector(0)} .ui-segment:nth-of-type(3)`, opts);
       eq(await levels(page), { each: [2, 1, 1], all: null }, `${browser}: a level of its own`);
+      // Black and white for all of them: the scan comes out gray; the text PDF's black, set as RGB
+      // (pdf-lib's "0 0 0 rg"), is set as gray, so it isn't kept as it was either.
+      await press(page, '.compress-switch .ui-switch-text', opts);
+      eq(await grayState(page), { checked: 'true', name: S.compress_gray, detail: S.compress_gray_detail_many }, `${browser}: Black and white on`);
       let files = await runToResult(page, opts);
       await snack(page, sayN('batch_failed', 1, 1, 'broken.pdf'), `${browser}: the damaged one named`);
       eq(files.map((f) => f.name), ['scan_compressed.pdf', 'compact_compressed.pdf'], `${browser}: made`);
+      if (!smaller(fx.compact.buffer.length, files[1].bytes.length)) await snack(page, sayN('batch_gray_not_smaller', 1, 1, 'compact.pdf'), `${browser}: gray now, no smaller`);
+      await noSnack(page, 300);
       eq((await imagesOf(files[0].bytes)).map((i) => i.width), [555], `${browser}: Extreme`);
-      ok(files[1].keptOriginal, `${browser}: kept`);
+      eq(await colourPixels(page, files[0].bytes, [0]), [0], `${browser}: the scan is gray`);
+      ok(!files[1].keptOriginal, `${browser}: the text PDF made gray`);
       await checkNoSideways(page, `${browser} result`);
       await shot(page, `compress-${browser}-result`);
 
@@ -1133,8 +1359,7 @@ if (!QUICK) {
       await openTool(page, url, 'compress');
       await drop(page, [fx.scan, fx.compact, fx.scan2], '.ui-empty');
       await listed(page, 3);
-      const columns = await page.$eval('.ui-batch-list', (l) => getComputedStyle(l).gridTemplateColumns.split(' ').length);
-      ok(columns >= 2, `${browser} desktop: cards side by side (${columns})`);
+      ok(await oneColumn(page), `${browser} desktop: one under another`);
       await checkNoSideways(page, `${browser} desktop`);
       await shot(page, `compress-${browser}-desktop-many`, { full: false });
       await page.click('.compress-options .ui-segment:nth-of-type(1)');

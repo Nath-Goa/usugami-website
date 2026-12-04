@@ -221,9 +221,9 @@ into shades of gray" (several PDFs: `compress_gray_detail_many` "Turn the colors
 shades of gray"), and for the result `compressed_from`, `original_kept`, `gray_color_left`,
 `pdf_no_reduction`, `pdf_not_smaller`, `pdf_gray_not_smaller`, `pdf_gray_partial`,
 `batch_not_smaller`, `batch_gray_not_smaller`, `batch_gray_partial`, `batch_failed` (texts above).
-Not yet in the web app's locale files (they come with the screen): `compress_gray`,
-`compress_gray_detail`, `compress_gray_detail_many`, `pdf_gray_not_smaller`,
-`batch_gray_not_smaller`, `pdf_gray_partial`, `batch_gray_partial`, `gray_color_left`.
+The Black and white keys (`compress_gray`, `compress_gray_detail`, `compress_gray_detail_many`,
+`pdf_gray_not_smaller`, `batch_gray_not_smaller`, `pdf_gray_partial`, `batch_gray_partial`,
+`gray_color_left`) are in `locales/en/compress.js` with the screen's others (batch-ui.md).
 
 ## Black and white (`options.gray`)
 

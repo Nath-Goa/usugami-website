@@ -1,7 +1,8 @@
-// Compress PDF (PdfToolScreen.kt's CompressOptions and CompressBatch, PdfToolsViewModel's
-// runCompress and runCompressAll): Less, Recommended or Extreme for one PDF, or for several PDFs at
-// once with a level of its own for any of them, each into a PDF of its own name. The engine
-// (engine/compress.js) is loaded while the PDFs are picked.
+// Compress PDF (PdfToolScreen.kt's CompressOptions, CompressionSheet and CompressBatch,
+// PdfToolsViewModel's runCompressAll): Less, Recommended or Extreme for one PDF, or for several PDFs
+// at once with a level of its own for any of them, each into a PDF of its own name; Black and white
+// (off each time the tool opens) for all of them. The engine (engine/compress.js) is loaded while
+// the PDFs are picked.
 import { t, loadStrings } from '../../core/i18n.js';
 import { withSuffix, baseName } from '../../core/names.js';
 import { mountPdfBatchTool } from './batch-screen.js';
@@ -44,11 +45,13 @@ export async function mount(ctx) {
       note: t('pdf_compress_note'),
       // Two sentences, as the app puts them under the level for all.
       forAllNote: `${t('compression_for_all_hint')} ${t('pdf_compress_note')}`,
+      // Black and white, one switch for one PDF or all of them, under the levels.
+      switch: { label: t('compress_gray'), detail: t('compress_gray_detail'), forAllDetail: t('compress_gray_detail_many') },
     },
     engine: () => import('../../engine/compress.js'),
-    work: (engine, src, { name, choice }, hooks) => engine.compressPdf(
+    work: (engine, src, { name, choice, switchOn }, hooks) => engine.compressPdf(
       { name: src.name, bytes: src.bytes, password: src.password },
-      { level: levelOf(choice), name },
+      { level: levelOf(choice), name, gray: switchOn },
       hooks,
     ),
     notes: (engine, outcomes) => engine.compressNotes(outcomes),

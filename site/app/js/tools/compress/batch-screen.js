@@ -1,14 +1,14 @@
-// The screen Compress PDF and Flatten PDF share: the batch parts of PdfToolScreen.kt (CompressBatch,
-// CompressOptions, PdfBatchList, FlattenOptions), BatchList.kt and PdfToolsViewModel.kt (addPdfs,
-// runCompressAll, runFlattenAll, processEach). Pick one or several PDFs, add more or remove one at any
-// time, the tool's choices, the name each new PDF gets, the main button ("Compress 3 PDFs"), "PDF 2
-// of 5" while they are made one after another, then the result screen and the app's messages.
-// Its classes start with "compress-", after the folder it lives in.
+// The screen Compress PDF and Flatten PDF share: the batch parts of PdfToolScreen.kt (FileSheet,
+// CompressOptions, CompressionSheet, CompressBatch, PdfBatchList, FlattenOptions), BatchList.kt and
+// PdfToolsViewModel.kt (addPdfs, runCompressAll, runFlattenAll, processEach). Pick one or several
+// PDFs, add more or remove one at any time, the tool's choices, the name each new PDF gets, the main
+// button ("Compress 3 PDFs"), "PDF 2 of 5" while they are made one after another, then the result
+// screen and the app's messages. Its classes start with "compress-", after the folder it lives in.
 import { h, ensureCss } from '../../core/dom.js';
 import { t, tp, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, bottomBar, emptyState, fileCard, textField, linearProgress, dropZone, snackbar,
-  segmented, uid,
+  segmented, uid, sheet, divider, switchRow, sectionHeading, listItem,
 } from '../../core/ui.js';
 import { pickFiles } from '../../core/files.js';
 import { openPdf, reportFileProblems, preloadPdfJs } from '../../core/pdfdoc.js';
@@ -49,11 +49,13 @@ function eitherSignal(a, b) {
  * @param {string} spec.fallback           the name for one left blank ("Compressed")
  * @param {string} spec.batchName          what several are called together, as their ZIP file is
  * @param {() => Promise<object>} spec.engine  loads the engine module
- * @param {(engine, src, { name, choice }, hooks) => Promise<OutputFile>} spec.work  makes one PDF
+ * @param {(engine, src, { name, choice, switchOn }, hooks) => Promise<OutputFile>} spec.work  makes one PDF
  * @param {(engine, outcomes) => object[]} spec.notes  the messages after a run ({ key, count?, args })
  * @param {string} [spec.note]             a line saying what the tool does (Flatten PDF)
  * @param {object} [spec.choice]           a choice for all PDFs that one PDF can also have of its
- *   own (Compress PDF's level): { options: [{ value, label }], all, title, forAllTitle, note, forAllNote }
+ *   own (Compress PDF's level), on a sheet with an optional switch for all of them under a hairline
+ *   (Black and white): { options: [{ value, label }], all, title, forAllTitle, note, forAllNote,
+ *   switch?: { label, detail, forAllDetail } }
  */
 export async function mountPdfBatchTool(ctx, spec) {
   // pdf.js (about 460 kB) loads while a PDF is being chosen; pdfdoc.js imports it only on demand.
@@ -71,6 +73,8 @@ export async function mountPdfBatchTool(ctx, spec) {
   let generation = 0;
   let importStop = new AbortController();
   let processing = false;
+  // The choice's switch (Black and white): off each time the tool opens, kept while it shows.
+  let switchOn = false;
   let closed = false;
   let resultEl = null;
   let lastResult = null;
@@ -96,8 +100,11 @@ export async function mountPdfBatchTool(ctx, spec) {
   // ---- The editing screen's parts, made once and put in place as the PDFs come and go ----
 
   const bar = topBar({ title: t(ctx.tool.title), onBack: () => ctx.back() });
-  const progress = linearProgress({ value: null, label: t('web_opening_pdfs') });
-  progress.classList.add('compress-progress');
+  // The bar while PDFs are being opened, 16 px above the rest, opening and closing as a section
+  // (`hidden` is its state; compress.css folds it away).
+  const progress = h('div', { class: 'compress-progress' },
+    h('div', { class: 'compress-progress-inner' }, linearProgress({ value: null, label: t('web_opening_pdfs') })));
+  progress.hidden = true;
   const content = h('div', { class: 'compress-content' });
   // The screen's main part, which "Skip to content" goes to (past the top bar).
   const page = h('main', { class: 'page compress-page', 'data-main': '' }, progress, content);
@@ -112,18 +119,22 @@ export async function mountPdfBatchTool(ctx, spec) {
     onFiles: (items) => add(items),
     accept: 'pdf',
   });
-  // One "Add PDFs" button, under the card of one PDF and after the list of several, so it keeps
-  // the focus when a second PDF turns the card into the list.
+  // "Add PDFs": the foot of the one PDF's sheet (a row under a hairline), and the paper button after
+  // the list of several. The focus goes from one to the other when the PDFs change between the two.
   const addButton = button({ label: t('add_pdfs'), variant: 'outlined', cls: 'compress-add', onClick: () => pick() });
 
-  // What goes for every PDF: the choice for all (with its title and note), or the tool's note.
+  // What goes for every PDF: the heading over the choice's sheet (the levels and their note, then
+  // under a hairline the switch for all of them), or the tool's note.
   const options = h('section', { class: 'compress-options' });
   let allChoice = null;
   let optionsTitle = null;
   let optionsNote = null;
+  let toggle = null;
   if (spec.choice) {
     const titleId = uid('compress-level');
-    optionsTitle = h('h2', { class: 'compress-heading', id: titleId });
+    optionsTitle = sectionHeading('');
+    optionsTitle.id = titleId;
+    optionsTitle.classList.add('compress-heading');
     allChoice = segmented({
       options: spec.choice.options,
       value: choices.all,
@@ -131,7 +142,18 @@ export async function mountPdfBatchTool(ctx, spec) {
       onChange: (v) => setForAll(v),
     });
     optionsNote = h('p', { class: 'compress-note' });
-    options.append(optionsTitle, allChoice, optionsNote);
+    const parts = [h('div', { class: 'compress-levels' }, allChoice, optionsNote)];
+    if (spec.choice.switch) {
+      toggle = switchRow({
+        label: spec.choice.switch.label,
+        detail: spec.choice.switch.detail,
+        checked: switchOn,
+        onChange: (b) => { switchOn = b; },
+      });
+      toggle.classList.add('compress-switch');
+      parts.push(divider(), toggle);
+    }
+    options.append(optionsTitle, sheet({ content: parts, cls: 'compress-sheet' }));
   } else {
     options.append(h('p', { class: 'compress-text' }, spec.note ?? ''));
   }
@@ -150,8 +172,15 @@ export async function mountPdfBatchTool(ctx, spec) {
       detail: details(entry.src),
       thumbnail: entry.src.thumbnail(0, 58).catch(() => null),
       onRemove: () => startOver(),
+      pages: entry.src.pageCount,
     });
     card.classList.add('compress-card');
+    // The sheet's foot picks more, to work on all of them at once (FileSheet's add row).
+    const addRow = listItem({ icon: 'add', title: t('add_pdfs'), onClick: () => pick(), action: 'primary' });
+    const footAdd = addRow.querySelector('.ui-list-main');
+    footAdd.classList.add('compress-add');
+    card.append(h('div', { class: 'compress-foot' }, divider(), addRow));
+    card.footAdd = footAdd;
     const name = textField({
       label: t('file_name'),
       value: nameOf(entry.id),
@@ -166,7 +195,10 @@ export async function mountPdfBatchTool(ctx, spec) {
   const itemFor = (entry) => {
     let item = listItems.get(entry.id);
     if (!item) {
-      item = { id: entry.id, name: entry.src.name, detail: details(entry.src), thumbnail: entry.src.thumbnail(0, 44).catch(() => null) };
+      item = {
+        id: entry.id, name: entry.src.name, detail: details(entry.src), pages: entry.src.pageCount,
+        thumbnail: entry.src.thumbnail(0, 58).catch(() => null),
+      };
       listItems.set(entry.id, item);
     }
     return item;
@@ -230,12 +262,15 @@ export async function mountPdfBatchTool(ctx, spec) {
       optionsTitle.textContent = count > 1 ? spec.choice.forAllTitle : spec.choice.title;
       optionsNote.textContent = count > 1 ? spec.choice.forAllNote : spec.choice.note;
       allChoice.setValue(count === 1 ? choices.choiceOf(sources[0].id) : choices.common);
+      // One switch for all the PDFs: none has one of its own (CompressBatch).
+      toggle?.setDetail(count > 1 ? spec.choice.switch.forAllDetail : spec.choice.switch.detail);
     }
     if (!count) {
       place(content, [empty]);
     } else if (count === 1) {
       const one = singleFor(sources[0]);
-      place(content, [one.card, addButton, options, one.name]);
+      setOff(one.card.footAdd, !!importing);
+      place(content, [one.card, options, one.name]);
     } else {
       // What goes for all of them comes first, then each with its own level and the name its PDF gets.
       ensureList().setItems(sources.map(itemFor));
@@ -258,7 +293,10 @@ export async function mountPdfBatchTool(ctx, spec) {
     if (focused && document.activeElement !== focused) {
       if (focused.isConnected && content.contains(focused) && !focused.disabled) focused.focus({ preventScroll: true });
       else if (!content.contains(document.activeElement)) {
-        const next = content.querySelector('.ui-file-card .ui-file-head .ui-icon-btn') ?? (addButton.isConnected ? addButton : null) ?? empty;
+        // "Add PDFs" gone with the sheet it was the foot of, or with the list: the other one.
+        const otherAdd = focused.classList.contains('compress-add')
+          ? [addButton, single?.card.footAdd].find((b) => b && b !== focused && b.isConnected) : null;
+        const next = otherAdd ?? content.querySelector('.ui-file-card .ui-file-head .ui-icon-btn') ?? (addButton.isConnected ? addButton : null) ?? empty;
         next.focus({ preventScroll: true });
       }
     }
@@ -386,6 +424,8 @@ export async function mountPdfBatchTool(ctx, spec) {
     // Two PDFs to be named alike are told apart: "Report" and "Report (2)" (compressEach, flattenEach).
     const names = uniqueNames(taken.map((s) => nameOf(s.id)), spec.fallback);
     const picked = taken.map((s) => choices.choiceOf(s.id));
+    // The switch as it is when the button is pressed, the same for every PDF.
+    const on = switchOn;
     processing = true;
     refreshButton();
     const results = new Array(taken.length);
@@ -405,7 +445,7 @@ export async function mountPdfBatchTool(ctx, spec) {
         async (item, index, hooks) => {
           if (stop.aborted) throw new CancelledError();
           const signal = eitherSignal(hooks.signal, stop);
-          results[index] = await spec.work(mod, item.src, { name: names[index], choice: picked[index] }, { ...hooks, signal });
+          results[index] = await spec.work(mod, item.src, { name: names[index], choice: picked[index], switchOn: on }, { ...hooks, signal });
           return results[index];
         },
         // Said below in the app's own words for this tool, after the result shows.

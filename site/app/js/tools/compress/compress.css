@@ -1,113 +1,105 @@
-/* Compress PDF and Flatten PDF (batch-screen.js): one column in the app's order, its parts 16 px
-   apart. On wide screens one PDF stays in a column of readable width, and several are listed in
-   the kit's grid of cards under what goes for all of them. */
+/* Compress PDF and Flatten PDF (batch-screen.js), as the app's PdfToolScreen: the form 12 px under
+   the bar, its blocks 16 px apart in the page's 560 px column at every width; the one PDF's sheet
+   with its "Add PDFs" foot; the heading over the choice's sheet; several PDFs a sheet each, 12 px
+   apart, under what goes for all of them. Colours from the --u-* tokens only. */
 
 .compress-page {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  padding-block-start: 12px;
 }
 
+/* The bar while PDFs are being opened: 16 px above the rest, opening and closing as a section (its
+   height and opacity on the ui spring). `hidden` is its state; folded, it takes no room and is out
+   of the accessibility tree. */
 .compress-progress {
+  display: grid;
   flex: none;
-  margin-bottom: var(--space-4);
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--u-dur-ui) var(--u-spring),
+    opacity var(--u-dur-ui) linear;
 }
 
 .compress-progress[hidden] {
-  display: none;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--u-dur-ui) var(--u-spring),
+    opacity var(--u-dur-ui) linear,
+    visibility 0s linear var(--u-dur-ui);
+}
+
+.compress-progress-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.compress-progress-inner > .ui-progress {
+  margin-block-end: var(--u-space-gap-wide);
 }
 
 .compress-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--u-space-gap-wide);
   min-width: 0;
 }
 
-/* OutlinedButton: as wide as its words, at the start. */
-.compress-add {
+/* The one PDF's sheet: its foot is a hairline across the whole sheet, then the "Add PDFs" row
+   (FileSheet's SheetRow, 52 px tall), 16 px under the file's row. */
+.compress-foot {
+  margin-block: 8px calc(-1 * var(--u-space-sheet));
+  margin-inline: calc(-1 * var(--u-space-sheet));
+  overflow: hidden;
+  overflow: clip;
+  border-end-start-radius: calc(var(--u-radius-sheet) - 1px);
+  border-end-end-radius: calc(var(--u-radius-sheet) - 1px);
+}
+
+/* The paper "Add PDFs" after several: as wide as its words, at the start. */
+.compress-add.ui-btn {
   align-self: flex-start;
 }
 
-/* What goes for every PDF: the app's Column, its parts 16 dp apart, 8 dp for several PDFs. */
+/* What goes for every PDF: the heading (8 px above it, none below: SectionHeading(top = 8, bottom =
+   0)) 16 px over the sheet. */
 .compress-options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--u-space-gap-wide);
   min-width: 0;
 }
 
-.compress-options--many {
-  gap: var(--space-2);
+.compress-options > .compress-heading {
+  margin: 8px 0 0;
 }
 
-/* titleMedium */
-.compress-heading {
-  margin: 0;
-  color: var(--on-surface);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
-  letter-spacing: 0.009375em;
+/* The levels and their note, 16 px inside the sheet and 12 px apart; then a hairline across it and
+   the Black and white switch row. */
+.compress-levels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u-space-gap);
+  padding: var(--u-space-sheet);
 }
 
 /* bodySmall, onSurfaceVariant: the note under the levels. */
 .compress-note {
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.025em;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
-/* bodyMedium, onSurfaceVariant: Flatten PDF's line saying what it does. */
+/* bodyMedium, onSurfaceVariant, 8 px in: Flatten PDF's line saying what it does (FlattenOptions). */
 .compress-text {
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  letter-spacing: 0.015625em;
-}
-
-/* Off for a moment (PDFs being opened or made) while keeping the focus: looks as off as disabled. */
-.compress-run[aria-disabled="true"],
-.compress-add[aria-disabled="true"],
-.compress-content .ui-empty[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.compress-run.ui-btn--filled[aria-disabled="true"] {
-  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
-  box-shadow: none;
-}
-
-.compress-add.ui-btn--outlined[aria-disabled="true"] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, transparent);
-}
-
-.compress-content .ui-empty[aria-disabled="true"] .ui-empty-icon,
-.compress-content .ui-empty[aria-disabled="true"] .ui-empty-detail,
-.compress-content .ui-empty[aria-disabled="true"] .ui-empty-drop {
-  color: inherit;
-}
-
-.compress-run[aria-disabled="true"]::before,
-.compress-add[aria-disabled="true"]::before,
-.compress-content .ui-empty[aria-disabled="true"]::before {
-  display: none;
-}
-
-@media (min-width: 840px) {
-  .compress-content--empty,
-  .compress-content--one {
-    width: 100%;
-    max-width: 640px;
-    margin-inline: auto;
-  }
-
-  /* The choice for all keeps the width it has for one PDF; the cards take the screen. */
-  .compress-content--many > .compress-options {
-    max-width: 640px;
-  }
+  padding-inline: var(--u-space-ground);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
