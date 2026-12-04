@@ -1,37 +1,35 @@
-/* The website pages (Home, Download, Privacy, the tool pages, 404): layout and components.
-   Colors, radii and spacing come from tokens.css (shared with the web app); this file adds only
-   a few page-level variables. Phone first: the base styles are for 320 px and up, and wider
-   screens add columns. All text lives in the HTML, none in this file, so pages can be translated
-   by copying them. Logical properties (inline/block) keep right-to-left languages possible. */
+/* The website pages (Home, Download, Privacy, the tool pages, 404), drawn in the Android app
+   3.0.0's look, as the web app's kit draws it (app/css/components.css, app.css): thin paper on a
+   desk. The pale ground, sheets lying on it with a hairline edge, wells cut into them, pill buttons,
+   chips, and one lilac sheet: Scan document's, with the two under-sheets of the app's Home. Flat:
+   no gradient, no second ground colour, and one shadow, the menu's. Nothing fills on hover; a
+   press is :active (the pages run no script). Colours, type, radii and space are the --u-* tokens
+   of tokens.css, light and dark; this file adds only the --page-* values below, which point at
+   them or are plain lengths. Phone first: the base styles are for 320 px and up, and wider screens
+   add columns. All text lives in the HTML, none in this file, so pages can be translated by copying
+   them. Logical properties (inline/block) keep right-to-left languages possible. */
 
 :root {
-  --page-card: var(--surface-lowest);
-  --page-card-border: var(--outline-variant);
-  --page-band: var(--surface-low);
-  --page-hero-glow: color-mix(in srgb, var(--brand) 90%, transparent);
-  --page-code: var(--surface-container);
-  --page-header: color-mix(in srgb, var(--background) 86%, transparent);
-  --page-bezel: var(--on-surface);
+  /* Space: the app's 4, 8, 12, 16 and 24, and the web's larger steps between blocks. */
+  --page-space-1: 4px;
+  --page-space-2: 8px;
+  --page-space-3: 12px;
+  --page-space-4: 16px;
+  --page-space-5: 24px;
+  --page-space-6: 32px;
+  --page-space-7: 48px;
+  /* The screen margin: the app's 16 on phones, 24 from 720 px. */
+  --page-gutter: var(--u-space-screen);
+  /* The widest content, centred. */
+  --page-content: 1120px;
+  /* Room above and below a section: 48 px on phones, 80 from 840 px. */
   --page-section: 48px;
-  --page-radius: var(--radius-l);
+  --page-touch: var(--u-touch);
+  --page-radius: var(--u-radius-sheet);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --page-card: var(--surface-container);
-    --page-band: var(--surface-low);
-    --page-hero-glow: color-mix(in srgb, var(--brand) 55%, transparent);
-    --page-code: var(--surface-high);
-    --page-bezel: var(--surface-lowest);
-  }
-}
-
-:root[data-theme="dark"] {
-  --page-card: var(--surface-container);
-  --page-band: var(--surface-low);
-  --page-hero-glow: color-mix(in srgb, var(--brand) 55%, transparent);
-  --page-code: var(--surface-high);
-  --page-bezel: var(--surface-lowest);
+@media (min-width: 720px) {
+  :root { --page-gutter: 24px; }
 }
 
 @media (min-width: 840px) {
@@ -53,17 +51,21 @@ html {
   html { scroll-behavior: smooth; }
 }
 
+/* The ground and all body text. The pages are read, not operated: body text is bodyLarge's 16 px
+   with longer lines between them (1.5) than the app's rows need. */
 body {
   margin: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--background);
-  color: var(--on-background);
-  font-family: var(--font);
+  background: var(--u-ground);
+  color: var(--u-on-surface);
+  font-family: var(--u-font);
   font-size: 1rem;
-  line-height: 1.6;
+  font-weight: 400;
+  line-height: 1.5;
   overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
 }
 
 main { flex: 1 0 auto; }
@@ -73,72 +75,75 @@ img { height: auto; }
 /* A <picture> (WebP with a PNG fallback) lays out as the image it holds. */
 picture { display: block; }
 
+/* Headings in the app's type: display, headline, titleLarge and titleMedium. Weights 400 and 500
+   only, larger styles lighter and tighter. */
 h1, h2, h3, h4 {
   margin: 0;
-  line-height: 1.2;
-  color: var(--on-surface);
+  color: var(--u-on-surface);
   text-wrap: balance;
 }
 
-h1 { font-size: clamp(2rem, 1.5rem + 2.4vw, 3rem); font-weight: 700; letter-spacing: -0.02em; }
-h2 { font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem); font-weight: 700; letter-spacing: -0.015em; }
-h3 { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.005em; }
-h4 { font-size: 1.0625rem; font-weight: 650; }
+h1 { font: var(--u-type-display); letter-spacing: var(--u-track-display); }
+h2 { font: var(--u-type-headline); letter-spacing: var(--u-track-headline); }
+h3 { font: var(--u-type-title-large); letter-spacing: var(--u-track-title-large); }
+h4 { font: var(--u-type-title-medium); letter-spacing: var(--u-track-title-medium); }
 
 p { margin: 0 0 1em; }
 p:last-child { margin-block-end: 0; }
 
 a {
-  color: var(--primary);
+  color: var(--u-primary);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
 }
 
 a:hover { text-decoration-thickness: 2px; }
 
+/* The keyboard focus: 2 px of the focus colour, solid, outside what has it, following its shape.
+   Buttons, chips, sheets and rows place it as the kit does (below). */
 :focus-visible {
-  outline: 3px solid var(--primary);
+  outline: 2px solid var(--u-focus);
   outline-offset: 2px;
-  border-radius: var(--radius-xs);
 }
 
-strong { font-weight: 650; color: var(--on-surface); }
+/* The few bold words. */
+strong { font-weight: 700; color: var(--u-on-surface); }
 
 code, kbd, pre {
   font-family: var(--font-mono);
   font-size: 0.9em;
 }
 
+/* Code is set in a well, cut into the paper. */
 code {
   padding: 0.1em 0.35em;
-  border-radius: var(--radius-xs);
-  background: var(--page-code);
-  color: var(--on-surface);
+  border: 1px solid var(--u-well-edge);
+  border-radius: 4px;
+  background: var(--u-well);
+  color: var(--u-on-surface);
   overflow-wrap: anywhere;
 }
 
 pre {
   margin: 0 0 1em;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-m);
-  background: var(--page-card);
-  color: var(--on-surface);
+  padding: var(--page-space-3) var(--page-space-4);
+  border: 1px solid var(--u-well-edge);
+  border-radius: var(--u-radius-well);
+  background: var(--u-well);
+  color: var(--u-on-surface);
   overflow-x: auto;
   line-height: 1.5;
 }
 
-pre code { padding: 0; background: none; overflow-wrap: normal; }
-
-/* A command block that scrolls sideways has tabindex="0" (Safari doesn't let the keyboard reach a
-   scroller by itself); keep its own corners when focused. */
-pre:focus-visible { border-radius: var(--radius-m); }
+pre code { padding: 0; border: 0; background: none; overflow-wrap: normal; }
 
 /* A long fingerprint or address: one tap selects all of it, ready to copy. */
 .select-all { user-select: all; -webkit-user-select: all; }
 
 /* Lines to paste (AppVerifier's package name and fingerprint) wrap instead of scrolling, so all of
-   them can be seen and reached; the copied text keeps its own line breaks only. */
+   them can be seen and reached; the copied text keeps its own line breaks only. A command block
+   that scrolls sideways has tabindex="0" (Safari doesn't let the keyboard reach a scroller by
+   itself). */
 pre.select-all { white-space: pre-wrap; }
 pre.select-all code { overflow-wrap: anywhere; }
 
@@ -158,9 +163,9 @@ li + li { margin-block-start: 0.35em; }
 
 .wrap {
   width: 100%;
-  max-width: calc(var(--content-max) + 2 * var(--gutter));
+  max-width: calc(var(--page-content) + 2 * var(--page-gutter));
   margin-inline: auto;
-  padding-inline: var(--gutter);
+  padding-inline: var(--page-gutter);
 }
 
 .icon {
@@ -174,53 +179,60 @@ li + li { margin-block-start: 0.35em; }
 
 .skip-link {
   position: absolute;
-  inset-inline-start: var(--space-2);
-  inset-block-start: var(--space-2);
+  inset-inline-start: var(--page-space-2);
+  inset-block-start: var(--page-space-2);
   z-index: 100;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  min-height: 52px;
+  padding: var(--page-space-2) var(--page-space-5);
+  border-radius: var(--u-radius-pill);
+  background: var(--u-primary);
+  color: var(--u-on-primary);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   text-decoration: none;
   transform: translateY(-200%);
 }
 
 .skip-link:focus { transform: none; }
+.skip-link:focus-visible { outline-offset: 1px; }
 
-/* ---------- Header ---------- */
+/* ---------- Header: the top bar ---------- */
 
+/* The app's top bar: solid ground, 60 px, a hairline along its foot. (The app fades the line in as
+   content scrolls under the bar; without a script, the pages always show it.) No blur: content
+   scrolling under it is hidden, never seen through. */
 .site-header {
   position: sticky;
   inset-block-start: 0;
   z-index: 50;
-  background: var(--page-header);
-  border-block-end: 1px solid var(--outline-variant);
-  -webkit-backdrop-filter: saturate(1.4) blur(12px);
-  backdrop-filter: saturate(1.4) blur(12px);
+  background: var(--u-ground);
+  border-block-end: 1px solid var(--u-hairline);
 }
 
 .header-inner {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 64px;
+  gap: var(--page-space-3);
+  min-height: 60px;
 }
 
+/* The wordmark, as on the app's Home: headlineMedium. */
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: var(--touch);
+  gap: var(--page-space-3);
+  min-height: var(--page-touch);
   margin-inline-end: auto;
-  color: var(--on-surface);
-  font-size: 1.25rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  color: var(--u-on-surface);
+  font: var(--u-type-headline-medium);
+  letter-spacing: var(--u-track-headline-medium);
   text-decoration: none;
 }
 
 .brand img, .brand svg { width: 36px; height: 36px; }
+.brand:focus-visible { border-radius: var(--u-radius-tile); }
 
 /* The ™ after the name in the header, the one place on a page where the name carries it. The sign
    is drawn small and raised in the font already, so only its weight and spacing are set. */
@@ -232,7 +244,7 @@ li + li { margin-block-start: 0.35em; }
 
 .nav-list {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--page-space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -240,185 +252,236 @@ li + li { margin-block-start: 0.35em; }
 
 .nav-list li { margin: 0; }
 
+/* Wide screens: the links as quiet pills; the current page lilac, as a chosen thing is. */
 .nav-list a {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-full);
-  color: var(--on-surface-variant);
-  font-weight: 550;
+  gap: var(--page-space-2);
+  min-height: var(--page-touch);
+  padding: var(--page-space-2) var(--page-space-4);
+  border-radius: var(--u-radius-pill);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
   text-decoration: none;
-  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+  transition: background-color var(--u-dur-release) var(--u-ease-standard);
 }
 
-.nav-list a:hover { background: var(--surface-container); color: var(--on-surface); }
+.nav-list a:active { background: var(--u-press-tint); transition: none; }
 
 .nav-list a[aria-current="page"] {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
 }
 
 .nav-wide { display: none; }
 
-/* Phones: a compact menu that opens without JavaScript (<details>). */
+/* Phones: an icon button that opens a menu without JavaScript (<details>). */
 .nav-menu { position: static; }
 
 .nav-menu > summary {
+  position: relative;
   display: grid;
   place-items: center;
-  width: var(--touch);
-  height: var(--touch);
-  margin-inline-end: calc(-1 * var(--space-2));
-  border-radius: var(--radius-full);
-  color: var(--on-surface);
+  width: var(--page-touch);
+  height: var(--page-touch);
+  margin-inline-end: -4px;
+  border-radius: 50%;
+  color: var(--u-on-surface);
   cursor: pointer;
   list-style: none;
 }
 
 .nav-menu > summary::-webkit-details-marker { display: none; }
 .nav-menu > summary::marker { content: none; }
-.nav-menu > summary:hover { background: var(--surface-container); }
 .nav-menu > summary .icon-close { display: none; }
 .nav-menu[open] > summary .icon-open { display: none; }
 .nav-menu[open] > summary .icon-close { display: block; }
-.nav-menu[open] > summary { background: var(--secondary-container); color: var(--on-secondary-container); }
 
+/* Pressed, and while the menu is open: a 40 px disc of the glyph's colour at 10 % behind it. */
+.nav-menu > summary::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
+}
+
+.nav-menu > summary:active::before,
+.nav-menu[open] > summary::before { opacity: 0.1; transition: none; }
+
+/* An icon button's ring: a circle whose middle line is 46 px across, in the 48 px box. */
+.nav-menu > summary:focus-visible { outline-offset: -2px; }
+
+/* The menu: the top sheet, 12 px corners and the menu's shadow, the only shadow on the pages. */
 .nav-menu .nav-list {
   position: absolute;
-  inset-inline: 0;
-  inset-block-start: 100%;
+  inset-inline-end: var(--page-gutter);
+  inset-block-start: calc(100% + var(--page-space-1));
   flex-direction: column;
   gap: 0;
-  padding: var(--space-2) var(--gutter) var(--space-4);
-  background: var(--background);
-  border-block-end: 1px solid var(--outline-variant);
-  box-shadow: var(--shadow-high);
+  min-width: 200px;
+  max-width: min(280px, calc(100vw - 2 * var(--page-gutter)));
+  padding: var(--page-space-2) 0;
+  border-radius: var(--u-radius-menu);
+  background: var(--u-sheet-top);
+  box-shadow: var(--u-shadow-menu);
 }
 
 .nav-menu .nav-list a {
-  min-height: var(--touch);
-  padding-inline: var(--space-4);
-  font-size: 1.0625rem;
-  color: var(--on-surface);
+  min-height: var(--page-touch);
+  padding: 0 var(--page-space-4);
+  border-radius: 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
+
+.nav-menu .nav-list a:focus-visible { outline-offset: -2px; border-radius: var(--u-radius-menu); }
 
 @media (min-width: 720px) {
   .nav-wide { display: block; }
   .nav-menu { display: none; }
 }
 
-/* ---------- Buttons ---------- */
+/* ---------- Buttons: the kit's pills ---------- */
 
+/* 52 px tall at least, 8 and 24 px of padding (16 at the sides with a 20 px glyph, 8 px from the
+   label), labelLarge, no shadow and no hover. Pressed: the pill scales to 0.97 and its own text
+   colour at 10 % lies over it. */
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
-  padding: var(--space-2) var(--space-5);
-  border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  font: inherit;
-  font-weight: 600;
-  line-height: 1.25;
+  gap: var(--page-space-2);
+  min-width: 58px;
+  min-height: 52px;
+  padding: var(--page-space-2) var(--page-space-5);
+  border: 0;
+  border-radius: var(--u-radius-pill);
+  background: transparent;
+  color: var(--u-primary);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   text-align: center;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color var(--duration) var(--ease), box-shadow var(--duration) var(--ease), border-color var(--duration) var(--ease);
+  transition: scale var(--u-dur-ui) var(--u-spring);
 }
 
-.btn:hover { text-decoration: none; }
+.btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--u-dur-release) var(--u-ease-standard);
+}
+
+.btn:active {
+  scale: 0.97;
+  transition-duration: var(--u-dur-press);
+}
+
+.btn:active::before { opacity: 0.1; transition: none; }
+
+.btn:focus-visible { outline-offset: 1px; }
+
 .btn .icon { width: 20px; height: 20px; }
+.btn:has(> .icon) { padding-inline: var(--page-space-4); }
 
-.btn-filled { background: var(--primary); color: var(--on-primary); }
-.btn-filled:hover { box-shadow: var(--shadow); background: color-mix(in srgb, var(--primary) 90%, var(--on-primary)); }
+/* Primary: the one strong colour. */
+.btn-filled { background: var(--u-primary); color: var(--u-on-primary); }
 
-.btn-tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
-.btn-tonal:hover { box-shadow: var(--shadow); background: color-mix(in srgb, var(--secondary-container) 88%, var(--on-secondary-container)); }
+.btn-tonal { background: var(--u-secondary-container); color: var(--u-on-secondary-container); }
 
-.btn-outlined { border-color: var(--outline); color: var(--primary); background: transparent; }
-.btn-outlined:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+/* Paper: paper with the strong hairline, its padding measured from the outer edge. */
+.btn-outlined {
+  padding: 7px 23px;
+  border: 1px solid var(--u-hairline-strong);
+  background: var(--u-paper);
+  color: var(--u-primary);
+}
 
-.btn-large { min-height: 56px; padding-inline: var(--space-5); font-size: 1.0625rem; }
+.btn-outlined:has(> .icon) { padding-inline: 15px; }
+
+/* The two buttons at the top of Home and of a tool's page: the same pills. */
+.btn-large { min-height: 52px; }
 
 .btn-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--page-space-3);
 }
 
 /* ---------- Sections ---------- */
 
+/* One ground from top to bottom: sections are set apart by room, not by colour. */
 .section { padding-block: var(--page-section); }
-/* Two plain sections in a row share one gap; a tinted band keeps its own padding. */
-.section:not(.section-band) + .section:not(.section-band) { padding-block-start: 0; }
-.section-band { background: var(--page-band); }
+.section + .section { padding-block-start: 0; }
 
-.section-head { max-width: 46rem; margin-block-end: var(--space-6); }
-.section-head p:not(.eyebrow) { color: var(--on-surface-variant); font-size: 1.0625rem; }
-.section-head h2 + p { margin-block-start: var(--space-3); }
+.section-head { max-width: 46rem; margin-block-end: var(--page-space-5); }
+.section-head p:not(.eyebrow) { color: var(--u-on-surface-variant); }
+.section-head h2 + p { margin-block-start: var(--page-space-3); }
 
+/* The line over a heading: sentence case, in the quiet colour. */
 .eyebrow {
-  margin: 0 0 var(--space-2);
-  color: var(--primary);
-  font-size: 0.875rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin: 0 0 var(--page-space-2);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
-
-/* Japanese, Hindi and other scripts have no capitals to space out. */
-:lang(ja) .eyebrow, :lang(hi) .eyebrow { letter-spacing: 0; text-transform: none; }
 
 /* ---------- Home: hero ---------- */
 
 .hero {
-  position: relative;
-  overflow: hidden;
-  padding-block: var(--space-6) var(--space-7);
-  background: radial-gradient(48rem 32rem at 100% 0%, var(--page-hero-glow), transparent 70%);
+  padding-block: var(--page-space-6) var(--page-space-7);
 }
 
 .hero-grid {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--page-space-6);
   align-items: center;
 }
 
 .hero-mark {
   width: 72px;
   height: 72px;
-  margin-block-end: var(--space-4);
+  margin-block-end: var(--page-space-4);
 }
 
+/* The name as the app's wordmark (headlineMedium's weight and tightness), at a hero's size. */
 .hero h1 {
-  font-size: clamp(2.75rem, 1.6rem + 5vw, 4.5rem);
-  letter-spacing: -0.03em;
-  line-height: 1.05;
+  font-size: clamp(2.5rem, 2rem + 2.5vw, 3.5rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
 .hero-name {
-  margin: var(--space-2) 0 var(--space-4);
-  color: var(--on-surface-variant);
-  font-size: 1.0625rem;
+  margin: var(--page-space-2) 0 var(--page-space-4);
+  color: var(--u-on-surface-variant);
 }
 
-.hero-name span[lang="ja"] { color: var(--on-surface); font-weight: 600; }
+.hero-name span[lang="ja"] { color: var(--u-on-surface); font-weight: 500; }
 
 .hero-lead {
   max-width: 38rem;
-  margin-block-end: var(--space-5);
-  color: var(--on-surface);
-  font-size: clamp(1.125rem, 1rem + 0.5vw, 1.3125rem);
+  margin-block-end: var(--page-space-5);
+  color: var(--u-on-surface);
+  font-size: clamp(1.125rem, 1rem + 0.5vw, 1.25rem);
   line-height: 1.5;
 }
 
 .cta-list {
   display: grid;
-  gap: var(--space-4);
-  margin: 0 0 var(--space-5);
+  gap: var(--page-space-4);
+  margin: 0 0 var(--page-space-5);
   padding: 0;
   list-style: none;
 }
@@ -427,18 +490,19 @@ li + li { margin-block-start: 0.35em; }
 .cta-list .btn { width: 100%; }
 
 .cta-note {
-  margin: var(--space-2) 0 0;
-  padding-inline: var(--space-2);
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.45;
+  margin: var(--page-space-2) 0 0;
+  padding-inline: var(--page-space-2);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
   text-align: center;
 }
 
+/* Chips that say a thing, not do one: paper with the strong hairline, 40 px pills, labelLarge. */
 .pills {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--page-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -447,78 +511,77 @@ li + li { margin-block-start: 0.35em; }
 .pills li {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--page-space-2);
+  min-height: 40px;
   margin: 0;
-  padding: 6px 14px 6px 10px;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--page-card) 70%, transparent);
-  color: var(--on-surface);
-  font-size: 0.875rem;
-  font-weight: 550;
+  padding: 0 15px 0 11px;
+  border: 1px solid var(--u-hairline-strong);
+  border-radius: var(--u-radius-pill);
+  background: var(--u-paper);
+  color: var(--u-on-surface);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
 
-.pills .icon { width: 18px; height: 18px; color: var(--primary); }
+.pills .icon { width: 18px; height: 18px; color: var(--u-primary); }
 
 .hero-art { display: none; }
 
 @media (min-width: 600px) {
-  .cta-list { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-3); }
+  .cta-list { display: flex; flex-wrap: wrap; gap: var(--page-space-4) var(--page-space-3); }
   .cta-list li { flex: 0 1 auto; max-width: 100%; }
   .cta-list .btn { width: auto; }
   .cta-note { text-align: start; max-width: 19rem; }
 }
 
 @media (min-width: 960px) {
-  .hero { padding-block: var(--space-7) var(--space-6); }
-  .hero-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--space-6); }
+  .hero { padding-block: var(--page-space-7); }
+  .hero-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--page-space-6); }
   .hero-mark { display: none; }
 
-  /* Three screenshots fanned out from their bottom-left corner, like the thin pages of the icon. */
+  /* The app's Home, upright on a lilac disc (the icon's): one picture with a thin edge. The fanned
+     stack is the Scan card's alone, so the other two pictures of .fan aren't drawn here. */
   .hero-art {
     display: grid;
     place-items: center;
     position: relative;
-    min-height: 36rem;
+    min-height: 34rem;
   }
   .hero-art::before {
     content: "";
     position: absolute;
-    width: 30rem;
+    width: 28rem;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: var(--brand);
+    background: var(--u-lilac);
   }
-  .fan { position: relative; width: 14.5rem; aspect-ratio: 540 / 1200; translate: 3.5rem 1rem; }
+  .fan { position: relative; width: 14.5rem; aspect-ratio: 540 / 1200; }
+  .fan picture:not(:last-child) { display: none; }
   .fan img {
-    position: absolute;
-    inset: 0;
     width: 100%;
     height: 100%;
-    border: 6px solid var(--page-bezel);
-    border-radius: 30px;
-    background: var(--surface-container);
-    box-shadow: var(--shadow-high);
-    transform-origin: 0% 100%;
+    border: 1px solid var(--u-hairline);
+    border-radius: 26px;
+    background: var(--u-sheet);
   }
-  .fan-1 { rotate: -14deg; opacity: 0.55; }
-  .fan-2 { rotate: -7deg; opacity: 0.8; }
 }
 
 /* ---------- Home: screenshots (a swipeable row on phones) ---------- */
 
 .shots {
   display: flex;
-  gap: var(--space-4);
-  margin: 0 calc(-1 * var(--gutter));
-  padding: var(--space-2) var(--gutter) var(--space-4);
+  gap: var(--page-space-4);
+  margin: 0 calc(-1 * var(--page-gutter));
+  padding: var(--page-space-2) var(--page-gutter) var(--page-space-4);
   list-style: none;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
-  scroll-padding-inline: var(--gutter);
+  scroll-padding-inline: var(--page-gutter);
   scrollbar-width: thin;
 }
+
+.shots:focus-visible { outline-offset: -2px; border-radius: var(--u-radius-sheet); }
 
 .shots li {
   flex: 0 0 auto;
@@ -527,26 +590,27 @@ li + li { margin-block-start: 0.35em; }
   scroll-snap-align: start;
 }
 
+/* Pictures of the app: a thin edge, no shadow. */
 .shots img {
   width: 100%;
   aspect-ratio: 540 / 1200;
-  border: 1px solid var(--outline-variant);
+  border: 1px solid var(--u-hairline);
   border-radius: 22px;
-  background: var(--surface-container);
-  box-shadow: var(--shadow);
+  background: var(--u-sheet);
 }
 
 .shots-hint {
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 @media (min-width: 840px) {
   .shots {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-5);
+    gap: var(--page-space-5);
     margin: 0;
     padding: 0;
     overflow: visible;
@@ -556,82 +620,91 @@ li + li { margin-block-start: 0.35em; }
   .shots-hint { display: none; }
 }
 
-/* ---------- Cards ---------- */
+/* ---------- Sheets ---------- */
 
+/* A sheet of paper lying on the ground: 16 px corners, a hairline edge, no shadow. */
 .card {
-  padding: var(--space-4);
-  border: 1px solid var(--page-card-border);
+  padding: var(--u-space-sheet);
+  border: 1px solid var(--u-hairline);
   border-radius: var(--page-radius);
-  background: var(--page-card);
+  background: var(--u-sheet);
+  color: var(--u-on-surface);
 }
 
-.card h3 + p, .card h4 + p { margin-block-start: var(--space-2); }
+.card h3 + p, .card h4 + p { margin-block-start: var(--page-space-2); }
 
 @media (min-width: 600px) {
-  .card { padding: var(--space-5); }
+  .card { padding: var(--page-space-5); }
 }
 
+/* A row's glyph: 24 px, in primary, with no square behind it. */
 .icon-badge {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 24px;
+  height: 24px;
   flex: none;
-  border-radius: var(--radius-m);
-  /* A tint of the accent: soft in light mode, and not a heavy dark red in dark mode. */
-  background: color-mix(in srgb, var(--primary) 14%, transparent);
-  color: var(--primary);
+  color: var(--u-primary);
 }
 
-/* Two ways to use Usugami */
+/* Two ways to use Usugami: the web app's sheet, and the Android app's on lilac. */
 .ways {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--u-space-gap);
 }
 
 .way {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--page-space-3);
 }
 
-.way .icon-badge { width: 56px; height: 56px; border-radius: var(--radius-l); }
-.way .icon-badge .icon { width: 28px; height: 28px; }
-.way-brand .icon-badge { background: var(--brand); color: var(--brand-ink); }
+.way .icon-badge, .way .icon-badge .icon { width: 32px; height: 32px; }
 .way ul { margin: 0; padding: 0; list-style: none; }
-.way li { display: flex; gap: var(--space-2); }
-.way li .icon { width: 20px; height: 20px; margin-block-start: 3px; color: var(--primary); }
+.way li { display: flex; gap: var(--page-space-2); }
+.way li .icon { width: 20px; height: 20px; margin-block-start: 2px; color: var(--u-primary); }
 .way .btn { align-self: flex-start; margin-block-start: auto; }
-.way p { color: var(--on-surface-variant); margin: 0; }
+.way p { color: var(--u-on-surface-variant); margin: 0; }
+
+/* The lilac sheet: no edge, onLilac text, onLilacVariant for the quieter words. */
+.way-brand,
+.feature-scan {
+  border-color: transparent;
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
+}
+
+.way-brand :is(h3, h4, strong),
+.feature-scan :is(h3, h4, strong) { color: var(--u-on-lilac); }
+.way-brand p,
+.way-brand li,
+.feature-scan .feature-top p,
+.feature-scan ul { color: var(--u-on-lilac-variant); }
+.way-brand .icon-badge,
+.way-brand li .icon,
+.feature-scan .icon-badge { color: var(--u-on-lilac); }
 
 @media (min-width: 720px) {
-  .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
-  .way { padding: var(--space-6); }
+  .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--page-space-5); }
+  .way { padding: var(--page-space-6); }
 }
 
 /* ---------- Home: features ---------- */
 
-.feature-group + .feature-group { margin-block-start: var(--space-7); }
+/* Each group: the app's section heading on the ground, 8 px further in than the sheets. */
+.feature-group + .feature-group { margin-block-start: var(--page-space-6); }
 
 .group-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
-  color: var(--primary);
-  font-size: 1.125rem;
-}
-
-.group-title::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--outline-variant);
+  margin: 0 0 var(--u-space-heading-bottom);
+  padding-inline: var(--u-space-ground);
+  color: var(--u-on-surface);
+  font: var(--u-type-section);
+  letter-spacing: var(--u-track-section);
 }
 
 .feature-grid {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--u-space-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -641,72 +714,133 @@ li + li { margin-block-start: 0.35em; }
 
 .feature {
   height: 100%;
-  padding: var(--space-4);
+  padding: var(--u-space-sheet);
 }
 
+/* A tool's row: its glyph, 16 px, the name (titleMedium) over its line (bodySmall), as the app's
+   Home rows; at least 48 px tall, as the whole of it takes the tap. */
 .feature-top {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--u-space-icon-gap);
+  min-height: var(--page-touch);
 }
+
+.feature-top > div:not(.icon-badge) { min-width: 0; }
 
 .feature-top p {
   margin: 2px 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.9375rem;
-  line-height: 1.4;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
+/* What the tool does: under a hairline across the sheet, small dots in primary. */
 .feature ul {
-  margin: var(--space-4) 0 0;
-  padding: var(--space-4) 0 0;
-  border-block-start: 1px solid var(--outline-variant);
+  margin: var(--page-space-4) 0 0;
+  padding: var(--page-space-4) 0 0;
+  border-block-start: 1px solid var(--u-hairline);
   list-style: none;
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  color: var(--on-surface-variant);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
 
 .feature ul li {
   position: relative;
-  padding-inline-start: var(--space-4);
+  padding-inline-start: var(--page-space-4);
 }
 
 .feature ul li::before {
   content: "";
   position: absolute;
   inset-inline-start: 2px;
-  inset-block-start: 0.6em;
+  inset-block-start: calc(0.5lh - 3px);
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--primary);
-  opacity: 0.75;
+  background: var(--u-primary);
 }
 
-.feature ul strong { color: var(--on-surface); font-weight: 600; }
+.feature-scan ul li::before { background: var(--u-on-lilac); }
 
-/* A tool's name leads to its page. The whole top of the card (icon, name and summary, at least
-   48 px tall) takes the tap, and the chevron at its end shows it does. */
-.feature-top { position: relative; }
+/* A tool's name leads to its page. The whole top of the card (glyph, name and line, at least 48 px
+   tall) takes the tap, and the chevron at its end shows it does. */
 .feature-link { color: inherit; text-decoration: none; }
-.feature-link::after { content: ""; position: absolute; inset: calc(-1 * var(--space-2)); border-radius: var(--radius-m); }
+.feature-link::after { content: ""; position: absolute; inset: calc(-1 * var(--page-space-2)); border-radius: var(--u-radius-tile); }
 .feature-link:focus-visible { outline: none; }
-.feature-link:focus-visible::after { outline: 3px solid var(--primary); outline-offset: 0; }
-.feature-top:hover .feature-link { color: var(--primary); text-decoration: underline; text-decoration-thickness: 2px; }
-.feature-go { margin-inline-start: auto; color: var(--on-surface-variant); }
-.feature-top:hover .feature-go { color: var(--primary); }
+.feature-link:focus-visible::after { outline: 2px solid var(--u-focus); outline-offset: 0; }
+.feature-link:active::after { background: var(--u-press-tint); }
+.feature-top:hover .feature-link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+.feature-go { margin-inline-start: auto; color: var(--u-on-surface-variant); }
 
-/* The Everywhere group: smaller cards (nine, so three full rows on wide screens). */
+/* Scan document's card, above the groups: the lilac sheet of the app's Home, its name in
+   headline, its 44 px glyph in onLilac, lying on two under-sheets (fan1, then the farther fan2)
+   turned about its bottom-start corner so that their far top corners rise 8 and 16 px, as the
+   kit's .ui-stack draws them. They are drawn by the card's holder, which is the size container
+   (the angle follows the width) and isolates them, so they lie under the card's fill; it keeps
+   18 px free above the card. The card holds more than the app's Scan block, so it is taller: the
+   under-sheets are only as tall as the app's block (216 px at most), lying under the card's top,
+   so that the side they show at its start stays inside the screen's margin on a phone. */
+.feature-lead {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  margin-block-end: var(--page-space-6);
+  padding-block-start: var(--u-space-stack);
+}
+
+.feature-lead::before,
+.feature-lead::after {
+  content: "";
+  position: absolute;
+  inset: var(--u-space-stack) 0 auto;
+  height: min(calc(100% - var(--u-space-stack)), 216px);
+  z-index: -1;
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--page-radius);
+  transform-origin: bottom left;
+  pointer-events: none;
+}
+
+.feature-lead::before { background: var(--u-fan-2); rotate: calc(-1 * atan2(16px, 100cqw)); }
+.feature-lead::after { background: var(--u-fan-1); rotate: calc(-1 * atan2(8px, 100cqw)); }
+
+.feature-lead:dir(rtl)::before,
+.feature-lead:dir(rtl)::after { transform-origin: bottom right; }
+.feature-lead:dir(rtl)::before { rotate: atan2(16px, 100cqw); }
+.feature-lead:dir(rtl)::after { rotate: atan2(8px, 100cqw); }
+
+.feature-scan { padding: 20px; }
+
+.feature-scan .icon-badge,
+.feature-scan .icon-badge .icon { width: 44px; height: 44px; }
+
+.feature-scan h3 { font: var(--u-type-headline); letter-spacing: var(--u-track-headline); }
+
+.feature-scan .feature-top p {
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+.feature-scan .feature-go { color: var(--u-on-lilac-variant); }
+
+/* A tool only the Android app has: a sheet like the others, with its note under it. */
+.feature-note {
+  margin: var(--page-space-3) 0 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+/* The Everywhere group: rows of a glyph and a name over a few lines. */
 .feature-grid.compact .feature-top { align-items: flex-start; }
-.feature-grid.compact .feature-top p { margin-block-start: var(--space-1); }
-.feature-grid.compact .icon-badge { width: 40px; height: 40px; }
-.feature-grid.compact .icon-badge .icon { width: 22px; height: 22px; }
 
-/* Every row of cards is full, whatever a group's number of cards (7, 3, 4, 3 and 9 today). */
+/* Every row of cards is full, whatever a group's number of cards (1, 2, 4, 3, 4, 2 and 12 today). */
 @media (min-width: 720px) {
-  .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
-  .feature { padding: var(--space-5); }
+  .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--page-space-4); }
+  .feature { padding: var(--page-space-5); }
 }
 
 @media (min-width: 720px) and (max-width: 1079.98px) {
@@ -715,51 +849,66 @@ li + li { margin-block-start: 0.35em; }
   .feature-grid:not(.compact) > li:last-child:nth-child(odd) > .feature {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: var(--space-5);
+    column-gap: var(--page-space-5);
     align-items: start;
   }
   .feature-grid:not(.compact) > li:last-child:nth-child(odd) > .feature > ul {
     margin: 0;
     padding-block-start: 0;
-    padding-inline-start: var(--space-5);
+    padding-inline-start: var(--page-space-5);
     border-block-start: 0;
-    border-inline-start: 1px solid var(--outline-variant);
+    border-inline-start: 1px solid var(--u-hairline);
   }
 }
 
 @media (min-width: 1080px) {
   /* Three to a row (two of six columns each). A last row of one or two cards would leave a gap,
      so the cards after the last full row of three come two to a row, each half as wide again:
-     3n + 2 cards end with one row of two, 3n + 1 cards with two rows of two. */
+     3n + 2 cards end with one row of two, 3n + 1 cards with two rows of two. A group of one card
+     takes the whole row, its list beside its name. */
   .feature-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .feature-grid > li { grid-column: span 2; }
   .feature-grid > li:nth-child(3n + 1):nth-last-child(2),
   .feature-grid > li:nth-child(3n + 1):nth-last-child(2) ~ li,
   .feature-grid > li:nth-child(3n + 1):nth-last-child(4),
   .feature-grid > li:nth-child(3n + 1):nth-last-child(4) ~ li { grid-column: span 3; }
+  .feature-grid > li:only-child { grid-column: 1 / -1; }
+  .feature-grid:not(.compact) > li:only-child > .feature {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    column-gap: var(--page-space-6);
+    align-items: start;
+  }
+  .feature-grid:not(.compact) > li:only-child > .feature > ul {
+    margin: 0;
+    padding-block-start: 0;
+    padding-inline-start: var(--page-space-6);
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--u-hairline);
+  }
 }
 
-/* ---------- Home: privacy highlights ---------- */
+/* ---------- Home: privacy highlights, and Translate PDF's ---------- */
 
 .points {
   display: grid;
-  gap: var(--space-5);
-  margin: 0 0 var(--space-6);
+  gap: var(--page-space-5);
+  margin: 0 0 var(--page-space-6);
   padding: 0;
   list-style: none;
 }
 
 .points li {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--u-space-icon-gap);
   margin: 0;
 }
 
-.points h3 { font-size: 1.0625rem; margin-block-end: var(--space-1); }
-.points p { margin: 0; color: var(--on-surface-variant); }
+.points h3 { font: var(--u-type-title-medium); letter-spacing: var(--u-track-title-medium); margin-block-end: var(--page-space-1); }
+.points p { margin: 0; color: var(--u-on-surface-variant); }
 
 @media (min-width: 720px) {
-  .points { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-7); }
+  .points { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--page-space-6) var(--page-space-7); }
 }
 
 @media (min-width: 1080px) {
@@ -770,7 +919,7 @@ li + li { margin-block-start: 0.35em; }
 
 .editions {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--u-space-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -782,113 +931,115 @@ li + li { margin-block-start: 0.35em; }
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--page-space-3);
   height: 100%;
 }
 
-.edition-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-.edition-size { margin: 0; color: var(--on-surface-variant); font-size: 0.9375rem; }
+.edition h3 { font: var(--u-type-headline); letter-spacing: var(--u-track-headline); }
+.edition-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--page-space-2) var(--page-space-3); }
+.edition-size { margin: 0; color: var(--u-on-surface-variant); font: var(--u-type-body-medium); letter-spacing: var(--u-track-body-medium); }
 .edition p { margin: 0; }
-.edition .btn { margin-block-start: auto; align-self: stretch; }
+.edition .btn { margin-block-start: auto; align-self: stretch; padding-inline: var(--page-space-4); }
 
+/* A small lilac chip. */
 .tag {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   padding: 2px 10px;
-  border-radius: var(--radius-full);
-  background: var(--primary-container);
-  color: var(--on-primary-container);
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  border-radius: var(--u-radius-pill);
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
 }
 
-.editions-more { margin: var(--space-6) 0 0; }
+.editions-more { margin: var(--page-space-6) 0 0; }
 
-.edition-main { border-color: var(--primary); border-width: 2px; padding: calc(var(--space-4) - 1px); }
-.edition .btn { padding-inline: var(--space-4); }
+/* The edition to pick if unsure: the 2 px primary edge of a chosen thing. */
+.edition-main { border: 2px solid var(--u-primary); padding: calc(var(--u-space-sheet) - 1px); }
 
 @media (min-width: 600px) {
-  .edition-main { padding: calc(var(--space-5) - 1px); }
+  .edition-main { padding: calc(var(--page-space-5) - 1px); }
 }
 
 @media (min-width: 840px) {
-  .editions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); }
+  .editions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--page-space-5); }
 }
 
 /* The comparison on Download: on wide screens the rows of the three cards line up (subgrid). */
-.compare dl { margin: 0; display: grid; gap: var(--space-3); }
-.compare dl > div { padding-block-start: var(--space-3); border-block-start: 1px solid var(--outline-variant); }
-.compare dt { color: var(--on-surface-variant); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.01em; }
-.compare dd { margin: 2px 0 0; font-size: 0.9375rem; line-height: 1.5; }
-.compare .edition { gap: var(--space-4); }
+.compare dl { margin: 0; display: grid; gap: var(--page-space-3); }
+.compare dl > div { padding-block-start: var(--page-space-3); border-block-start: 1px solid var(--u-hairline); }
+.compare dt { color: var(--u-on-surface-variant); font: var(--u-type-label-large); letter-spacing: var(--u-track-label-large); }
+.compare dd { margin: 2px 0 0; font: var(--u-type-body-medium); letter-spacing: var(--u-track-body-medium); }
+.compare .edition { gap: var(--page-space-4); }
 
 /* Rows: name, file, the eight compared facts, the download button. */
 @supports (grid-template-rows: subgrid) {
   @media (min-width: 840px) {
     .editions.compare { grid-template-rows: repeat(11, auto); row-gap: 0; }
     .editions.compare > li { display: grid; grid-row: span 11; grid-template-rows: subgrid; }
-    .editions.compare .edition { display: grid; grid-row: span 11; grid-template-rows: subgrid; row-gap: var(--space-3); }
-    .editions.compare dl { grid-row: span 8; grid-template-rows: subgrid; row-gap: var(--space-3); }
+    .editions.compare .edition { display: grid; grid-row: span 11; grid-template-rows: subgrid; row-gap: var(--page-space-3); }
+    .editions.compare dl { grid-row: span 8; grid-template-rows: subgrid; row-gap: var(--page-space-3); }
   }
 }
 
-/* ---------- Home: license band ---------- */
+/* ---------- Home: license ---------- */
 
 .oss {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--page-space-6);
   align-items: center;
 }
 
-.oss-text p:not(.eyebrow) { color: var(--on-surface-variant); }
-.oss-text h2 { margin-block-end: var(--space-4); }
+.oss-text p:not(.eyebrow) { color: var(--u-on-surface-variant); }
+.oss-text h2 { margin-block-end: var(--page-space-4); }
 
 .oss-card {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--page-space-3);
 }
 
 .oss-repo {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  margin-block-end: var(--space-2);
+  gap: var(--u-space-icon-gap);
+  margin-block-end: var(--page-space-2);
   overflow-wrap: anywhere;
 }
 
-.oss-repo .icon-badge { background: var(--brand); color: var(--brand-ink); }
-.oss-repo p { margin: 0; color: var(--on-surface-variant); font-size: 0.875rem; line-height: 1.4; }
-.oss-repo strong { display: block; font-size: 1rem; }
+.oss-repo p { margin: 0; color: var(--u-on-surface-variant); font: var(--u-type-body-medium); letter-spacing: var(--u-track-body-medium); }
+.oss-repo strong { display: block; font: var(--u-type-title-medium); letter-spacing: var(--u-track-title-medium); }
 
 @media (min-width: 840px) {
-  .oss { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--space-7); }
-  .oss-card { padding: var(--space-6); }
+  .oss { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--page-space-7); }
+  .oss-card { padding: var(--page-space-6); }
 }
 
 /* ---------- Inner pages: hero, prose, notes ---------- */
 
 .page-hero {
-  padding-block: var(--space-6) var(--space-6);
-  background: radial-gradient(40rem 24rem at 100% 0%, var(--page-hero-glow), transparent 70%);
+  padding-block: var(--page-space-6);
 }
 
 .page-hero .lead {
   max-width: 44rem;
-  margin-block-start: var(--space-3);
-  color: var(--on-surface-variant);
+  margin-block-start: var(--page-space-3);
+  color: var(--u-on-surface-variant);
   font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.25rem);
   line-height: 1.5;
 }
 
 @media (min-width: 840px) {
-  .page-hero { padding-block: var(--space-7) var(--space-6); }
+  .page-hero { padding-block: var(--page-space-7) var(--page-space-6); }
 }
 
+/* The page's sections, as chips: each a 40 px pill in a 48 px box, the rows 8 px apart. */
 .toc {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-5) 0 0;
+  gap: 0 var(--page-space-2);
+  margin: var(--page-space-5) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -896,28 +1047,47 @@ li + li { margin-block-start: 0.35em; }
 .toc li { margin: 0; }
 
 .toc a {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
-  min-height: var(--touch);
-  padding: var(--space-1) var(--space-4);
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-s);
-  background: var(--page-card);
-  color: var(--on-surface);
-  font-size: 0.9375rem;
-  font-weight: 550;
+  min-height: var(--page-touch);
+  padding: var(--page-space-1) var(--page-space-4);
+  color: var(--u-on-surface);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   text-decoration: none;
 }
 
-.toc a:hover { border-color: var(--outline); background: var(--surface-container); }
+.toc a::before,
+.toc a::after {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border-radius: var(--u-radius-pill);
+}
+
+.toc a::before {
+  border: 1px solid var(--u-hairline-strong);
+  background: var(--u-paper);
+}
+
+/* Pressed: the press tint inside the pill. */
+.toc a::after { opacity: 0; background: var(--u-press-tint); transition: opacity var(--u-dur-release) var(--u-ease-standard); }
+.toc a:active::after { opacity: 1; transition: none; }
+
+/* Focused: the ring inside the pill. */
+.toc a:focus-visible { outline: none; }
+.toc a:focus-visible::before { outline: 2px solid var(--u-focus); outline-offset: -2px; }
 
 .prose { max-width: 46rem; }
-.prose h2 { margin-block: var(--space-7) var(--space-4); }
-.prose h3 { margin-block: var(--space-6) var(--space-3); }
-.prose h4 { margin-block: var(--space-5) var(--space-2); }
+.prose h2 { margin-block: var(--page-space-7) var(--page-space-4); }
+.prose h3 { margin-block: var(--page-space-6) var(--page-space-3); }
+.prose h4 { margin-block: var(--page-space-5) var(--page-space-2); }
 .prose > :first-child, .prose .eyebrow + h2 { margin-block-start: 0; }
 .prose li + li { margin-block-start: 0.5em; }
-.prose .meta { color: var(--on-surface-variant); }
+.prose .meta { color: var(--u-on-surface-variant); }
 
 .anchor-heading { scroll-margin-block-start: 80px; }
 
@@ -929,7 +1099,7 @@ li + li { margin-block-start: 0.35em; }
     display: grid;
     grid-template-columns: minmax(0, 46rem) minmax(0, 16rem);
     justify-content: space-between;
-    gap: var(--space-7);
+    gap: var(--page-space-7);
     align-items: start;
   }
   .doc-toc {
@@ -938,140 +1108,146 @@ li + li { margin-block-start: 0.35em; }
     grid-row: 1;
     position: sticky;
     inset-block-start: 88px;
-    padding-inline-start: var(--space-4);
-    border-inline-start: 1px solid var(--outline-variant);
+    padding-inline-start: var(--page-space-4);
+    border-inline-start: 1px solid var(--u-hairline);
     font-size: 0.9375rem;
   }
   .doc-toc ul { margin: 0; padding: 0; list-style: none; }
   .doc-toc li + li { margin-block-start: 0; }
-  .doc-toc a { display: flex; align-items: center; min-height: 40px; padding-block: var(--space-1); color: var(--on-surface-variant); text-decoration: none; }
-  .doc-toc a:hover { color: var(--primary); text-decoration: underline; }
+  .doc-toc a { display: flex; align-items: center; min-height: 40px; padding-block: var(--page-space-1); color: var(--u-on-surface-variant); text-decoration: none; }
+  .doc-toc a:hover { text-decoration: underline; }
   .doc-layout .prose { grid-column: 1; grid-row: 1; }
 }
 
 /* A tablet held sideways is wide but touched: full-size targets there. */
 @media (min-width: 1080px) and (pointer: coarse) {
-  .doc-toc a { min-height: var(--touch); }
+  .doc-toc a { min-height: var(--page-touch); }
 }
 
 /* A window too short to hold the whole list above the button at the bottom corner (.coffee-float):
    the list scrolls away with the page, as its last entries would lie under the button. (The list
-   ends 573 px down the window with its eleven entries, lower with touch-sized ones, and the button
-   takes the lowest 64 px: more entries need these heights raised.) */
+   ends about 570 px down the window with its eleven entries, lower with touch-sized ones, and the
+   button takes the lowest 68 px: more entries need these heights raised.) */
 @media (min-width: 1080px) and (max-height: 659.98px),
        (min-width: 1080px) and (pointer: coarse) and (max-height: 739.98px) {
   .doc-toc { position: static; }
 }
 
+/* A note: a well cut into the page, its text in bodyMedium. */
 .note {
-  margin: var(--space-5) 0;
-  padding: var(--space-4) var(--space-5);
-  border-inline-start: 4px solid var(--primary);
-  border-radius: var(--radius-s);
-  background: var(--surface-container);
+  margin: var(--page-space-5) 0;
+  padding: var(--page-space-4);
+  border: 1px solid var(--u-well-edge);
+  border-radius: var(--u-radius-well);
+  background: var(--u-well);
+  color: var(--u-on-surface);
 }
 
 .note p { margin-block-end: 0.6em; }
-.note-brand { border-inline-start-color: var(--brand-ink); background: color-mix(in srgb, var(--brand) 55%, var(--background)); }
+.note p:last-child { margin-block-end: 0; }
 
+/* A small heading over a list, such as the policy's "On this page". */
 .label {
   display: block;
-  margin-block-end: var(--space-2);
-  color: var(--primary);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin-block-end: var(--page-space-2);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
 
-/* Disclosure blocks (<details>), as the README's collapsible sections. */
+/* Disclosure blocks (<details>), as the README's collapsible sections: a sheet whose first row
+   opens it. Inside a sheet, no second sheet: the edge alone. */
 .disclosure {
-  margin: var(--space-4) 0;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-m);
-  background: var(--page-card);
+  margin: var(--page-space-4) 0;
+  border: 1px solid var(--u-hairline);
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-sheet);
 }
+
+.card .disclosure { background: transparent; border-radius: var(--u-radius-tile); }
 
 .disclosure > summary {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--page-space-3);
   min-height: 56px;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-m);
-  color: var(--on-surface);
-  font-weight: 600;
+  padding: var(--page-space-3) var(--page-space-4);
+  border-radius: inherit;
+  color: var(--u-on-surface);
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
   cursor: pointer;
   list-style: none;
+  transition: background-color var(--u-dur-release) var(--u-ease-standard);
 }
 
 .disclosure > summary::-webkit-details-marker { display: none; }
 .disclosure > summary::marker { content: none; }
-.disclosure > summary:hover { background: var(--surface-container); }
-.disclosure > summary .icon { transition: transform var(--duration) var(--ease); color: var(--on-surface-variant); }
-.disclosure[open] > summary .icon { transform: rotate(180deg); }
-.disclosure > div { padding: 0 var(--space-4) var(--space-4); }
+.disclosure > summary:active { background: var(--u-press-tint); transition: none; }
+.disclosure > summary:focus-visible { outline-offset: -2px; }
+.disclosure[open] > summary { border-end-start-radius: 0; border-end-end-radius: 0; }
+.disclosure > summary .icon { transition: rotate var(--u-dur-ui) var(--u-spring); color: var(--u-on-surface-variant); }
+.disclosure[open] > summary .icon { rotate: 180deg; }
+.disclosure > div { padding: 0 var(--page-space-4) var(--page-space-4); }
 
 /* ---------- Download page ---------- */
 
 .narrow { max-width: 52rem; }
 .wrap.narrow > * { max-width: 52rem; }
-.section .narrow > .disclosure:first-of-type { margin-block-start: var(--space-5); }
+.section .narrow > .disclosure:first-of-type { margin-block-start: var(--page-space-5); }
 
-.subhead { margin-block: var(--space-6) var(--space-3); }
+.subhead { margin-block: var(--page-space-6) var(--page-space-3); }
 
 .side-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--page-space-3);
 }
 
-.side-card .icon-badge { background: var(--brand); color: var(--brand-ink); }
-.side-card h2 { font-size: 1.25rem; }
-.side-card p { margin: 0; color: var(--on-surface-variant); }
+.side-card .icon-badge, .side-card .icon-badge .icon { width: 32px; height: 32px; }
+.side-card h2 { font: var(--u-type-title-large); letter-spacing: var(--u-track-title-large); }
+.side-card p { margin: 0; color: var(--u-on-surface-variant); }
 
 @media (min-width: 960px) {
   .page-hero .split { align-items: center; }
-  .side-card { padding: var(--space-6); }
+  .side-card { padding: var(--page-space-6); }
 }
 
 .badges {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-5) 0 var(--space-4);
+  gap: var(--page-space-2);
+  margin: var(--page-space-5) 0 var(--page-space-4);
   padding: 0;
   list-style: none;
 }
 
 .badges li { margin: 0; }
-.badges a { display: block; border-radius: var(--radius-m); }
+.badges a { display: block; border-radius: var(--u-radius-tile); }
 .badges li { flex: 0 1 200px; }
 .badges img { width: 100%; height: auto; }
 
 .split {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--page-space-5);
 }
 
 @media (min-width: 960px) {
-  .split { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
+  .split { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--page-space-7); align-items: start; }
 }
 
 .source-grid {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--u-space-gap);
   align-items: start;
 }
 
-.source h3 { display: flex; align-items: center; gap: var(--space-3); margin-block-end: var(--space-4); }
-.source h3 .icon-badge { width: 40px; height: 40px; }
-.source h3 .icon-badge .icon { width: 22px; height: 22px; }
-.source .disclosure { background: var(--background); }
-.source p, .source li { color: var(--on-surface-variant); }
-.source strong { color: var(--on-surface); }
+.source h3 { display: flex; align-items: center; gap: var(--u-space-icon-gap); margin-block-end: var(--page-space-4); }
+.source p, .source li { color: var(--u-on-surface-variant); }
+.source strong { color: var(--u-on-surface); }
 
 /* Wide screens: two by two, Google Play and GitHub, then Obtainium and F-Droid. */
 @media (min-width: 960px) {
@@ -1079,7 +1255,7 @@ li + li { margin-block-start: 0.35em; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas: "play github" "obtainium fdroid";
     grid-template-rows: auto 1fr;
-    gap: var(--space-5);
+    gap: var(--page-space-5);
   }
   #google-play { grid-area: play; }
   #github { grid-area: github; }
@@ -1088,39 +1264,42 @@ li + li { margin-block-start: 0.35em; }
 }
 
 /* Download, Source code: the app's card and the website's, side by side on wide screens. */
-.source-pair { display: grid; gap: var(--space-4); }
+.source-pair { display: grid; gap: var(--u-space-gap); }
 .source-pair .source > :last-child { margin-block-end: 0; }
 
 @media (min-width: 840px) {
-  .source-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+  .source-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--page-space-5); }
 }
 
 /* A file name kept on one line (it may still move to the next line as a whole). */
 .nowrap { white-space: nowrap; }
 
 .link-list { margin: 0 0 1em; padding: 0; list-style: none; }
-.link-list li + li { margin-block-start: var(--space-2); }
-.link-list a { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch); font-weight: 600; }
+.link-list li + li { margin-block-start: var(--page-space-2); }
+.link-list a { display: inline-flex; align-items: center; gap: var(--page-space-2); min-height: var(--page-touch); font-weight: 500; }
 .link-list .icon { width: 20px; height: 20px; }
 
 /* A note in a link, after its text, such as "(the main edition)": not underlined, and kept whole,
    so on a narrow screen it moves under the link's text instead of breaking off after it. */
-.link-note { display: inline-block; color: var(--on-surface-variant); font-weight: 400; }
+.link-note { display: inline-block; color: var(--u-on-surface-variant); font-weight: 400; }
 
 /* A button in a card's text, such as F-Droid's "Add to F-Droid". */
-.source-action { margin-block: var(--space-4); }
+.source-action { margin-block: var(--page-space-4); }
 
-.kv { display: grid; gap: var(--space-3); margin: 0 0 var(--space-4); }
-.kv.card { gap: var(--space-4); }
-.kv > div + div { padding-block-start: var(--space-3); border-block-start: 1px solid var(--outline-variant); }
-.kv dt { color: var(--on-surface-variant); font-size: 0.8125rem; font-weight: 600; }
+/* Facts to copy, such as F-Droid's address and fingerprint: rows divided by hairlines; a value
+   alone in its row is set in a well. */
+.kv { display: grid; gap: var(--page-space-3); margin: 0 0 var(--page-space-4); }
+.kv.card { gap: var(--page-space-4); }
+.kv > div + div { padding-block-start: var(--page-space-3); border-block-start: 1px solid var(--u-hairline); }
+.kv dt { color: var(--u-on-surface-variant); font: var(--u-type-label-large); letter-spacing: var(--u-track-label-large); }
 .kv dd { margin: 2px 0 0; }
-.kv dd > code:only-child { display: block; margin-block-start: var(--space-1); padding: var(--space-2) var(--space-3); word-break: break-all; }
+.kv dd > code:only-child { display: block; margin-block-start: var(--page-space-1); padding: var(--page-space-2) var(--page-space-3); border-radius: var(--u-radius-well); word-break: break-all; }
 
-/* Install steps: numbered circles. */
+/* Numbered steps: the number on a lilac disc (as Donate's steps in the app), and a hairline down
+   to the next one. */
 .steps {
   counter-reset: step;
-  margin: 0 0 var(--space-5);
+  margin: 0 0 var(--page-space-5);
   padding: 0;
   list-style: none;
 }
@@ -1129,8 +1308,8 @@ li + li { margin-block-start: 0.35em; }
   position: relative;
   min-height: 40px;
   margin: 0;
-  padding-inline-start: 56px;
-  padding-block-end: var(--space-5);
+  padding-inline-start: 48px;
+  padding-block-end: var(--page-space-5);
   counter-increment: step;
 }
 
@@ -1138,47 +1317,48 @@ li + li { margin-block-start: 0.35em; }
   content: counter(step);
   position: absolute;
   inset-inline-start: 0;
-  inset-block-start: -2px;
+  inset-block-start: -4px;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 700;
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
 }
 
 .steps > li:not(:last-child)::after {
   content: "";
   position: absolute;
-  inset-inline-start: 17px;
-  inset-block: 40px 4px;
-  width: 2px;
-  background: var(--outline-variant);
+  inset-inline-start: 15.5px;
+  inset-block: 36px 4px;
+  width: 1px;
+  background: var(--u-hairline-strong);
 }
 
-.steps > li > strong:first-child { display: block; margin-block-end: 2px; font-size: 1.0625rem; }
+.steps > li > strong:first-child { display: block; margin-block-end: 2px; font: var(--u-type-title-medium); letter-spacing: var(--u-track-title-medium); }
 
-.faq h3 { font-size: 1.0625rem; margin-block: var(--space-5) var(--space-2); }
+.faq h3 { font: var(--u-type-title-medium); letter-spacing: var(--u-track-title-medium); margin-block: var(--page-space-5) var(--page-space-2); }
 
-.credits { color: var(--on-surface-variant); font-size: 0.875rem; }
-.credits h2 { font-size: 1.125rem; margin-block-end: var(--space-3); }
+.credits { color: var(--u-on-surface-variant); font: var(--u-type-body-medium); letter-spacing: var(--u-track-body-medium); }
+.credits h2 { font: var(--u-type-section); letter-spacing: var(--u-track-section); margin-block-end: var(--page-space-3); }
 
 /* ---------- Tool pages (made by tools/build-tool-pages.mjs) ---------- */
 
 .tool-title {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  margin-block-end: var(--space-3);
+  gap: var(--page-space-3);
+  margin-block-end: var(--page-space-3);
 }
 
 .tool-title .eyebrow { margin: 0; }
-.tool-hero .lead { margin-block-end: var(--space-5); }
+.tool-hero .lead { margin-block-end: var(--page-space-5); }
 /* Questions: the first one right under the heading. */
 .faq .section-head + h3 { margin-block-start: 0; }
-.faq .section-head { margin-block-end: var(--space-4); }
+.faq .section-head { margin-block-end: var(--page-space-4); }
 
 /* What the tool can do: the dotted list of Home's feature cards, at reading size. */
 .tool-list {
@@ -1189,41 +1369,41 @@ li + li { margin-block-start: 0.35em; }
 
 .tool-list li {
   position: relative;
-  padding-inline-start: var(--space-5);
+  padding-inline-start: var(--page-space-5);
 }
 
-.tool-list li + li { margin-block-start: var(--space-3); }
+.tool-list li + li { margin-block-start: var(--page-space-3); }
 
 .tool-list li::before {
   content: "";
   position: absolute;
   inset-inline-start: 4px;
-  inset-block-start: 0.65em;
-  width: 7px;
-  height: 7px;
+  inset-block-start: calc(0.5lh - 3px);
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--primary);
-  opacity: 0.75;
+  background: var(--u-primary);
 }
 
-/* Every tool, grouped as on Home: one column on phones, two from 600 px, four from 1080 px. */
-.tool-index {
-  display: grid;
-  gap: var(--space-5) var(--space-6);
-}
+/* Every tool, grouped as on Home: one column on phones, two from 600 px, four from 1080 px. The
+   groups run down the columns in their order, each kept whole, so a long group such as Create PDF
+   leaves no hole under the short ones beside it. */
+.tool-index { column-gap: var(--page-space-6); }
 
-.tool-index .group-title { margin-block-end: var(--space-1); font-size: 1.0625rem; }
+.tool-index-group { break-inside: avoid; margin-block-end: var(--page-space-5); }
+.tool-index-group:last-child { margin-block-end: 0; }
+
+.tool-index .group-title { margin-block-end: var(--page-space-1); padding-inline: 0; }
 .tool-index .link-list { margin: 0; }
 .tool-index .link-list li + li { margin-block-start: 0; }
-.tool-index .link-list a { font-weight: 550; }
-.tool-index .link-list a[aria-current="page"] { color: var(--on-surface); font-weight: 650; text-decoration: none; }
+.tool-index .link-list a[aria-current="page"] { color: var(--u-on-surface); font-weight: 700; text-decoration: none; }
 
 @media (min-width: 600px) {
-  .tool-index { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool-index { columns: 2; }
 }
 
 @media (min-width: 1080px) {
-  .tool-index { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tool-index { columns: 4; }
 }
 
 /* ---------- 404 ---------- */
@@ -1231,86 +1411,90 @@ li + li { margin-block-start: 0.35em; }
 .notfound {
   display: grid;
   justify-items: start;
-  gap: var(--space-4);
-  padding-block: var(--space-7);
+  gap: var(--page-space-4);
+  padding-block: var(--page-space-7);
 }
 
 .notfound .code {
   margin: 0;
-  color: var(--primary);
+  color: var(--u-primary);
   font-size: clamp(4rem, 3rem + 6vw, 7rem);
-  font-weight: 800;
+  font-weight: 400;
   line-height: 1;
   letter-spacing: -0.04em;
 }
 
-.notfound p { max-width: 36rem; color: var(--on-surface-variant); font-size: 1.125rem; }
+.notfound p { max-width: 36rem; color: var(--u-on-surface-variant); font-size: 1.125rem; }
 
 /* ---------- Footer ---------- */
 
 .site-footer {
   /* Room under the last line for the button at the bottom corner (.coffee-float). */
-  padding-block: var(--space-6) calc(var(--space-7) + 56px);
-  border-block-start: 1px solid var(--outline-variant);
-  background: var(--page-band);
-  color: var(--on-surface-variant);
-  font-size: 0.9375rem;
+  padding-block: var(--page-space-6) calc(var(--page-space-7) + 56px);
+  border-block-start: 1px solid var(--u-hairline);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
 
 .footer-grid {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--page-space-5);
 }
 
 .footer-brand {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--page-space-3);
 }
 
 .footer-brand img, .footer-brand svg { width: 40px; height: 40px; }
-.footer-brand p { margin: 0; line-height: 1.4; }
-.footer-brand strong { display: block; font-size: 1.0625rem; }
+.footer-brand p { margin: 0; }
+.footer-brand strong { display: block; color: var(--u-on-surface); font: var(--u-type-title-medium); letter-spacing: var(--u-track-title-medium); }
 
 .footer-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-5);
+  gap: 0 var(--page-space-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .footer-links li { margin: 0; }
-.footer-links a { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--on-surface); text-decoration: none; font-weight: 550; }
-.footer-links a:hover { color: var(--primary); text-decoration: underline; }
+.footer-links a { display: inline-flex; align-items: center; min-height: var(--page-touch); color: var(--u-on-surface); font: var(--u-type-title-small); letter-spacing: var(--u-track-title-small); text-decoration: none; }
+.footer-links a:hover { text-decoration: underline; }
 
+/* What this website doesn't do, as chips. */
 .footer-promise {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--page-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .footer-promise li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
   margin: 0;
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  background: var(--surface-container);
-  color: var(--on-surface);
-  font-size: 0.8125rem;
-  font-weight: 600;
+  padding: 0 11px;
+  border: 1px solid var(--u-hairline-strong);
+  border-radius: var(--u-radius-pill);
+  background: var(--u-paper);
+  color: var(--u-on-surface);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
 }
 
-.footer-legal { margin: 0; font-size: 0.875rem; }
+.footer-legal { margin: 0; font: var(--u-type-body-small); letter-spacing: var(--u-track-body-small); }
 
 /* Two groups of links: the Android app's, and this website's (with its source and notices). */
-.footer-nav { display: grid; gap: var(--space-4) var(--space-7); }
+.footer-nav { display: grid; gap: var(--page-space-4) var(--page-space-7); }
 .footer-group { min-width: 0; }
-.footer-label { margin: 0; color: var(--on-surface-variant); font-size: 0.8125rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
-:lang(ja) .footer-label, :lang(hi) .footer-label { letter-spacing: 0; text-transform: none; }
+.footer-label { margin: 0; color: var(--u-on-surface-variant); font: var(--u-type-label-large); letter-spacing: var(--u-track-label-large); }
 
 .lang-switch[hidden] { display: none; }
 
@@ -1325,7 +1509,7 @@ li + li { margin-block-start: 0.35em; }
     grid-template-columns: auto 1fr;
     grid-template-areas: "brand promise" "nav nav" "legal legal";
     align-items: center;
-    column-gap: var(--space-7);
+    column-gap: var(--page-space-7);
   }
   .footer-brand { grid-area: brand; }
   .footer-nav { grid-area: nav; }
@@ -1336,36 +1520,35 @@ li + li { margin-block-start: 0.35em; }
 
 /* ---------- Buy me a coffee ---------- */
 
-/* Buy Me a Coffee's own button, drawn here (nothing is loaded from its site): its yellow, black
-   words and a cup, the same in both themes, staying at the bottom corner of the window on every
-   page. On phones, and in windows too short for it to pass under the text (a phone held sideways,
-   a laptop zoomed to 200%), it is round, with the cup alone: its words stay its name for screen
-   readers. */
+/* Buy Me a Coffee's own button, drawn here as the web app draws it (app.css, .coffee-float), with
+   nothing loaded from its site: its yellow, black words and a cup, the same in both themes, no
+   shadow, staying at the bottom corner of the window on every page. On phones, and in windows too
+   short for it to pass under the text (a phone held sideways, a laptop zoomed to 200%), it is round,
+   with the cup alone: its words stay its name for screen readers. Its words are 700, the face the
+   web app's 600 is drawn in (the carried Roboto has 400, 500 and 700). */
 .coffee-float {
   position: fixed;
-  inset-block-end: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-  inset-inline-end: calc(var(--space-4) + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
+  inset-block-end: calc(16px + env(safe-area-inset-bottom, 0px));
+  inset-inline-end: calc(16px + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
   z-index: 40;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--page-space-2);
   width: 56px;
   height: 56px;
-  /* Shows in Windows' contrast themes, which drop the fill. */
-  border: 1px solid transparent;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   background: var(--coffee);
   color: var(--on-coffee);
-  box-shadow: var(--shadow-high);
-  font-size: 1.0625rem;
-  font-weight: 600;
-  line-height: 1.25;
+  font: 700 1.0625rem/1.25 var(--u-font);
   text-decoration: none;
-  transition: box-shadow var(--duration) var(--ease);
+  transition: scale var(--u-dur-ui) var(--u-spring);
 }
 
-.coffee-float:hover { box-shadow: var(--shadow-high), 0 0 0 4px color-mix(in srgb, var(--coffee) 35%, transparent); }
+.coffee-float:active { scale: 0.97; transition-duration: var(--u-dur-press); }
+.coffee-float:focus-visible { outline-offset: 1px; }
 
 .coffee-float span {
   position: absolute;
@@ -1380,11 +1563,10 @@ li + li { margin-block-start: 0.35em; }
   .coffee-float {
     width: auto;
     height: auto;
-    min-height: var(--touch);
-    padding: var(--space-2) var(--space-5);
-    border-radius: var(--radius-m);
+    min-height: 52px;
+    padding: 8px 24px 8px 20px;
+    border-radius: var(--u-radius-tile);
   }
-  .coffee-float .icon { margin-inline-start: calc(-1 * var(--space-1)); }
   .coffee-float span {
     position: static;
     width: auto; height: auto;
@@ -1394,23 +1576,120 @@ li + li { margin-block-start: 0.35em; }
   }
 }
 
-/* ---------- Print ---------- */
+/* ---------- Home's Android card: the Google Play badge beside the button to Download ---------- */
 
-@media print {
-  .site-header, .nav-menu, .skip-link, .hero-art, .coffee-float { display: none !important; }
-  .disclosure > div { display: block; }
-  body { background: #fff; color: #000; }
-}
-
-/* Home's Android card: Google's "Get it on Google Play" badge beside the button to Download. The
-   badge is Google's file, unaltered, with its clear space inside it; they wrap on a narrow phone. */
+/* Google's "Get it on Google Play" badge, its file unaltered, with its clear space inside it; they
+   wrap on a narrow phone. */
 .way-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--page-space-2) var(--page-space-3);
   margin-block-start: auto;
 }
 .way-actions .btn { align-self: center; margin-block-start: 0; }
-.way-badge { display: block; flex: 0 1 200px; border-radius: var(--radius-m); }
+
+/* On the lilac sheet the tonal fill hardly differs from the sheet: the second button there is the
+   paper button, as on the app's Scan block. */
+.way-brand .btn-tonal {
+  padding: 7px 23px;
+  border: 1px solid var(--u-hairline-strong);
+  background: var(--u-paper);
+  color: var(--u-primary);
+}
+
+.way-brand .btn-tonal:has(> .icon) { padding-inline: 15px; }
+.way-badge { display: block; flex: 0 1 200px; border-radius: var(--u-radius-tile); }
 .way-badge img { display: block; width: 100%; height: auto; }
+
+/* ---------- Contrast themes (Windows' forced colours) ----------
+   The system drops fills there, which draw the buttons, sheets, chips and wells: real edges in the
+   system's colours stand in for them, and the current page is marked in Highlight. */
+
+@media (forced-colors: active) {
+  .btn,
+  .skip-link,
+  .coffee-float,
+  .nav-list a {
+    border: 1px solid ButtonText;
+  }
+
+  .card,
+  .disclosure,
+  .note,
+  pre,
+  code,
+  .site-header,
+  .site-footer {
+    border-color: CanvasText;
+  }
+
+  .card,
+  .note,
+  pre,
+  code {
+    border-style: solid;
+    border-width: 1px;
+  }
+
+  .edition-main { border-width: 2px; }
+
+  .pills li,
+  .footer-promise li,
+  .tag,
+  .toc a::before {
+    border: 1px solid CanvasText;
+  }
+
+  pre code { border: 0; }
+
+  .nav-list a[aria-current="page"] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .tool-index .link-list a[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* The under-sheets of Scan document's card: edges on the page's own colour. */
+  .feature-lead::before,
+  .feature-lead::after {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: Canvas;
+  }
+
+  .steps > li::before { border: 1px solid CanvasText; }
+
+  .feature ul li::before,
+  .tool-list li::before,
+  .steps > li:not(:last-child)::after,
+  .hero-art::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .hero-art::before { display: none; }
+
+  .nav-menu .nav-list { border: 1px solid CanvasText; }
+
+  .feature-link:focus-visible::after,
+  .toc a:focus-visible::before { outline-color: Highlight; }
+}
+
+/* ---------- Print ---------- */
+
+/* On real paper: white, in the ink drawn on paper in both themes, without the parts that are for
+   the screen only. Every text takes the ink and no fill lies under it, so a page printed with the
+   dark theme on keeps no light words or dark sheets. */
+@media print {
+  .site-header, .nav-menu, .skip-link, .hero-art, .coffee-float,
+  .feature-lead::before, .feature-lead::after { display: none !important; }
+  .disclosure > div { display: block; }
+  body { background: var(--u-page); color: var(--u-paper-ink); }
+  body * { color: var(--u-paper-ink) !important; background-color: transparent !important; }
+}
