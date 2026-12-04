@@ -16,9 +16,10 @@ parts of `PdfToolsEngine.kt`, `PdfToolsViewModel.kt` and `PdfToolScreen.kt`.
 | `engine/edit/text.js` | text layout and drawing at 100 pt (PageText.kt), on the text engine |
 | `engine/edit/pictures.js` | taking pictures in, decoding them, putting them in a PDF (PagePictures.kt) |
 | `engine/edit/draw.js` | drawing an item on a screen canvas or a `PdfCanvas`, the same way |
-| `tools/edit/index.js` | the screen (`mount(ctx)`) |
+| `tools/edit/panel.js` | **the Annotate panel** (`createAnnotatePanel()`), what a caller mounts: the reader's Annotate, Edit PDF |
+| `tools/edit/index.js` | Edit PDF's screen around the panel (`mount(ctx)`) |
 | `tools/edit/stage.js` | the page preview: drawing, zoom, touches, mouse |
-| `tools/edit/controls.js` | the row of tools, colours, the chosen item's controls, the row of pages, the text dialog |
+| `tools/edit/controls.js` | the sheet of tools, colours, the chosen item's sheet, the row of pages, the text dialog |
 | `tools/edit/edit.css` | its styles (`edit-` classes) |
 | `locales/en/edit.js` | its strings |
 
@@ -236,38 +237,76 @@ preview and the PDF draw through the same code, so they match.
 
 ---
 
-## The screen (`tools/edit/`)
+## The Annotate panel (`tools/edit/panel.js`)
 
-Loading: `index.js` loads only the light parts with the screen (`engine/edit/history.js`,
-`engine/edit/layout.js`), so "Choose PDF" shows without pdf-lib, fontkit or the text engine. The
-engine (`engine/edit.js`), the page (`stage.js`) and the controls (`controls.js`) load just after
-the screen shows (`loadEditor()`, exported by index.js) and are waited for once a PDF is chosen; if
-they can't be fetched, `web_tool_load_failed` names the tool. The content is the screen's
-`<main data-main>`, which the skip link goes to.
+What Annotate shows under its bar (EditPdfOptions.kt, as ReaderAnnotate.kt hosts it), for a caller
+to mount in any container: the reader's Annotate (wave 2) and, until then, Edit PDF's own screen.
+The caller keeps the bar, the save note, the File name, Save PDF, the working dialog and the result;
+the panel keeps the items, Undo and Redo, the tools, the page and its keys.
 
-`mount(ctx)` (core contract): top bar "Edit PDF"; "Choose PDF" (pick, drop or paste; a PDF handed
-over in `ctx.files` opens at once, with `item.password`); then the PDF's card (Remove asks "Discard
-your changes?" when something was added), the row of pages (more than one page; edited ones marked),
-the five tools (Text, Draw, Highlight, Shape ▾, Picture), the hint with Undo and Redo, the page,
-Previous/Next page and zoom, the filled-box note (`edit_cover_hint`), the chosen item's controls
-(name, Edit text, Delete, Move left/up/down/right, Size, Thickness, Filled, colours) or the pen's
-(Thickness, colours), the file name, and **Save PDF** (off until something is on a page). Saving
-shows "Working on your PDF…" (Cancel), then the kit's result screen, a history step
-(`ctx.pushStep('result')`): Back to editing and the browser's (or a phone's) Back return to the
-items, as the app's result screen does; a reload on that step takes the step back. A PDF is opened
-with the screen's AbortSignal (`openPdf(item, { password, signal })`), so a password dialog still
-open closes when the user leaves; leaving while the PDF is made stops it and takes its progress
-dialog away at once. A failure is said once the progress dialog has gone (a screen reader hears
-nothing outside a modal dialog). While a PDF opens, Choose PDF is off with `aria-disabled` (it keeps
-the focus; a cancelled password dialog gives it back there). Removing the PDF or starting over also
-resets the style (sizes, colours, widths) to the defaults, as the app's options start each PDF
-afresh. Wide screens (≥ 840 px): pages in a column on the left, the page in the middle, the card and
-controls on the right. Numbers (the zoom, the sliders' points) are formatted in the app's language
-(`formatNumber`), not the browser's.
+```js
+const { createAnnotatePanel } = await import('../edit/panel.js');   // with the engine, the page and the controls
+const panel = await createAnnotatePanel({
+  src,                          // an open PdfSource (openPdf); the panel never closes it
+  page: 0,                      // the page showing, 0-based (the reader's page)
+  style,                        // optional EditStyle to start from (DEFAULT_STYLE's fields; missing ones default)
+  onPage: (i) => {},            // the page showing changed (the row of pages, Previous/Next, Undo going to a change)
+  onStyle: (style) => {},       // the next item's style changed (a colour, a size, a width picked)
+  onChange: () => {},           // after every change of anything shown: read hasAdditions(), canUndo… here
+});
+column.append(panel.el);         // a <div class="edit-panel">: its blocks 12 px apart
+panel.layout();                  // once it is on the screen (and again after it was off it, a result shown)
+```
+It resolves once each page's size is known (`shownPageSizes`; pdf.js's sizes stand in when pdf-lib
+can't read the PDF, and saving then says what is wrong). It rejects with `CancelledError` if `src`
+was closed meanwhile.
 
-The handle: `unmount()`, `hasUnsavedWork()` (something added, the PDF being made, or a result not
-saved), `onStep(step)`, and `inspect()` (for tests: `{ page, size, mode, zoom, selected, canUndo,
-canRedo, style, items }`, pictures as their size).
+| Member | |
+|---|---|
+| `el` | the panel's element |
+| `page`, `setPage(i)` | the page showing; another page lets go of what is chosen |
+| `style` | a copy of the style the next item gets |
+| `hasAdditions()` | something is on a page the PDF has: Save PDF can be on |
+| `canUndo`, `canRedo`, `undo()`, `redo()` | Undo goes to the page of the change |
+| `busy` | a picture is being taken in (Save PDF waits) |
+| `setLocked(b)` | while the caller makes the PDF: nothing more goes on the pages (the text dialog closes, a drag ends, the tools and Undo are off) |
+| `save({ name, signal?, onProgress? })` | → `OutputFile` (`editPages` with the items; `name` without `.pdf`); throws as `editPages`, `RangeError` with nothing added |
+| `layout()` | lays the page out again |
+| `frame` | the page's frame, to give the focus to |
+| `inspect()` | for tests: `{ page, size, mode, zoom, keptPages, selected, canUndo, canRedo, style, items }`, pictures as their size |
+| `destroy()` | takes it away: its element, page, keys, decoded pictures and pdf.js pages go; `src` stays the caller's |
+
+`problemText(error, fallback)` is exported too (a UserError's message, the web's words for
+`watermark_no_font`).
+
+**What it shows, top to bottom** (blocks 12 px apart, as Part F's Annotate):
+1. while a picture is copied in, a 4 px moving bar (`.edit-adding`; its gap goes with it);
+2. for a PDF of more than one page, the row of pages (`.edit-strip`, SignOptions.kt's PageStrip):
+   72 px tiles of the kit (`.ui-page`) 8 px apart, the row fading at an edge with more beyond it
+   (`fadeEdges`); each page 84 px tall as real paper with 4 px round it, its number in labelMedium
+   tabular (primary when chosen); the chosen tile lilac with a 2 px primary edge; a page with
+   something added has a 6 px primary dot after its number and is said "Edited";
+3. one sheet of five tools, 4 px in (the kit's `toolButton`, `.edit-tool`): Text, Draw, Highlight,
+   Shape, Picture; Draw and Highlight stay on (toggle buttons, the pill lilac while on), Text and
+   Picture act at once, Shape opens the menu of five shapes;
+4. the hint (bodySmall, 8 px in) with Undo and Redo, joined to
+5. the page: white, its pageEdge just outside, as wide as the room allows but no taller than half the
+   window, kept between 240 and 560 px (EditPreview.kt), what was added drawn as the PDF will have
+   it, the chosen item in a 1.5 px dashed paperInk frame 4 px out with white handles ringed in
+   paperInk; then the web's own row: Previous and Next page, the zoom;
+6. while a filled rectangle or ellipse is on the page, the note (18 px primary info glyph, 8 px,
+   `edit_cover_hint`);
+7. one sheet holding the chosen item's controls (its name in titleSmall over a hairline, Edit text,
+   Delete in the error colour; then the four move buttons, Size, Thickness, Filled, the six
+   colours) or, while drawing, the pen's (Thickness, the colours); with neither it isn't there. It
+   comes in as a section does. Sliders are the app's LabeledSlider: the name in bodyLarge, 96 px,
+   the slider filling the rest, 16 px in; their value is read out (`aria-valuetext`, "2.5 pt"),
+   not shown. The colours are the kit's swatches at Annotate's size (`ui-swatch--small`), 8 px in.
+
+The text dialog ("Add text", "Edit text") is the kit's alert dialog holding a well field of 2 to 6
+lines (sentences capitalised, 500 characters at most), Cancel and Done; Done is off while the text is
+blank or has characters no font draws, which the field says (`web_watermark_no_font`). Ctrl+Enter is
+Done.
 
 Touches, pen and mouse (`stage.js`): a touch on an item chooses it and dragging moves it (touch slop
 8 px, mouse 3 px, so a tap doesn't move it); the chosen item's handles (within 18 px) resize it; a tap
@@ -276,25 +315,57 @@ fingers zoom; in Draw/Highlight a finger, pen or mouse draws (points 2 px apart 
 coalesced events for smoothness), and the page doesn't scroll. A press never scrolls a zoomed page:
 the item follows the finger exactly, as EditPreview.kt (only an item chosen with the keyboard or a
 screen reader is scrolled into view). The drawing hint is the app's `edit_hint_draw` on touch
-screens and `web_edit_hint_draw` (mouse wording) where the main pointer is fine. Ctrl/⌘ + wheel zooms about the mouse;
-a mouse drag off the items pans a zoomed page. Zoom 100–600 %: the part showing is drawn again sharp.
+screens and `web_edit_hint_draw` (mouse wording) where the main pointer is fine; so is the chosen
+item's (`edit_hint_selected`, `web_edit_hint_selected_wide`, which names the arrow keys). Ctrl/⌘ +
+wheel zooms about the mouse; a mouse drag off the items pans a zoomed page. Zoom 100–600 %: the part
+showing is drawn again sharp. A picture dropped or pasted on the page goes on it.
 
-Keys (computers): Delete/Backspace removes the chosen item, arrows move it a step (Shift: 1 pt),
-Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes, Escape stops drawing or lets go, Page Up/Down change
-page. Only fields text is typed in keep these keys for themselves: on a slider (which keeps the
-focus after a mouse drag) Ctrl+Z, Ctrl+Y, Delete and Escape work as anywhere, while its arrows, Page
-Up/Down, Home and End stay its own. A move button pressed up to an edge of the page is off with
-`aria-disabled` and keeps the focus; the item's controls made again (Filled turned on or off) keep
-the focus on the control it was on. Each item is a button (named as `describeKey`, `aria-pressed` when chosen) placed over it, so
-Tab finds it and Enter chooses it; a new item and an item clicked with the mouse get the focus.
-The page keeps what pdf.js decoded only for the page showing: another page shown, or the editor
-closed, lets pdf.js free the others (`page.cleanup()`).
-The row of tools is a toolbar, the colours and pages radio groups (arrow keys).
+Keys (computers), while the panel is on the screen and no dialog or menu is open: Delete/Backspace
+removes the chosen item, arrows move it a step (Shift: 1 pt), Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z
+redoes, Escape stops drawing or lets go, Page Up/Down change page. Only fields text is typed in keep
+these keys for themselves: on a slider (which keeps the focus after a mouse drag) Ctrl+Z, Ctrl+Y,
+Delete and Escape work as anywhere, while its arrows, Page Up/Down, Home and End stay its own. A move
+button pressed up to an edge of the page is off with `aria-disabled` and keeps the focus; the item's
+controls made again (Filled turned on or off) keep the focus on the control it was on. Each item is
+a button (named as `describeKey`, `aria-pressed` when chosen) placed over it, so Tab finds it and
+Enter chooses it; a new item and an item clicked with the mouse get the focus. The page keeps what
+pdf.js decoded only for the page showing: another page shown, or the panel taken away, lets pdf.js
+free the others (`page.cleanup()`). The tools are a toolbar (arrow keys, Home, End), the colours and
+pages radio groups (arrow keys). Numbers (the zoom, the sliders' points) are formatted in the app's
+language (`formatNumber`), not the browser's.
 
-`controls.js` also exports `toolbar`, `colorSwatches({ value, onSelect })`, `properties(hooks)`,
-`pageStrip({ count, thumbnail, onSelect })`, `textDialog({ initial, title })` (a promise of the text or
-null, with `close()`), `describe(item)` and `SHAPES`; `stage.js` exports `createStage(hooks)`,
-`ZOOM_MIN`, `ZOOM_MAX`. They're the screen's own, not meant for other tools.
+`controls.js` exports `toolbar`, `colorSwatches({ value, onSelect })`, `properties(hooks)`,
+`pageStrip({ count, thumbnail, onSelect })`, `textDialog({ initial, title })` (a promise of the text
+or null, with `close()`), `describe(item)` and `SHAPES`; `stage.js` exports `createStage(hooks)`,
+`ZOOM_MIN`, `ZOOM_MAX`. They're the panel's own, not meant for other tools.
+
+## Edit PDF's screen (`tools/edit/index.js`)
+
+Until the reader hosts the panel (wave 2), Edit PDF is the panel on a screen of its own. Loading:
+`index.js` loads nothing heavy with the screen, so "Choose PDF" shows without pdf-lib, fontkit or the
+text engine; `panel.js` (with the engine, `stage.js` and `controls.js`) loads just after the screen
+shows (`loadEditor()`, exported) and is waited for once a PDF is chosen; if it can't be fetched,
+`web_tool_load_failed` names the tool. The content is the screen's `<main data-main>`, which the skip
+link goes to, one column at most 560 px wide at every width (the app's).
+
+`mount(ctx)` (core contract): top bar "Edit PDF"; "Choose PDF" (pick, drop or paste; a PDF handed
+over in `ctx.files` opens at once, with `item.password`); then the PDF's sheet (with its fanned
+pages; Remove asks "Discard your changes?" when something was added), the panel, the File name
+(`withSuffix(baseName(pdf), '_edited', 'Usugami')`, as the app's `defaultName(EDIT)`), and **Save
+PDF** (off until something is on a page, and while a picture is taken in). Saving locks the panel and
+shows "Working on your PDF…" (Cancel), then the kit's result screen, a history step
+(`ctx.pushStep('result')`): Back to editing and the browser's (or a phone's) Back return to the
+items, as the app's result screen does; a reload on that step takes the step back. A PDF is opened
+with the screen's AbortSignal (`openPdf(item, { password, signal })`), so a password dialog still
+open closes when the user leaves; leaving while the PDF is made stops it and takes its progress
+dialog away at once. A failure is said once the progress dialog has gone (a screen reader hears
+nothing outside a modal dialog). While a PDF opens, Choose PDF is off with `aria-disabled` (it keeps
+the focus; a cancelled password dialog gives it back there). Removing the PDF or starting over makes
+a new panel for the next PDF, so the style (sizes, colours, widths) starts from the defaults, as the
+app's options start each PDF afresh.
+
+The handle: `unmount()`, `hasUnsavedWork()` (something added, the PDF being made, or a result not
+saved), `onStep(step)`, and `inspect()` (the panel's, or an empty state before a PDF is open).
 
 ## Strings (`locales/en/edit.js`)
 
@@ -314,10 +385,15 @@ From strings.xml: `pdf_edit_action`, `edit_text`, `edit_draw`, `edit_highlight`,
 
 ## Differences from the app
 
+- Until the reader hosts Annotate (wave 2), the panel sits on Edit PDF's own screen (its bar, the
+  PDF's sheet, File name with `_edited`, Save PDF), which the app no longer has.
 - Items, Undo and Redo live for the visit; the app keeps the items through Android closing it.
   Pictures are kept in memory, not as copies in a cache folder (so "files cleared" can't happen).
-- The web adds zoom (buttons, pinch, Ctrl+wheel), Previous/Next page buttons, keys, mouse cursors,
-  dropping or pasting a picture onto the page, and a value shown beside each slider.
+- The web adds zoom (buttons, pinch, Ctrl+wheel) and Previous/Next page buttons in a row under the
+  page, keys, mouse cursors, dropping or pasting a picture onto the page, and the hints' mouse
+  wording where the main pointer is fine. Sliders read their value out but don't show it, as the app.
+- The text dialog is the kit's alert dialog with the field in it (the kit has no dialog of its own
+  for a field), so a screen reader hears it as an alert dialog.
 - Text is drawn with the bundled Noto Sans (the app: the phone's sans-serif), so a text box is a
   little different in size from the app's; preview and PDF match each other exactly.
 - The PDF's text is drawn straight into the page, scaled from 100 pt, rather than through a form

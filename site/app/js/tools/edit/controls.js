@@ -1,9 +1,9 @@
-// Edit PDF's controls (EditPdfOptions.kt): the row of tools, the colours, the chosen item's
-// controls (or the pen's while drawing), the row of pages and the text dialog.
-import { h, announce } from '../../core/dom.js';
+// Annotate's controls (EditPdfOptions.kt): the sheet of tools, the colours, the chosen item's sheet
+// (or the pen's while drawing), the row of pages (SignOptions.kt's PageStrip) and the text dialog.
+import { h, announce, liveProperty } from '../../core/dom.js';
 import { t, tWeb, formatNumber } from '../../core/i18n.js';
 import { icon } from '../../core/icons.js';
-import { iconButton, slider, switchRow, textField, button, bottomSheet, uid } from '../../core/ui.js';
+import { iconButton, toolButton, slider, switchRow, textField, alertDialog, divider, fadeEdges, uid } from '../../core/ui.js';
 import {
   EDIT_COLORS, PEN_WIDTHS, HIGHLIGHTER_WIDTHS, NUDGE, TEXT_MAX_LENGTH, ShapeKind,
   isBox, size as itemSize, sizeRange, resized, moved, onPage, copy, sameItem, describeKey, canDrawText,
@@ -21,7 +21,7 @@ const formatPoints = (v) => t('web_edit_points', formatNumber(v, { maximumFracti
 /** Whether a button is off for now (aria-disabled, so it keeps the focus it may have). */
 const isOff = (b) => b.getAttribute('aria-disabled') === 'true';
 
-// ---- The row of tools ----
+// ---- The sheet of tools ----
 
 /** The shapes, in the app's order, with their names and icons. */
 export const SHAPES = [
@@ -33,34 +33,20 @@ export const SHAPES = [
 ];
 
 /**
- * A tool: its icon in a pill that fills while it is on, over its name. `toggle` for a tool that
- * stays on (drawing): it is then a toggle button (aria-pressed).
+ * Text, Draw, Highlight, Shape and Picture on one sheet, each an icon in a pill over its name
+ * (the kit's tool button). Draw and Highlight stay on (toggle buttons, their pill lilac while on).
  */
-function toolButton({ iconName, label, toggle = false, onClick, menuButton = false }) {
-  const b = h('button', {
-    type: 'button',
-    class: 'edit-tool',
-    'aria-pressed': toggle ? 'false' : null,
-    'aria-haspopup': menuButton ? 'menu' : null,
-    'aria-expanded': menuButton ? 'false' : null,
-    onClick,
-  }, h('span', { class: 'edit-tool-pill', 'aria-hidden': 'true' }, icon(iconName, { size: 24 })), h('span', { class: 'edit-tool-label' }, label));
-  b.setOn = (on) => {
-    if (toggle) b.setAttribute('aria-pressed', String(!!on));
-    b.classList.toggle('is-on', !!on);
-  };
-  return b;
-}
-
-/** Text, Draw, Highlight, Shape and Picture, each an icon over its name. */
 export function toolbar({ onText, onMode, onShape, onPicture }) {
-  const text = toolButton({ iconName: 'text_fields', label: t('edit_text'), onClick: () => onText() });
-  const draw = toolButton({ iconName: 'gesture', label: t('edit_draw'), toggle: true, onClick: () => onMode('pen') });
-  const highlight = toolButton({ iconName: 'border_color', label: t('edit_highlight'), toggle: true, onClick: () => onMode('highlighter') });
-  const shape = toolButton({ iconName: 'category', label: t('edit_shape'), menuButton: true, onClick: () => onShape(shape) });
-  const picture = toolButton({ iconName: 'add_photo_alternate', label: t('edit_picture'), onClick: () => onPicture() });
-  const el = h('div', { class: 'edit-tools', role: 'toolbar', 'aria-label': t('web_edit_tools') }, text, draw, highlight, shape, picture);
+  const text = toolButton({ icon: 'text_fields', label: t('edit_text'), cls: 'edit-tool', onClick: () => onText() });
+  const draw = toolButton({ icon: 'gesture', label: t('edit_draw'), toggle: true, cls: 'edit-tool', onClick: () => onMode('pen') });
+  const highlight = toolButton({ icon: 'border_color', label: t('edit_highlight'), toggle: true, cls: 'edit-tool', onClick: () => onMode('highlighter') });
+  const shape = toolButton({ icon: 'category', label: t('edit_shape'), cls: 'edit-tool', onClick: () => onShape(shape) });
+  shape.setAttribute('aria-haspopup', 'menu');
+  shape.setAttribute('aria-expanded', 'false');
+  const picture = toolButton({ icon: 'add_photo_alternate', label: t('edit_picture'), cls: 'edit-tool', onClick: () => onPicture() });
   const all = [text, draw, highlight, shape, picture];
+  const row = h('div', { class: 'edit-tools', role: 'toolbar', 'aria-label': t('web_edit_tools') }, ...all);
+  const el = h('div', { class: 'ui-surface edit-tools-sheet' }, row);
   // A toolbar is one stop for Tab; the arrow keys move along it.
   let at = 0;
   const focusAt = (i) => {
@@ -75,46 +61,19 @@ export function toolbar({ onText, onMode, onShape, onPicture }) {
       all.forEach((x, k) => { x.tabIndex = k === j ? 0 : -1; });
     });
   });
-  el.addEventListener('keydown', (e) => {
-    const rtl = getComputedStyle(el).direction === 'rtl';
+  row.addEventListener('keydown', (e) => {
+    const rtl = getComputedStyle(row).direction === 'rtl';
     if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); focusAt(at + 1); }
     else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) { e.preventDefault(); e.stopPropagation(); focusAt(at - 1); }
     else if (e.key === 'Home') { e.preventDefault(); focusAt(0); }
     else if (e.key === 'End') { e.preventDefault(); focusAt(all.length - 1); }
   });
-  // One word in a fifth of the screen: with a large font size, or a long word, it shrinks (to 8 px)
-  // rather than being cut, as the app's labels do.
-  const fit = () => {
-    for (const b of all) {
-      const label = b.querySelector('.edit-tool-label');
-      label.style.fontSize = '';
-      const style = getComputedStyle(b);
-      // Fractional widths: an overflow of part of a pixel already ends the word in "…".
-      const room = b.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      let size = parseFloat(getComputedStyle(label).fontSize) || 12;
-      while (range.getBoundingClientRect().width > room - 0.5 && size > 8) {
-        size = Math.max(8, size - 0.5);
-        label.style.fontSize = size + 'px';
-      }
-    }
-  };
-  let fitWidth = -1;
-  const fitter = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
-    const w = Math.round(entries[0].contentRect.width);
-    if (w !== fitWidth) {
-      fitWidth = w;
-      requestAnimationFrame(fit);
-    }
-  }) : null;
-  fitter?.observe(el);
-  el.destroy = () => fitter?.disconnect();
+  el.destroy = () => {};
   el.update = ({ mode, enabled, importing }) => {
     for (const b of all) b.disabled = !enabled;
     picture.disabled = !enabled || importing;
-    draw.setOn(mode === 'pen');
-    highlight.setOn(mode === 'highlighter');
+    draw.setPressed(mode === 'pen');
+    highlight.setPressed(mode === 'highlighter');
   };
   el.shapeButton = shape;
   el.pictureButton = picture;
@@ -123,21 +82,25 @@ export function toolbar({ onText, onMode, onShape, onPicture }) {
 
 // ---- Colours ----
 
-/** The colours, each a radio button named after its colour. Six fit across a phone. */
+/**
+ * The six colours (the kit's swatches, Annotate's 48 px size), each a radio button named after its
+ * colour. Six fit across a phone.
+ */
 export function colorSwatches({ value, onSelect }) {
   const name = uid('edit-colors');
-  const group = h('div', { class: 'edit-colors', role: 'radiogroup', 'aria-label': t('web_edit_color') });
+  const group = h('div', { class: 'ui-swatches edit-colors', role: 'radiogroup', 'aria-label': t('web_edit_color') });
   const buttons = EDIT_COLORS.map((c) => {
     const b = h('button', {
       type: 'button',
       role: 'radio',
-      class: ['edit-swatch', `edit-swatch--${c.id}`],
+      class: ['ui-swatch', 'ui-swatch--small', 'edit-swatch', `edit-swatch--${c.id}`],
       'aria-label': t(c.label),
       title: t(c.label),
       'aria-checked': 'false',
       dataset: { color: c.color, group: name },
-      style: { '--swatch': c.color },
-    }, h('span', { class: 'edit-swatch-dot', 'aria-hidden': 'true' }, icon('check', { size: 20 })));
+      // A tick in black on the light colours (yellow, white), white on the others.
+      style: { '--ui-swatch': c.color, ...(c.id === 'yellow' || c.id === 'white' ? { '--ui-swatch-ink': '#000000' } : {}) },
+    }, h('span', { class: 'ui-swatch-disc', 'aria-hidden': 'true' }, icon('check', { size: 24 })));
     b.addEventListener('click', () => {
       set(c.color);
       onSelect(c.color);
@@ -154,7 +117,6 @@ export function colorSwatches({ value, onSelect }) {
       const on = EDIT_COLORS[i].color === current;
       b.setAttribute('aria-checked', String(on));
       b.tabIndex = on ? 0 : -1;
-      b.classList.toggle('is-checked', on);
     });
   };
   group.addEventListener('keydown', (e) => {
@@ -172,15 +134,19 @@ export function colorSwatches({ value, onSelect }) {
     onSelect(next.color);
   });
   set(value);
-  group.setValue = set;
-  return group;
+  // 8 px in from the sheet's side, as the app's EditColors.
+  const box = h('div', { class: 'edit-colors-box' }, group);
+  box.setValue = set;
+  box.group = group;
+  return box;
 }
 
 // ---- A slider that is one change for Undo ----
 
 /**
- * A slider whose drag (or each step with the keys) is one change: onBegin() before the first
- * value, onValue(v) for each, onEnd(last) once let go, with the last value onValue had (or null).
+ * A slider with its name before it (LabeledSlider: 96 px for the name, the slider filling the
+ * rest), whose drag (or each step with the keys) is one change: onBegin() before the first value,
+ * onValue(v) for each, onEnd(last) once let go, with the last value onValue had (or null).
  */
 function changeSlider({ label, range, value, step, onBegin, onValue, onEnd, part }) {
   let moving = false;
@@ -223,26 +189,25 @@ function changeSlider({ label, range, value, step, onBegin, onValue, onEnd, part
   };
   s.setRange(range, value);
   s.finish = finish;
-  Object.defineProperty(s, 'moving', { get: () => moving });
+  liveProperty(s, 'moving', () => moving);
   return s;
 }
 
-// ---- The chosen item's controls, or the pen's ----
+// ---- The chosen item's sheet, or the pen's ----
 
 /**
- * The chosen item's controls: what it is (said by a screen reader as it is chosen), delete, change
- * the text, move it a step at a time, its size, line width, fill and colour. While drawing, the
- * pen's or highlighter's line width and colour.
+ * One sheet holding the chosen item's controls (its name over a hairline, with Edit text and
+ * Delete; then the four move buttons, its size, line width, fill and colour), or while drawing the
+ * pen's or highlighter's line width and colour. With neither it isn't there.
  * @param {{
  *   onChange(item): void, onMove(dx, dy): void, onBegin(): void, onStep(item): void, onEnd(): void,
  *   onDelete(): void, onEditText(): void, onStyle(style): void,
  * }} hooks
  */
 export function properties(hooks) {
-  const el = h('div', { class: 'edit-props' });
   const itemBox = h('div', { class: 'edit-props-item' });
   const penBox = h('div', { class: 'edit-props-pen' });
-  el.append(itemBox, penBox);
+  const el = h('div', { class: 'ui-surface edit-props' }, itemBox, penBox);
   itemBox.hidden = true;
   penBox.hidden = true;
 
@@ -276,9 +241,10 @@ export function properties(hooks) {
 
   const buildItem = (item) => {
     const title = h('p', { class: 'edit-props-title' });
+    // Icons only, so the item's name keeps its room in any language.
     const editBtn = item.type === 'text' ? iconButton({ icon: 'edit', label: t('edit_text_change'), onClick: () => ifChosen(() => hooks.onEditText()) }) : null;
     if (editBtn) editBtn.dataset.part = 'edit';
-    const deleteBtn = iconButton({ icon: 'delete', label: t('edit_delete'), onClick: () => ifChosen(() => hooks.onDelete()) });
+    const deleteBtn = iconButton({ icon: 'delete', label: t('edit_delete'), cls: 'edit-delete', onClick: () => ifChosen(() => hooks.onDelete()) });
     deleteBtn.dataset.part = 'delete';
     const head = h('div', { class: 'edit-props-head' }, title, editBtn, deleteBtn);
     const nudges = [
@@ -363,7 +329,8 @@ export function properties(hooks) {
       });
       colors.dataset.part = 'colors';
     }
-    itemBox.replaceChildren(...[head, nudgeRow, sizeSlider, widthSlider, fill, colors].filter(Boolean));
+    const body = h('div', { class: 'edit-props-body' }, ...[nudgeRow, sizeSlider, widthSlider, fill, colors].filter(Boolean));
+    itemBox.replaceChildren(head, divider(), body);
     return { title, nudges, sizeSlider, widthSlider, fill, colors };
   };
 
@@ -450,8 +417,16 @@ export function properties(hooks) {
       penBuilt = null;
       pen = null;
     }
+    const wasHidden = el.hidden;
     el.hidden = itemBox.hidden && penBox.hidden;
+    // The sheet comes in as a section does; what it holds changing under it doesn't.
+    if (wasHidden && !el.hidden) {
+      el.classList.remove('is-entering');
+      void el.offsetWidth;
+      el.classList.add('is-entering');
+    }
   };
+  el.addEventListener('animationend', () => el.classList.remove('is-entering'));
   el.hidden = true;
   return el;
 }
@@ -459,8 +434,10 @@ export function properties(hooks) {
 // ---- The row of pages ----
 
 /**
- * The PDF's pages in a row (SignOptions.kt PageStrip): each a radio button with its preview and
- * number, those with something added marked. Previews are drawn as they come into view.
+ * The PDF's pages in a row (SignOptions.kt PageStrip): each a 72 px tile (the kit's page tile)
+ * with its page as real paper and its number, a radio button named after it; the chosen one lilac
+ * with a primary edge; those with something added marked with a dot and said "Edited". The row
+ * fades at an edge with more beyond it. Previews are drawn as they come into view.
  */
 export function pageStrip({ count, thumbnail, onSelect }) {
   const list = h('div', { class: 'edit-strip', role: 'radiogroup', 'aria-label': t('web_edit_pages') });
@@ -477,7 +454,8 @@ export function pageStrip({ count, thumbnail, onSelect }) {
       if (e.isIntersecting && !tile.drawn && !controllers.has(i)) {
         const controller = new AbortController();
         controllers.set(i, controller);
-        thumbnail(i, 72, { signal: controller.signal, maxCssHeight: 92 }).then((canvas) => {
+        thumbnail(i, 64, { signal: controller.signal, maxCssHeight: 84 }).then((canvas) => {
+          canvas.classList.add('ui-fade-in');
           tile.thumb.replaceChildren(canvas);
           tile.drawn = true;
         }, () => {}).finally(() => controllers.delete(i));
@@ -488,24 +466,24 @@ export function pageStrip({ count, thumbnail, onSelect }) {
     }
   }, { root: null, rootMargin: '300px' });
   for (let i = 0; i < count; i++) {
-    const thumb = h('span', { class: 'edit-strip-thumb', 'aria-hidden': 'true' });
-    const number = h('span', { class: 'edit-strip-number', 'aria-hidden': 'true' }, String(i + 1));
-    const dot = h('span', { class: 'edit-strip-dot', 'aria-hidden': 'true' });
+    const thumb = h('span', { class: 'ui-paper edit-strip-thumb', 'aria-hidden': 'true' });
+    const number = h('span', { class: 'edit-strip-number' }, String(i + 1));
+    const dot = h('span', { class: 'edit-strip-dot' });
     const b = h('button', {
-      type: 'button', role: 'radio', class: 'edit-strip-page', 'aria-checked': 'false',
+      type: 'button', role: 'radio', class: 'ui-page edit-strip-page', 'aria-checked': 'false',
       'aria-label': t('pdf_page_number', i + 1), tabindex: '-1', dataset: { index: i },
       onClick: () => onSelect(i),
-    }, thumb, h('span', { class: 'edit-strip-label' }, number, dot));
+    }, thumb, h('span', { class: 'edit-strip-label', 'aria-hidden': 'true' }, number, dot));
     tiles.push({ el: b, thumb, drawn: false });
     list.append(b);
     observer.observe(b);
   }
-  list.append(editedNote);
+  const stopFade = fadeEdges(list);
+  const box = h('div', { class: 'edit-strip-box' }, list, editedNote);
   list.addEventListener('keydown', (e) => {
-    const vertical = list.classList.contains('is-vertical') || getComputedStyle(list).flexDirection === 'column';
     const rtl = getComputedStyle(list).direction === 'rtl';
-    const next = { ArrowDown: vertical ? 1 : 0, ArrowUp: vertical ? -1 : 0, ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1, Home: 'first', End: 'last' }[e.key];
-    if (next == null || next === 0) return;
+    const next = { ArrowDown: 1, ArrowUp: -1, ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1, Home: 'first', End: 'last' }[e.key];
+    if (next == null) return;
     e.preventDefault();
     e.stopPropagation();
     const target = next === 'first' ? 0 : next === 'last' ? count - 1 : Math.min(count - 1, Math.max(0, selected + next));
@@ -513,7 +491,7 @@ export function pageStrip({ count, thumbnail, onSelect }) {
     tiles[target].el.focus();
   });
   let shown = '';
-  list.update = (index, edited) => {
+  box.update = (index, edited) => {
     // Only when the page or the edited pages changed: this runs at each step of a drag.
     const key = `${index}:${[...edited].sort((a, b) => a - b).join(',')}`;
     if (key === shown) return;
@@ -531,82 +509,70 @@ export function pageStrip({ count, thumbnail, onSelect }) {
       else tile.el.removeAttribute('aria-describedby');
     });
   };
-  list.reveal = (index) => {
+  box.reveal = (index) => {
     const tile = tiles[index]?.el;
     if (!tile) return;
     const r = tile.getBoundingClientRect();
-    const box = list.getBoundingClientRect();
-    if (r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom) {
-      tile.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const view = list.getBoundingClientRect();
+    if (r.left < view.left || r.right > view.right) {
+      // Sideways only: the screen itself doesn't move.
+      list.scrollLeft += r.left < view.left ? r.left - view.left - 8 : r.right - view.right + 8;
     }
   };
-  list.destroy = () => {
+  box.destroy = () => {
     observer.disconnect();
+    stopFade();
     for (const c of controllers.values()) c.abort();
     controllers.clear();
   };
-  return list;
+  return box;
 }
 
 // ---- The text dialog ----
 
 /**
- * Asks for the text to add, or the new text of a text already on the page (EditTextDialog): Done
- * is off while the text is blank or has characters no font can draw (said under the field).
- * Returns a promise of the text, trimmed, or null when cancelled; its close() cancels it.
+ * Asks for the text to add, or the new text of a text already on the page (EditTextDialog): a
+ * dialog with a well field of 2 to 6 lines; Done is off while the text is blank or has characters
+ * no font can draw (said under the field). Returns a promise of the text, trimmed, or null when
+ * cancelled; its close() cancels it.
  */
 export function textDialog({ initial = '', title }) {
-  let close = () => {};
-  const result = new Promise((resolve) => {
-    let answered = false;
-    const done = button({ label: t('sign_done'), variant: 'text', onClick: () => finish(field.value.trim()) });
-    const cancel = button({ label: t('cancel'), variant: 'text', onClick: () => finish(null) });
-    const field = textField({
-      label: t('edit_text'),
-      value: initial.slice(0, TEXT_MAX_LENGTH),
-      multiline: true,
-      rows: 3,
-      maxLength: TEXT_MAX_LENGTH,
-      onInput: () => check(),
-    });
-    field.input.setAttribute('autocapitalize', 'sentences');
-    field.classList.add('edit-text-field');
-    const check = () => {
-      const drawable = canDrawText(field.value);
-      // Shown here: a message under the dialog would be hidden by it and by the keyboard.
-      field.setError(drawable ? null : tWeb('watermark_no_font'));
-      done.disabled = !field.value.trim() || !drawable;
-    };
-    const sheet = bottomSheet({
-      title,
-      content: field,
-      actions: [cancel, done],
-      cls: 'edit-text-sheet',
-      onClose: () => finish(null),
-    });
-    // Ctrl+Enter is Done, as a multi-line field keeps Enter for new lines.
-    field.input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !done.disabled) {
-        e.preventDefault();
-        finish(field.value.trim());
-      }
-    });
-    function finish(value) {
-      // Done tapped again before the dialog has gone adds or changes nothing more.
-      if (answered) return;
-      answered = true;
-      sheet.close();
-      // Once it has gone and given the focus back, so what follows can move the focus on.
-      sheet.closed.then(() => resolve(value));
-    }
-    check();
-    requestAnimationFrame(() => {
-      field.input.focus();
-      const end = field.input.value.length;
-      field.input.setSelectionRange?.(end, end);
-    });
-    close = () => finish(null);
+  const field = textField({
+    label: t('edit_text'),
+    value: initial.slice(0, TEXT_MAX_LENGTH),
+    multiline: true,
+    rows: 2,
+    maxLength: TEXT_MAX_LENGTH,
+    onInput: () => check(),
   });
-  result.close = () => close();
+  field.input.setAttribute('autocapitalize', 'sentences');
+  field.classList.add('edit-text-field');
+  const answer = alertDialog({ title, message: field, confirm: t('sign_done'), dismiss: t('cancel'), describe: false });
+  const dialog = field.closest('dialog');
+  dialog?.classList.add('edit-text-dialog');
+  const actions = dialog ? [...dialog.querySelectorAll('.ui-dialog-actions .ui-btn')] : [];
+  const done = actions.at(-1) ?? null;
+  const check = () => {
+    const drawable = canDrawText(field.value);
+    // Shown here: a message under the dialog would be hidden by it and by the keyboard.
+    field.setError(drawable ? null : tWeb('watermark_no_font'));
+    if (done) done.disabled = !field.value.trim() || !drawable;
+  };
+  // Ctrl+Enter is Done, as a multi-line field keeps Enter for new lines.
+  field.input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && done && !done.disabled) {
+      e.preventDefault();
+      done.click();
+    }
+  });
+  check();
+  field.input.focus();
+  const end = field.input.value.length;
+  field.input.setSelectionRange?.(end, end);
+  // Read as it closes: Done tapped twice before the dialog has gone gives one answer.
+  const result = answer.then((ok) => (ok && field.value.trim() && canDrawText(field.value) ? field.value.trim() : null));
+  result.close = () => {
+    if (dialog?.open && !dialog.classList.contains('is-closing')) dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+  };
   return result;
 }

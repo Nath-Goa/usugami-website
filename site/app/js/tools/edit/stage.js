@@ -92,20 +92,16 @@ export function createStage(hooks) {
 
   // ---- Size and zoom ----
 
-  /** Lays the page out for the room there is: as wide as the screen, but at most `tallest` high. */
+  /**
+   * Lays the page out for the room there is (EditPreview.kt): as wide as the room allows, but no
+   * taller than half the window, kept between 240 and 560 px, so the tools above or the chosen
+   * item's sheet below show with it.
+   */
   const layout = () => {
     if (destroyed) return;
     const room = el.clientWidth || frame.parentElement?.clientWidth || 320;
-    const wide = matchMedia('(min-width: 840px)').matches;
     const vh = window.innerHeight || 800;
-    // On phones at most half the screen high, so the tools above or the chosen item's controls below
-    // show with it (as the app); on wide screens as tall as fits between the bars with what is around it.
-    let tallest = clamp(vh * 0.5, 240, 560);
-    if (wide) {
-      const top = el.isConnected ? el.getBoundingClientRect().top + window.scrollY : 200;
-      const below = hooks.below?.() ?? 120;
-      tallest = clamp(vh - top - below, 320, 1100);
-    }
+    const tallest = clamp(vh * 0.5, 240, 560);
     const aspect = size.width / size.height;
     const w = Math.max(80, Math.min(room, tallest * aspect));
     const hgt = w / aspect;
@@ -310,20 +306,21 @@ export function createStage(hooks) {
     if (gesture?.kind === 'draw' && gesture.points.length) {
       drawLiveStroke(ctx, gesture.points, gesture.color, gesture.width, gesture.highlighter);
     }
-    // The chosen item's frame and handles show what can be dragged. They aren't part of the PDF.
-    const primary = getComputedStyle(el).getPropertyValue('--primary').trim() || '#b3261e';
+    // The chosen item's frame and handles show what can be dragged, in paperInk, as everything drawn
+    // on a page that isn't part of it. They aren't part of the PDF.
+    const ink = getComputedStyle(el).getPropertyValue('--u-paper-ink').trim() || '#4a3f6b';
     ctx.setTransform(d, 0, 0, d, -sx * d, -sy * d);
     const focusItem = focused != null ? items.find((it) => it.id === focused) : null;
     if (focusItem && focusItem !== selected) {
       const b = bounds(focusItem);
-      ctx.strokeStyle = primary;
+      ctx.strokeStyle = ink;
       ctx.lineWidth = 2;
       ctx.setLineDash([]);
       ctx.strokeRect(b.x * s - HANDLE_GAP - 2, b.y * s - HANDLE_GAP - 2, b.width * s + 2 * HANDLE_GAP + 4, b.height * s + 2 * HANDLE_GAP + 4);
     }
     if (selected && mode === 'select') {
       const b = bounds(selected);
-      ctx.strokeStyle = primary;
+      ctx.strokeStyle = ink;
       ctx.lineWidth = focused === selected.id ? 2.5 : 1.5;
       ctx.setLineDash([6, 4]);
       ctx.strokeRect(b.x * s - HANDLE_GAP, b.y * s - HANDLE_GAP, b.width * s + 2 * HANDLE_GAP, b.height * s + 2 * HANDLE_GAP);
@@ -334,7 +331,7 @@ export function createStage(hooks) {
         ctx.fillStyle = '#ffffff';
         ctx.fill();
         ctx.lineWidth = 2;
-        ctx.strokeStyle = primary;
+        ctx.strokeStyle = ink;
         ctx.stroke();
       }
     }

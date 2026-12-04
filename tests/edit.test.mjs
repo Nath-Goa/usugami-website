@@ -1150,6 +1150,10 @@ await withPage(async (page, url) => {
   await tool(page, 'Draw').click();
   await addShape(page, 'Arrow');
   await page.getByRole('radio', { name: 'Green' }).click();
+  // At its thickest, so its colour shows whole on the page, which is no taller than half the
+  // window (the app's EditPreview): a 2.5 pt line is under 2 px there, blended with the white.
+  await page.getByRole('slider', { name: 'Thickness' }).focus();
+  await page.keyboard.press('End');
   await page.keyboard.press('Escape');
   // Page 3 (cropped): a red filled box.
   await page.getByRole('radio', { name: 'Page 3' }).click();
@@ -1311,6 +1315,8 @@ await withPage(async (page, url) => {
   s = await inspect(page);
   const w0 = s.items[0].x2 - s.items[0].x1;
   const sizeSlider = page.getByRole('slider', { name: 'Size' });
+  // Under the page now (the app's one column), so brought clear of the Save PDF bar first.
+  await sizeSlider.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const sb = await sizeSlider.boundingBox();
   await page.mouse.click(sb.x + sb.width * 0.9, sb.y + sb.height / 2);
   ok(await page.evaluate(() => document.activeElement?.type === 'range'), 'the slider has the focus');
@@ -1398,7 +1404,160 @@ await withPage(async (page, url) => {
   }
   const kept = (await inspect(page)).keptPages;
   ok(kept === 1, `after four pages shown, pdf.js keeps one (${kept})`);
+  // A wide window keeps the app's one column: 560 px, the panel as wide, centred.
+  const col = await page.evaluate(() => {
+    const r = document.querySelector('.edit-layout').getBoundingClientRect();
+    const p = document.querySelector('.edit-panel').getBoundingClientRect();
+    return { width: Math.round(r.width), panel: Math.round(p.width), left: Math.round(r.left), right: Math.round(document.documentElement.clientWidth - r.right) };
+  });
+  ok(col.width === 560 && col.panel === 560, `one column 560 px wide at 1280 px (${col.width}, the panel ${col.panel})`);
+  ok(Math.abs(col.left - col.right) <= 2, `and centred (${col.left} px left, ${col.right} px right)`);
 }, { viewport: { width: 1280, height: 800 } });
+
+// ---- The Annotate panel (C5): what a caller such as the reader mounts ----
+
+step('the Annotate panel on its own: in any container, its blocks in order, undone, saved and taken away');
+await withPage(async (page, url) => {
+  await page.goto(url + 'app/');
+  await page.waitForSelector('html[data-ready="true"]');
+  await page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const { ensureCss } = await import('./js/core/dom.js');
+    const { loadStrings } = await import('./js/core/i18n.js');
+    const { openPdf } = await import('./js/core/pdfdoc.js');
+    await Promise.all([loadStrings('edit'), ensureCss(new URL('./js/tools/edit/edit.css', location.href))]);
+    const { createAnnotatePanel } = await import('./js/tools/edit/panel.js');
+    const src = await openPdf({ name: 'Mixed.pdf', type: 'application/pdf', size: bytes.length, lastModified: 0, bytes });
+    // Every key listener the panel puts on the document or the window, kept until it is taken off.
+    window.__keys = new Set();
+    for (const target of [document, window]) {
+      const add = target.addEventListener;
+      const remove = target.removeEventListener;
+      target.addEventListener = function (type, fn, o) { if (/^key/.test(type)) window.__keys.add(fn); return add.call(this, type, fn, o); };
+      target.removeEventListener = function (type, fn, o) { if (/^key/.test(type)) window.__keys.delete(fn); return remove.call(this, type, fn, o); };
+    }
+    window.__pages = [];
+    window.__styles = [];
+    window.__changes = 0;
+    const panel = await createAnnotatePanel({
+      src,
+      page: 2,
+      style: { shapeColor: '#2e7d32' },
+      onPage: (i) => window.__pages.push(i),
+      onStyle: (s) => window.__styles.push(s),
+      onChange: () => { window.__changes++; },
+    });
+    const host = document.createElement('div');
+    host.className = 'panel-host';
+    host.style.cssText = 'position:relative;z-index:50;width:380px;margin:16px;background:var(--u-ground)';
+    document.body.prepend(host);
+    host.append(panel.el);
+    panel.layout();
+    window.__panel = panel;
+  }, b64(mixed));
+  const host = page.locator('.panel-host');
+  const state = () => page.evaluate(() => ({
+    page: window.__panel.page, has: window.__panel.hasAdditions(), undo: window.__panel.canUndo, redo: window.__panel.canRedo,
+    items: window.__panel.inspect().items, changes: window.__changes, pages: window.__pages,
+  }));
+  let s = await state();
+  ok(s.page === 2 && !s.has && !s.undo && !s.redo, 'opens on the page asked for, with nothing added');
+  const blocks = await page.evaluate(() => [...window.__panel.el.children].map((n) => n.className));
+  ok(JSON.stringify(blocks) === JSON.stringify(['edit-adding', 'edit-strip-box', 'ui-surface edit-tools-sheet', 'edit-canvas-group', 'edit-cover', 'ui-surface edit-props']),
+    `its blocks in Annotate's order: ${blocks.join(' | ')}`);
+  ok(await host.locator('.edit-canvas-group > .edit-hintrow + .edit-stage').count() === 1, 'the hint row and the page are one block');
+  ok(await host.getByRole('radio', { name: 'Page 3' }).getAttribute('aria-checked') === 'true', 'the row of pages shows page 3 chosen');
+  ok(await host.locator('.edit-strip-page.ui-page').count() === 4, 'each page a tile of the kit');
+  ok(await host.locator('.edit-props').isHidden(), 'no item and no pen: no sheet under the page');
+
+  await host.locator('.edit-tool', { hasText: 'Shape' }).click();
+  await page.getByRole('menuitem', { name: 'Arrow', exact: true }).click();
+  s = await state();
+  ok(s.has && s.undo && !s.redo && s.items[0].page === 2 && s.items[0].color === '#2e7d32', 'an arrow on page 3, in the colour the caller gave');
+  ok(s.changes > 0, 'the caller hears of each change');
+  ok(await host.locator('.edit-props').isVisible() && await host.locator('.edit-props-title').textContent() === 'Arrow', 'the chosen item has its sheet');
+  ok(await host.locator('.edit-delete').evaluate((b) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--u-error)';
+    document.body.append(probe);
+    const same = getComputedStyle(b).color === getComputedStyle(probe).color;
+    probe.remove();
+    return same;
+  }), 'Delete is tinted in the error colour');
+
+  // The measures Annotate is laid out by (EditPdfOptions.kt), taken from the boxes themselves.
+  const m = await page.evaluate(async () => {
+    await Promise.all(window.__panel.el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
+    const box = (n) => n.getBoundingClientRect();
+    const shown = (n) => n.getClientRects().length > 0;
+    const gaps = (parent) => {
+      const list = [...parent.children].filter(shown).map(box);
+      return list.slice(1).map((b, i) => Math.round(b.top - list[i].bottom));
+    };
+    const el = window.__panel.el;
+    const sheet = box(el.querySelector('.edit-tools'));
+    const tools = [...el.querySelectorAll('.edit-tools > .edit-tool')].map(box);
+    const swatch = box(el.querySelector('.edit-props-item .ui-swatch'));
+    return {
+      blockGaps: gaps(el),
+      blocksShown: [...el.children].filter(shown).length,
+      hintToPage: Math.round(box(el.querySelector('.edit-stage')).top - box(el.querySelector('.edit-hintrow')).bottom),
+      tile: Math.round(box(el.querySelector('.edit-strip-page.ui-page')).width),
+      toolsInset: [tools[0].left - sheet.left, sheet.right - tools.at(-1).right, tools[0].top - sheet.top, sheet.bottom - tools[0].bottom].map(Math.round),
+      toolWidths: tools.map((b) => Math.round(b.width)),
+      swatch: [Math.round(swatch.width), Math.round(swatch.height)],
+      sliderLabel: Math.round(box(el.querySelector('.edit-props-item .edit-slider .ui-slider-head')).width),
+      propsGaps: gaps(el.querySelector('.edit-props-item .edit-props-body')),
+    };
+  });
+  ok(m.blocksShown >= 4 && m.blockGaps.every((g) => g === 12), `its blocks 12 px apart (${m.blockGaps.join(', ')})`);
+  ok(m.hintToPage === 0, `the hint row sits right on the page (${m.hintToPage} px between)`);
+  ok(m.tile === 72, `each page tile 72 px wide (${m.tile})`);
+  ok(m.toolsInset.every((x) => x === 4), `the tools stand 4 px inside their sheet (${m.toolsInset.join(', ')})`);
+  ok(m.toolWidths.length === 5 && m.toolWidths.every((w) => Math.abs(w - m.toolWidths[0]) <= 1), `five tools of one width (${m.toolWidths.join(', ')})`);
+  ok(m.swatch[0] === 48 && m.swatch[1] === 48, `each swatch 48 px (${m.swatch.join(' x ')})`);
+  ok(m.sliderLabel === 96, `a slider's name takes 96 px (${m.sliderLabel})`);
+  ok(m.propsGaps.length >= 2 && m.propsGaps.every((g) => g === 8), `the sheet's controls 8 px apart (${m.propsGaps.join(', ')})`);
+
+  await page.evaluate(() => window.__panel.undo());
+  s = await state();
+  ok(!s.has && s.redo, 'undone: nothing to save, Redo can bring it back');
+  await page.evaluate(() => window.__panel.redo());
+  ok((await state()).has, 'redone');
+  await host.getByRole('radio', { name: 'Page 1' }).click();
+  s = await state();
+  ok(s.page === 0 && s.pages.at(-1) === 0, 'another page chosen: the caller hears which');
+  ok(await host.getByRole('radio', { name: 'Page 3' }).getAttribute('aria-describedby') !== null, 'page 3 is marked edited');
+
+  // Locked while the caller saves: nothing more goes on the pages.
+  await page.evaluate(() => window.__panel.setLocked(true));
+  ok(await host.locator('.edit-tool', { hasText: 'Text' }).isDisabled() && await host.getByRole('button', { name: 'Undo', exact: true }).isDisabled(), 'locked: the tools and Undo are off');
+  const out = await page.evaluate(async () => {
+    const file = await window.__panel.save({ name: 'Annotated' });
+    return { name: file.name, pages: file.pageCount, size: file.bytes.length };
+  });
+  ok(out.name === 'Annotated.pdf' && out.pages === 4 && out.size > 1000, `saved: ${out.name}, ${out.pages} pages`);
+  await page.evaluate(() => window.__panel.setLocked(false));
+  ok(!(await host.locator('.edit-tool', { hasText: 'Text' }).isDisabled()), 'unlocked again');
+
+  // Taken away: its page goes, and so do the key listeners it put on the document.
+  ok(await page.evaluate(() => window.__keys.size) >= 1, 'while mounted, the panel listens for its keys');
+  await page.evaluate(() => window.__panel.destroy());
+  ok(await host.locator('*').count() === 0, 'destroyed: nothing left in the container');
+  const left = await page.evaluate(() => window.__keys.size);
+  ok(left === 0, `its key listeners are taken off with it (${left} left)`);
+}, { viewport: { width: 412, height: 915 } });
+
+step('phone at 320 px: the panel fits, nothing scrolls sideways');
+await withPage(async (page, url) => {
+  await openEditor(page, url, mixed);
+  await addShape(page, 'Rectangle');
+  ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 320, 'nothing scrolls sideways at 320 px');
+  const swatches = await page.locator('.edit-props-item .ui-swatch').evaluateAll((list) => list.map((b) => Math.round(b.getBoundingClientRect().top)));
+  ok(swatches.length === 6, 'six colours');
+  const tools = await page.locator('.edit-tool').evaluateAll((list) => list.map((b) => b.getBoundingClientRect().height));
+  ok(tools.every((x) => x >= 48), 'each tool at least 48 px tall');
+}, { viewport: { width: 320, height: 720 } });
 
 step('phone: a finger press at 300% doesn\'t scroll the page');
 await withPage(async (page, url, context) => {

@@ -48,7 +48,7 @@ export default {
   // ---- The web app's own strings ----
 
   web_edit_hint_draw: 'Draw on the page with your finger, a pen or the mouse. To scroll, swipe beside the page.',
-  // On wide screens the chosen item's controls are beside the page, not below it.
+  // The chosen item's hint where the main pointer is a mouse: the arrow keys move it too.
   web_edit_hint_selected_wide: 'Drag it, or move it with the arrow buttons or the arrow keys.',
   web_edit_opening: 'Opening the PDF…',
   web_edit_picture_adding: 'Adding the picture…',
