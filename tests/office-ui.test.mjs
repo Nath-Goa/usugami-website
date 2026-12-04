@@ -279,6 +279,13 @@ async function pickWith(page, selector, files, { touch = false, browser = 'chrom
   await chooser.setFiles(files);
 }
 
+/** Picks `files` with the keyboard: the focus on `selector` and Enter (a person at a desk with no mouse). */
+async function pickByKey(page, selector, files) {
+  await page.focus(selector);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+  await chooser.setFiles(files);
+}
+
 /** Drops files on `target`, as dragged from the computer's files. */
 async function drop(page, files, target) {
   const dt = await page.evaluateHandle((list) => {
@@ -318,11 +325,208 @@ const layout = (page) => page.$$eval('.office-content > *', (els) => els.map((e)
   if (c.contains('office-heading')) return 'heading';
   if (c.contains('office-book-page')) return 'sizes';
   if (c.contains('office-detail')) return 'detail';
-  if (c.contains('office-sheet')) return 'sheet';
+  if (c.contains('office-excel')) return 'excel';
   if (c.contains('office-name')) return 'name';
   if (c.contains('office-list')) return 'list';
   return e.className;
 }));
+
+// ---------------------------------------------------------------------------------------------
+// The layout, as the app's PdfToolScreen draws it (brief 2814-2951, 3166-3198; picture 78)
+
+/** Where each match of `selector` is, in CSS px. */
+const boxes = (page, selector) => page.$$eval(selector, (els) => els.map((e) => {
+  const r = e.getBoundingClientRect();
+  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+}));
+/** The colour the token `--u-<name>` is, as the page computes it. */
+const tokenColor = (page, name) => page.evaluate((n) => {
+  const probe = document.createElement('span');
+  probe.style.color = `var(--u-${n})`;
+  document.body.append(probe);
+  const c = getComputedStyle(probe).color;
+  probe.remove();
+  return c;
+}, name);
+/** Waits until the bar that shows while files are opened has folded away (it opens and closes as a section). */
+const barFolded = (page) => page.waitForFunction(() => document.querySelector('.office-progress')?.getBoundingClientRect().height === 0, null, { timeout: 5000 });
+
+/**
+ * The screen's blocks, top to bottom: one column as wide as the page lets it be (560 px at most),
+ * every block the column's width but the paper "Add … files" (as wide as its words, at the start),
+ * 16 px apart ("Page size" has 8 px more above it), the first 12 px under the top bar's room.
+ * `order` is what `layout` names, in order.
+ */
+async function checkColumn(page, at, order) {
+  await barFolded(page);
+  eq(await layout(page), order, `${at}: the blocks in the app's order`);
+  const room = await page.evaluate(() => document.documentElement.clientWidth);
+  const [main] = await boxes(page, '.office-page');
+  const [content] = await boxes(page, '.office-content');
+  const wide = Math.min(560, room - 32);
+  ok(near(content.width, wide, 1), `${at}: one column ${wide} px wide (${content.width})`);
+  ok(near(content.top - main.top, 12, 1), `${at}: 12 px under the bar (${content.top - main.top})`);
+  const parts = await page.$$eval('.office-content > *', (els) => els.map((e) => {
+    const r = e.getBoundingClientRect();
+    return { own: e.classList.contains('office-add'), left: r.left, right: r.right, top: r.top, bottom: r.bottom, heading: e.classList.contains('office-heading') };
+  }));
+  parts.forEach((p, i) => {
+    if (p.own) ok(near(p.left, content.left, 1), `${at}: block ${i + 1}, the paper button, at the start`);
+    else ok(near(p.left, content.left, 1) && near(p.right, content.right, 1), `${at}: block ${i + 1} the column's width`);
+    if (i) ok(near(p.top - parts[i - 1].bottom, p.heading ? 24 : 16, 1), `${at}: block ${i + 1} ${p.heading ? '24 px (16 and the heading\'s 8)' : '16 px'} below the last (${p.top - parts[i - 1].bottom})`);
+  });
+  // The note, and the line under a book's page size: bodySmall in onSurfaceVariant, 8 px in.
+  const variant = await tokenColor(page, 'on-surface-variant');
+  const notes = await page.$$eval('.office-content > .ui-note', (els) => els.map((e) => {
+    const s = getComputedStyle(e);
+    return [s.paddingLeft, s.paddingRight, s.fontSize, s.color];
+  }));
+  ok(notes.length >= 1, `${at}: the note shows`);
+  for (const n of notes) eq(n, ['8px', '8px', '13px', variant], `${at}: a note is bodySmall in onSurfaceVariant, 8 px in`);
+}
+
+/**
+ * Excel's choices (SheetPageOptions): the two option chips (40 px tall in a 48 px box) side by side
+ * 8 px apart, or one under the other 8 px apart when they don't fit; 12 px under their boxes, a
+ * sheet of two switch rows (56 px at least) with one hairline across it between them, and no
+ * sheet in it.
+ */
+async function checkExcelOptions(page, at) {
+  const f = await page.evaluate(() => {
+    const rect = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+    const sheet = document.querySelector('.office-excel > .office-sheet');
+    return {
+      content: rect(document.querySelector('.office-content')),
+      chips: [...document.querySelectorAll('.office-excel > .office-chips > .ui-chip')].map(rect),
+      sheet: sheet && rect(sheet), surface: sheet?.classList.contains('ui-surface'), inside: sheet?.querySelectorAll('.ui-surface').length,
+      parts: sheet ? [...sheet.children].map((c) => (c.classList.contains('ui-divider') ? 'divider' : c.classList.contains('ui-switch-row') ? 'switch' : c.className)) : null,
+      rows: sheet ? [...sheet.querySelectorAll(':scope > .ui-switch-row')].map(rect) : [],
+      rules: sheet ? [...sheet.querySelectorAll(':scope > .ui-divider')].map(rect) : [],
+    };
+  });
+  eq(f.chips.length, 2, `${at}: two option chips`);
+  ok(f.chips.every((c) => near(c.height, 40, 0.5)), `${at}: each chip 40 px tall`);
+  ok(f.chips.every((c) => c.left >= f.content.left - 0.5 && c.right <= f.content.right + 0.5), `${at}: no chip is wider than the column (${f.chips.map((c) => c.width)} in ${f.content.width})`);
+  const [a, b] = f.chips;
+  const beside = near(b.top, a.top, 1) && near(b.left - a.right, 8, 1);
+  const under = near(b.left, a.left, 1) && near(b.top - a.bottom, 8, 1);
+  ok(beside || under, `${at}: the chips side by side or, when they don't fit, one under the other, 8 px apart (${JSON.stringify([a, b])})`);
+  ok(f.surface && f.inside === 0, `${at}: the switches lie on one sheet, with none on it`);
+  eq(f.parts, ['switch', 'divider', 'switch'], `${at}: the sheet holds the two switch rows with a hairline between them`);
+  ok(near(f.sheet.top - Math.max(a.bottom, b.bottom), 16, 1), `${at}: the sheet 12 px under the chips' boxes (${f.sheet.top - Math.max(a.bottom, b.bottom)} from the pills)`);
+  ok(f.rows.every((r) => r.height >= 55.5), `${at}: each switch row is 56 px tall at least (${f.rows.map((r) => r.height)})`);
+  const [rule] = f.rules;
+  ok(f.rules.length === 1 && near(rule.width, f.sheet.width - 2, 1.5) && rule.height <= 1.5, `${at}: one hairline across the sheet`);
+  ok(near(rule.top, f.rows[0].bottom, 1) && near(rule.bottom, f.rows[1].top, 1), `${at}: the hairline between the two rows`);
+}
+
+/**
+ * EPUB's choice (BookPageOptions): "Page size" in the section style, 8 px more above it than the
+ * blocks' 16 (checked with the column), then a 48 px track of two equal segments the column's width.
+ */
+async function checkBookOptions(page, at) {
+  const f = await page.evaluate(() => {
+    const rect = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+    const heading = document.querySelector('.office-content > .office-heading');
+    const s = getComputedStyle(heading);
+    return {
+      tag: heading.tagName, text: heading.textContent, size: s.fontSize, weight: s.fontWeight, color: s.color,
+      track: rect(document.querySelector('.office-content > .office-book-page')),
+      segments: [...document.querySelectorAll('.office-book-page .ui-segment')].map((e) => e.getBoundingClientRect().width),
+    };
+  });
+  eq([f.tag, f.text, f.size, f.weight, f.color], ['H2', say('option_page_size'), '17px', '500', await tokenColor(page, 'on-surface')], `${at}: "Page size" is a heading in the section style`);
+  ok(near(f.track.height, 48, 1), `${at}: the track is 48 px tall (${f.track.height})`);
+  ok(f.segments.length === 2 && near(f.segments[0], f.segments[1], 1) && near(f.segments[0] + f.segments[1], f.track.width - 8, 1.5), `${at}: A5 and A4 share the track (${f.segments})`);
+}
+
+/**
+ * One file's sheet: a white 44 x 58 page, 2 px corners, with the kind's 24 px glyph in paperInk, in
+ * both themes (the card's own placeholder stands for the first page that doesn't exist yet).
+ */
+async function checkPaperIcon(page, at, selector, glyph) {
+  const paperInk = await tokenColor(page, 'paper-ink');
+  const white = await tokenColor(page, 'page');
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const thumbs = await page.$$eval(selector, (els) => els.map((e) => {
+      const r = e.getBoundingClientRect();
+      const g = e.querySelector('svg');
+      const gr = g?.getBoundingClientRect();
+      return {
+        width: r.width, height: r.height, background: getComputedStyle(e).backgroundColor, radius: getComputedStyle(e).borderTopLeftRadius,
+        glyph: g?.dataset.icon, glyphSize: gr && [gr.width, gr.height], glyphColor: g && getComputedStyle(g).color,
+        glyphMiddle: gr && [gr.left + gr.width / 2 - (r.left + r.width / 2), gr.top + gr.height / 2 - (r.top + r.height / 2)],
+      };
+    }));
+    ok(thumbs.length > 0, `${at}: ${scheme}: the file${thumbs.length > 1 ? 's show' : ' shows'} a page`);
+    for (const t of thumbs) {
+      ok(near(t.width, 44, 0.5) && near(t.height, 58, 0.5), `${at}: ${scheme}: the page is 44 x 58 (${t.width} x ${t.height})`);
+      eq([t.background, t.radius], [white, '2px'], `${at}: ${scheme}: white paper, 2 px corners`);
+      eq([t.glyph, t.glyphSize, t.glyphColor], [glyph, [24, 24], paperInk], `${at}: ${scheme}: the kind's 24 px glyph (${glyph}) in paperInk`);
+      ok(near(t.glyphMiddle[0], 0, 1) && near(t.glyphMiddle[1], 0, 1), `${at}: ${scheme}: the glyph in the middle of the page`);
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
+/**
+ * The one file's sheet has a foot: a hairline across the whole sheet, 16 px under the file's row,
+ * then a row at least 52 px tall to its edge, a 24 px primary + and `text` in primary; and there is
+ * no paper "Add … files" button beside it.
+ */
+async function checkFoot(page, at, text) {
+  const primary = await tokenColor(page, 'primary');
+  const f = await page.evaluate(() => {
+    const card = document.querySelector('.office-card');
+    const rect = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+    const foot = card?.querySelector(':scope > .office-foot');
+    const rule = foot?.querySelector('.ui-divider');
+    const row = foot?.querySelector('.ui-list-main.office-add');
+    if (!foot || !rule || !row) return null;
+    const glyph = row.querySelector('svg');
+    return {
+      card: rect(card), head: rect(card.querySelector('.ui-file-head')), rule: rect(rule), row: rect(row), button: row.tagName, text: row.textContent.trim(),
+      glyph: glyph.dataset.icon, glyphSize: [glyph.getBoundingClientRect().width, glyph.getBoundingClientRect().height], color: getComputedStyle(row).color,
+      glyphLeft: glyph.getBoundingClientRect().left - rect(row).left, paper: !!document.querySelector('.ui-btn.office-add'),
+    };
+  });
+  ok(f, `${at}: the sheet has a foot (a hairline and a row inside the card)`);
+  ok(near(f.rule.width, f.card.width - 2, 1.5) && near(f.rule.left, f.card.left + 1, 1.5) && f.rule.height <= 1.5,
+    `${at}: a hairline across the whole sheet (${f.rule.width} of ${f.card.width})`);
+  ok(near(f.rule.top - f.head.bottom, 16, 1), `${at}: the hairline 16 px under the file's row (${f.rule.top - f.head.bottom})`);
+  ok(f.row.height >= 51.9 && near(f.row.width, f.card.width - 2, 1.5), `${at}: the foot row is at least 52 px tall (${f.row.height}) and spans the sheet`);
+  ok(near(f.card.bottom - f.row.bottom, 1, 1.5), `${at}: the row reaches the sheet's edge (${f.card.bottom - f.row.bottom})`);
+  eq([f.button, f.text, f.glyph, f.glyphSize, f.color], ['BUTTON', text, 'add', [24, 24], primary], `${at}: a button "${text}" with a 24 px primary + `);
+  ok(near(f.glyphLeft, 16, 1), `${at}: the + 16 px in (${f.glyphLeft})`);
+  ok(!f.paper, `${at}: no paper "Add … files" button beside the one file's sheet`);
+}
+
+/**
+ * Several files: a sheet each, 12 px apart, each with its own File name, then a paper "Add … files"
+ * button as wide as its words, 52 px tall, left-aligned; the main button counts the files.
+ */
+async function checkSeveral(page, at, { count, text, glyph }) {
+  const cards = await boxes(page, '.office-list .ui-batch-item .ui-file-card');
+  eq(cards.length, count, `${at}: a sheet for each of the ${count} files`);
+  cards.forEach((c, i) => {
+    if (i) ok(near(c.top - cards[i - 1].bottom, 12, 1), `${at}: sheet ${i + 1} 12 px below the last (${c.top - cards[i - 1].bottom})`);
+  });
+  eq(await page.$$eval('.office-list .ui-batch-item .ui-file-card .ui-field-input', (els) => els.length), count, `${at}: each sheet has its own File name`);
+  eq(await page.$$eval('.office-list .ui-file-card .ui-divider', (els) => els.length), 0, `${at}: no foot on a sheet of several`);
+  const add = await page.evaluate(() => {
+    const b = document.querySelector('.office-content > .ui-btn.office-add');
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    const c = document.querySelector('.office-content').getBoundingClientRect();
+    return { text: b.textContent.trim(), height: r.height, start: r.left - c.left, width: r.width, column: c.width, outlined: b.classList.contains('ui-btn--outlined') };
+  });
+  ok(add, `${at}: a paper button after the sheets`);
+  eq([add.text, add.outlined], [text, true], `${at}: the paper button says "${text}"`);
+  ok(near(add.height, 52, 1) && near(add.start, 0, 1) && add.width < add.column - 40, `${at}: 52 px tall, as wide as its words, at the start (${add.width} of ${add.column})`);
+  ok(!(await page.$('.office-card')) && !(await page.$('.office-foot')), `${at}: no sheet with a foot`);
+  await checkPaperIcon(page, at, '.office-list .ui-file-thumb', glyph);
+}
 
 /** The next snackbar's text (waiting for it), after which it is sent away. */
 async function nextSnack(page) {
@@ -636,6 +840,8 @@ async function testDocuments(page, url, { touch, label }) {
   eq(await runLabel(page), sayN('convert_many', 2), `${at}: "Convert 2 files to PDF"`);
   eq((await handleState(page)).kind, 'powerpoint', `${at}: the converter`);
   await checkNoSideways(page, `${at} many`);
+  await checkColumn(page, `${at} many`, ['note', 'list', 'add']);
+  await checkSeveral(page, `${at} many`, { count: 2, text: say('add_powerpoint'), glyph: 'slideshow' });
   // Added there: PowerPoint files, as its own picker offers them.
   const [more] = await Promise.all([page.waitForEvent('filechooser'), press(page, '.office-add', { touch })]);
   const moreAccept = await more.element().getAttribute('accept');
@@ -647,7 +853,9 @@ async function testDocuments(page, url, { touch, label }) {
   await page.waitForFunction((t) => document.querySelector('.ui-topbar h1')?.textContent === t, say('tool_excel'));
   await listed(page, 1);
   eq(await cardNames(page), ['Budget.xlsx'], `${at}: Excel to PDF with the workbook, the presentations gone`);
-  eq(await layout(page), ['card', 'add', 'note', 'sheet', 'name'], `${at}: Excel to PDF's screen, its choices too`);
+  await checkColumn(page, `${at} excel`, ['card', 'note', 'excel', 'name']);
+  await checkFoot(page, `${at} excel`, say('add_excel'));
+  await checkPaperIcon(page, `${at} excel`, '.office-card .ui-file-thumb', 'table_chart');
   await tabIs(page, say('tool_excel'), `${at}: the tab says Excel to PDF too`);
   // Removed, the converter stays, as the app's: "Choose Excel files".
   await press(page, '.office-card .ui-file-head .ui-icon-btn', { touch });
@@ -690,8 +898,9 @@ async function testDocuments(page, url, { touch, label }) {
   // Home's card picks the four kinds at once, and the converter of the kind most of them are opens.
   await page.evaluate(() => { location.hash = '#/'; });
   await arrive(page, '#app .screen[data-route="home"]:not([aria-busy])');
-  const card = '.home-sections [data-tool-card="documents"] .ui-card-main';
-  eq(await page.textContent('.home-sections [data-tool-card="documents"] .ui-card-title'), say('tool_documents'), `${at}: Home's card`);
+  // Home's rows are the kit's list rows (screens/home.js builds them with listItem).
+  const card = '.home-sections [data-tool-card="documents"] .ui-list-main';
+  eq(await page.textContent('.home-sections [data-tool-card="documents"] .ui-list-title'), say('tool_documents'), `${at}: Home's card`);
   const [fromHome] = await Promise.all([page.waitForEvent('filechooser'), press(page, card, { touch })]);
   ok(fromHome.isMultiple() && (await fromHome.element().getAttribute('accept')) === accept, `${at}: Home picks as Documents to PDF does`);
   await fromHome.setFiles([FX.text, FX.second]);
@@ -731,19 +940,30 @@ async function testWord(page, url, { touch, label }) {
   await listed(page, 0);
 
   // Several, some that can't be converted: those with the same reason named together, worded for them all.
-  await pickWith(page, '.ui-empty', [FX.minutes, FX.garden, FX.notes, FX.agenda], { touch });
+  // By keys at a desk, from the empty sheet, which the files take the place of.
+  const four = [FX.minutes, FX.garden, FX.notes, FX.agenda];
+  if (touch) await pickWith(page, '.ui-empty', four, { touch });
+  else await pickByKey(page, '.ui-empty', four);
   await snack(page, say('file_problem', 'minutes.doc, agenda.doc', say('office_legacy_word_many')), `${at}: two old files named together`);
   await snack(page, say('file_problem', 'notes.docx', say('office_not_word')), `${at}: one that isn't a Word document`);
   await listed(page, 1);
+  if (!touch) {
+    // Not on the file's Remove, which the next Enter or Space would press: on the foot's Add Word files.
+    eq(await page.evaluate(() => document.activeElement?.matches('.office-card .ui-list-main.office-add') ? 'the foot\'s Add'
+      : document.activeElement?.closest('.ui-file-head') ? 'the file\'s row' : document.activeElement?.className ?? null), 'the foot\'s Add',
+    `${at}: the focus goes from the empty sheet to the foot's "Add Word files"`);
+  }
   eq(await cardNames(page), ['Garden report.docx'], `${at}: the document's card`);
   eq(await cardDetails(page), [say('result_details', say('document_word'), await sizeText(page, FX.garden.buffer.length))], `${at}: "Word document · size"`);
   eq(await page.getAttribute('.office-card .ui-file-head .ui-icon-btn', 'aria-label'), say('remove_file', 'Garden report.docx'), `${at}: Remove names it`);
   eq(await nameFields(page), ['Garden report'], `${at}: the PDF is named after it`);
   eq(await page.textContent('.office-note'), say('web_office_note_word'), `${at}: what converts`);
-  eq(await layout(page), ['card', 'add', 'note', 'name'], `${at}: one file's screen in the app's order`);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'name']);
   eq(await page.textContent('.office-add'), say('add_word'), `${at}: "Add Word files"`);
+  await checkFoot(page, `${at} one`, say('add_word'));
   eq(await runLabel(page), say('convert'), `${at}: one file's button`);
-  ok(await page.$eval('.office-card .ui-file-thumb .office-doc-icon svg', (s) => !!s), `${at}: the document's icon stands for its first page`);
+  await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'description');
+  eq(await page.$$eval('.office-card .ui-file-thumb > *:not(svg)', (els) => els.length), 0, `${at}: the page holds only the glyph`);
   await checkNoSideways(page, `${at} one`);
   await themes(page, `word-${label}-one`);
 
@@ -773,7 +993,13 @@ async function testWord(page, url, { touch, label }) {
   // More added: the list, each with its own name. One named as another is told apart.
   await pickWith(page, '.office-add', [FX.second, FX.brokenDocx], { touch });
   await listed(page, 3);
-  eq(await layout(page), ['note', 'list', 'add'], `${at}: several files' screen in the app's order`);
+  // The focus was on the foot's "Add Word files", which the list has taken the place of (by mouse
+  // or keys; a tap doesn't focus a button everywhere): it moves to the paper button.
+  if (!touch) {
+    ok(await page.evaluate(() => document.activeElement?.matches('.ui-btn.office-add')), `${at}: the focus moves from the foot's Add to the paper Add`);
+  }
+  await checkColumn(page, `${at} many`, ['note', 'list', 'add']);
+  await checkSeveral(page, `${at} many`, { count: 3, text: say('add_word'), glyph: 'description' });
   eq(await cardNames(page), ['Garden report.docx', 'Second.docx', 'broken.docx'], `${at}: in the order picked`);
   eq(await nameFields(page), ['My plan', 'Second', 'broken'], `${at}: each with its name`);
   eq(await runLabel(page), sayN('convert_many', 3), `${at}: "Convert 3 files to PDF"`);
@@ -828,6 +1054,18 @@ async function testWord(page, url, { touch, label }) {
   await pickWith(page, '.ui-empty', [FX.garden], { touch });
   await listed(page, 1);
   eq(await nameFields(page), ['Garden report'], `${at}: the next document's own name`);
+
+  // Several, then back to one: the sheet and its File name are made afresh (the app composes
+  // OutputNameField anew), with the name typed for that file in the list meanwhile, which the
+  // PDF will get. The file whose own sheet it was is the one left, the case a kept sheet gets wrong.
+  await pickWith(page, '.office-add', [FX.second], { touch });
+  await listed(page, 2);
+  await page.fill('.ui-batch-item:nth-child(1) .ui-field-input', 'Plan');
+  await press(page, '.ui-batch-item:nth-child(2) .ui-file-head .ui-icon-btn', { touch });
+  await listed(page, 1);
+  eq(await cardNames(page), ['Garden report.docx'], `${at}: the file that had the sheet is the one left`);
+  eq(await nameFields(page), ['Plan'], `${at}: the name typed in the list is the one its field shows`);
+  eq((await handleState(page)).documents.map((d) => d.outputName), ['Plan'], `${at}: and the PDF gets`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -846,6 +1084,9 @@ async function testPowerPoint(page, url, { touch, label }) {
   eq(await cardDetails(page), [say('result_details', say('document_powerpoint'), await sizeText(page, FX.deck.buffer.length))], `${at}: "PowerPoint presentation · size"`);
   eq(await page.textContent('.office-note'), say('web_office_note_powerpoint'), `${at}: what converts`);
   eq(await page.textContent('.office-add'), say('add_powerpoint'), `${at}: "Add PowerPoint files"`);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'name']);
+  await checkFoot(page, `${at} one`, say('add_powerpoint'));
+  await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'slideshow');
   await themes(page, `powerpoint-${label}-one`);
   let files = await runToResult(page, { touch });
   eq(files.map((f) => f.name), ['deck.pdf'], `${at}: named after the presentation`);
@@ -898,7 +1139,9 @@ async function testExcel(page, url, { touch, label }) {
   await snack(page, say('file_problem', 'ledger.xls', say('office_legacy_excel')), `${at}: an old .xls`);
   await snack(page, say('file_problem', 'salaries.xlsx', say('office_encrypted_excel')), `${at}: a protected workbook, Excel's wording`);
   await listed(page, 1);
-  eq(await layout(page), ['card', 'add', 'note', 'sheet', 'name'], `${at}: the choices come after what converts`);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'excel', 'name']);
+  await checkFoot(page, `${at} one`, say('add_excel'));
+  await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'table_chart');
   eq(await page.textContent('.office-note'), say('web_office_note_excel'), `${at}: what converts`);
   const chips = await page.$$eval('.office-chips > .ui-chip', (els) => els.map((e) => e.textContent.trim()));
   eq(chips, [say('option_value', say('option_page_size'), say('sheet_as_file')), say('option_value', say('option_orientation'), say('sheet_as_file'))],
@@ -910,6 +1153,7 @@ async function testExcel(page, url, { touch, label }) {
     { label: say('sheet_fit_width'), detail: say('sheet_fit_width_on'), on: 'true' },
     { label: say('sheet_gridlines'), detail: say('sheet_gridlines_detail'), on: 'false' },
   ], `${at}: Fit columns to page width on, Gridlines off`);
+  await checkExcelOptions(page, at);
   await themes(page, `excel-${label}-one`);
 
   // As the file says: US Letter, portrait; no gridlines.
@@ -956,15 +1200,17 @@ async function testExcel(page, url, { touch, label }) {
   eq((await handleState(page)).options.paper, 'a4', `${at}: the choices stay while the screen shows`);
   await pickWith(page, '.ui-empty', [FX.wide, FX.budget], { touch });
   await listed(page, 2);
-  eq(await layout(page), ['note', 'sheet', 'list', 'add'], `${at}: the choices for all come before the files`);
+  await checkColumn(page, `${at} many`, ['note', 'excel', 'list', 'add']);
+  await checkExcelOptions(page, `${at} many`);
+  await checkSeveral(page, `${at} many`, { count: 2, text: say('add_excel'), glyph: 'table_chart' });
   await themes(page, `excel-${label}-many`);
   files = await runToResult(page, { touch });
   eq(files.map((f) => f.name), ['Wide.pdf', 'Budget.pdf'], `${at}: one PDF of each`);
   const fitted = (await readBack(page, files[0].bytes)).pages.length;
   await backToEditing(page, { touch });
-  if (touch) await press(page, '.office-sheet .ui-switch-row:nth-child(2)', { touch });
-  else await page.click('.office-sheet .ui-switch-row:nth-child(2) [role=switch]');
-  eq(await page.textContent('.office-sheet .ui-switch-row:nth-child(2) .ui-switch-detail'), say('sheet_fit_width_off'), `${at}: what Fit off does`);
+  if (touch) await press(page, '.office-sheet .ui-switch-row:nth-child(1)', { touch });
+  else await page.click('.office-sheet .ui-switch-row:nth-child(1) [role=switch]');
+  eq(await page.textContent('.office-sheet .ui-switch-row:nth-child(1) .ui-switch-detail'), say('sheet_fit_width_off'), `${at}: what Fit off does`);
   files = await runToResult(page, { touch });
   const unfitted = (await readBack(page, files[0].bytes)).pages.length;
   ok(fitted === 1 && unfitted > 1, `${at}: Fit columns to page width (${fitted} page, then ${unfitted} without)`);
@@ -990,7 +1236,10 @@ async function testEpub(page, url, { touch, label, browser = 'chromium' }) {
   eq(await cardNames(page), ['Tiny Tales.epub'], `${at}: the book's card`);
   eq(await cardDetails(page), [say('result_details', say('document_epub'), await sizeText(page, FX.tiny.buffer.length))], `${at}: "EPUB e-book · size"`);
   eq(await nameFields(page), ['Tiny Tales'], `${at}: the file name`);
-  eq(await layout(page), ['card', 'add', 'note', 'heading', 'sizes', 'detail', 'name'], `${at}: the page size after what converts`);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'heading', 'sizes', 'detail', 'name']);
+  await checkFoot(page, `${at} one`, say('add_epub'));
+  await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'auto_stories');
+  await checkBookOptions(page, `${at} one`);
   eq(await page.textContent('.office-note'), say('web_office_note_epub'), `${at}: what converts`);
   eq(await page.textContent('.office-heading'), say('option_page_size'), `${at}: "Page size"`);
   eq(await page.textContent('.office-detail'), say('book_page_note'), `${at}: what each size suits`);
@@ -1016,7 +1265,9 @@ async function testEpub(page, url, { touch, label, browser = 'chromium' }) {
   eq(await segments(), [[say('size_a5'), 'false'], [say('size_a4'), 'true']], `${at}: A4 chosen`);
   await pickWith(page, '.office-add', [FX.stories], { touch, browser });
   await listed(page, 2);
-  eq(await layout(page), ['note', 'heading', 'sizes', 'detail', 'list', 'add'], `${at}: the page size for all, then the books`);
+  await checkColumn(page, `${at} many`, ['note', 'heading', 'sizes', 'detail', 'list', 'add']);
+  await checkBookOptions(page, `${at} many`);
+  await checkSeveral(page, `${at} many`, { count: 2, text: say('add_epub'), glyph: 'auto_stories' });
   eq(await segments(), [[say('size_a5'), 'false'], [say('size_a4'), 'true']], `${at}: A4 still chosen`);
   await checkNoSideways(page, `${at} many`);
   await themes(page, `epub-${label}-many`);
@@ -1314,6 +1565,152 @@ async function testOneFileProgress(page, url, { touch, browser }) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// While files are being added (PdfToolScreen's `importing`, brief 2826, 2841, 2858)
+
+/**
+ * Serves the engine with a gate in front of its check of a file (verifyOfficeFile): while
+ * `globalThis.__holdChecks` is a promise, each check waits for it, so that "files are being added"
+ * lasts as long as a test wants to look. Set up before the page loads the engine.
+ */
+async function gateChecks(page) {
+  await page.route('**/engine/office/index.js', async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    const original = 'export async function verifyOfficeFile(';
+    if (!body.includes(original)) return route.fulfill({ response, body });
+    const headers = { ...response.headers(), 'content-type': 'text/javascript' };
+    delete headers['content-length'];
+    delete headers['content-encoding'];
+    return route.fulfill({
+      response,
+      headers,
+      body: body.replace(original, 'async function checkFile(') +
+        '\nglobalThis.__gated = true;\nexport async function verifyOfficeFile(...args) { await globalThis.__holdChecks; return checkFile(...args); }\n',
+    });
+  });
+}
+const holdChecks = (page) => page.evaluate(() => { globalThis.__holdChecks = new Promise((go) => { globalThis.__letChecksGo = go; }); });
+const letChecksGo = (page) => page.evaluate(() => globalThis.__letChecksGo());
+
+/** Where the bar and the controls that go off are, and how they look, while files are being added. */
+const addingState = (page) => page.evaluate(() => {
+  const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; };
+  const look = (e) => (e ? { off: e.getAttribute('aria-disabled'), opacity: getComputedStyle(e).opacity, cursor: getComputedStyle(e).cursor, color: getComputedStyle(e).color } : null);
+  const bar = document.querySelector('.office-progress');
+  const meter = bar.querySelector('.ui-progress');
+  const foot = document.querySelector('.office-card .ui-list-main.office-add');
+  return {
+    bar: {
+      hidden: bar.hidden, visibility: getComputedStyle(bar).visibility, height: bar.getBoundingClientRect().height, transition: getComputedStyle(bar).transitionProperty,
+      meter: box(meter), role: meter.getAttribute('role'), name: meter.getAttribute('aria-label'), value: meter.getAttribute('aria-valuenow'),
+    },
+    page: box(document.querySelector('.office-page')),
+    first: box(document.querySelector('.office-content').firstElementChild),
+    empty: look(document.querySelector('.office-content > .ui-empty')),
+    foot: foot && { ...look(foot), children: [...foot.children].map((c) => getComputedStyle(c).opacity) },
+    paper: look(document.querySelector('.office-content > .ui-btn.office-add')),
+    run: document.querySelector('.office-run').getAttribute('aria-disabled'),
+  };
+});
+
+/** Presses `selector` with a real click even though it is marked off, and tells whether a picker opened. */
+async function opensPicker(page, selector, { touch }) {
+  const opened = page.waitForEvent('filechooser', { timeout: 800 }).then(() => true, () => false);
+  const target = page.locator(selector).first();
+  if (touch) await target.tap({ force: true }); else await target.click({ force: true });
+  return opened;
+}
+
+/** Waits for the bar to be open (it shows first when files are being added) and the page to be laid out. */
+async function barOpen(page, at) {
+  const shown = await page.waitForFunction(() => document.querySelector('.office-progress') && !document.querySelector('.office-progress').hidden, null, { timeout: 5000 })
+    .then(() => true, () => false);
+  ok(shown, `${at}: the bar shows first`);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
+/**
+ * The bar and what goes off while files are being added: a 4 px bar first, 16 px above the rest
+ * ("opening and closing as a section"), and the controls that add more at half strength or 38 %
+ * and doing nothing: the dashed sheet, the foot's row, the paper button, and the main button.
+ */
+async function checkAdding(page, at, { off, touch }) {
+  const s = await addingState(page);
+  const variant = await tokenColor(page, 'on-surface-disabled');
+  eq([s.bar.hidden, s.bar.visibility, s.bar.role, s.bar.name, s.bar.value], [false, 'visible', 'progressbar', say('web_opening_files'), null], `${at}: the bar shows, a bar without end named "Opening the files…"`);
+  ok(/grid-template-rows/.test(s.bar.transition) && /opacity/.test(s.bar.transition), `${at}: it opens and closes as a section (${s.bar.transition})`);
+  ok(near(s.bar.meter.height, 4, 0.5), `${at}: the bar is 4 px tall (${s.bar.meter.height})`);
+  ok(near(s.bar.meter.top - s.page.top, 12, 1), `${at}: the bar is first, 12 px under the top (${s.bar.meter.top - s.page.top})`);
+  ok(near(s.first.top - s.bar.meter.bottom, 16, 1), `${at}: the rest starts 16 px under the bar (${s.first.top - s.bar.meter.bottom})`);
+  eq(s.run, 'true', `${at}: the main button is marked off`);
+  if (off === 'empty') {
+    eq([s.empty.off, s.empty.opacity, s.empty.cursor], ['true', '0.5', 'default'], `${at}: the dashed sheet is at half strength and inactive`);
+    ok(!(await opensPicker(page, '.ui-empty', { touch })), `${at}: the dashed sheet opens no picker`);
+  } else if (off === 'foot') {
+    eq([s.foot.off, [...new Set(s.foot.children)], s.foot.cursor], ['true', ['0.38'], 'default'], `${at}: the foot's row is at 38 % and inactive`);
+    ok(!(await opensPicker(page, '.office-card .ui-list-main.office-add', { touch })), `${at}: the foot's row opens no picker`);
+  } else {
+    eq([s.paper.off, s.paper.color, s.paper.cursor], ['true', variant, 'default'], `${at}: the paper button is inactive`);
+    ok(!(await opensPicker(page, '.office-content > .ui-btn.office-add', { touch })), `${at}: the paper button opens no picker`);
+  }
+}
+
+/** The files are in: the bar folds away to nothing and out of the accessibility tree, and nothing is off. */
+async function checkAdded(page, at) {
+  await barFolded(page);
+  const s = await addingState(page);
+  eq([s.bar.hidden, s.bar.height, s.bar.visibility], [true, 0, 'hidden'], `${at}: the bar is folded away and out of the accessibility tree`);
+  eq([s.run, s.empty, s.foot?.off ?? null, s.paper?.off ?? null], [null, null, null, null], `${at}: nothing is marked off any more`);
+}
+
+/**
+ * Files are being added, as the app shows it: the checking of files is held while the screen is
+ * looked at, from the empty sheet, from the foot of one file's sheet, and from the paper button
+ * after several; and the keyboard may be used meanwhile.
+ */
+async function testAdding(page, url, { touch, browser }) {
+  const at = `${browser}: files being added`;
+  // At once, not on the spring: the bar's states are looked at, not its way between them.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await gateChecks(page);
+  await openTool(page, url, 'word');
+  const before = (await addingState(page)).bar;
+  eq([before.hidden, before.height], [true, 0], `${at}: no bar before files are added`);
+
+  // From the empty sheet.
+  await holdChecks(page);
+  await pickWith(page, '.ui-empty', [FX.second], { touch, browser });
+  await barOpen(page, `${at}, from the empty sheet`);
+  await page.waitForFunction(() => globalThis.__gated === true, null, { timeout: 10000 });
+  const held = await handleState(page);
+  eq([held.importing, held.documents.length], [true, 0], `${at}: held while the first file is checked`);
+  await checkAdding(page, `${at}, from the empty sheet`, { off: 'empty', touch });
+  await letChecksGo(page);
+  await listed(page, 1);
+  await checkAdded(page, `${at}, the first file`);
+
+  // From the foot of the one file's sheet.
+  await holdChecks(page);
+  await pickWith(page, '.office-add', [FX.garden], { touch, browser });
+  await barOpen(page, `${at}, from the foot's row`);
+  await checkAdding(page, `${at}, from the foot's row`, { off: 'foot', touch });
+  await letChecksGo(page);
+  await listed(page, 2);
+  await checkAdded(page, `${at}, the second file`);
+
+  // From the paper button after the list.
+  await holdChecks(page);
+  await pickWith(page, '.office-add', [FX.second], { touch, browser });
+  await barOpen(page, `${at}, from the paper button`);
+  await checkAdding(page, `${at}, from the paper button`, { off: 'paper', touch });
+  await letChecksGo(page);
+  await listed(page, 3);
+  await checkAdded(page, `${at}, the third file`);
+  await page.unroute('**/engine/office/index.js');
+  await page.emulateMedia({ reducedMotion: null });
+}
+
+// ---------------------------------------------------------------------------------------------
 // Desktop: dropping files, and the keyboard
 
 async function testDesktopDrop(page, url) {
@@ -1368,6 +1765,20 @@ await withPage(async (page, url) => {
   await listed(page, 2);
   await checkNoSideways(page, 'excel at 320 px');
   await shot(page, 'excel-320-many');
+  // One file, with its foot and its choices: the column is 288 px, the chips one under the other.
+  await openTool(page, url, 'excel');
+  await pickWith(page, '.ui-empty', [FX.budget], { touch: true });
+  await listed(page, 1);
+  await checkNoSideways(page, 'excel one at 320 px');
+  await checkColumn(page, 'excel one at 320 px', ['card', 'note', 'excel', 'name']);
+  await checkFoot(page, 'excel one at 320 px', say('add_excel'));
+  await checkExcelOptions(page, 'excel one at 320 px');
+  await openTool(page, url, 'epub');
+  await pickWith(page, '.ui-empty', [FX.tiny], { touch: true });
+  await listed(page, 1);
+  await checkNoSideways(page, 'epub one at 320 px');
+  await checkColumn(page, 'epub one at 320 px', ['card', 'note', 'heading', 'sizes', 'detail', 'name']);
+  await checkBookOptions(page, 'epub one at 320 px');
 }, { viewport: PHONE });
 
 await withPage(async (page, url) => {
@@ -1401,6 +1812,9 @@ await withPage(async (page, url) => {
 for (const browser of QUICK ? ['chromium'] : ['chromium', 'firefox', 'webkit']) {
   const touch = browser !== 'firefox';
   await withPage(async (page, url) => {
+    // First, on a page that has loaded nothing yet: it serves the engine with a gate in front of it.
+    await testAdding(page, url, { touch, browser });
+    console.log(`files being added ${browser} ok`);
     await testOpensWithoutLibraries(page, url, { touch, browser });
     console.log(`opening without libraries ${browser} ok`);
     await testLandmark(page, url, { browser });

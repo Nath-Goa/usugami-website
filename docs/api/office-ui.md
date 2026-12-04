@@ -20,7 +20,7 @@ lead here (`MOVED_TOOLS`).
 | `js/tools/office/progress.js` | the conversion dialog: `officeProgressDialog`, `officeProgressView` |
 | `js/tools/office/office.css` | its styles (classes `office-*`), loaded by `mount` |
 | `locales/en/office.js` | its strings |
-| `tests/office-ui.test.mjs` | the tests (`node tests/office-ui.test.mjs`, `--quick`: Chromium only, no screenshots): Documents to PDF's own screen and Home's card (the picker, the kind chosen, the files left out named, ties, a share for another converter, the old addresses), then each converter; also: each empty screen within 3 s with every library held back, one main landmark and Skip to content, Back and Forward and a reload on the result, the progress dialog's spacing and colours, in Chromium, Firefox and WebKit |
+| `tests/office-ui.test.mjs` | the tests (`node tests/office-ui.test.mjs`, `--quick`: Chromium only, no screenshots): Documents to PDF's own screen and Home's card (the picker, the kind chosen, the files left out named, ties, a share for another converter, the old addresses), then each converter, with the layout measured (the 560 px column and its 16 px gaps; the foot's hairline across the sheet and its 52 px row; the white 44 x 58 page with the kind's glyph in both themes; EPUB's heading and track; Excel's chips and its sheet of two switch rows; a sheet each and the paper "Add … files" for several); also: each empty screen within 3 s with every library held back, one main landmark and Skip to content, Back and Forward and a reload on the result, the progress dialog's spacing and colours, in Chromium, Firefox and WebKit |
 
 ## What the screen does
 
@@ -52,16 +52,27 @@ lead here (`MOVED_TOOLS`).
   alone is told about without its name. Every file is taken and checked, also one of another kind
   (a PDF dropped on Word to PDF says "This isn't a Word document (.docx), or it's damaged."), as the
   app checks whatever the picker gives it. Picking and the main button are off meanwhile.
-- **One file**: its card (the kind's icon on a tinted square where a PDF's first page would be,
-  the name, "Word document · 25 kB", Remove = start over), Add Word files, what converts
+- **One file**, top to bottom, as the app's host (brief 2814-2951, 3166-3198; picture 78): its
+  sheet (a white 44 x 58 page with the kind's 24 px glyph in paperInk where a PDF's first page
+  would be, the name, "Word document · 25 kB", Remove = start over), and at its foot a hairline
+  across the whole sheet and a 52 px primary row, **Add Word files**; then what converts
   (OfficeNote), the kind's choices, and **File name** with ".pdf" (the file's own name at first).
-- **Several**: what converts and the choices for all first, then the kit's `batchList` (each card
-  with its own File name), then Add Word files.
+  The sheet is the kit's `fileCard` (its own placeholder is the page with the glyph, so the
+  screen draws none; the foot is a `divider()` and a `listItem({ action: 'primary' })` in
+  `.office-foot`, as Compress PDF's and Add page numbers').
+- **Several**: what converts and the choices for all first, then the kit's `batchList` (a sheet
+  for each file, 12 px apart, each with the same page and its own File name), then the paper
+  **Add Word files** button, as wide as its words, at the start.
 - **Choices**, kept while the screen shows (the app's rememberSaveable), for every file:
-  - EPUB: "Page size", A5 (default) or A4, "A5 is about the size of a paperback; A4 suits printing."
-  - Excel: "Page size: As in the file ▾" (As in the file, A4, US Letter, US Legal, A3, A5) and
-    "Orientation: As in the file ▾" (As in the file, Portrait, Landscape) chips; "Fit columns to
-    page width" (on; its detail says what on and off do) and "Gridlines" (off) switches.
+  - EPUB: the heading "Page size" (the section style, 8 px more above it than the column's
+    gap), the kit's 48 px segmented track A5 (default) | A4, and "A5 is about the size of a
+    paperback; A4 suits printing." (`.office-heading`, `.office-book-page`, `.office-detail`).
+  - Excel (`.office-excel`, its parts 12 px apart): the chips "Page size: As in the file ▾" (As in
+    the file, A4, US Letter, US Legal, A3, A5) and "Orientation: As in the file ▾" (As in the
+    file, Portrait, Landscape), side by side 8 px apart or one under the other when they don't
+    fit (`.office-chips`); then one sheet (`.office-sheet`) of two switch rows with a hairline
+    between them: "Fit columns to page width" (on; its detail says what on and off do) and
+    "Gridlines" (off).
   - Word and PowerPoint have none.
 - **Convert**: "Convert to PDF" / "Convert 3 files to PDF". The PDFs are named as typed (a blank
   name: the kind's, "Document"), two asking for one name told apart ("Report", "Report (2)"),
@@ -102,7 +113,9 @@ lead here (`MOVED_TOOLS`).
   label and described by their detail, each Remove names its file, controls off for a moment
   (while checking or converting) use `aria-disabled` so the focus stays on them, a removed card
   passes the focus to the next Remove, and after a run with nothing made the focus is back on the
-  main button.
+  main button. The focus follows the Add button from one place to the other as files come and go
+  (the foot's "Add Word files", the paper one after several); the empty sheet's focus, once files
+  have taken its place, goes to the foot's Add, never to a file's Remove.
 - **Loading**: the screen shows its empty "Choose" card at once, without waiting for any library:
   it imports only `engine/office/kinds.js` (the kinds, choices and message keys); the engine
   (`engine/office/index.js`: ZIP and XML reading, fflate) and the kind's converter (pdf-lib, the
@@ -110,10 +123,12 @@ lead here (`MOVED_TOOLS`).
   converted.
 - Landmarks: the content (under the top bar) is the screen's `<main data-main>`, which the app's
   "Skip to content" link moves the focus to.
-- Layout: one column in the app's order, its parts 16 px apart, at every width. From 840 px one
-  file (and the empty card) stays in a 640 px column in the middle; several are the kit's grid of
-  cards (2–3 across) under the choices for all (640 px wide). The main button is the kit's
-  `bottomBar`; snackbars sit above it.
+- Layout: one column, the page's 560 px, in the app's order, its blocks 16 px apart at every
+  width (the form 12 px under the bar; "Page size" has 8 px more above it). While files are
+  opened a 4 px bar shows first, 16 px above the rest, and opens and closes as a section
+  (`.office-progress`, `hidden` is its state). Picking is off meanwhile: the dashed sheet at half
+  strength, the foot's row at 38 %. The main button is the kit's `bottomBar`; snackbars sit
+  above it. Colours are the `--u-*` tokens only.
 
 ## Exports
 

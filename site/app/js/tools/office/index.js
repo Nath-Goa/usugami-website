@@ -18,7 +18,7 @@ import { h, ensureCss, yieldToUI } from '../../core/dom.js';
 import { t, tp, tWeb, hasString, formatSize, loadStrings } from '../../core/i18n.js';
 import {
   topBar, button, bottomBar, emptyState, fileCard, textField, linearProgress, dropZone, snackbar,
-  segmented, dropdown, switchRow, alertDialog, uid,
+  segmented, dropdown, switchRow, alertDialog, uid, sheet, divider, sectionHeading, listItem, note as noteText,
 } from '../../core/ui.js';
 import { pickFiles } from '../../core/files.js';
 import { showResult } from '../../core/output.js';
@@ -27,7 +27,6 @@ import { batchList, reportBatchFailures, BatchChoices } from '../../core/batch.j
 import { reportFileProblems } from '../../core/pdfdoc.js';
 import { CancelledError, UserError } from '../../core/errors.js';
 import { baseName, uniqueNames } from '../../core/names.js';
-import { icon } from '../../core/icons.js';
 // Only what the screen shows before a file is picked; the engine that checks and converts files
 // (ZIP and XML reading, the converters and their libraries) is loaded meanwhile (see loadEngine).
 import {
@@ -112,11 +111,6 @@ function setOff(el, off) {
   else el.removeAttribute('aria-disabled');
 }
 
-/** Where the PDF tools show a PDF's first page: a file to convert has none until it is converted (DocumentIcon). */
-function documentIcon(kind) {
-  return h('span', { class: 'office-doc-icon', 'aria-hidden': 'true' }, icon(OFFICE_SCREENS[kind].icon, { size: 32 }));
-}
-
 /**
  * Renders Documents to PDF into ctx.root and returns the router's handle. With ctx.params.kind
  * ('word', 'powerpoint', 'excel' or 'epub') it opens as that converter; without, it waits for files
@@ -179,8 +173,11 @@ export async function mount(ctx) {
   // ---- The editing screen's parts, made once and put in place as the files come and go ----
 
   const bar = topBar({ title: t(info.title), onBack: () => ctx.back() });
-  const progress = linearProgress({ value: null, label: t('web_opening_files') });
-  progress.classList.add('office-progress');
+  // The bar while files are being opened, 16 px above the rest, opening and closing as a section
+  // (`hidden` is its state; office.css folds it away).
+  const progress = h('div', { class: 'office-progress' },
+    h('div', { class: 'office-progress-inner' }, linearProgress({ value: null, label: t('web_opening_files') })));
+  progress.hidden = true;
   const content = h('div', { class: 'office-content' });
   // The screen's main landmark, which the app's "Skip to content" link moves to.
   const page = h('main', { class: 'page office-page', 'data-main': '' }, progress, content);
@@ -200,12 +197,13 @@ export async function mount(ctx) {
     accept: takeAll,
   });
   let empty = emptyFor();
-  // One "Add Word files" button, under the card of one file and after the list of several, so it
-  // keeps the focus when a second file turns the card into the list.
+  // "Add Word files": the foot of the one file's sheet (a row under a hairline), and the paper button
+  // after the list of several. The focus goes from one to the other when the files change between the two.
   const addButton = button({ label: kind ? t(info.add) : '', variant: 'outlined', cls: 'office-add', onClick: () => pick() });
 
   // What converts, and what changes (OfficeNote), then the kind's choices for all files.
-  const note = h('p', { class: 'office-note' }, kind ? tWeb(info.note) : '');
+  const note = noteText(kind ? tWeb(info.note) : '');
+  note.classList.add('office-note');
   let optionParts = [];
   let refreshOptions = () => {};
   const makeOptions = () => {
@@ -214,7 +212,9 @@ export async function mount(ctx) {
     if (kind === 'epub') {
       // BookPageOptions: "Page size", A5 or A4, and what each suits.
       const headingId = uid('office-page');
-      const heading = h('h2', { class: 'office-heading', id: headingId }, t('option_page_size'));
+      const heading = sectionHeading(t('option_page_size'));
+      heading.id = headingId;
+      heading.classList.add('office-heading');
       const sizes = segmented({
         options: BOOK_PAGES.map((p) => ({ value: p.value, label: t(p.label) })),
         value: options.bookPage,
@@ -222,9 +222,12 @@ export async function mount(ctx) {
         onChange: (v) => { options.bookPage = v; },
       });
       sizes.classList.add('office-book-page');
-      optionParts.push(heading, sizes, h('p', { class: 'office-detail' }, t('book_page_note')));
+      const detail = noteText(t('book_page_note'));
+      detail.classList.add('office-detail');
+      optionParts.push(heading, sizes, detail);
     } else if (kind === 'excel') {
-      // SheetPageOptions: paper and orientation chips (as each sheet says, or one for all), then the two switches.
+      // SheetPageOptions: paper and orientation chips (as each sheet says, or one for all), then a
+      // sheet of the two switches under a hairline between them.
       const asFile = t('sheet_as_file');
       const paper = dropdown({
         label: t('option_page_size'),
@@ -253,7 +256,9 @@ export async function mount(ctx) {
         checked: options.gridlines,
         onChange: (b) => { options.gridlines = b; },
       });
-      optionParts.push(h('div', { class: 'office-sheet' }, h('div', { class: 'office-chips' }, paper, orientation), fit, grid));
+      optionParts.push(h('div', { class: 'office-excel' },
+        h('div', { class: 'office-chips' }, paper, orientation),
+        sheet({ content: [fit, divider(), grid], cls: 'office-sheet' })));
       refreshOptions = () => {
         paper.setValue(options.paper);
         orientation.setValue(options.landscape);
@@ -274,14 +279,21 @@ export async function mount(ctx) {
 
   const singleFor = (d) => {
     if (single?.id === d.id) return single;
+    // A file to convert has no first page until it is converted: a white 44 x 58 page with the
+    // kind's 24 px glyph in paperInk stands in (the card's own placeholder, DocumentIcon).
     const card = fileCard({
       name: d.name,
       detail: details(d),
-      thumbnail: documentIcon(kind),
       placeholderIcon: info.icon,
       onRemove: () => startOver(),
     });
     card.classList.add('office-card');
+    // The sheet's foot picks more, to convert all of them at once (FileSheet's add row).
+    const addRow = listItem({ icon: 'add', title: t(info.add), onClick: () => pick(), action: 'primary' });
+    const footAdd = addRow.querySelector('.ui-list-main');
+    footAdd.classList.add('office-add');
+    card.append(h('div', { class: 'office-foot' }, divider(), addRow));
+    card.footAdd = footAdd;
     const name = textField({
       label: t('file_name'),
       value: nameOf(d.id),
@@ -296,7 +308,7 @@ export async function mount(ctx) {
   const itemFor = (d) => {
     let item = listItems.get(d.id);
     if (!item) {
-      item = { id: d.id, name: d.name, detail: details(d), thumbnail: documentIcon(kind), icon: info.icon };
+      item = { id: d.id, name: d.name, detail: details(d), icon: info.icon };
       listItems.set(d.id, item);
     }
     return item;
@@ -341,14 +353,19 @@ export async function mount(ctx) {
     if (!count) {
       place(content, [empty]);
     } else if (count === 1) {
-      // The file, a button to add more (to convert all of them at once), what converts, the
-      // choices, and the name its PDF gets.
+      // The file's sheet with its foot (Add Word files, to convert all of them at once), what
+      // converts, the choices, and the name its PDF gets.
       const one = singleFor(documents[0]);
-      place(content, [one.card, addButton, note, ...optionParts, one.name]);
+      setOff(one.card.footAdd, !!importing);
+      place(content, [one.card, note, ...optionParts, one.name]);
     } else {
-      // What goes for all of them comes first, then each with the name its PDF gets.
+      // What goes for all of them comes first, then a sheet for each with the name its PDF gets,
+      // then the paper Add Word files.
       ensureList().setItems(documents.map(itemFor));
       place(content, [note, ...optionParts, list, addButton]);
+      // Back to one file, its card and name are made afresh, with the name it may have been given
+      // in the list meanwhile (the app composes OutputNameField anew).
+      single = null;
     }
     // Files dropped or pasted on the screen are added too (the empty state takes its own).
     if (count && !detachDrop) detachDrop = dropZone(page, { accept: takeAll, multiple: true, onFiles: (items) => add(items) });
@@ -363,7 +380,13 @@ export async function mount(ctx) {
     if (focused && document.activeElement !== focused) {
       if (focused.isConnected && content.contains(focused) && !focused.disabled) focused.focus({ preventScroll: true });
       else if (!content.contains(document.activeElement)) {
-        const next = content.querySelector('.ui-file-card .ui-file-head .ui-icon-btn') ?? (addButton.isConnected ? addButton : null) ?? empty;
+        // "Add Word files" gone with the sheet it was the foot of, or with the list: the other one.
+        // The empty sheet gone, with files come where it was: the Add Word files that came with them,
+        // never the file's Remove, which the next Space would press.
+        const wasAdd = focused.classList.contains('office-add') || focused.classList.contains('ui-empty');
+        const otherAdd = wasAdd
+          ? [addButton, single?.card.footAdd].find((b) => b && b !== focused && b.isConnected) : null;
+        const next = otherAdd ?? content.querySelector('.ui-file-card .ui-file-head .ui-icon-btn') ?? (addButton.isConnected ? addButton : null) ?? empty;
         next.focus({ preventScroll: true });
       }
     }

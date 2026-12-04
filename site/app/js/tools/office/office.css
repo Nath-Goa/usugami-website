@@ -1,154 +1,118 @@
-/* Word, PowerPoint, Excel and EPUB to PDF (js/tools/office/): one column in the app's order, its
-   parts 16 px apart (the app's Column with spacedBy(16.dp)). On wide screens one file stays in a
-   column of readable width, and several are listed in the kit's grid of cards under what goes for
-   all of them. */
+/* Word, PowerPoint, Excel and EPUB to PDF (js/tools/office/index.js), as the app's PdfToolScreen: the
+   form 12 px under the bar, its blocks 16 px apart in the page's 560 px column at every width; the
+   one file's sheet (a white 44 x 58 page with the kind's glyph, and its "Add Word files" foot), the
+   note, the kind's options; several files a sheet each, 12 px apart, under what goes for all of
+   them. Colours from the --u-* tokens only. */
 
 .office-page {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  padding-block-start: 12px;
 }
 
+/* The bar while files are being opened: 16 px above the rest, opening and closing as a section (its
+   height and opacity on the ui spring). `hidden` is its state; folded, it takes no room and is out
+   of the accessibility tree. */
 .office-progress {
+  display: grid;
   flex: none;
-  margin-bottom: var(--space-4);
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--u-dur-ui) var(--u-spring),
+    opacity var(--u-dur-ui) linear;
 }
 
 .office-progress[hidden] {
-  display: none;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--u-dur-ui) var(--u-spring),
+    opacity var(--u-dur-ui) linear,
+    visibility 0s linear var(--u-dur-ui);
+}
+
+.office-progress-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.office-progress-inner > .ui-progress {
+  margin-block-end: var(--u-space-gap-wide);
 }
 
 .office-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--u-space-gap-wide);
   min-width: 0;
 }
 
-/* OutlinedButton: as wide as its words, at the start. */
-.office-add {
+/* The one file's sheet: its foot is a hairline across the whole sheet, then the "Add Word files"
+   row (FileSheet's SheetRow, 52 px tall), 16 px under the file's row. */
+.office-foot {
+  margin-block: 8px calc(-1 * var(--u-space-sheet));
+  margin-inline: calc(-1 * var(--u-space-sheet));
+  overflow: hidden;
+  overflow: clip;
+  border-end-start-radius: calc(var(--u-radius-sheet) - 1px);
+  border-end-end-radius: calc(var(--u-radius-sheet) - 1px);
+}
+
+/* Off while files are being added (aria-disabled, which keeps the focus): no pointer either. The kit's
+   own cursor for a row marked off is outranked by the one for a clickable row (0,2,0 against 0,3,0). */
+.office-foot .ui-list-main.office-add[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* The paper "Add Word files" after several: as wide as its words, at the start. */
+.office-add.ui-btn {
   align-self: flex-start;
 }
 
-/* DocumentIcon: the kind's icon on secondaryContainer, where a PDF's first page would show. */
-.office-doc-icon {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-s);
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
+/* "Page size" over a book's A5 / A4: SectionHeading(top = 8, bottom = 0), then the column's 16 px. */
+.office-content > .office-heading {
+  margin: 8px 0 0;
 }
 
-.office-card .ui-file-thumb,
-.office-list .ui-file-thumb {
-  border-radius: var(--radius-s);
-  box-shadow: none;
-}
-
-/* bodySmall, onSurfaceVariant: what converts (OfficeNote) and the note under the book's page size. */
-.office-note,
-.office-detail {
-  margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.025em;
-}
-
-/* titleMedium: "Page size" over a book's A5 / A4. */
-.office-heading {
-  margin: 0;
-  color: var(--on-surface);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
-  letter-spacing: 0.009375em;
-}
-
-/* SheetPageOptions: the chips side by side (one under the other when they don't fit, as with
-   large text), then the two switches, each 8 dp above and below. Each chip takes 48 px of height
-   to tap, as the app's: 8 px above and below it, 16 px between two rows, so the targets never
-   overlap. */
-.office-sheet {
+/* SheetPageOptions: the chips side by side (one under the other when they don't fit, as with large
+   text), then the sheet of the two switches, 12 px apart. Each chip is 40 px tall in a 48 px box to
+   tap: 4 px above and below it, 8 px between two rows, so the boxes meet and never overlap. */
+.office-excel {
   display: flex;
   flex-direction: column;
+  gap: var(--u-space-gap);
   min-width: 0;
 }
 
 .office-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4) var(--space-2);
+  gap: 8px;
   min-width: 0;
-  padding-block: var(--space-2);
+  margin-block: 4px;
 }
 
 .office-chips > .ui-chip {
   max-width: 100%;
 }
 
-.office-sheet > .ui-switch-row {
-  padding-block: var(--space-2);
+.office-sheet {
+  min-width: 0;
 }
 
 /* The page, slide or chapter in the progress dialog: a line of its own under the file's name, in
-   the dialog's text colour (the app's Text takes AlertDialog's onSurfaceVariant). */
+   the dialog's text colour (the app's Text takes AlertDialog's onSurfaceVariant), tabular. */
 .office-progress-step {
   margin: 0;
   color: inherit;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+  font-variant-numeric: tabular-nums;
 }
 
 .office-progress-step[hidden] {
   display: none;
-}
-
-/* Off for a moment (files being checked or converted) while keeping the focus: looks as off as disabled. */
-.office-run[aria-disabled="true"],
-.office-add[aria-disabled="true"],
-.office-content .ui-empty[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.office-run.ui-btn--filled[aria-disabled="true"] {
-  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
-  box-shadow: none;
-}
-
-.office-add.ui-btn--outlined[aria-disabled="true"] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, transparent);
-}
-
-.office-content .ui-empty[aria-disabled="true"] .ui-empty-icon,
-.office-content .ui-empty[aria-disabled="true"] .ui-empty-detail,
-.office-content .ui-empty[aria-disabled="true"] .ui-empty-drop {
-  color: inherit;
-}
-
-.office-run[aria-disabled="true"]::before,
-.office-add[aria-disabled="true"]::before,
-.office-content .ui-empty[aria-disabled="true"]::before {
-  display: none;
-}
-
-@media (min-width: 840px) {
-  .office-content--empty,
-  .office-content--one {
-    width: 100%;
-    max-width: 640px;
-    margin-inline: auto;
-  }
-
-  /* What goes for all keeps the width it has for one file; the cards take the screen. */
-  .office-content--many > .office-note,
-  .office-content--many > .office-heading,
-  .office-content--many > .office-book-page,
-  .office-content--many > .office-detail,
-  .office-content--many > .office-sheet {
-    max-width: 640px;
-  }
 }
