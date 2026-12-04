@@ -1,0 +1,300 @@
+/* Read and annotate, the reader (js/tools/reader/): the 3.0.0 brief's "Read and annotate", the
+   app's ReaderScreen and ReaderPages. Drawn in the --u-* tokens of tokens.css; the only colours of
+   its own are what is drawn on the white pages, which are white in both themes: Find text's marks
+   and the words of a page that can't be shown. */
+
+.reader-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--u-ground);
+  color: var(--u-on-surface);
+}
+
+/* The picker and "Opening…": the bar over a column of the screen. */
+.reader-plain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* "Opening…": a centred column at most 360 px wide, 32 px at its sides, 16 px between. */
+.reader-opening {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 360px;
+  margin: auto;
+  padding-inline: 32px;
+}
+
+.reader-opening-text {
+  margin: 0;
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
+}
+
+/* ---- The reader: the bar, the note, then the pages filling the rest of the window ---- */
+
+.reader {
+  /* Find text's matches, and the match marked (fixed colours: pages are white in both themes). */
+  --reader-match: rgb(255 230 0 / 0.4);
+  --reader-match-current: rgb(255 152 0 / 0.6);
+  /* The words on a page that can't be shown: black, on the page's white. */
+  --reader-page-ink: #000000;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--u-ground);
+  color: var(--u-on-surface);
+}
+
+.reader-head {
+  flex: none;
+}
+
+/* The bar is the column's first row, not a sticky bar over a scrolling page. */
+.reader .reader-bar {
+  position: relative;
+}
+
+/* Find text's bar: the compact well filling the room, then "1 of 60", Previous and Next. */
+.reader-find-box {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  margin-inline-end: 4px;
+}
+
+.reader-find-field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.reader-find-count {
+  padding-inline: 4px;
+  font: var(--u-type-label-large);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The note on a document shown as a PDF: lilac across, under the bar. */
+.reader-note {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 16px 8px;
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
+}
+
+.reader-note-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+.reader-note .reader-note-save {
+  flex: none;
+  color: var(--u-on-lilac);
+}
+
+/* ---- The pages, on the desk ---- */
+
+.reader-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--u-desk);
+}
+
+.reader-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* Two fingers zoom the pages, not the page of the app (view.js does it). */
+  touch-action: pan-x pan-y;
+  /* The pages lie as they are in any language; scrollLeft is how far they moved left. */
+  direction: ltr;
+  scrollbar-gutter: stable;
+}
+
+.reader-scroll:focus {
+  outline: none;
+}
+
+.reader-scroll:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
+}
+
+/* The box of the zoomed size, and the list scaled inside it from its top-left corner; under the
+   last page, the room of the phone's gesture bar too. */
+.reader-sizer {
+  position: relative;
+  box-sizing: content-box;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.reader-list {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+/* A page: white, its 1 px pageEdge outside it, 1 px on the screen at any zoom (a box behind the
+   page, not an outline: an outline's width is rounded to whole pixels before the zoom scales it). */
+.reader-page {
+  position: absolute;
+  background: var(--u-page);
+}
+
+.reader-page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1px / var(--reader-zoom, 1));
+  background: var(--u-page-edge);
+  pointer-events: none;
+}
+
+.reader-picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.reader-tile {
+  position: absolute;
+  display: block;
+}
+
+.reader-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.reader-match {
+  position: absolute;
+  background: var(--reader-match);
+}
+
+.reader-match.is-current {
+  background: var(--reader-match-current);
+}
+
+.reader-page-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 16px;
+  color: var(--reader-page-ink);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+  text-align: center;
+}
+
+/* How far Find text has got, and a file being handed to the browser: 3 px across the top. */
+.reader-searching,
+.reader-handing {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 0;
+}
+
+/* The pill, centred 12 px above the bottom (and the gesture bar). */
+.reader-pill-row {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.reader-pill {
+  pointer-events: auto;
+}
+
+/* Zoom in and Zoom out: for the keyboard and screen readers (the app's page actions), shown only
+   while one of them has the focus. */
+.reader-zoom {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: flex;
+  gap: 4px;
+}
+
+.reader-zoom:not(:focus-within) {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- The preview: the same view in a dialog over the whole window ---- */
+
+dialog.ui-dialog.reader-preview {
+  padding: 0;
+  overflow: hidden;
+  background: var(--u-ground);
+  color: var(--u-on-surface);
+}
+
+dialog.ui-dialog.reader-preview::backdrop {
+  background: var(--u-ground);
+  animation: none;
+}
+
+dialog.ui-dialog.reader-preview > .reader {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- Windows contrast themes ---- */
+
+@media (forced-colors: active) {
+  .reader-page::before {
+    background: CanvasText;
+  }
+
+  .reader-match {
+    background: Mark;
+    opacity: 0.5;
+    forced-color-adjust: none;
+  }
+
+  .reader-match.is-current {
+    background: Highlight;
+  }
+
+  .reader-note {
+    border-block-end: 1px solid CanvasText;
+  }
+}
