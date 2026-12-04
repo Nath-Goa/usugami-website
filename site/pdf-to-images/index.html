@@ -132,9 +132,11 @@
         </div>
         <ol class="steps">
           <li><strong>Open the tool.</strong> Press the <strong>Open PDF to images or text</strong> button at the top of this page. The tool opens in your browser, on a phone, tablet or computer, with nothing to install and nothing to sign up for.</li>
-          <li><strong>Choose your PDF.</strong> Press <strong>Choose PDF</strong> and pick the PDF. If it has a password, Usugami asks for it.</li>
-          <li><strong>Pick what to make.</strong> Under <strong>Convert to</strong>, pick <strong>Images</strong> or <strong>Text</strong>. Leave <strong>Pages</strong> empty for all pages, or type some, such as <code>1,3,5-8</code>.</li>
-          <li><strong>Convert.</strong> For images, pick a <strong>Format</strong> and an <strong>Image size</strong> and press <strong>Convert to images</strong>. For text, press <strong>Convert to text</strong>.</li>
+          <li><strong>Choose your PDF.</strong> Press <strong>Choose PDF</strong> and pick the PDF, or drop it there on a computer. If it has a password, Usugami asks for it.</li>
+          <li><strong>Pick what to make.</strong> Under <strong>Convert to</strong>, pick <strong>Images</strong> or <strong>Text</strong>. Leave <strong>Pages</strong> empty for all pages, or type some, such as <code>1,3,5-8</code>, or tap their previews.</li>
+          <li><strong>Set the images or the text.</strong> For images, pick a <strong>Format</strong>, <strong>JPG</strong> or <strong>PNG</strong>, and an <strong>Image size</strong>. For text, keep <strong>Read pages without text</strong> on to read scanned pages too, and check the <strong>Text language</strong>.</li>
+          <li><strong>Convert.</strong> Press <strong>Convert to images</strong> or <strong>Convert to text</strong>. Long PDFs take a while, and <strong>Cancel</strong> stops it.</li>
+          <li><strong>Save or copy.</strong> Press <strong>Save to Downloads</strong>. Several images can also go into one ZIP file with <strong>Share or save as ZIP</strong>. For text, the result screen also shows it, and <strong>Copy</strong> puts it on the clipboard.</li>
         </ol>
       </div>
     </section>
@@ -146,8 +148,13 @@
         </div>
         <ul class="tool-list">
           <li><strong>JPG</strong> for smaller files, best for photos and scans, or <strong>PNG</strong> for the sharpest text and drawings.</li>
-          <li><strong>Small</strong> (100 dpi), <strong>Medium</strong> (200 dpi) or <strong>Large</strong> (300 dpi). Each image adds its page number to its name, such as <code>Report_p3.jpg</code>, and <strong>Share or save as ZIP</strong> puts them all in one ZIP file.</li>
-          <li><strong>Read pages without text</strong> reads scanned pages with text recognition, which can make mistakes.</li>
+          <li><strong>Small</strong> (100 dpi) is fine on a screen and makes the smallest files, <strong>Medium</strong> (200 dpi), chosen at first, is sharp on a screen and in print, and <strong>Large</strong> (300 dpi) is best for printing and zooming in.</li>
+          <li>Each page becomes one image, named after your PDF with its page number, such as <code>Report_p3.jpg</code>. Several images can go into one ZIP file, <code>Report_images.zip</code>.</li>
+          <li>Text comes page by page in reading order, as a .txt file named after your PDF. The result screen shows its beginning, with <strong>Show more</strong>.</li>
+          <li><strong>Read pages without text</strong> reads scanned pages with text recognition, in the <strong>Text language</strong> you pick. It can make mistakes, and the result screen names the pages it read.</li>
+          <li>Pages with no text at all are left out of the text, and the result screen names them too.</li>
+          <li>Text in form fields and comments isn’t included. To include what the pages show of it, use Flatten PDF first.</li>
+          <li>What you chose to make, the format, the size and the text settings stay for the next PDF you convert.</li>
         </ul>
       </div>
     </section>
@@ -171,11 +178,17 @@
           <h2 id="faq-title">Questions</h2>
         </div>
         <h3>Can it get the text of a scanned PDF?</h3>
-        <p>Yes. Turn on <strong>Read pages without text</strong>, and scanned pages are read with text recognition. The first time you use a language, its data is downloaded from this website.</p>
+        <p>Yes. Turn on <strong>Read pages without text</strong>, and scanned pages are read with text recognition. The first time you use a language, its data is downloaded from this website, which needs an internet connection.</p>
+        <h3>How do I save one page as a JPG?</h3>
+        <p>Type its number in <strong>Pages</strong>, or tap its preview, keep <strong>JPG</strong> under <strong>Format</strong> and press <strong>Convert to images</strong>.</p>
+        <h3>Does it make the PDF searchable?</h3>
+        <p>No. It gives you the text in a separate .txt file, and your PDF stays as it is. To make a PDF with searchable text, turn photos or scans into one with Images to PDF and text recognition.</p>
         <h3>Is Usugami free?</h3>
         <p>Yes. Usugami is free and open source, with no ads, no account and nothing to buy.</p>
         <h3>Does Usugami put its name on my PDFs?</h3>
-        <p>Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” with the app’s logo in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. The PDFs it makes do name Usugami in their document properties, as the program that made them.</p>
+        <p>Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” with the app’s logo in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. Most tools also name Usugami in the new PDF’s document properties, as the program that made it; Document info leaves those as your PDF had them.</p>
+        <h3>Can I print the PDF I made?</h3>
+        <p>Yes, where your browser can print: the result screen has <strong>Print</strong>, and so does Recent files. Usugami draws the pages as pictures and hands them to your browser’s print screen.</p>
         <h3>Which browsers does it work in?</h3>
         <p>Current Chrome, Edge, Firefox and Safari, on phones, tablets and computers. Some buttons, such as <strong>Share</strong> and <strong>Save as…</strong>, show only in browsers that support them. On an Android phone you can also install the Usugami app.</p>
       </div>

@@ -132,9 +132,9 @@
         </div>
         <ol class="steps">
           <li><strong>Open the tool.</strong> Press the <strong>Open Document info</strong> button at the top of this page. The tool opens in your browser, on a phone, tablet or computer, with nothing to install and nothing to sign up for.</li>
-          <li><strong>Choose your PDF.</strong> Press <strong>Choose PDF</strong> and pick the PDF. If it has a password, Usugami asks for it.</li>
-          <li><strong>Change the info.</strong> Type in <strong>Title</strong>, <strong>Author</strong>, <strong>Subject</strong> and <strong>Keywords</strong>, or press <strong>Remove all info</strong>.</li>
-          <li><strong>Save the new PDF.</strong> Press <strong>Save PDF</strong>, then <strong>Save to Downloads</strong>.</li>
+          <li><strong>Choose your PDF.</strong> Press <strong>Choose PDF</strong> and pick the PDF, or drop it there on a computer. If it has a password, Usugami asks for it. Its info shows once it has been read.</li>
+          <li><strong>Change the info.</strong> Type in <strong>Title</strong>, <strong>Author</strong>, <strong>Subject</strong> and <strong>Keywords</strong>, with commas between the keywords. Or press <strong>Remove all info</strong>, and then type new info if you like.</li>
+          <li><strong>Save the new PDF.</strong> Check the <strong>File name</strong> and press <strong>Save PDF</strong>, which is on once something has changed. Then press <strong>Save to Downloads</strong>.</li>
         </ol>
       </div>
     </section>
@@ -145,9 +145,12 @@
           <h2 id="features-title">What you can do with Document info</h2>
         </div>
         <ul class="tool-list">
+          <li>The four fields start with what the PDF says now, so you change only what you need. Empty a field to remove it from the PDF.</li>
           <li><strong>About this PDF</strong> shows when it was <strong>Created</strong> and <strong>Changed</strong>, what it was <strong>Made with</strong>, its <strong>Pages</strong>, <strong>PDF version</strong> and <strong>File size</strong>.</li>
           <li><strong>Remove all info</strong> removes the title, author, subject, keywords, dates and app names, and the hidden info other apps keep in a PDF. Pages, comments, form fields and signatures are kept.</li>
-          <li>What you change or remove is changed or removed in the PDF’s XMP metadata too.</li>
+          <li>Changed your mind? <strong>Undo</strong>, beside the note that replaces <strong>Remove all info</strong>, brings the fields back as they were.</li>
+          <li>What you change or remove is changed or removed in the PDF’s XMP metadata too, under every name other apps give it, so the old text doesn’t stay hidden there.</li>
+          <li>Nothing else changes: the pages, the dates and the app names stay as they were, unless you remove all info.</li>
           <li>The new PDF is named after yours, such as <code>Report_info.pdf</code>, and the PDF you picked isn’t changed.</li>
         </ul>
       </div>
@@ -173,10 +176,18 @@
         </div>
         <h3>Does a signed PDF stay signed?</h3>
         <p>No. Saving makes a new PDF, and the signature won’t be valid in it. Your original file isn’t changed.</p>
+        <h3>What does Remove all info take out?</h3>
+        <p>The title, author, subject and keywords, the dates the PDF was created and changed, the names of the apps that made it, and the hidden info other apps keep in it, such as XMP metadata, wherever it is in the PDF. Pages, links, bookmarks, comments, form fields and signature fields stay.</p>
+        <h3>Can I change the dates or the app the PDF was made with?</h3>
+        <p>No. Document info shows them under <strong>About this PDF</strong>, and <strong>Remove all info</strong> removes them, but you can’t type new ones.</p>
+        <h3>Why does it say a field is too long to show in full?</h3>
+        <p>Its text is longer than the field takes. If you leave that field alone, the whole text is kept. If you change it, only what you see is kept.</p>
         <h3>Is Usugami free?</h3>
         <p>Yes. Usugami is free and open source, with no ads, no account and nothing to buy.</p>
         <h3>Does Usugami put its name on my PDFs?</h3>
-        <p>Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” with the app’s logo in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. The PDFs it makes do name Usugami in their document properties, as the program that made them.</p>
+        <p>Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” with the app’s logo in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. Most tools also name Usugami in the new PDF’s document properties, as the program that made it; Document info leaves those as your PDF had them.</p>
+        <h3>Can I print the PDF I made?</h3>
+        <p>Yes, where your browser can print: the result screen has <strong>Print</strong>, and so does Recent files. Usugami draws the pages as pictures and hands them to your browser’s print screen.</p>
         <h3>Which browsers does it work in?</h3>
         <p>Current Chrome, Edge, Firefox and Safari, on phones, tablets and computers. Some buttons, such as <strong>Share</strong> and <strong>Save as…</strong>, show only in browsers that support them. On an Android phone you can also install the Usugami app.</p>
       </div>

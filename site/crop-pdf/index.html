@@ -132,9 +132,11 @@
         </div>
         <ol class="steps">
           <li><strong>Open the tool.</strong> Press the <strong>Open Page layout</strong> button at the top of this page. The tool opens in your browser, on a phone, tablet or computer, with nothing to install and nothing to sign up for.</li>
-          <li><strong>Choose your PDF.</strong> Press <strong>Choose PDF</strong> and pick the PDF. If it has a password, Usugami asks for it.</li>
-          <li><strong>Pick a mode.</strong> Pick <strong>Crop</strong> and drag the sides or corners of the <strong>Crop box</strong>, or pick <strong>Pages per sheet</strong>, how many pages go on each sheet and the <strong>Paper size</strong>.</li>
-          <li><strong>Save the new PDF.</strong> Press <strong>Crop PDF</strong> in Crop, or <strong>Save PDF</strong> in Pages per sheet, then <strong>Save to Downloads</strong>.</li>
+          <li><strong>Choose your PDF.</strong> Press <strong>Choose PDF</strong> and pick the PDF, or drop it there on a computer. If it has a password, Usugami asks for it.</li>
+          <li><strong>Pick a mode.</strong> Pick <strong>Crop</strong> to cut off the edges of the pages, or <strong>Pages per sheet</strong> to put several pages on each sheet of paper.</li>
+          <li><strong>To crop, set the box.</strong> Drag the sides or corners of the <strong>Crop box</strong> over the page, or press the − and + buttons beside <strong>Left</strong>, <strong>Top</strong>, <strong>Right</strong> and <strong>Bottom</strong>. In a PDF with more than one page, keep <strong>All pages</strong> under <strong>Pages to crop</strong>, or pick <strong>Some pages</strong> and type them.</li>
+          <li><strong>Or set the sheets.</strong> In <strong>Pages per sheet</strong>, pick 2, 4, 6 or 9 pages on each sheet and a <strong>Paper size</strong>, <strong>A4</strong> or <strong>US Letter</strong>. <strong>First sheet</strong> shows where the pages will land.</li>
+          <li><strong>Save the new PDF.</strong> Check the <strong>File name</strong>, press <strong>Crop PDF</strong> in Crop or <strong>Save PDF</strong> in Pages per sheet, then <strong>Save to Downloads</strong>.</li>
         </ol>
       </div>
     </section>
@@ -145,10 +147,15 @@
           <h2 id="features-title">What you can do with Page layout</h2>
         </div>
         <ul class="tool-list">
-          <li>The crop box takes the same share of every page you crop: <strong>All pages</strong>, or <strong>Some pages</strong>, such as <code>2,5-7</code>.</li>
-          <li>Cropping only hides what is outside the box, which stays in the file. To remove it for good, use Redact PDF.</li>
-          <li>With <strong>Pages per sheet</strong>, text stays sharp and can still be selected and searched, and <strong>Border around each page</strong> draws a line around each page.</li>
-          <li>The new PDF is named after yours, such as <code>Report_layout.pdf</code>, and you can change the <strong>File name</strong> first.</li>
+          <li>The crop box takes the same share of every page you crop: <strong>All pages</strong>, or <strong>Some pages</strong>, such as <code>2,5-7</code>. A page turned sideways is cropped as you see it.</li>
+          <li>In a PDF with more than one page, <strong>Page shown</strong> picks the page under the box, so you can check the box on any page before you crop.</li>
+          <li>Each press of − or + moves one side of the box by 1% of the page. <strong>Whole page</strong> puts the box back around the whole page.</li>
+          <li>Cropping only hides what is outside the box, which stays in the file, and the rest of the PDF, with its links, bookmarks and form fields, stays as it was. To remove what is outside for good, use Redact PDF.</li>
+          <li><strong>Pages per sheet</strong> puts 2, 4, 6 or 9 pages on each sheet, across and then down, each made to fit its place. Usugami turns the sheets whichever way the pages come out bigger.</li>
+          <li>Until you pick a <strong>Paper size</strong>, it follows your first page: <strong>US Letter</strong> for a US Letter page, <strong>A4</strong> for any other.</li>
+          <li>On the sheets, text stays sharp and can still be selected and searched, and comments and filled-in form fields are drawn as they look. Links, bookmarks and form fields don’t work on the sheets.</li>
+          <li><strong>Border around each page</strong> draws a thin gray line around each page on the sheet.</li>
+          <li>The new PDF is named after yours, such as <code>Report_layout.pdf</code>, and you can change the <strong>File name</strong> first. Back from the result, your choices are as you left them.</li>
         </ul>
       </div>
     </section>
@@ -173,10 +180,18 @@
         </div>
         <h3>Does cropping remove what is outside the box?</h3>
         <p>No. Cropping only hides it, and it stays in the file. To remove something for good, use Redact PDF.</p>
+        <h3>Can I crop only some pages?</h3>
+        <p>Yes. Under <strong>Pages to crop</strong>, pick <strong>Some pages</strong> and type them, such as <code>2,5-7</code>. Each of them gets the same share cropped off, and the other pages stay whole.</p>
+        <h3>How do I print two pages on one sheet of paper?</h3>
+        <p>Pick <strong>Pages per sheet</strong> and two pages on each sheet, then press <strong>Save PDF</strong>. Print the new PDF: each sheet holds two of your pages, turned whichever way they come out bigger.</p>
+        <h3>Are links and bookmarks kept on the sheets?</h3>
+        <p>No. The sheets are a new PDF in which links, bookmarks and form fields don’t work. The text stays text, and your PDF’s title and author are kept.</p>
         <h3>Is Usugami free?</h3>
         <p>Yes. Usugami is free and open source, with no ads, no account and nothing to buy.</p>
         <h3>Does Usugami put its name on my PDFs?</h3>
-        <p>Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” with the app’s logo in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. The PDFs it makes do name Usugami in their document properties, as the program that made them.</p>
+        <p>Not on its pages, unless you turn on the <strong>Usugami watermark</strong> switch on the result screen, which adds a small “Usugami” with the app’s logo in the corner of each page. Once on, it stays on for the PDFs you make next until you turn it off. Most tools also name Usugami in the new PDF’s document properties, as the program that made it; Document info leaves those as your PDF had them.</p>
+        <h3>Can I print the PDF I made?</h3>
+        <p>Yes, where your browser can print: the result screen has <strong>Print</strong>, and so does Recent files. Usugami draws the pages as pictures and hands them to your browser’s print screen.</p>
         <h3>Which browsers does it work in?</h3>
         <p>Current Chrome, Edge, Firefox and Safari, on phones, tablets and computers. Some buttons, such as <strong>Share</strong> and <strong>Save as…</strong>, show only in browsers that support them. On an Android phone you can also install the Usugami app.</p>
       </div>
