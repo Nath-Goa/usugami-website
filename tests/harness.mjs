@@ -19,6 +19,10 @@
 //                  '[JavaScript Error: "XML Parsing Error: ', so don't anchor the pattern with ^).
 //                  Page errors and other console errors still fail it.
 //   ignoreProblems true: nothing above fails the test (the test checks for itself)
+//   firstLaunch    true: the app opens as it does the first time, with no language chosen. By
+//                  default a language (English) is written into the app's settings before it
+//                  starts, as for a person who has used it before: with more than one language
+//                  the first launch would stop every test at the language screen.
 //
 // runInPage(page, baseUrl, modulePath, exportName, ...args) calls a module's function inside the
 // page. Uint8Arrays (and Node Buffers), the other typed arrays, DataViews and ArrayBuffers are
@@ -38,6 +42,40 @@ export const outputDir = join(root, 'tests', 'output');
 const browsers = { chromium, firefox, webkit };
 
 /**
+ * Chooses the app's language before it starts, so a test never meets the language screen of a first
+ * launch (withPage does it unless it is given { firstLaunch: true }; a test that makes its own
+ * browser context calls it on that). A script that runs before the page's own writes
+ * { language } into localStorage['usugami.settings'] when the setting isn't there, or is an object
+ * with no language. A language chosen afterwards (in Settings, by the test) is left as it is. It
+ * acts on the app's pages only: the site's other pages never write to localStorage, and
+ * tests/site.test.mjs checks that.
+ * @param {import('playwright').BrowserContext} context
+ * @param {{ prefix?: string, language?: string }} [opts]  prefix: the sub-folder the site is served under
+ */
+export async function seedLanguage(context, { prefix = 'usugami-website', language = 'en' } = {}) {
+  const folder = prefix.replace(/^\/+|\/+$/g, '');
+  const appPath = '/' + (folder ? folder + '/' : '') + 'app/';
+  await context.addInitScript(({ appPath, language }) => {
+    try {
+      if (!(location.pathname + '/').startsWith(appPath)) return;
+      const key = 'usugami.settings';
+      const raw = localStorage.getItem(key);
+      if (raw === null) {
+        localStorage.setItem(key, JSON.stringify({ language }));
+        return;
+      }
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved === 'object' && !Array.isArray(saved) && !Object.prototype.hasOwnProperty.call(saved, 'language')) {
+        localStorage.setItem(key, JSON.stringify({ ...saved, language }));
+      }
+    } catch {
+      // No storage here (a page with no origin, blocked site data), or settings that aren't JSON:
+      // nothing to choose a language in.
+    }
+  }, { appPath, language });
+}
+
+/**
  * Starts the site on a free port (under a sub-folder by default, as on GitHub Pages, so a link
  * that only works at the root fails), opens a page, runs fn(page, baseUrl, context), and cleans up.
  * Fails on page errors, console errors (except those matching opts.allowConsole) and requests to
@@ -55,6 +93,7 @@ export async function withPage(fn, opts = {}) {
     mobile = viewport.width < 700,
     allowExternal = false,
     allowConsole = [],
+    firstLaunch = false,
   } = opts;
   const server = await startServer({ prefix });
   const browser = await browsers[name].launch();
@@ -64,6 +103,7 @@ export async function withPage(fn, opts = {}) {
     acceptDownloads: true,
     serviceWorkers: opts.serviceWorkers ?? 'block',
   });
+  if (!firstLaunch) await seedLanguage(context, { prefix });
   const page = await context.newPage();
   const problems = [];
   const origin = new URL(server.url).origin;

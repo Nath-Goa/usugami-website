@@ -1,6 +1,6 @@
 // The test harness itself (tests/harness.mjs): runInPage passing binary values both ways at any
-// depth, and withPage's allowConsole, in Chromium, Firefox and WebKit; and the test runner
-// (tests/run.mjs: filters, --list, --shard), with Node only.
+// depth, and withPage's allowConsole and the language it chooses for the app, in Chromium, Firefox
+// and WebKit; and the test runner (tests/run.mjs: filters, --list, --shard), with Node only.
 //
 //   node tests/harness.test.mjs            all three browsers
 //   node tests/harness.test.mjs chromium   one
@@ -106,6 +106,29 @@ for (const browser of ['chromium', 'firefox', 'webkit'].filter((b) => !only || b
     // A page without the app's Content-Security-Policy, so the data: module may load.
     await page.goto(url + 'app/fonts/OFL.txt');
     const run = (name, ...args) => runInPage(page, url, PROBE, name, ...args);
+
+    // The app opens with a language chosen (so that it never stops at the first launch's language
+    // screen), once; the site's other pages are left alone. (firstLaunch: true, which leaves it
+    // unchosen, is what tests/shell.test.mjs's first-launch test relies on.)
+    await test(`${browser}: the app opens with a language chosen, once; the site's other pages are left alone`, async () => {
+      const settings = () => page.evaluate(() => localStorage.getItem('usugami.settings'));
+      assert(await settings() === '{"language":"en"}', `the app's page: English chosen (${await settings()})`);
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(url + 'privacy/');
+      assert(await page.evaluate(() => localStorage.length) === 0, "the site's own page: nothing written");
+      // What a person (or a test) chose is not overwritten by the next load; settings kept
+      // without a language get one, the rest of them as they were.
+      await page.goto(url + 'app/fonts/OFL.txt');
+      await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ language: 'fr', appearance: 'dark' })));
+      await page.reload();
+      assert(await settings() === '{"language":"fr","appearance":"dark"}', `a language chosen stays (${await settings()})`);
+      await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ appearance: 'dark' })));
+      await page.reload();
+      assert(await settings() === '{"appearance":"dark","language":"en"}', `settings without a language get one (${await settings()})`);
+      await page.evaluate(() => localStorage.setItem('usugami.settings', 'not json'));
+      await page.reload();
+      assert(await settings() === 'not json', 'settings that are not JSON are left as they are');
+    });
 
     await test(`${browser}: a Uint8Array or Buffer argument arrives as a Uint8Array, as before`, async () => {
       const [a, b] = await run('probe', new Uint8Array([1, 2, 255]), Buffer.from([4, 5]));

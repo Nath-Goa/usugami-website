@@ -5,7 +5,7 @@
 //   node tests/shell.test.mjs --quick    Chromium only, no screenshots
 //   node tests/shell.test.mjs --browser firefox   the screens' tests in another browser
 //   node tests/shell.test.mjs --only "service worker"   only the tests whose names include that
-import { withPage, assert, runInPage, saveOutput, root } from './harness.mjs';
+import { withPage, assert, runInPage, saveOutput, seedLanguage, root } from './harness.mjs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
@@ -1487,6 +1487,7 @@ await test('the service worker registers, serves the app offline, and receives s
     const browser = await firefox.launch();
     try {
       const context = await browser.newContext({ serviceWorkers: 'allow' });
+      await seedLanguage(context);
       const page = await context.newPage();
       await openApp(page, server.url);
       await swControls(page);
@@ -1588,6 +1589,7 @@ await test('the service worker after a deploy: one version\'s code only, the too
   const problems = [];
   try {
     const context = await browser.newContext({ serviceWorkers: 'allow' });
+    await seedLanguage(context);
     const page = await context.newPage();
     page.on('pageerror', (e) => problems.push('page error: ' + e.message));
     await openApp(page, url);
@@ -1697,6 +1699,7 @@ async function withFront({ answer = () => null, stamp = () => 'dev', cache = 'no
   const problems = [];
   try {
     const context = await browser.newContext({ serviceWorkers: 'allow' });
+    await seedLanguage(context);
     const page = await context.newPage();
     page.on('pageerror', (e) => problems.push('page error: ' + e.message));
     await fn({ page, context, url, asked, port: front.address().port });
@@ -2247,6 +2250,7 @@ await test('the service worker keeps what is fetched on first use: text recognit
   const problems = [];
   try {
     const context = await browser.newContext({ serviceWorkers: 'allow' });
+    await seedLanguage(context);
     const page = await context.newPage();
     page.on('pageerror', (e) => problems.push('page error: ' + e.message));
     await firstUseOffline(page, server.url, () => new Promise((done) => {
@@ -2614,7 +2618,7 @@ await test('a second language: first launch asks, then goes on to the address an
     await onScreen(page, 'language');
     await page.click('.language-page .ui-list-main:has-text("English")');
     await onScreen(page, 'tool', 'merge');
-  }, { browser: BROWSER });
+  }, { browser: BROWSER, firstLaunch: true });
 });
 
 await test('a screen\'s own question with plain buttons; Choose a tool left while a password is asked; installed: storage kept', async () => {

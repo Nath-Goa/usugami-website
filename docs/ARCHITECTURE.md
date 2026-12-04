@@ -191,16 +191,26 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
   app-named string is exactly its strings.xml English (`node tools/import-strings.mjs en --check`
-  shows the differences).
+  shows the differences). In every other language's folder it checks that there are only keys
+  English has, each in the file English has it in, with the same `{1}` `{2}`, that every plural has
+  `other` and exactly the forms the language's plural rules pick (French, Spanish and Portuguese
+  also `many`, Indonesian `other` alone), that `tp()` picks the right one for 0, 1, 2 and 1 000 000,
+  that no text is just its key, and that a browser set to `pt-PT`, `pt-BR`, `id-ID` or the old `in`
+  gets `pt` or `id`.
+- The browser tests open the app with a language chosen: `withPage` (tests/harness.mjs) writes
+  `language: 'en'` into `usugami.settings` before the app starts, so that more than one language
+  doesn't stop every test at the language screen. A test of the first launch itself passes
+  `{ firstLaunch: true }`; one that makes its own browser context calls `seedLanguage(context)`.
 
-### To add a language (French, Spanish, Hindi)
+### To add a language (the app's: French, Spanish, Hindi, German, Portuguese, Indonesian)
 
 1. `node tools/import-strings.mjs fr` (with the app's repository at `../pdfer`, or `--app <folder>`)
    writes `site/app/locales/fr/<ns>.js` from the app's `values-fr/strings.xml`, each key in the file
-   its English is in. It leaves out what the app doesn't translate (`translatable="false"`) and any
-   translation whose `{1}` `{2}` don't match the English, and lists the `web_` keys still missing.
+   its English is in (Indonesian is `id` here and `values-in` in the app). It leaves out what the
+   app doesn't translate (`translatable="false"`) and any translation whose `{1}` `{2}` don't match
+   the English, and lists the `web_` keys still missing.
    Run it again whenever the app's translations change: it keeps the `web_` translations.
-2. Translate the `web_` strings it lists (about 100, in the namespace file each belongs to; run
+2. Translate the `web_` strings it lists (about 115, in the namespace file each belongs to; run
    `node tools/import-strings.mjs fr --missing` to see what is left). Start with what is on
    screen everywhere: the file size units `web_size_b` ... `web_size_pb` and `web_size_format`
    (use the units Android shows in that language, such as "ko" and "Mo" in French),

@@ -23,13 +23,18 @@ function supported(code) {
   return LANGUAGES.some((l) => l.code === code);
 }
 
-/** The language to show: the one picked in Settings, else the first of the browser's we have. */
+/**
+ * The language to show: the one picked in Settings, else the first of the browser's we have, by its
+ * language alone ("pt-PT" and "pt-BR" are both "pt", "id-ID" and the old "in" are "id").
+ */
 function pickLanguage() {
   const chosen = getSetting('language');
   if (typeof chosen === 'string' && supported(chosen)) return chosen;
   const wanted = typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [];
   for (const tag of wanted) {
-    const code = String(tag || '').toLowerCase().split('-')[0];
+    const base = String(tag || '').toLowerCase().split('-')[0];
+    // Some browsers and Android still write Indonesian as "in", its old code.
+    const code = base === 'in' ? 'id' : base;
     if (supported(code)) return code;
   }
   return 'en';

@@ -554,7 +554,7 @@ async function checkTheme(page, url, label) {
   check(theme === 'light' && color === 'rgb(241, 236, 250)' && meta === '#F1ECFA', `${where}: Light in the app's settings gave ${theme} ${color} ${meta}`);
 
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ appearance: 'dark' })));
+  await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ appearance: 'dark', language: 'en' })));
   await page.goto(url + 'privacy/', { waitUntil: 'load' });
   [theme, color, meta] = await bg();
   check(theme === 'dark' && color === 'rgb(20, 19, 24)' && meta === '#141318', `${where}: Dark in the app's settings gave ${theme} ${color} ${meta}`);

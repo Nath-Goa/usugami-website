@@ -3,6 +3,7 @@
 //
 //   node tools/import-strings.mjs fr             writes site/app/locales/fr/*.js from the app's
 //                                                values-fr/strings.xml, then lists what is left
+//                                                (id reads values-in: Android's old code for Indonesian)
 //   node tools/import-strings.mjs fr --missing   only lists the keys still in English
 //   node tools/import-strings.mjs fr --check     exit code 1 if locales/fr differs from the app's
 //   node tools/import-strings.mjs en --check     the self-check: locales/en against values/
@@ -163,8 +164,11 @@ export async function readLocale(dir) {
   return out;
 }
 
-/** The Android resource folder for a language: values for English, else values-<lang>. */
-const valuesFolder = (lang) => (lang === 'en' ? 'values' : `values-${lang}`);
+/**
+ * The Android resource folder for a language: values for English, else values-<lang>. Android
+ * still files Indonesian under its old code "in", so "id" reads values-in.
+ */
+export const valuesFolder = (lang) => (lang === 'en' ? 'values' : lang === 'id' ? 'values-in' : `values-${lang}`);
 
 /**
  * Works out locales/<lang>/ from the app's translation, without writing anything.
@@ -247,7 +251,7 @@ export function localeSource(lang, ns, strings) {
     ? `  ${k}: ${literal(v)},`
     : `  ${k}: { ${Object.entries(v).map(([c, s]) => `${c}: ${literal(s)}`).join(', ')} },`);
   return `// ${ns} strings in "${lang}", in the order of locales/en/${ns}.js. Strings with the Android app's\n` +
-    `// keys come from its values-${lang}/strings.xml (node tools/import-strings.mjs ${lang}); web_ strings are\n` +
+    `// keys come from its ${valuesFolder(lang)}/strings.xml (node tools/import-strings.mjs ${lang}); web_ strings are\n` +
     `// translated here by hand and kept when the import runs again. A missing key shows in English.\n` +
     `export default {\n${lines.join('\n')}${lines.length ? '\n' : ''}};\n`;
 }
