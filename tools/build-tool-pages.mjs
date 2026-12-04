@@ -12,9 +12,12 @@
 //   title and from color-scheme to the stylesheets (Content-Security-Policy and the theme script
 //   included), the header without its aria-current, and the footer with the page's own address
 //   in the hidden language switcher;
-// - from site/index.html: the groups and their order (Home's feature groups, but not Everywhere),
-//   each tool's icon (its feature card, id="f-<card>"), the two buttons with their notes and the
-//   promise pills (the hero). A page for one kind of file or one job (variantOf, such as JPG to PDF
+// - from site/index.html: the groups and their order (Home's feature groups, any number of them,
+//   but not Everywhere; the card above them, Scan document, first in Create PDF), each tool's icon
+//   (its feature card, id="f-<card>"), the two buttons with their notes and the promise pills (the
+//   hero). Cards are read by their class list: a tool the web app has, its name linked to its page,
+//   or a tool only the Android app has (feature-android), with no page and in no page's list; any
+//   other card is refused. A page for one kind of file or one job (variantOf, such as JPG to PDF
 //   of Images to PDF, or Rotate PDF pages of Reorganize PDF) has no feature card of its own: it
 //   takes its tool page's icon and group, and follows that page in More PDF tools and the sitemap.
 // Run it again after changing tools/tool-pages.mjs, or those parts of Download or Home (the test
@@ -33,14 +36,15 @@ const LAST_PAGES = ['download/', 'privacy/'];
 
 /**
  * Every file the tool pages are made of, as they should be on disk.
- * @param {{ siteDir?: string, toolPages?: Record<string, object> }} [opts] siteDir: the site folder
- *   (default site/); toolPages: the pages' words (default tools/tool-pages.mjs's, as the tests vary them)
+ * @param {{ siteDir?: string, toolPages?: Record<string, object>, home?: string }} [opts] siteDir: the
+ *   site folder (default site/); toolPages: the pages' words (default tools/tool-pages.mjs's, as the
+ *   tests vary them); home: Home's HTML in place of siteDir's index.html (the tests vary it too)
  * @returns {{ files: Map<string, string>, pages: { slug: string, url: string, id: string, variantOf: string|null }[] }}
  *   files: path relative to siteDir (with /) → contents; pages: the tool pages in order
  */
-export function buildToolPages({ siteDir = join(repoRoot, 'site'), toolPages = TOOL_PAGES } = {}) {
+export function buildToolPages({ siteDir = join(repoRoot, 'site'), toolPages = TOOL_PAGES, home: homeHtml } = {}) {
   const read = (path) => readFileSync(join(siteDir, path), 'utf8');
-  const home = read('index.html');
+  const home = homeHtml ?? read('index.html');
   const download = read('download/index.html');
   const shared = sharedParts(home, download);
   const groups = homeGroups(home);
@@ -70,9 +74,10 @@ export function buildToolPages({ siteDir = join(repoRoot, 'site'), toolPages = T
   }
   const ordered = [];
   for (const g of groups) {
-    g.tools = g.cards.flatMap((card) => {
+    g.tools = g.cards.flatMap(({ card, href }) => {
       const t = byCard.get(card);
       if (!t) throw new Error(`Home's feature card f-${card} (${g.name}) has no tool page in tools/tool-pages.mjs`);
+      if (href !== `${t.slug}/`) throw new Error(`Home's feature card f-${card} links to "${href}", not to its tool page ${t.slug}/`);
       return [t, ...all.filter((v) => v.variantOf === t.id)];
     });
     ordered.push(...g.tools);
@@ -130,23 +135,65 @@ function sharedParts(home, download) {
   return { headTop, headMid, header, footer, ctaList, pills };
 }
 
-/** Home's feature groups (not Everywhere): id, name and the feature cards, in order. */
+/** The group that the card above Home's groups (Scan document) is filed under on the tool pages, first. */
+const LEAD_GROUP = 'create';
+
+/**
+ * Home's feature groups (not Everywhere, whose names aren't links): id, name and the cards that
+ * have tool pages, in order, the card above the groups (div.feature-lead) first in Create PDF. A
+ * card is read by its class list: a tool the web app has (its name linked to its page, which the
+ * caller checks) or a tool only the Android app has (feature-android, its name not a link, with no
+ * page, left out here). Any other card is refused.
+ */
 function homeGroups(home) {
+  const from = 'site/index.html';
   const groups = [];
-  for (const m of home.matchAll(/<div class="feature-group" role="group" aria-labelledby="group-([a-z]+)">([\s\S]*?)<\/ul>\s*<\/div>/g)) {
+  for (const m of home.matchAll(/<div class="feature-group" role="group" aria-labelledby="group-([a-z-]+)">([\s\S]*?)<\/ul>\s*<\/div>/g)) {
     if (m[1] === 'everywhere') continue;
-    const name = m[2].match(/<h3 class="group-title" id="group-[a-z]+">([^<]+)<\/h3>/)?.[1];
-    const cards = [...m[2].matchAll(/<article class="card feature" aria-labelledby="f-([a-z-]+)">/g)].map((c) => c[1]);
-    if (!name || !cards.length) throw new Error(`site/index.html: couldn't read the feature group "${m[1]}"`);
-    groups.push({ id: m[1], name: decode(name), cards });
+    const name = m[2].match(/<h3 class="group-title" id="group-[a-z-]+">([^<]+)<\/h3>/)?.[1];
+    const cards = featureCards(m[2], `the feature group "${m[1]}"`);
+    if (!name || !cards.length) throw new Error(`${from}: couldn't read the feature group "${m[1]}"`);
+    groups.push({ id: m[1], name: decode(name), cards: cards.filter((c) => !c.android) });
   }
-  if (groups.length !== 4) throw new Error(`site/index.html: expected 4 feature groups besides Everywhere, found ${groups.length}`);
+  if (!groups.length) throw new Error(`${from}: found no feature groups`);
+  const leadAt = home.indexOf('<div class="feature-lead">');
+  if (leadAt >= 0) {
+    const lead = featureCards(home.slice(leadAt, home.indexOf('<div class="feature-group"', leadAt)), 'the card above the groups (feature-lead)');
+    const into = groups.find((g) => g.id === LEAD_GROUP);
+    if (!into) throw new Error(`${from}: the card above the groups goes first in the group "${LEAD_GROUP}", which Home doesn't have`);
+    into.cards.unshift(...lead.filter((c) => !c.android));
+  }
   return groups;
+}
+
+/**
+ * The feature cards in some of Home: each { card, href, android }, href being the page its name
+ * links to (null for a name that isn't a link). Refuses a card that is neither linked nor
+ * feature-android, a feature-android card whose name is a link, and a card it can't read.
+ */
+function featureCards(html, where) {
+  const from = 'site/index.html';
+  const articles = html.match(/<article\b/g)?.length ?? 0;
+  const cards = [...html.matchAll(/<article class="card feature((?: [a-z-]+)*)" aria-labelledby="f-([a-z-]+)">([\s\S]*?)<\/article>/g)].map((m) => {
+    const classes = m[1].trim().split(' ').filter(Boolean);
+    const card = m[2];
+    // The name: an h4 under its group's h3, or an h3 for the card above the groups.
+    const heading = m[3].match(new RegExp(`<(h[34]) id="f-${card}">([\\s\\S]*?)</\\1>`))?.[2];
+    if (heading === undefined) throw new Error(`${from}: the feature card f-${card} has no <h4 id="f-${card}"> (or h3, above the groups)`);
+    const href = heading.match(/^<a class="feature-link" href="([^"]+)">[^<]+<\/a>$/)?.[1] ?? null;
+    const android = classes.includes('feature-android');
+    if (android && /<a\b/.test(heading)) throw new Error(`${from}: the feature card f-${card} is a tool only the Android app has (feature-android), so its name can't be a link`);
+    if (!android && href === null) throw new Error(`${from}: the feature card f-${card} has no link to a tool page and isn't marked feature-android (a tool only the Android app has)`);
+    return { card, href, android };
+  });
+  if (cards.length !== articles) throw new Error(`${from}: couldn't read every card in ${where} (${cards.length} of ${articles}; a card is <article class="card feature …" aria-labelledby="f-…">)`);
+  return cards;
 }
 
 /** The icon of Home's feature card f-<card>, as written there. */
 function cardIcon(home, card) {
-  const article = cut(home, `<article class="card feature" aria-labelledby="f-${card}">`, '</article>', { from: 'site/index.html' });
+  const start = home.match(new RegExp(`<article class="card feature(?: [a-z-]+)*" aria-labelledby="f-${card}">`))?.[0] ?? `<article class="card feature" aria-labelledby="f-${card}">`;
+  const article = cut(home, start, '</article>', { from: 'site/index.html' });
   const icon = article.match(/<div class="icon-badge">(<svg class="icon"[\s\S]*?<\/svg>)<\/div>/)?.[1];
   if (!icon) throw new Error(`site/index.html: no icon in the feature card f-${card}`);
   return icon;

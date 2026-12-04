@@ -10,7 +10,7 @@ page.
 
 | File | What it is |
 |---|---|
-| `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every feature grouped as on the app's Home (the Usugami watermark among them), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
+| `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every tool of the Android app in the sections and order of its Home (Scan document above them, then View, Create PDF, Organize, Edit and sign, Optimize and protect, Convert from PDF; a note under each tool the web app doesn't have, such as Translate PDF) and what works everywhere (the Usugami watermark among it), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
 | `site/download/index.html` | Download: the latest version, the three editions compared, Translate PDF (`#translate-pdf`, with its limits), Google Play, GitHub, Obtainium and F-Droid, install steps, verifying the download, the source code of the app and of this website (with their third-party notices), badge credits |
 | `site/privacy/index.html` | Privacy: the Android app's policy (all of `PRIVACY.md`), then "Usugami on the web": this website, the web app, what it downloads (text recognition, fonts), everything it stores on the device, and how to delete it |
 | `site/merge-pdf/index.html` and the other tool pages | One page per tool, written by `tools/build-tool-pages.mjs` (see [The tool pages](#the-tool-pages)) |
@@ -175,13 +175,16 @@ Everything people tap is at least 48 px tall at every width (a tablet held sidew
 touched), except the policy's section list, which is 40 px with a mouse and 48 px under
 `(pointer: coarse)`.
 
-Home's feature groups (Create PDF 7 cards, Organize 3, Edit and sign 4, Optimize and protect 3,
-Everywhere 9) never leave a row part filled, whatever their number of cards: one card to a row on
+Home's feature groups (View 1 card, Create PDF 2, Organize 4, Edit and sign 3, Optimize and
+protect 4, Convert from PDF 2, Everywhere 12; Scan document's card, `.feature-scan`, lies above them
+in `.feature-lead`) never leave a row part filled, whatever their number of cards: one card to a row on
 phones; two from 720 px, where a last card on its own takes the whole row (with its list beside
 its name); three from 1080 px, on a six-column grid, where the cards after the last full row of
 three come two to a row instead (3n + 2 cards end with one row of two, 3n + 1 cards with two
 rows of two). The rules use only `:nth-child` and `:nth-last-child`, so adding or removing a card
-needs no change; the tests check that every row reaches both edges at 720 to 1440 px.
+needs no change; the tests check that every row reaches both edges at 720 to 1440 px. Not yet for
+a group of one card (View) from 1080 px, which still takes a third of its row: the tests print
+that one case instead of failing until `site.css` gives a lone card the whole row.
 
 Code blocks on Download: the lines to paste into AppVerifier (`pre.select-all`) wrap instead of
 scrolling; the command blocks keep their lines and scroll sideways on phones, so each has
@@ -309,32 +312,45 @@ them into a folder per language:
 
 ## The tool pages
 
-Each tool has a page of its own at the site's root, named for what people search for:
-`scan-to-pdf/`, `images-to-pdf/`, `ocr-pdf/`, `word-to-pdf/`, `powerpoint-to-pdf/`,
-`excel-to-pdf/`, `epub-to-pdf/`, `merge-pdf/`, `split-pdf/`, `reorganize-pdf/`, `edit-pdf/`,
-`sign-pdf/`, `add-page-numbers-to-pdf/`, `watermark-pdf/`, `compress-pdf/`, `redact-pdf/` and
-`flatten-pdf/`. A page says what the tool
-does in the web app and how to use it, and its first button opens the tool there
-(`../app/#/tool/<id>`; the text recognition page opens Images to PDF, where it is). On Home, each
-tool's name in its feature card links to its page (`<a class="feature-link">`; the whole top of
-the card takes the tap, with a chevron at its end).
+Each tool the web app has gets a page of its own at the site's root, named for what people search
+for, in the order of Home: `pdf-reader/` (Read and annotate), `scan-to-pdf/`, `images-to-pdf/`,
+`documents-to-pdf/`, `merge-pdf/`, `split-pdf/`, `reorganize-pdf/`, `crop-pdf/` (Page layout),
+`sign-pdf/`, `add-page-numbers-to-pdf/`, `watermark-pdf/`, `compress-pdf/`, `redact-pdf/`,
+`flatten-pdf/`, `pdf-metadata/` (Document info) and `pdf-to-images/` (PDF to images or text). A
+page says what the tool does in the web app and how to use it, and its first button opens the tool
+there (`../app/#/tool/<id>`). On Home, each tool's name in its feature card links to its page
+(`<a class="feature-link">`; the whole top of the card takes the tap, with a chevron at its end).
+A tool only the Android app has (Translate PDF; PDF to EPUB and PDF to Word once 4.1.0 is out, at
+the comment Home has for them) has a card on Home (`card feature feature-android`) whose name is
+not a link, with the app's line under it and a `<p class="feature-note">` that ends "The web app
+doesn’t have it.": no page, and in no page's More PDF tools.
 
-Three more pages are each about one kind of file Images to PDF takes, as people search for them:
-`jpg-to-pdf/`, `png-to-pdf/` and `heic-to-pdf/`. Such a page (`variantOf: 'images'` in
-`tools/tool-pages.mjs`, in place of `card`) has no feature card on Home: it takes its tool page's
-icon and group, opens the same tool, and follows that page in More PDF tools and the sitemap, which
-is how it is reached. It must say what the tool does with that kind of file (a JPG's turn and
-location, a PNG's transparency, the HEIC decoder), not the tool's page over again: search engines
-drop pages that only repeat another, and the tests fail if two pages share a title, a description
-or an `h1`. Add one only for a kind of file with something of its own to say.
+The other pages are each a kind of one of those (`variantOf` in `tools/tool-pages.mjs`, in place of
+`card`): a kind of file it takes, a job it does, or a tool it took over, as people search for them.
+Such a page has no feature card on Home: it takes its tool page's icon and group, opens the same
+tool, and follows that page in More PDF tools and the sitemap, which is how it is reached (Home's
+cards also link some from their text). It must say what the tool does with that kind of file or for
+that job, not the tool's page over again: search engines drop pages that only repeat another, and
+the tests fail if two pages share a title, a description or an `h1`. Add one only for something
+with words of its own to say.
 
-Two more are each about one job of Reorganize PDF: `rotate-pdf/` and `delete-pdf-pages/`
-(`variantOf: 'reorganize'`). Rotate PDF and Delete pages were tools of their own until Reorganize
-PDF took over their work, as in the Android app; their pages had been in the sitemap since
-12 November 2026, so the addresses stay, open Reorganize PDF, and say how that job is done there
-(select the pages, then turn or remove them). In the web app, the old tools' addresses
-(`#/tool/rotate`, `#/tool/delete-pages`) lead to Reorganize PDF too (`MOVED_TOOLS` in
-`app/js/core/tools.js`).
+- Of Images to PDF: `jpg-to-pdf/`, `png-to-pdf/`, `heic-to-pdf/` (a JPG's turn and location, a
+  PNG's transparency, the HEIC decoder), and `ocr-pdf/`, text recognition, which is a part of
+  Images to PDF and Scan document (Home's card for it is under Everywhere, its name not a link,
+  with a link to the page in its text).
+- Of Documents to PDF: `word-to-pdf/`, `powerpoint-to-pdf/`, `excel-to-pdf/` and `epub-to-pdf/`.
+  The four converters were tools of their own until Documents to PDF took them over, as in the
+  Android app; their buttons open Documents to PDF, where files of the page's kind open its
+  converter. The web app's old addresses (`#/tool/word` and the others) lead there too.
+- Of Reorganize PDF: `rotate-pdf/` and `delete-pdf-pages/`, tools of their own until Reorganize PDF
+  took over their work; they say how that job is done there (select the pages, then turn or remove
+  them). `#/tool/rotate` and `#/tool/delete-pages` lead to Reorganize PDF too.
+- Of Read and annotate: `edit-pdf/`, Edit PDF until it became Annotate in the reader. Its button
+  ("Open Read and annotate") opens Edit PDF's old address, `#/tool/edit`, which leads to the
+  reader in Annotate (`MOVED_TOOLS` and `MOVED_PARAMS` in `app/js/core/tools.js`).
+
+The addresses stay for good once in the sitemap: a page whose tool goes becomes a kind of the tool
+that does its job now, and keeps its address.
 
 `node tools/build-tool-pages.mjs` (or `npm run tool-pages`) writes them, and `site/sitemap.xml`
 with them. Their words are in `tools/tool-pages.mjs`: per tool the address (`slug`), Home's feature
@@ -344,8 +360,10 @@ button's own text (`button`, such as "Watermark a PDF"), its name, title, descri
 steps, what it can do and its questions; and the parts every tool page shares (`SHARED`). Everything
 else comes from the hand-written pages: the head (Content-Security-Policy and theme script
 included), header and footer from Download, without its `aria-current`; the groups, their order
-and each tool's icon from Home's feature cards (not Everywhere); the two buttons with their notes
-and the promise pills from Home's hero. So after changing those parts of Download or Home, run the
+and each tool's icon from Home's feature cards (the groups, any number of them, read as
+`group-<id>`, but not Everywhere; Scan document's card above them, in `.feature-lead`, goes first
+in Create PDF; cards read by their class list); the two buttons with their notes and the promise
+pills from Home's hero. So after changing those parts of Download or Home, run the
 script again; `tests/site.test.mjs` fails while a tool page or the sitemap differs from what the
 script would write, and `node tools/build-tool-pages.mjs --check` says which. Don't edit the
 generated files by hand.
@@ -363,21 +381,25 @@ the site's style: straight quotes or apostrophes (write ’ “ ”), em dashes,
 than `<strong>`, `<em>` and `<code>`, a title over 65 characters or not ending in ": Usugami", and
 a description outside 110 to 160 characters. It also refuses two pages with one id, address or
 card, a page with both `card` and `variantOf` or neither, and a `variantOf` that doesn't name a
-tool page with a card.
+tool page with a card. On Home it refuses a card whose name links to no page or to another page
+than its own, a card that is neither linked nor `feature-android`, a `feature-android` card whose
+name is a link, and a card it can't read.
 
 ## Search engines
 
 - **Titles and descriptions**: each page's `<title>` (at most about 60 characters, ending in
-  ": Usugami" on the inner pages) and `<meta name="description">` (about 150 to 160 characters,
-  as much as results show), repeated in `og:title` and `og:description`.
+  ": Usugami" on the inner pages) and `<meta name="description">` (at most 160 characters, as much
+  as results show; 110 to 160 on the tool pages, which the script checks), repeated in `og:title`
+  and `og:description`.
 - **Canonical addresses**: every page but the 404 names its address on `https://usugami.com/`, the
   web app's page (`app/index.html`) included.
 - **Structured data** (`<script type="application/ld+json">` in the `<head>`, which browsers don't
   run, so the Content-Security-Policy doesn't block it): Home has `WebSite` (the site's name for
   results); Download, Privacy and the tool pages have a `BreadcrumbList` from Home to the page. No
   `SoftwareApplication`: Google wants ratings or reviews with it, and the site has none.
-- **The sitemap** (`site/sitemap.xml`) lists Home, the web app, the tool pages, Download and
-  Privacy, without dates (an old date is worse than none); `robots.txt` names it. Search
+- **The sitemap** (`site/sitemap.xml`) lists Home, the web app, the tool pages (in the order of
+  More PDF tools: by group, each tool's page followed by its kinds), Download and Privacy, without
+  dates (an old date is worse than none); `robots.txt` names it. Search
   engines find it there; it can also be submitted in Google Search Console and Bing Webmaster
   Tools.
 - **The web app's title**: `app/index.html`'s `<title>` and the tab's title on the app's Home
@@ -472,8 +494,13 @@ share a title, a description or an `h1`; each of Home's
 tool cards links to its tool page, and each tool page opens a tool the web app has as its first
 link, says files aren't uploaded, links to Download, the Privacy page's web part and every other
 tool page; a page about one kind of file (`variantOf`) opens the tool its tool page opens and
-follows that page; the script puts a made-up variant after its tool, under its icon and group,
-and refuses each mistake in `tools/tool-pages.mjs` it should; Home's hero opens the web app first, and Home names every tool, the Usugami
+follows that page (a page may open its tool by an old address that leads there, as Edit PDF's does); the script puts a made-up variant after its tool, under its icon and group,
+and refuses each mistake in `tools/tool-pages.mjs` and in Home's cards it should; Home's hero opens the web app first; Home's
+features are the web app's Home (`SECTIONS` in `app/js/core/tools.js`): Scan document above the
+groups, then each section with its id and heading and its tools in order, each named, linked and
+described as the web app's Home does (`locales/en/common.js`, a `web_` twin first), and any other
+card in a section a `feature-android` card, its name not a link, whose note ends "The web app
+doesn’t have it."; Home names Text recognition, Translate PDF, Print, the Usugami
 watermark ("Off unless you turn it on") and that files are never uploaded, and links to the web app,
 Download, Privacy and the website's source and notices, promises offline use only for the tools
 used once, and says the web app is "in English for now" exactly while `app/locales/languages.js`
@@ -504,7 +531,8 @@ new kind of storage needs a line on the Privacy page first), and for the `setSet
 Settings item must name each tool choice saved and nothing else. Then it opens Home, Download,
 Privacy, every tool page and the 404 page (at `no/such/page/here`) in the `usugami-website/` sub-folder at
 320 x 640, 412 x 915, 768 x 1024 and 1280 x 800 in Chromium, and at 360 x 740 in Firefox and
-WebKit, and checks: no page errors, console errors or outside requests; no sideways scrolling; every image
+WebKit (every tool page at 320 x 640 in Chromium; in the other runs two of them, the tool's page
+and the kind's with the longest heading, since all come from one template), and checks: no page errors, console errors or outside requests; no sideways scrolling; every image
 loads and has `width`, `height` and `alt`; `lang`, title, description, viewport, theme-color and
 icon; every internal link, stylesheet and image answers 200, and every `#anchor` exists; one `h1`
 and no skipped heading levels; no cookies or storage writes; touch targets of at least 48 px on
@@ -514,7 +542,7 @@ round without its words under 600 px wide or 480 px high and with them in larger
 last line clear of it; in the dark theme too; and in short windows, round, with no entry of the Privacy page's section list
 under it); the phone menu, the skip link and the swipeable screenshots; the wide navigation and the
 lined-up edition rows; Home's feature rows each filling the width (also at 720, 900, 1079, 1080
-and 1440 px) and its screenshots shown as WebP, with under 166 KiB of images loaded on a phone;
+and 1440 px; a group of one card from 1080 px is only printed until `site.css` has its rule) and its screenshots shown as WebP, with under 166 KiB of images loaded on a phone;
 Download's code blocks (those that scroll sideways can be focused, in WebKit too) and the
 Obtainium "(the main edition)" note kept whole; no `Referer` sent when the footer's source link is
 followed (Chromium, Firefox and WebKit, with github.com stubbed); the 404 page's links leading to
