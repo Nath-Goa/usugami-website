@@ -2565,10 +2565,12 @@ html.ui-modal-open {
   letter-spacing: var(--u-track-body-medium);
 }
 
-/* The page, slide or chapter being made (a third line, not read out as it changes). */
+/* The page, slide or chapter being made (a third line, not read out as it changes); a step of
+   several lines, such as text recognition's downloads, shows them one under another. */
 .ui-progress-step {
   font: var(--u-type-body-small);
   letter-spacing: var(--u-track-body-small);
+  white-space: pre-line;
 }
 
 .ui-progress-detail {

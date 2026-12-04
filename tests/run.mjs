@@ -19,14 +19,14 @@ const dir = dirname(fileURLToPath(import.meta.url));
  * the files into parts of similar length for --shard; a file not listed counts as DEFAULT_SECONDS.
  */
 const SECONDS = {
-  'batch-ui.test.mjs': 150, 'compress.test.mjs': 260, 'docinfo.test.mjs': 10, 'document-info-ui.test.mjs': 70,
-  'docx.test.mjs': 55, 'edit.test.mjs': 105, 'epub.test.mjs': 90, 'flatten.test.mjs': 27, 'from-pdf-ui.test.mjs': 120,
+  'batch-ui.test.mjs': 150, 'compress.test.mjs': 260, 'docinfo.test.mjs': 10, 'document-info-ui.test.mjs': 40,
+  'docx.test.mjs': 55, 'edit.test.mjs': 75, 'epub.test.mjs': 90, 'flatten.test.mjs': 27, 'from-pdf-ui.test.mjs': 80,
   'from-pdf.test.mjs': 30, 'harness.test.mjs': 85, 'id-card.test.mjs': 15, 'images-detect.test.mjs': 90,
-  'images-looks.test.mjs': 42, 'images-ui.test.mjs': 180, 'kit.test.mjs': 170, 'layout.test.mjs': 8,
+  'images-looks.test.mjs': 42, 'images-ui.test.mjs': 270, 'kit.test.mjs': 170, 'layout.test.mjs': 8,
   'mark.test.mjs': 115, 'ocr.test.mjs': 125, 'office-core.test.mjs': 68, 'office-ui.test.mjs': 135,
   'organize-ui-a.test.mjs': 105, 'organize-ui-b.test.mjs': 180, 'organize.test.mjs': 15,
-  'page-layout-ui.test.mjs': 100, 'pdf-common.test.mjs': 5, 'pptx.test.mjs': 33, 'reader-ui.test.mjs': 30,
-  'reader.test.mjs': 1, 'redact-ui.test.mjs': 70, 'redact.test.mjs': 75, 'shell.test.mjs': 100, 'sign.test.mjs': 62,
+  'page-layout-ui.test.mjs': 25, 'pdf-common.test.mjs': 5, 'pptx.test.mjs': 33, 'reader-ui.test.mjs': 50,
+  'reader.test.mjs': 1, 'redact-ui.test.mjs': 70, 'redact.test.mjs': 75, 'shell.test.mjs': 125, 'sign.test.mjs': 62,
   'site.test.mjs': 80, 'stamps.test.mjs': 300, 'strings.test.mjs': 2, 'text.test.mjs': 43, 'vendor.test.mjs': 12,
   'xlsx-numbers.test.mjs': 16, 'xlsx.test.mjs': 132,
 };

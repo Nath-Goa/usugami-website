@@ -1372,7 +1372,7 @@ function fileRow(file, { single, own, shareable, printable, details, first, onOp
   const look = single ? 'one' : own ? 'own' : 'glyph';
   const li = h('li', { class: `ui-result-file ui-result-file--${look}` }, sheetEl);
   const row = { el: li, file, isPdf: pdf, needsCount: pdf && typeof file.pageCount !== 'number' };
-  let pages = typeof file.pageCount === 'number' ? file.pageCount : null;
+  let pages = pdf && typeof file.pageCount === 'number' ? file.pageCount : null;
   row.pages = pages;
   const render = () => {
     const size = row.file.bytes.length;
