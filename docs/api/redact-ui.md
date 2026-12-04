@@ -12,8 +12,10 @@ tests.
 | --- | --- |
 | `index.js` | `mount(ctx)`: the screen, its state (the app's view model for Redact PDF), Find text, the run and the result step. |
 | `editor.js` | `createEditor(options)`: the page to mark, its boxes, pointer and keyboard handling, zoom. |
-| `strip.js` | `pageStrip(options)`: the pages to choose from (the app's PageStrip). |
-| `redact.css` | Its styles, all prefixed `redact-`. |
+| `strip.js` | `pageStrip(options)`: the pages to choose from (the app's PageStrip); `stripStyles()` loads its `strip.css`. Page layout imports it alone. |
+| `strip.css` | The strip's styles (the tile, the dot, the chosen page). A file of its own so that a tool importing only the strip has its look; `mount()` fetches it with `redact.css`, so it is kept for offline use whether or not a strip is ever built. |
+| `fold.js` | `fold(content, { cls, short, open })`: a block that comes and goes as the app's `AnimatedVisibility` does (see "Sections" below). |
+| `redact.css` | Its styles, all prefixed `redact-`, colours only from the `--u-*` tokens. |
 | `locales/en/redact.js` | Its strings (namespace `redact`). |
 
 ## What the screen does
@@ -27,15 +29,19 @@ tests.
   with `aria-disabled` (not `disabled`), so the keyboard focus stays on it and comes back to it when
   the password dialog is cancelled; once the PDF has opened, the PDF's card takes the focus. The
   screen's content is its `<main>` landmark (with `data-main`), where Skip to content goes.
-- Then, in the app's order: the PDF's card (X removes it: "Discard your changes?" first while it has
-  boxes), the note `redact_note`, **Find text** (search button and Enter; while searching a bar takes
-  the hint's place, Redact PDF is off, and a Cancel button takes the search button's place), **Page** (the pages, with a dot under those with boxes;
-  only for PDFs of 2 or more pages), **Mark what to hide** (the page drawn as the redacted picture
-  will be, its boxes see-through), the hint, the chosen box's buttons (move left/up/down/right,
-  narrower/wider, shorter/taller, Delete box; each off once its step would change nothing),
-  **Add box** and **Remove all** (asks first), and **File name** (`<name>_redacted`, `.pdf` after
-  it). The bottom bar's **Redact PDF** is on while there is a box and nothing is being searched,
-  opened or made. Snackbars show above the bottom bar: the kit's snackbar lifts itself over a
+- Then, in the app's order, one column (see "Layout" below): the PDF's card (X removes it: "Discard
+  your changes?" first while it has boxes), the note `redact_note`, **Find text** (search button and
+  Enter; while searching a bar takes the hint's place, Redact PDF is off, and a Cancel button takes
+  the search button's place), the notice of pages Find text couldn't read (when there are some),
+  **Page** (the pages, with a dot after the number of those with boxes; only for PDFs of 2 or more
+  pages), **Mark what to hide** (the page drawn as the redacted picture will be, its boxes
+  see-through), the hint, the chosen box's controls (one sheet: the four moves, a hairline, Width and
+  Height with their two buttons each; each button off once its step would change nothing, and the four
+  moves wrap onto a second line where the sheet is narrower than four buttons; Delete box 8 px under
+  it), **Add box** (a paper button) with **Remove all** (a quiet button in the error colour, only
+  while there are boxes; asks first, its dialog's button destructive) at the other end, and **File
+  name** (`<name>_redacted`, `.pdf` after it). The bottom bar's **Redact PDF** is on while there is a
+  box and nothing is being searched, opened or made. Snackbars show above the bottom bar: the kit's snackbar lifts itself over a
   bottom bar showing (the screen no longer sets `--snackbar-offset`).
 - **On the page**: dragging draws a box (one smaller than 6 px either way is dropped); dragging a box
   moves it; dragging the chosen box's corner (within 24 px) resizes it; a tap chooses a box (12 px of
@@ -43,25 +49,44 @@ tests.
   (`touch-action: none` on the page, as the app consumes the touch). A box changed or deleted by
   something else during a drag is left as it is now, as in the app. A box chosen or drawn with the
   pointer takes the focus (so the keyboard can carry on from it) but shows the app's dashed frame;
-  the solid focus frame shows once a key is pressed. The frame and handle use the light theme's red
-  in both themes, as they sit on the white page.
+  the solid focus frame shows once a key is pressed. The frame and handle are the page's ink (the kit's
+  `--u-paper-ink`, the same in both themes, as they sit on the white page): a dashed frame 1.5 px thick
+  with 6 px dashes and 4 px gaps, 3 px out from the box, and a handle of a 10 px disc in a 2 px white edge.
 - **Keyboard**: each box of the page is a button ("Box 1 of 3", pressed when chosen); focusing one
   chooses it. Arrow keys move it a step (`STEP`, 0.5% of the page), Ctrl/⌘ + arrows ten steps, Shift +
   arrows resize it (Right wider, Left narrower, Down taller, Up shorter), Delete or Backspace delete it
   (the focus goes to the next box, which is then chosen, or to Add box), Escape lets it go, Page Up /
   Page Down change the page, + / - / 0 zoom in, out and back to fit. The strip is a radio group (arrow
-  keys, Home, End). The Delete box *button* leaves the focus on the page (the box group) with no box
+  keys, Home, End). The app's "Choose next box" action (`redact_next_box`, "Choose next box") is a
+  button for a screen reader's cursor only (`tabindex="-1"`, visually hidden, `.redact-next`) in the
+  page's box group while the page has boxes: it chooses the next box of the page, round to the first,
+  and puts the focus on it so its name is said. The Delete box *button* leaves the focus on the page (the box group) with no box
   chosen, so a second quick press deletes nothing more, as in the app.
+  Every box is a tab stop of its own (kept from the earlier keyboard: the arrow keys move a box, so
+  they can't also step between boxes), so passing a page with many boxes, as Find text can make,
+  takes as many presses of Tab to get to the controls after them (Shift+Tab goes back).
+  A roving tab stop with another key to step between the boxes would be a change of the keyboard, for
+  its owner to decide.
 - **Zoom**: on screens 840 px and wider, Zoom out / 100% / Zoom in / Fit page over the page (steps 1,
   1.25, 1.5, 2, 3, 4 times the fitting size); Ctrl/⌘ + wheel (and a trackpad pinch) zoom around the
   pointer; two fingers zoom and move the page on touch screens (a drag the first finger began is
   dropped). The page is drawn again, sharp, once the zoom settles (at most 16 MP, at most 3× density).
-- **Sizes**: on a phone the page is at most 440 px tall (less in landscape: window height − 180, at
-  least 240), as in the app; from 840 px the options take a left column (300–380 px) and the page the
-  rest, as tall as the window allows (window height − 252, 320–1600 px), staying in view while the
-  options scroll. There the box buttons sit in the left column and stay, off while no box is chosen,
-  so the page never shifts as boxes are chosen and let go; on phones they open under the page when a
-  box is chosen and close (still answering presses as they go) when none is, as in the app.
+- **Layout**: one column, as the app's and as every screen of the web app: the screen's `.page`
+  (16 px at the sides, content at most 560 px wide, centred), the blocks 16 px apart, 12 px above the
+  first, so at 320 px the page is at most 288 px wide. There is no two-column layout on wide screens
+  (an earlier version had one; the brief and the app have none). The page is at most
+  `min(440, max(240, window height − 180))` px tall at every width, as the app's; on a computer the
+  zoom is there to look closer. The chosen box's controls open under the page when a box is chosen and
+  close (keeping what they showed while they go, and answering presses until they are gone) when none
+  is, as in the app.
+- **Sections** (`fold.js`): what comes and goes is a fold, hidden and `inert` while closed (out of
+  the page, the tab order and a screen reader's reach), carrying the 16 px gap above it so that the
+  gap opens and closes with it. Opening: the bar shown while a PDF is added (`.redact-opening-fold`,
+  16 px above the rest), the notice of unread pages (`.redact-unread-fold`) and the chosen box's
+  controls (`.redact-controls`) enter and leave as a section (height on the ui spring, 240 ms; in
+  over 120 ms, out on the spring). **Remove all** (`.redact-remove-fold`) is the one exception: the
+  short tween (a fade and a change of height in 150 ms), as the brief says. Reduced motion: no
+  animation.
 - **Every button acts on the boxes as they are when pressed**, as the app's view model: two quick
   presses of Delete box delete one box; Delete box and a move together delete only the chosen box;
   two quick presses of Move right move it two steps (RedactQuickTapsDeviceTest).
@@ -70,9 +95,11 @@ tests.
   shows unless the page showing has some; the query is kept (as typed) for the redaction, until
   Remove all or the PDF goes. On a touch screen the keyboard is put away first. The pages with text
   Find text couldn't read (`findText`'s `unread`) are named under the field, as in the app
-  (`.redact-unread`, `role="status"`, an info icon): `redact_find_unread` with the engine's
-  `pageList`, or `redact_find_unread_all` when it is every page. The notice is kept for the PDF,
-  each search adding its pages; it goes with the PDF, not with Remove all.
+  (`.redact-unread`, `role="status"`): an 18 px info glyph in the error colour, 8 px, then the words
+  in bodySmall in the secondary text colour, 8 px in from the screen's margin and 16 px under Find
+  text. `redact_find_unread` with the engine's `pageList`, or `redact_find_unread_all` when it is
+  every page. It opens as a section once its words are set (so the status is said), is kept for the
+  PDF, each search adding its pages; it goes with the PDF, not with Remove all.
 - **Redact PDF** runs `redactPdf` with the boxes on the PDF's pages, what was searched, and the name
   typed, in the kit's progress dialog (with Cancel). The dialog has gone before anything else shows
   (while it is up the rest of the screen is inert): a failure's snackbar is then heard by screen
@@ -112,8 +139,17 @@ r.state().boxes.length; // 1
 It keeps no boxes: it reads `state()` (`{ boxes, page, selected }`) and reports what was done.
 
 `pageStrip({ source, count, selected, labelledBy, markedId, onSelect })` → element with
-`setSelected(i, { scroll })`, `setMarked(Set)`, `destroy()`. Pictures are drawn only near the pages in
-view and let go once far away.
+`setSelected(i, { scroll })`, `setMarked(Set)`, `destroy()`. Each page is a radio tile 72 px wide (the
+kit's `.ui-page`, so its press tint and focus ring): the page as paper, its number, and a 6 px
+primary dot after the number when the page has boxes (named "Has boxes" through `aria-describedby`;
+`markedId` is a `hidden` element, which still describes the pages that name it and isn't read on its
+own after the strip; the dot is `CanvasText` in forced colours, where a token's colour would turn into
+the tile's own and show nothing).
+Pictures are drawn only near the pages in view and let go once far away. It loads `strip.css`
+itself (`stripStyles()`, also exported: await it where the first paint must have the styles).
+
+`fold(content, { cls, short, open })` → the element, with `setOpen(open, { animate })`, `isOpen`
+and `inner`.
 
 ## Strings (`locales/en/redact.js`)
 
@@ -123,7 +159,7 @@ redact_find_unread_all redact_found redact_page
 redact_page_marked redact_mark redact_mark_hint redact_page_failed redact_preview_description
 redact_box_chosen redact_add_box redact_remove_all redact_remove_all_title redact_remove_all_body
 redact_move_left redact_move_up redact_move_down redact_move_right redact_width redact_height
-redact_narrower redact_wider redact_shorter redact_taller redact_delete_box`.
+redact_narrower redact_wider redact_shorter redact_taller redact_delete_box redact_next_box`.
 Web only: `web_redact_box` ("Box {1} of {2}"), `web_redact_keys_hint`, `web_redact_zoom`,
 `web_redact_zoom_in`, `web_redact_zoom_out`, `web_redact_zoom_fit` (the zoom level is a percentage in
 the language's own format, from `formatNumber`).
@@ -146,15 +182,11 @@ A page the browser can't draw says `redact_page_failed` on the page itself, and 
 - Boxes, the page and the chosen box don't survive a reload (the PDF itself doesn't either); leaving
   or reloading with boxes asks first.
 - Added on the web: the keyboard (box buttons, arrows, Delete, Page Up/Down), zoom (buttons, Ctrl and
-  the wheel, two fingers), the side-by-side layout on wide screens, and drop or paste of a PDF.
-- The app's "Choose next box" screen-reader action is Tab here: every box is a button
-  (`redact_next_box` isn't used).
+  the wheel, two fingers), and drop or paste of a PDF.
+- The app's "Choose next box" screen-reader action is also there (`.redact-next`), as a hidden
+  button, beside the boxes being buttons Tab reaches.
 - Find text and Redact show how far they have got (the app's bars run without end), and a search
   can be stopped (Cancel in place of the search button; the app has no way to stop one).
-- On wide screens the box buttons stay beside the page, off while no box is chosen, instead of
-  opening and closing under it.
-- In the dark theme the chosen box's frame and handle are the light theme's red, not the dark
-  theme's pale red, which hardly shows on the white page.
 
 ## Tests
 
@@ -163,9 +195,21 @@ strings.xml; the screen before and after choosing a PDF; drawing by touch (real 
 taps, reach and Add box; drawing with the mouse on turned and cropped pages, moving and resizing by
 dragging, stopping at the edge; the box buttons and the keyboard; the app's quick-tap cases (and a
 real double tap and double click on Delete box); Find text (capitals, accents, repeats, another page,
-nothing found, Remove all, 2000 boxes); the notice naming the pages Find text couldn't read; redacting and checking the PDF (pdf.js text, pixels under
+nothing found, Remove all, 2000 boxes); the notice naming the pages Find text couldn't read, and its
+look (glyph, gap, inset, type); Remove all (only with boxes, the error colour, the short tween, at
+the end of Add box's row, the focus on Add box afterwards) and the strip's dot (6 px, primary, on
+the right page only, "Has boxes", and the dot in forced colours); "Has boxes" as the browser's
+accessibility tree has it (the description of the pages with boxes, no text of its own); Choose next
+box; the page's height at 1366 x 800, 500 and 300 and the zoom bar and key hints from 840 px (not
+at 839); the chosen box's frame and handle (the page's ink, dashes, sizes) in both themes; the
+spaces (8 px extra above Page and Mark what to hide, the strip 16 px under Page, Delete box 8 px
+under its sheet, the moves 4 px in), the chosen page lilac, Remove all's dialog button destructive;
+the opening bar's 16 px (a PDF waiting for its password) and its leaving; the strip's edge fade;
+the moves at 206 px (they wrap inside their sheet); `strip.css` loaded with the tool and a PDF of one
+page without a strip; redacting and checking the PDF (pdf.js text, pixels under
 and beside the boxes, rotation and crop kept, the untouched page's text); the result step, Back,
 Start over, leaving and removing; damaged and dropped files and a password-protected PDF; leaving
 while its password is asked for (the dialog closes) and a reload on the result step; zoom
-(buttons, Ctrl+wheel, keys, two fingers); a 60-page PDF's lazy strip; 320 px; a run in Firefox
+(buttons, Ctrl+wheel, keys, two fingers); a 60-page PDF's lazy strip; 320 px (a 288 px page, Add box
+and Remove all in one row inside the margins, 72 px tiles); a run in Firefox
 (dropping the PDF) and WebKit; screenshots in `tests/output/redact-ui-*.png`.

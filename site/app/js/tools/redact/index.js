@@ -7,26 +7,29 @@
 // The boxes, the page showing and the chosen box are kept here as the app's view model keeps
 // them, and every button acts on them as they are when it is pressed, not as the screen last
 // showed them: two quick presses of Delete box delete one box, two of Move right move it twice.
-import { h, clear, ensureCss, isWide, onWideChange } from '../../core/dom.js';
+import { h, clear, ensureCss } from '../../core/dom.js';
 import { icon } from '../../core/icons.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, iconButton, textField, fileCard, emptyState, bottomBar, progressDialog,
-  snackbar, alertDialog, linearProgress, uid,
+  snackbar, alertDialog, linearProgress, uid, note, sectionHeading, sheet, divider,
 } from '../../core/ui.js';
 import { pickFiles } from '../../core/files.js';
 import { openPdf } from '../../core/pdfdoc.js';
 import { showResult } from '../../core/output.js';
 import { UserError, CancelledError } from '../../core/errors.js';
 import { createEditor } from './editor.js';
-import { pageStrip } from './strip.js';
+import { fold } from './fold.js';
+import { pageStrip, stripStyles } from './strip.js';
 
 /** Renders Redact PDF into ctx.root. See docs/api/redact-ui.md. */
 export async function mount(ctx) {
   // The engine (pdf-lib and the rest) loads while a PDF is being chosen.
   const engineLoad = import('../../engine/redact.js');
   engineLoad.catch(() => {});
-  await Promise.all([loadStrings('redact'), ensureCss(new URL('./redact.css', import.meta.url))]);
+  // The page strip's styles are a file of their own (Page layout imports the strip alone): fetched
+  // here too, so a tool opened once opens styled offline, with or without a PDF of several pages.
+  await Promise.all([loadStrings('redact'), ensureCss(new URL('./redact.css', import.meta.url)), stripStyles()]);
 
   /** What the app's view model keeps for Redact PDF, and the screen's own state. */
   const s = {
@@ -68,7 +71,9 @@ export async function mount(ctx) {
   const page = h('main', { class: 'page redact-page', 'data-main': '' });
   const opening = linearProgress({ value: null, label: t('pdf_working') });
   opening.classList.add('redact-opening');
-  opening.hidden = true;
+  // The bar that shows first while a PDF is added enters and leaves as a section, with the 16 px
+  // under it that it carries (brief: the host's form).
+  const openingFold = fold(opening, { cls: 'redact-opening-fold' });
   const runButton = button({ label: t('pdf_redact_action'), onClick: () => run(), disabled: true });
   const bottom = bottomBar(runButton);
   ctx.root.classList.add('redact-screen');
@@ -393,11 +398,11 @@ export async function mount(ctx) {
 
   /** The empty state, or the PDF and its options, as the state is. */
   function renderBody() {
-    opening.hidden = !s.opening;
+    openingFold.setOpen(s.opening);
     if (s.source && ui) {
       if (ui.el.parentNode !== page) {
         clear(page);
-        page.append(opening, ui.el);
+        page.append(openingFold, ui.el);
       }
     } else {
       empty ??= emptyState({
@@ -415,7 +420,7 @@ export async function mount(ctx) {
       else empty.removeAttribute('aria-disabled');
       if (empty.parentNode !== page) {
         clear(page);
-        page.append(opening, empty);
+        page.append(openingFold, empty);
       }
     }
     updateRun();
@@ -438,12 +443,14 @@ export async function mount(ctx) {
       name: source.name,
       detail: t('result_details', tp('page_count', count, count), formatSize(source.size)),
       thumbnail: source.thumbnail(0, 58).catch(() => null),
+      pages: count,
       onRemove: removePdf,
     });
     // It takes the focus from Choose PDF once the PDF has opened.
     card.tabIndex = -1;
 
-    const note = h('p', { class: 'redact-note' }, t('redact_note'));
+    const noteEl = note(t('redact_note'));
+    noteEl.classList.add('redact-note');
 
     // Find text: a word or phrase to box on every page, with a button and the keyboard's search key.
     const findField = textField({
@@ -468,24 +475,31 @@ export async function mount(ctx) {
     const findBusy = h('div', { class: 'redact-find-progress', hidden: true }, findProgress);
     findField.append(findBusy);
 
-    // The pages Find text couldn't read all of (the app's notice under Find text), said as it comes.
+    // The pages Find text couldn't read all of (the app's notice under Find text), said as it comes:
+    // an 18 px glyph in the error colour, 8 px, the words. It opens as a section, with its gap.
     const unreadText = h('span', {});
     const unread = h('p', { class: 'redact-unread', role: 'status', hidden: true }, icon('info', { size: 18 }), unreadText);
-
-    const side = h('div', { class: 'redact-side' }, card, note, findField, unread);
+    const unreadFold = fold(unread, { cls: 'redact-unread-fold' });
 
     const markedId = uid('redact-marked');
-    const marked = h('span', { class: 'visually-hidden', id: markedId }, t('redact_page_marked'));
+    // Only the pages with boxes are described by it: `hidden`, not visually hidden, so that it isn't
+    // read on its own after the strip (a hidden element still gives its text to aria-describedby).
+    const marked = h('span', { id: markedId, hidden: true }, t('redact_page_marked'));
     let strip = null;
+    let pages = null;
     if (count > 1) {
       const headingId = uid('redact-page');
+      const heading = sectionHeading(t('redact_page'));
+      heading.id = headingId;
+      heading.classList.add('redact-title');
       strip = pageStrip({ source, count, selected: s.page, labelledBy: headingId, markedId, onSelect: (i) => showPage(i) });
-      side.append(h('section', { class: 'redact-pages' }, h('h2', { class: 'redact-title', id: headingId }, t('redact_page')), strip, marked));
+      pages = h('section', { class: 'redact-pages' }, heading, strip, marked);
     }
 
     // The page, its boxes, and how to change them.
     const keysId = uid('redact-keys');
-    const keys = h('p', { class: 'redact-keys', id: keysId }, t('web_redact_keys_hint'));
+    const keys = note(t('web_redact_keys_hint'), { id: keysId });
+    keys.classList.add('redact-keys');
     const editor = createEditor({
       engine: E,
       state: () => s,
@@ -506,9 +520,12 @@ export async function mount(ctx) {
       onPage: (i) => showPage(i),
       onReady: () => updateActions(),
     });
-    const markHeading = h('h2', { class: 'redact-title' }, t('redact_mark'));
+    const markHeading = sectionHeading(t('redact_mark'));
+    markHeading.classList.add('redact-title');
     const head = h('div', { class: 'redact-head' }, markHeading, editor.zoomBar);
-    const hint = h('p', { class: 'redact-hint' }, t('redact_mark_hint'));
+    const hint = note(t('redact_mark_hint'));
+    hint.classList.add('redact-hint');
+    const stage = h('div', { class: 'redact-stage' }, editor.el, hint, keys);
 
     const controls = boxControls();
     const addButton = button({
@@ -526,6 +543,8 @@ export async function mount(ctx) {
     const removeAll = button({
       label: t('redact_remove_all'),
       variant: 'text',
+      tone: 'danger',
+      cls: 'redact-remove-all',
       onClick: async () => {
         const n = s.boxes.length;
         if (!n) return;
@@ -534,6 +553,7 @@ export async function mount(ctx) {
           message: tp('redact_remove_all_body', n, n),
           confirm: t('redact_remove_all'),
           dismiss: t('cancel'),
+          destructive: true,
         });
         if (ok && !unmounted) {
           clearBoxes();
@@ -541,13 +561,9 @@ export async function mount(ctx) {
         }
       },
     });
-    removeAll.classList.add('redact-remove-all', 'is-gone');
-    const actions = h('div', { class: 'redact-actions' }, addButton, h('span', { class: 'redact-spacer' }), removeAll);
-
-    // The page and what is said under it stay together: on wide screens they fill the right side,
-    // and the buttons go to the left with the other options.
-    const stage = h('div', { class: 'redact-stage' }, head, editor.el, hint, keys);
-    const main = h('div', { class: 'redact-main' }, stage, controls.el, actions);
+    // It comes and goes with the short tween (a fade and a change of height in 150 ms), not as a section.
+    const removeFold = fold(removeAll, { short: true, cls: 'redact-remove-fold' });
+    const actions = h('div', { class: 'redact-actions' }, addButton, removeFold);
 
     const nameField = textField({
       label: t('file_name'),
@@ -558,8 +574,8 @@ export async function mount(ctx) {
     });
     const tail = h('div', { class: 'redact-tail' }, nameField);
 
-    const el = h('div', { class: 'redact-layout' }, side, main, tail);
-    ui = { el, card, editor, strip, findField, findButton, stopButton, findProgress, findBusy, unread, unreadText, controls, addButton, removeAll, nameField };
+    const el = h('div', { class: 'redact-layout' }, card, noteEl, findField, unreadFold, pages, head, stage, controls.el, actions, tail);
+    ui = { el, card, editor, strip, findField, findButton, stopButton, findProgress, findBusy, unread, unreadText, unreadFold, controls, addButton, removeAll, removeFold, nameField };
     renderBody();
     editor.setPdf(pdf);
     editor.showPage(s.page);
@@ -570,8 +586,11 @@ export async function mount(ctx) {
 
   /**
    * Buttons that move, size and delete the chosen box a step at a time, for those who can't drag
-   * (BoxControls). Each acts on the box as it is when pressed. While they go away they keep showing
-   * the box they were for, as the app's.
+   * (BoxControls): on one sheet, the four steps in a centred row, a hairline, then Width and Height
+   * each with its two buttons in a row that wraps; and Delete box 8 px under the sheet, a quiet
+   * button in the error colour. Each acts on the box as it is when pressed. They open under the page
+   * as a section when a box is chosen and close when none is; while they go away they keep
+   * showing the box they were for, as the app's.
    */
   function boxControls() {
     const steps = [];
@@ -603,39 +622,14 @@ export async function mount(ctx) {
         stepButton('add', 'redact_taller', (box) => E.resized(box, 0, STEP))));
     const del = button({ label: t('redact_delete_box'), icon: 'delete', variant: 'text', tone: 'danger', onClick: () => deleteFocusingNext() });
     del.dataset.step = 'redact_delete_box';
-    const inner = h('div', { class: 'redact-controls-inner' }, arrows, sizes, del);
-    const el = h('div', { class: 'redact-controls is-gone', hidden: true }, inner);
-    let shown = false;
-    let hideTimer = 0;
+    const body = h('div', { class: 'redact-controls-body' }, sheet({ content: [arrows, divider(), sizes] }), del);
+    const el = fold(body, { cls: 'redact-controls' });
     return {
       el,
       update(chosen) {
-        // On a wide screen the buttons stay, off while no box is chosen: they sit beside the page,
-        // which mustn't shift while they come and go.
-        const wide = isWide();
-        if (chosen) {
-          // A button stays on while its step still changes the box.
-          for (const { b, step } of steps) b.disabled = E.same(step(chosen), chosen);
-        } else if (wide) {
-          for (const { b } of steps) b.disabled = true;
-        }
-        del.disabled = wide && !chosen;
-        el.classList.toggle('is-idle', wide && !chosen);
-        if (chosen || wide) {
-          if (!shown) {
-            shown = true;
-            clearTimeout(hideTimer);
-            el.hidden = false;
-            // Opens downwards while it fades in.
-            if (wide) el.classList.remove('is-gone');
-            else requestAnimationFrame(() => requestAnimationFrame(() => { if (shown) el.classList.remove('is-gone'); }));
-          }
-        } else if (shown) {
-          shown = false;
-          el.classList.add('is-gone');
-          const ms = parseFloat(getComputedStyle(el).transitionDuration) * 1000 || 0;
-          hideTimer = setTimeout(() => { if (!shown) el.hidden = true; }, ms + 20);
-        }
+        // A button stays on while its step still changes the box.
+        if (chosen) for (const { b, step } of steps) b.disabled = E.same(step(chosen), chosen);
+        el.setOpen(!!chosen);
       },
     };
   }
@@ -685,10 +679,10 @@ export async function mount(ctx) {
     if (!ui) return;
     ui.addButton.disabled = !ui.editor.isReady() || s.processing;
     const any = s.boxes.length > 0;
-    ui.removeAll.classList.toggle('is-gone', !any);
+    // Remove all is there only while there are boxes: its fold opens and closes with the short
+    // tween (hidden and inert while closed, so it is out of the tab order and the reader's too).
     ui.removeAll.disabled = !any;
-    ui.removeAll.setAttribute('aria-hidden', String(!any));
-    ui.removeAll.tabIndex = any ? 0 : -1;
+    ui.removeFold.setOpen(any);
   }
 
   function updateFind() {
@@ -710,9 +704,15 @@ export async function mount(ctx) {
     if (!ui) return;
     const count = s.source?.pageCount ?? 0;
     const pages = s.unread.filter((i) => i >= 0 && i < count);
-    ui.unread.hidden = !pages.length;
-    if (!pages.length) return;
+    if (!pages.length) {
+      // It goes as a section does; meanwhile it keeps saying what it said.
+      ui.unreadFold.setOpen(false);
+      return;
+    }
+    // The words first, then the section opens (with the gap above it) and the notice is said.
     ui.unreadText.textContent = pages.length >= count ? t('redact_find_unread_all') : tp('redact_find_unread', pages.length, E.pageList(pages));
+    ui.unread.hidden = false;
+    ui.unreadFold.setOpen(true);
   }
 
   function updateRun() {
@@ -724,8 +724,6 @@ export async function mount(ctx) {
   }
 
   renderBody();
-  // The box buttons stay beside the page on wide screens, and come and go under it on phones.
-  const stopWide = onWideChange(() => changed());
   // A PDF handed over (shared to the app, Choose a tool, dropped on Home) opens at once.
   const handed = ctx.files?.find((f) => f?.bytes) ?? null;
   // A reload on the result step: the result is gone, so its history step goes too.
@@ -736,7 +734,6 @@ export async function mount(ctx) {
     unmount() {
       unmounted = true;
       life.abort();
-      stopWide();
       empty?.detachDrop?.();
       openToken++;
       findController?.abort();

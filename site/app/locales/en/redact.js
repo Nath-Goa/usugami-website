@@ -57,6 +57,8 @@ export default {
   redact_shorter: 'Make box shorter',
   redact_taller: 'Make box taller',
   redact_delete_box: 'Delete box',
+  // The page's action for a screen reader that steps through the boxes (RedactOptions.kt).
+  redact_next_box: 'Choose next box',
 
   // ---- The web app's own strings ----
 

@@ -1,14 +1,21 @@
-// The pages in a row to choose from (the app's PageStrip in SignOptions.kt): each a radio button
-// named after its number, with a picture of the page, and a dot under the number of the pages
-// that have boxes ("Has boxes" for a screen reader). A row that scrolls sideways on phones; on wide
-// screens the pages wrap, in a box that scrolls. Pictures are drawn only for the pages near the
-// ones in view, and let go once far away, so a long PDF stays light.
-import { h } from '../../core/dom.js';
+// The pages in a row to choose from (the app's PageStrip in SignOptions.kt): each a tile 72 px wide
+// and a radio button named after its number, with a picture of the page, and a dot after the
+// number of the pages that have boxes ("Has boxes" for a screen reader). A row that scrolls
+// sideways (fading at an end where more lies beyond); on wide screens the pages wrap, in a box that
+// scrolls. Pictures are drawn only for the pages near the ones in view, and let go once far away,
+// so a long PDF stays light. Its styles are in strip.css, which this module loads itself
+// (stripStyles(): await it first where the first paint must have them).
+import { h, ensureCss } from '../../core/dom.js';
+import { icon } from '../../core/icons.js';
 import { t } from '../../core/i18n.js';
+import { fadeEdges } from '../../core/ui.js';
 
-/** A page's picture fits this box, in CSS pixels (the app's 72 dp card, 92 dp tall). */
-const THUMB_WIDTH = 70;
-const THUMB_HEIGHT = 92;
+/** A page's picture fits this box, in CSS pixels (the app's tile: 72 dp wide, 4 dp round the page, 84 dp tall). */
+const THUMB_WIDTH = 64;
+const THUMB_HEIGHT = 84;
+
+/** Loads the strip's styles (once). */
+export const stripStyles = () => ensureCss(new URL('./strip.css', import.meta.url));
 
 /**
  * @param {object} o
@@ -16,11 +23,13 @@ const THUMB_HEIGHT = 92;
  * @param {number} o.count         pages
  * @param {number} o.selected      the page chosen
  * @param {string} o.labelledBy    the id of the strip's heading
- * @param {string} o.markedId      the id of an element saying "Has boxes"
+ * @param {string} o.markedId      the id of a `hidden` element saying "Has boxes" (a hidden element
+ *                                 still describes the pages that name it, and isn't read on its own)
  * @param {(index: number) => void} o.onSelect
  * @returns {HTMLElement} el.setSelected(index, { scroll }), el.setMarked(Set), el.destroy()
  */
 export function pageStrip({ source, count, selected = 0, labelledBy, markedId, onSelect }) {
+  stripStyles();
   const el = h('div', { class: 'redact-strip', role: 'radiogroup', 'aria-labelledby': labelledBy });
   const items = [];
   let current = selected;
@@ -28,12 +37,13 @@ export function pageStrip({ source, count, selected = 0, labelledBy, markedId, o
   let destroyed = false;
 
   for (let i = 0; i < count; i++) {
-    const thumb = h('span', { class: 'redact-strip-thumb', 'aria-hidden': 'true' });
+    // The page as real paper, with its PDF glyph in paperInk until its picture fades in.
+    const thumb = h('span', { class: 'redact-strip-thumb', 'aria-hidden': 'true' }, h('span', { class: 'redact-strip-glyph' }, icon('picture_as_pdf', { size: 24 })));
     const dot = h('span', { class: 'redact-strip-dot', hidden: true });
     const b = h('button', {
       type: 'button',
       role: 'radio',
-      class: 'redact-strip-page',
+      class: 'redact-strip-page ui-page',
       'aria-label': t('pdf_page_number', i + 1),
       'aria-checked': 'false',
       tabindex: '-1',
@@ -111,6 +121,7 @@ export function pageStrip({ source, count, selected = 0, labelledBy, markedId, o
       canvas.classList.add('ui-fade-in');
       it.picture = canvas;
       it.thumb.append(canvas);
+      it.thumb.classList.add('has-picture');
     }, () => {
       if (it.loading === controller) it.loading = null;
     });
@@ -125,6 +136,7 @@ export function pageStrip({ source, count, selected = 0, labelledBy, markedId, o
       it.picture.remove();
       it.picture = null;
     }
+    it.thumb.classList.remove('has-picture');
   }
 
   const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries) => {
@@ -139,6 +151,7 @@ export function pageStrip({ source, count, selected = 0, labelledBy, markedId, o
   if (observer) items.forEach((it) => observer.observe(it.b));
   else items.slice(0, 50).forEach((it, i) => load(it, i));
 
+  const stopFading = fadeEdges(el);
   render();
   // As the app's row, it starts with the page before the chosen one at its start.
   requestAnimationFrame(() => scrollTo(Math.max(0, current - 1)));
@@ -154,6 +167,7 @@ export function pageStrip({ source, count, selected = 0, labelledBy, markedId, o
   };
   el.destroy = () => {
     destroyed = true;
+    stopFading();
     observer?.disconnect();
     items.forEach(unload);
   };

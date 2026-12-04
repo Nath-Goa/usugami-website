@@ -1,224 +1,141 @@
-/* Redact PDF's screen (js/tools/redact/). Phone first: one column in the app's order (the PDF, the
-   note, Find text, the pages, the page to mark, the box buttons, Add box, the file name). From
-   840 px the options sit in a column on the left and the page on the right. */
+/* Redact PDF's screen (js/tools/redact/), as the app's RedactOptions.kt inside the tool host: the
+   form under the top bar, 16 px at the sides, 12 above and 16 below, its content at most 560 px
+   wide and centred, its blocks 16 px apart. In the app's order: the PDF's sheet, the note, Find
+   text, the notice of pages it couldn't read, the pages, the page to mark and what is said under
+   it, the chosen box's controls, Add box and Remove all, the file name. The page strip's own
+   styles are in strip.css. */
 
 .redact-screen {
-  /* The page and its boxes are the PDF's own colours, not the theme's: a white sheet, and boxes
-     dark but see-through, outlined black, as the app draws them. */
-  --redact-paper: var(--paper, #ffffff);
+  /* The boxes are what the page is drawn with, not the theme's: black, see-through while they are
+     checked (the PDF gets them solid). */
   --redact-ink: #000000;
   --redact-cover: rgb(0 0 0 / 0.55);
-  /* The chosen box's frame and handle sit on that white sheet in either theme: the app's red of
-     the light theme, which stands out on white (the dark theme's pale red doesn't). */
-  --redact-frame: #b3261e;
 }
 
-.redact-page {
+.redact-screen .redact-page {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
+  padding-block-start: 12px;
 }
 
-.redact-opening {
-  flex: none;
+/* A block that comes and goes (fold.js): it carries the gap above it (or, for the bar that shows
+   first, below it), so the gap opens and closes with it. Its height is on the ui spring, and it
+   fades in over 120 ms and out on the spring; Remove all's is the short tween (150 ms). */
+.redact-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--u-dur-ui) var(--u-spring), opacity var(--u-dur-appear) var(--u-ease-standard);
 }
 
-/* Choose PDF while a PDF opens: off, and looking it, but keeping the focus (aria-disabled). */
-.redact-page .ui-empty[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
+.redact-fold.is-gone {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--u-dur-ui) var(--u-spring), opacity var(--u-dur-ui) var(--u-spring);
 }
 
-.redact-page .ui-empty[aria-disabled="true"] .ui-empty-icon,
-.redact-page .ui-empty[aria-disabled="true"] .ui-empty-detail,
-.redact-page .ui-empty[aria-disabled="true"] .ui-empty-drop {
-  color: inherit;
+.redact-fold.is-short,
+.redact-fold.is-short.is-gone {
+  transition: grid-template-rows var(--u-dur-short) var(--u-ease-standard), opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
-.redact-page .ui-empty[aria-disabled="true"]::before {
-  display: none;
+.redact-fold-inner {
+  min-width: 0;
+  min-height: 0;
 }
 
-/* The PDF's card takes the focus from Choose PDF once it opens: a frame only for the keyboard. */
-.redact-side > .ui-file-card:focus {
-  outline: none;
+/* Clipped only while it moves, so a focus ring at its edge shows once it is open. */
+.redact-fold:not(.is-settled) > .redact-fold-inner {
+  overflow: hidden;
 }
 
-.redact-side > .ui-file-card:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+/* The bar that shows first while a PDF is added: 16 px above the rest. */
+.redact-opening-fold {
+  margin-block-end: -16px;
 }
 
-.redact-layout,
-.redact-side,
-.redact-main,
-.redact-stage,
-.redact-tail {
+.redact-opening-fold > .redact-fold-inner {
+  padding-block-end: 16px;
+}
+
+.redact-layout {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
   min-width: 0;
 }
 
-.redact-note,
-.redact-hint,
-.redact-keys {
-  margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.025em;
+/* The PDF's sheet takes the focus once it opens, as a whole; the ring inside its corners. */
+.redact-layout > .ui-file-card:focus {
+  outline: none;
 }
 
-.redact-title {
-  margin: 0;
-  color: var(--on-surface);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
-  letter-spacing: 0.01em;
+.redact-layout > .ui-file-card:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
 }
 
 /* ---- Find text ---- */
 
-.redact-find .ui-field-box {
-  padding-inline-end: var(--space-1);
-}
-
-.redact-find-button {
-  flex: none;
-  margin-inline-start: var(--space-1);
-}
-
+/* While searching, a bar takes the place of the hint, so the field doesn't jump. */
 .redact-find-progress {
-  padding: 10px var(--space-4) 6px;
+  padding: 10px 16px 6px;
 }
 
-/* The pages Find text couldn't read all of. */
+/* The pages Find text couldn't read all of: an 18 px glyph in the error colour, 8 px, the words in
+   bodySmall; 8 px in from the screen's margin. It carries the 16 px above it. */
+.redact-unread-fold {
+  margin-block-start: -16px;
+}
+
 .redact-unread {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: 8px;
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.025em;
-}
-
-.redact-unread[hidden] {
-  display: none;
+  padding: 16px 8px 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
 .redact-unread svg {
   flex: none;
-  color: var(--error);
+  color: var(--u-error);
 }
 
 /* ---- The pages ---- */
 
+/* Page, and its strip 16 px under it; the heading has 8 px above it besides the column's 16. */
 .redact-pages {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 16px;
   min-width: 0;
 }
 
-.redact-strip {
-  position: relative;
-  display: flex;
-  gap: var(--space-2);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  padding: 2px;
-  margin: -2px;
-  scrollbar-width: thin;
-}
-
-.redact-strip-page {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  width: 72px;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  color: var(--on-surface);
-  cursor: pointer;
-  transition: border-color var(--ui-short, 150ms) linear, box-shadow var(--ui-short, 150ms) linear;
-}
-
-.redact-strip-page[aria-checked="true"] {
-  border-color: var(--primary);
-  /* 2 px all round without moving the page's picture. */
-  box-shadow: inset 0 0 0 1px var(--primary);
-}
-
-.redact-strip-page:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-@media (hover: hover) {
-  .redact-strip-page:hover {
-    border-color: var(--outline);
-  }
-
-  .redact-strip-page[aria-checked="true"]:hover {
-    border-color: var(--primary);
-  }
-}
-
-.redact-strip-thumb {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 92px;
-  overflow: hidden;
-  background: var(--redact-paper);
-}
-
-.redact-strip-thumb canvas {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-}
-
-.redact-strip-num {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-}
-
-.redact-strip-page[aria-checked="true"] .redact-strip-num {
-  color: var(--primary);
-}
-
-.redact-strip-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--primary);
+.redact-pages .ui-section-heading {
+  margin-block: 8px 0;
 }
 
 /* ---- The page to mark ---- */
 
+/* Mark what to hide, with the 8 px above it that SectionHeading(top = 8.dp) has. */
 .redact-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: 8px;
+  margin-block-start: 8px;
 }
 
+.redact-head .ui-section-heading {
+  margin: 0;
+}
+
+/* Zoom buttons, where there is a pointer to use them (two fingers and Ctrl and the wheel zoom too). */
 .redact-zoombar {
   display: none;
   align-items: center;
@@ -226,43 +143,48 @@
 
 .redact-zoom-level {
   min-width: 3.5em;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
-.redact-stage .redact-editor {
-  /* The hint under the page sits closer to it than the column's gap. */
-  margin-bottom: calc(var(--space-2) - var(--space-4));
+/* The page, then what is said under it, 8 px apart. */
+.redact-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
 .redact-viewport {
   position: relative;
   width: 100%;
-  overflow: hidden;
-  /* Some room for the page's shadow. */
-  padding: 0;
 }
 
 .redact-viewport.is-zoomed {
   overflow: auto;
   overscroll-behavior: contain;
-  border-radius: var(--radius-xs);
-  background: var(--surface-container);
+  border-radius: var(--u-radius-tile);
+  background: var(--u-desk);
   scrollbar-width: thin;
 }
 
+/* Real paper: white in both themes, its edge just outside, what is drawn kept to the page. */
 .redact-sheet {
   position: relative;
   margin-inline: auto;
-  background: var(--redact-paper);
-  box-shadow: var(--shadow);
+  overflow: hidden;
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
   /* Drags on the page draw boxes instead of scrolling; two fingers zoom it. */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  /* The page, its boxes and their frames are drawn in their own colours in a high-contrast theme too. */
+  forced-color-adjust: none;
 }
 
 .redact-sheet.is-ready {
@@ -286,11 +208,16 @@
   pointer-events: none;
 }
 
-.redact-boxes:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+.redact-boxes:focus {
+  outline: none;
 }
 
+.redact-boxes:focus-visible {
+  outline: 2px solid var(--u-paper-ink);
+  outline-offset: -2px;
+}
+
+/* A box: black at 55 % with a 1 px black outline (data: the page's own ink). */
 .redact-box {
   position: absolute;
   box-sizing: border-box;
@@ -305,25 +232,31 @@
   /* The page isn't mirrored in right-to-left languages: boxes are placed with left and top. */
 }
 
+/* The chosen box: a dashed frame of paperInk, 1.5 px with 6 px dashes and 4 px gaps, its line 3 px
+   out from the box (CSS borders can't set the dashes: as the blank sheet's outline, a mask of an
+   SVG rectangle whose 3 px stroke has its outer half clipped away); and in its bottom-right
+   corner the handle to resize it, a white disc of radius 7 with a paperInk disc of radius 5. */
 .redact-box.is-chosen::before {
   content: "";
   position: absolute;
-  inset: -4.5px;
-  border: 1.5px dashed var(--redact-frame);
+  inset: -4.75px;
+  background: var(--u-paper-ink);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Crect width='100%25' height='100%25'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect width='100%25' height='100%25' fill='none' stroke='%23000' stroke-width='3' stroke-dasharray='6 4' clip-path='url%28%23c%29'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Crect width='100%25' height='100%25'/%3E%3C/clipPath%3E%3C/defs%3E%3Crect width='100%25' height='100%25' fill='none' stroke='%23000' stroke-width='3' stroke-dasharray='6 4' clip-path='url%28%23c%29'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
   pointer-events: none;
 }
 
-/* The corner to drag to resize it. */
 .redact-box.is-chosen::after {
   content: "";
   position: absolute;
-  right: -5px;
-  bottom: -5px;
+  right: -8px;
+  bottom: -8px;
+  box-sizing: content-box;
   width: 10px;
   height: 10px;
+  border: 2px solid var(--u-page);
   border-radius: 50%;
-  background: var(--redact-frame);
-  box-shadow: 0 0 0 2px var(--redact-paper);
+  background: var(--u-paper-ink);
   pointer-events: none;
 }
 
@@ -333,7 +266,7 @@
 
 /* The keyboard's focus frame: solid where the chosen box's is dashed. */
 .redact-sheet.is-keyboard .redact-box:focus {
-  outline: 2px solid var(--redact-frame);
+  outline: 2px solid var(--u-paper-ink);
   outline-offset: 3px;
 }
 
@@ -343,9 +276,13 @@
 
 .redact-sheet.is-keyboard .redact-box.is-chosen:focus::before {
   inset: -5px;
-  border: 2px solid var(--redact-frame);
+  border: 2px solid var(--u-paper-ink);
+  background: transparent;
+  -webkit-mask: none;
+  mask: none;
 }
 
+/* Until the page is drawn a bar 120 px wide, on the white; a page that can't be drawn says so. */
 .redact-status {
   position: absolute;
   inset: 0;
@@ -361,50 +298,49 @@
 
 .redact-failed {
   margin: 0;
-  padding: var(--space-5);
+  padding: 24px;
   color: var(--redact-ink);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
   text-align: center;
 }
 
-.redact-hint {
+.redact-hint,
+.redact-keys {
   text-align: center;
 }
 
+/* What the keyboard does, under the page on computers. */
 .redact-keys {
   display: none;
-  text-align: center;
 }
 
-/* ---- The chosen box's buttons ---- */
+/* ---- The chosen box's controls ---- */
 
+/* Opens and closes with the gap above it, which it carries: 16 px, under the page's note. */
 .redact-controls {
-  display: grid;
-  grid-template-rows: 1fr;
-  /* The gap above opens and closes with the buttons. */
-  margin-top: calc(var(--space-2) - var(--space-4));
-  opacity: 1;
-  transition: grid-template-rows var(--ui-medium, 250ms) var(--ease), opacity var(--ui-medium, 250ms) linear, margin-top var(--ui-medium, 250ms) var(--ease);
+  margin-block-start: -16px;
 }
 
-.redact-controls.is-gone {
-  grid-template-rows: 0fr;
-  margin-top: calc(0px - var(--space-4));
-  opacity: 0;
-}
-
-.redact-controls-inner {
+.redact-controls-body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-height: 0;
-  overflow: hidden;
+  padding-block-start: 16px;
 }
 
+.redact-controls-body > .ui-surface {
+  align-self: stretch;
+}
+
+/* The four steps in a row, centred, then a hairline, then Width and Height (each with its two
+   buttons) in a row that wraps, 16 px apart. The steps wrap too, where the sheet is narrower than
+   four buttons (a phone zoomed to 200 %), so none sticks out of it. */
 .redact-arrows {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  padding-block: 4px;
 }
 
 .redact-sizes {
@@ -412,7 +348,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  column-gap: var(--space-4);
+  gap: 0 16px;
+  padding: 4px 8px;
 }
 
 .redact-size {
@@ -421,91 +358,29 @@
 }
 
 .redact-size-label {
-  padding-inline: var(--space-1);
-  color: var(--on-surface);
-  font-size: 1rem;
-  line-height: 1.5rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
 }
 
+/* Delete box, 8 px under the sheet. */
+.redact-controls-body > .ui-btn {
+  margin-block-start: 8px;
+}
+
+/* ---- Add box and Remove all ---- */
+
+/* Add box at the start, Remove all at the end; under it when the two don't fit side by side. */
 .redact-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: space-between;
 }
 
-.redact-spacer {
-  flex: 1;
-}
-
-.redact-remove-all {
-  transition: opacity var(--ui-short, 150ms) linear, visibility var(--ui-short, 150ms) linear;
-}
-
-.redact-remove-all.is-gone {
-  visibility: hidden;
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .redact-controls,
-  .redact-remove-all,
-  .redact-strip-page {
-    transition: none;
-  }
-}
-
-/* ---- Wide screens: the options on the left, the page on the right ---- */
+/* ---- From 840 px, where a pointer is likely: the zoom buttons, and what the keys do ---- */
 
 @media (min-width: 840px) {
-  /* Every option is an item of one grid: the left column takes them in order, row after row, and
-     the page spans all the rows on the right, staying in view while the options scroll. */
-  .redact-layout {
-    display: grid;
-    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
-    grid-template-rows: repeat(7, auto) 1fr;
-    column-gap: var(--space-6);
-    row-gap: var(--space-4);
-    align-items: start;
-  }
-
-  .redact-side,
-  .redact-main,
-  .redact-tail {
-    display: contents;
-  }
-
-  .redact-side > *,
-  .redact-main > *,
-  .redact-tail > * {
-    grid-column: 1;
-  }
-
-  .redact-main > .redact-stage {
-    grid-column: 2;
-    grid-row: 1 / -1;
-    position: sticky;
-    top: 72px;
-  }
-
-  .redact-controls,
-  .redact-controls.is-gone {
-    margin-top: 0;
-  }
-
-  /* The pages wrap, in a box of their own that scrolls. */
-  .redact-strip {
-    flex-wrap: wrap;
-    max-height: 288px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-  }
-
-  .redact-head {
-    min-height: 48px;
-    margin-block: -4px;
-  }
-
   .redact-zoombar {
     display: flex;
   }

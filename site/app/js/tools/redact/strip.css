@@ -1,0 +1,116 @@
+/* The page strip (strip.js; the app's PageStrip in SignOptions.kt): the pages in a row to choose
+   from, each a tile 72 px wide, as the kit's page tiles are (a sheet with a hairline edge, 12 px
+   corners; the chosen one lilac with a 2 px primary edge and its number in primary). Its own file,
+   so a tool that only imports the strip (Page layout) has its look without Redact's. The tile is
+   the kit's `.ui-page` too, so it takes the kit's press tint and focus ring. */
+
+.redact-strip {
+  /* The offsetParent of its pages, for scrolling one into view. */
+  position: relative;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.redact-strip-page.ui-page {
+  flex: none;
+  width: 72px;
+  transition: background-color var(--u-dur-appear) var(--u-ease-standard);
+}
+
+/* The page as real paper: 64 x 84 in 4 px all round, its edge just outside, 2 px corners; its PDF
+   glyph in paperInk until its picture fades in. */
+.redact-strip-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 84px;
+  margin: 4px;
+  overflow: hidden;
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
+  color: var(--u-paper-ink);
+}
+
+.redact-strip-glyph {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
+}
+
+.redact-strip-thumb.has-picture .redact-strip-glyph {
+  opacity: 0;
+}
+
+.redact-strip-thumb canvas {
+  grid-area: 1 / 1;
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+/* The number, in labelMedium and tabular, with the dot of a page that has boxes after it. */
+.redact-strip-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
+  font-variant-numeric: tabular-nums;
+  transition: color var(--u-dur-appear) var(--u-ease-standard);
+}
+
+.redact-strip-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  background: var(--u-primary);
+}
+
+.redact-strip-dot[hidden] {
+  display: none;
+}
+
+/* The page chosen: lilac, with a 2 px primary edge; its number in primary. */
+.redact-strip-page[aria-checked="true"].ui-page {
+  background: var(--u-lilac);
+}
+
+.redact-strip-page[aria-checked="true"].ui-page::after {
+  box-shadow: inset 0 0 0 2px var(--u-primary);
+}
+
+.redact-strip-page[aria-checked="true"] .redact-strip-num {
+  color: var(--u-primary);
+}
+
+/* On wide screens the pages wrap, in a box of their own that scrolls. */
+@media (min-width: 840px) {
+  .redact-strip {
+    flex-wrap: wrap;
+    max-height: 288px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
+
+@media (forced-colors: active) {
+  .redact-strip-page[aria-checked="true"].ui-page {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* A token's colour turns into the page's (the tile's own) in a forced palette, which would take
+     the dot away: a system colour stays, and the dot is the one sign a page has boxes. */
+  .redact-strip-dot {
+    background: CanvasText;
+  }
+}

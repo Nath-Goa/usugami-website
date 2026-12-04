@@ -1,6 +1,6 @@
 // The page on which Redact PDF's boxes are marked (the app's RedactOptions.kt BoxEditor). The page
-// is drawn exactly as the redacted picture will show it, with its boxes over it, see-through so
-// what they cover can be checked. Dragging on the page draws a box; dragging a box moves it, and
+// is real paper (white, its edge just outside) drawn exactly as the redacted picture will show it,
+// with its boxes over it, see-through so what they cover can be checked. Dragging on the page draws a box; dragging a box moves it, and
 // dragging the chosen box's corner resizes it; tapping a box chooses it, and tapping elsewhere
 // lets it go. On the web each box is also a button a keyboard reaches (arrow keys move it, Shift
 // and arrow keys resize it, Delete removes it), and the page zooms: buttons on wide screens, Ctrl
@@ -89,6 +89,20 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
   const status = h('div', { class: 'redact-status' }, loading, failedText);
   const chosenText = h('span', { class: 'visually-hidden', id: uid('redact-chosen') });
   const boxesEl = h('div', { class: 'redact-boxes', role: 'group', tabindex: '-1', 'aria-describedby': chosenText.id });
+  // The app's "Choose next box" (a screen reader's action on the page, which steps through the
+  // boxes without seeing them): a button only a screen reader's cursor reaches, as every box is a
+  // button of its own here that Tab reaches. It chooses the next box, round to the first, and
+  // puts the focus on it so its name is said.
+  const nextButton = h('button', { type: 'button', class: 'visually-hidden redact-next', tabindex: '-1', hidden: true }, t('redact_next_box'));
+  nextButton.addEventListener('click', () => {
+    const { boxes, selected } = state();
+    const onPage = onPageIndices(boxes);
+    if (!onPage.length) return;
+    const next = onPage[(onPage.indexOf(selected) + 1) % onPage.length];
+    onSelect(next);
+    focusBox(next);
+  });
+  boxesEl.append(nextButton);
   const draftEl = h('div', { class: 'redact-box is-chosen is-draft', 'aria-hidden': 'true', hidden: true });
   const sheet = h('div', { class: 'redact-sheet' }, canvasHost, boxesEl, draftEl, status, chosenText);
   const viewport = h('div', { class: 'redact-viewport' }, sheet);
@@ -135,14 +149,12 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
 
   // ---- Size and drawing ----
 
-  const wide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 840px)').matches;
-
   /** The tallest the page shows at its fitting size. */
   function tallest() {
     const height = window.innerHeight || 800;
-    // A tall page is at most 440 px high on a phone, and less in landscape, so the whole page fits
-    // on the screen (the app's rule); a computer's window gives it the height it has.
-    return wide() ? clamp(height - 252, 320, 1600) : Math.min(440, Math.max(240, height - 180));
+    // A tall page is at most 440 px high, and less when the window is short, so the whole page fits
+    // on the screen (the app's rule, on a computer too: the zoom is there to look closer).
+    return Math.min(440, Math.max(240, height - 180));
   }
 
   /** How many pixels per CSS pixel the preview is drawn at, for the size it shows at. */
@@ -307,6 +319,7 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
     boxesEl.setAttribute('aria-label', tp('redact_preview_description', onPage.length, page + 1, onPage.length));
     chosenText.textContent = chosen >= 0 ? t('redact_box_chosen', onPage.indexOf(chosen) + 1, onPage.length) : '';
     const shown = ready ? onPage : [];
+    nextButton.hidden = !shown.length;
     // The box being moved or resized shows where the pointer has it, until something else changes
     // or deletes it: then the drag is over, and the box shows as it is now.
     const dragged = draft?.was ? E.findBox(boxes, draft.index, draft.was) : -1;

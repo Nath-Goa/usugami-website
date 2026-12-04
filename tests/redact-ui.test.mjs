@@ -748,12 +748,49 @@ await test('Find text names the pages with text it could not read', async () => 
     await openHanded(page, url, await unreadable([false, true, false]));
     await waitReady(page);
     assert(await page.isHidden('.redact-unread'), 'no notice before a search');
+    assert(await page.isHidden('.redact-unread-fold'), 'and no room for it: its section is closed');
     await find(page, 'jane doe');
     await snack(page, plural(strings.redact_found, 3));
     await page.waitForSelector('.redact-unread:not([hidden])');
     eq(await page.textContent('.redact-unread'), fill(strings.redact_find_unread.one, '2'), 'page 2 is named');
     eq(await page.getAttribute('.redact-unread', 'role'), 'status', 'said as it comes');
     eq((await state(page)).unread, [1], 'kept for the PDF');
+    // The app's look: an 18 px glyph in the error colour, 8 px, then the words in bodySmall; 8 px
+    // in from the screen's margin, and 16 px under Find text (it opened as a section, with its gap).
+    await page.waitForSelector('.redact-unread-fold.is-settled', { timeout: 5000 });
+    const look = await page.evaluate(() => {
+      const probe = (css) => {
+        const i = document.createElement('i');
+        i.style.cssText = css;
+        document.body.append(i);
+        const cs = getComputedStyle(i);
+        const got = { color: cs.color, size: cs.fontSize, line: cs.lineHeight, track: cs.letterSpacing };
+        i.remove();
+        return got;
+      };
+      const small = probe('color: var(--u-on-surface-variant); font: var(--u-type-body-small); letter-spacing: var(--u-track-body-small)');
+      const error = probe('color: var(--u-error)');
+      const p = document.querySelector('.redact-unread');
+      const cs = getComputedStyle(p);
+      const svg = p.querySelector('svg').getBoundingClientRect();
+      const words = p.querySelector('span').getBoundingClientRect();
+      return {
+        glyph: [svg.width, svg.height],
+        glyphColor: getComputedStyle(p.querySelector('svg')).color,
+        gap: words.left - svg.right,
+        inset: svg.left - document.querySelector('.redact-layout').getBoundingClientRect().left,
+        below: svg.top - document.querySelector('.redact-find').getBoundingClientRect().bottom,
+        text: { color: cs.color, size: cs.fontSize, line: cs.lineHeight, track: cs.letterSpacing },
+        small,
+        errorColor: error.color,
+      };
+    });
+    eq(look.glyph, [18, 18], 'an 18 px glyph');
+    eq(look.glyphColor, look.errorColor, 'in the error colour');
+    near(look.gap, 8, 0.6, 'then 8 px');
+    near(look.inset, 8, 0.6, '8 px in from the margin');
+    near(look.below, 16, 1, '16 px under Find text');
+    eq(look.text, look.small, 'the words are bodySmall in the secondary text colour');
     // It stays when nothing is found, and when the boxes are removed.
     await find(page, 'zebra crossing');
     await snack(page, strings.redact_find_none);
@@ -762,7 +799,7 @@ await test('Find text names the pages with text it could not read', async () => 
     // Every page: said of the whole PDF. Another PDF starts without the notice.
     await openHanded(page, url, await unreadable([true, true]));
     await waitReady(page);
-    assert(await page.isHidden('.redact-unread'), 'gone with the PDF');
+    assert(await page.isHidden('.redact-unread') && await page.isHidden('.redact-unread-fold'), 'gone with the PDF');
     await find(page, 'zebra crossing');
     await snack(page, strings.redact_find_none);
     await page.waitForSelector('.redact-unread:not([hidden])');
@@ -1098,10 +1135,19 @@ await test('a long PDF stays light: pictures only near the pages in view', async
     await page.waitForTimeout(800);
     const drawn = await page.$$eval('.redact-strip-thumb canvas', (n) => n.length);
     assert(drawn < 30, `only the pages near the strip's view are drawn: ${drawn}`);
+    // The row fades at an end where more lies beyond (the kit's fadeEdges): at its end first, at both
+    // once scrolled, and only at its start once at the end.
+    const fade = () => page.$eval('.redact-strip', (n) => {
+      const cs = getComputedStyle(n);
+      return { start: cs.getPropertyValue('--fade-start').trim(), end: cs.getPropertyValue('--fade-end').trim(), mask: (cs.webkitMaskImage || cs.maskImage || '').startsWith('linear-gradient') };
+    });
+    eq(await fade(), { start: '0', end: '1', mask: true }, 'fading at its end, with the mask that does it');
     await page.focus('.redact-strip [aria-checked=true]');
     await page.keyboard.press('End');
     await waitReady(page);
     eq((await state(page)).page, 59, 'last page');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.redact-strip')).getPropertyValue('--fade-end').trim() === '0', null, { timeout: 5000 });
+    eq((await fade()).start, '1', 'fading at its start once at the end');
     await page.waitForFunction(() => document.querySelector('.redact-strip [aria-label="Page 60"] canvas'), null, { timeout: 15000 });
     const near0 = await page.$eval('.redact-strip [aria-label="Page 1"]', (n) => !!n.querySelector('canvas'));
     assert(!near0, 'page 1 let go once far away');
@@ -1130,16 +1176,352 @@ await test('a long PDF stays light: pictures only near the pages in view', async
   }, { viewport: PHONE });
 });
 
+await test('Remove all comes with the boxes, in the error colour; the strip marks the pages with boxes (phone)', async () => {
+  await withPage(async (page, url) => {
+    await openHanded(page, url, sample.bytes);
+    await waitReady(page);
+    // Without boxes: Remove all is out of the page, the tab order and the screen reader's reach.
+    eq(await page.$$eval('.redact-remove-fold', (n) => n.map((x) => [x.hidden, x.inert])), [[true, true]], 'no Remove all without a box');
+    eq(await page.$$eval('.redact-strip-dot:not([hidden])', (n) => n.length), 0, 'no dot on any page');
+    // A box on page 2: the dot shows after its number, and Remove all opens.
+    await handle(page, (r) => r.addBox({ page: 1, left: 0.1, top: 0.1, right: 0.3, bottom: 0.15 }));
+    await page.waitForSelector('.redact-remove-fold.is-settled', { timeout: 5000 });
+    const look = await page.evaluate(() => {
+      const probe = (css) => {
+        const i = document.createElement('i');
+        i.style.cssText = css;
+        document.body.append(i);
+        const cs = getComputedStyle(i);
+        const got = { color: cs.color, duration: cs.transitionDuration, background: cs.backgroundColor };
+        i.remove();
+        return got;
+      };
+      const error = probe('color: var(--u-error)');
+      const short = probe('transition-duration: var(--u-dur-short)');
+      const primary = probe('background-color: var(--u-primary)');
+      const fold = document.querySelector('.redact-remove-fold');
+      const dot = document.querySelector('.redact-strip [aria-label="Page 2"] .redact-strip-dot');
+      const d = dot.getBoundingClientRect();
+      const tile = document.querySelector('.redact-strip [aria-label="Page 2"]');
+      const marked = document.getElementById(tile.getAttribute('aria-describedby'));
+      const add = document.querySelector('.redact-actions .ui-btn--outlined').getBoundingClientRect();
+      const remove = document.querySelector('.redact-remove-all').getBoundingClientRect();
+      const layout = document.querySelector('.redact-layout').getBoundingClientRect();
+      return {
+        color: getComputedStyle(document.querySelector('.redact-remove-all .ui-btn-label')).color,
+        error: error.color,
+        // Its own short tween (150 ms), not a section's spring.
+        tween: getComputedStyle(fold).transitionDuration.split(', ').every((x) => x === short.duration),
+        dot: [d.width, d.height],
+        dotColor: getComputedStyle(dot).backgroundColor,
+        primary: primary.background,
+        dots: document.querySelectorAll('.redact-strip-dot:not([hidden])').length,
+        marked: marked?.textContent,
+        tile: tile.getBoundingClientRect().width,
+        sameRow: Math.abs((add.top + add.height / 2) - (remove.top + remove.height / 2)) < 2 && remove.left > add.right,
+        atEnd: layout.right - remove.right,
+      };
+    });
+    eq(look.color, look.error, 'Remove all is in the error colour');
+    assert(look.tween, 'it comes and goes with the short tween');
+    assert(look.sameRow && look.atEnd >= -0.5 && look.atEnd < 20, `beside Add box, at the end of the row: ${JSON.stringify(look)}`);
+    eq(look.dot, [6, 6], 'the dot is 6 px');
+    eq(look.dotColor, look.primary, 'in primary');
+    eq([look.dots, look.marked, look.tile], [1, strings.redact_page_marked, 72], 'on page 2 only, heard as "Has boxes"; the tile is 72 wide');
+    // Remove all asks, then the boxes, the dot and Remove all itself are gone, and Add box has the focus.
+    await page.click('.redact-remove-all');
+    await page.click('dialog[open] button:has-text("' + strings.redact_remove_all + '")');
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+    await page.waitForSelector('.redact-remove-fold', { state: 'hidden', timeout: 5000 });
+    eq((await state(page)).boxes.length, 0, 'no boxes');
+    eq(await page.$$eval('.redact-strip-dot:not([hidden])', (n) => n.length), 0, 'no dot');
+    eq(await page.evaluate(() => document.activeElement.textContent.trim()), strings.redact_add_box, 'Add box has the focus');
+  }, { viewport: PHONE });
+});
+
+await test('Choose next box: the screen reader\'s action steps through the page\'s boxes', async () => {
+  await withPage(async (page, url) => {
+    await openHanded(page, url, sample.bytes);
+    await waitReady(page);
+    assert(await page.isHidden('.redact-next'), 'nothing to choose without boxes');
+    await handle(page, (r) => {
+      r.addBox({ page: 0, left: 0.1, top: 0.1, right: 0.3, bottom: 0.15 });
+      r.addBox({ page: 0, left: 0.1, top: 0.3, right: 0.3, bottom: 0.35 });
+      r.addBox({ page: 2, left: 0.1, top: 0.5, right: 0.3, bottom: 0.55 });
+    });
+    await page.waitForSelector('.redact-next:not([hidden])', { state: 'attached' });
+    eq(await page.textContent('.redact-next'), strings.redact_next_box, 'named as the app names it');
+    eq(await page.getAttribute('.redact-next', 'tabindex'), '-1', 'Tab goes to the boxes themselves');
+    // The last box added is on page 3; on page 1 it chooses the first, then the second, then round.
+    await handle(page, (r) => r.selectBox(0));
+    const chosen = async () => {
+      await page.waitForTimeout(50);
+      return [(await state(page)).selected, await page.evaluate(() => document.activeElement.getAttribute('aria-label'))];
+    };
+    await page.$eval('.redact-next', (n) => n.click());
+    eq(await chosen(), [1, fill(strings.web_redact_box, 2, 2)], 'the next box, said by name');
+    await page.$eval('.redact-next', (n) => n.click());
+    eq(await chosen(), [0, fill(strings.web_redact_box, 1, 2)], 'round to the first');
+  }, { viewport: DESKTOP });
+});
+
+await test('the page strip\'s styles come with the tool; a PDF of one page has no strip', async () => {
+  const one = await samplePdf({ pages: 1 });
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    // Fetched (and so kept, to open styled offline) when the tool opens, not when a strip is first built.
+    assert(await page.evaluate(() => [...document.styleSheets].some((s) => (s.href || '').endsWith('/redact/strip.css'))), 'strip.css loaded');
+    await openHanded(page, url, one.bytes, 'One page.pdf');
+    await waitReady(page);
+    eq(await page.$$eval('.redact-title', (n) => n.map((x) => x.textContent)), [strings.redact_mark], 'only Mark what to hide');
+    eq(await page.$$eval('.redact-strip', (n) => n.length), 0, 'no strip');
+    // It left as a section does, so it is out of the page a moment after the PDF has opened.
+    await page.waitForSelector('.redact-opening-fold', { state: 'hidden', timeout: 5000 });
+  }, { viewport: PHONE });
+});
+
+/** What the page's token `name` comes to as a colour (a fresh element's computed background). */
+const token = (page, name) => page.evaluate((name) => {
+  const i = document.createElement('i');
+  i.style.backgroundColor = `var(${name})`;
+  document.body.append(i);
+  const colour = getComputedStyle(i).backgroundColor;
+  i.remove();
+  return colour;
+}, name);
+
+await test('the page is at most min(440, max(240, window height - 180)) tall at any width; the zoom bar and key hints come at 840 px', async () => {
+  // A computer's window gets the app's rule too (no taller page on wide screens).
+  for (const [height, expected] of [[800, 440], [500, 320], [300, 240]]) {
+    await withPage(async (page, url) => {
+      await openHanded(page, url, sample.bytes);
+      await waitReady(page);
+      near((await sheetBox(page)).height, expected, 1, `the page in a window ${height} px high`);
+      near((await page.locator('.redact-viewport').boundingBox()).height, expected, 1, 'and the frame it sits in');
+    }, { viewport: { width: 1366, height } });
+  }
+  await withPage(async (page, url) => {
+    await openHanded(page, url, sample.bytes);
+    await waitReady(page);
+    for (const [width, shown] of [[839, false], [840, true], [360, false]]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForFunction((shown) => ['.redact-zoombar', '.redact-keys'].every((s) => (getComputedStyle(document.querySelector(s)).display !== 'none') === shown), shown, { timeout: 3000 })
+        .catch(() => { throw new Error(`the zoom bar and the key hints should ${shown ? '' : 'not '}show at ${width} px`); });
+    }
+  }, { viewport: { width: 840, height: 800 } });
+});
+
+await test('the chosen box: a dashed frame and a handle in the page\'s ink, in both themes (desktop)', async () => {
+  await withPage(async (page, url) => {
+    await openHanded(page, url, sample.bytes);
+    await waitReady(page);
+    await handle(page, (r) => r.addBox({ page: 0, left: 0.1, top: 0.1, right: 0.4, bottom: 0.2 }));
+    await page.waitForSelector('.redact-box.is-chosen');
+    const look = () => page.evaluate(() => {
+      const box = document.querySelector('.redact-box.is-chosen');
+      const before = getComputedStyle(box, '::before');
+      const after = getComputedStyle(box, '::after');
+      return {
+        frame: { colour: before.backgroundColor, inset: [before.top, before.right, before.bottom, before.left], mask: before.webkitMaskImage || before.maskImage },
+        handle: {
+          size: [after.width, after.height], edge: [after.borderTopWidth, after.borderTopStyle, after.borderTopColor],
+          disc: after.backgroundColor, at: [after.right, after.bottom], radius: after.borderTopLeftRadius,
+        },
+      };
+    });
+    const seen = {};
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const ink = await token(page, '--u-paper-ink');
+      const white = await token(page, '--u-page');
+      const l = await look();
+      // 1.5 px (a 3 px stroke whose outer half is cut away), 6 px dashes with 4 px gaps, its line 3 px out from the box.
+      eq(l.frame.colour, ink, `${scheme}: the frame is the page's ink, not a colour of the theme`);
+      eq(l.frame.inset, ['-4.75px', '-4.75px', '-4.75px', '-4.75px'], `${scheme}: its line 3 px out from the box`);
+      assert(l.frame.mask.includes("stroke-width='3'") && l.frame.mask.includes("stroke-dasharray='6 4'") && l.frame.mask.includes('clip-path'), `${scheme}: dashed 6/4, 3 px with its outer half cut away: ${l.frame.mask}`);
+      // A white disc of radius 7 over a disc of radius 5 in the ink: 14 px across, a 10 px disc inside, at the corner.
+      eq(l.handle.size, ['10px', '10px'], `${scheme}: the handle's inner disc is 10 px`);
+      eq(l.handle.edge, ['2px', 'solid', white], `${scheme}: in a 2 px edge of the page's white (14 px across)`);
+      eq(l.handle.disc, ink, `${scheme}: the disc is the page's ink`);
+      eq(l.handle.at, ['-8px', '-8px'], `${scheme}: centred on the box's bottom-right corner`);
+      eq(l.handle.radius, '50%', `${scheme}: round`);
+      seen[scheme] = l;
+    }
+    eq(seen.dark, seen.light, 'the same in both themes: they sit on the white page');
+    // The handle's whole size, as the pointer finds it.
+    const size = await page.evaluate(() => { const a = getComputedStyle(document.querySelector('.redact-box.is-chosen'), '::after'); return parseFloat(a.width) + parseFloat(a.borderLeftWidth) + parseFloat(a.borderRightWidth); });
+    eq(size, 14, 'the handle is 14 px across');
+  }, { viewport: DESKTOP });
+});
+
+await test('the spaces between the blocks and the colours of the chosen page and Remove all\'s dialog (phone)', async () => {
+  await withPage(async (page, url) => {
+    await openHanded(page, url, sample.bytes);
+    await waitReady(page);
+    await handle(page, (r) => r.addBox({ page: 0, left: 0.1, top: 0.1, right: 0.4, bottom: 0.2 }));
+    await page.waitForSelector('.redact-controls.is-settled', { timeout: 5000 });
+    await page.waitForSelector('.redact-remove-fold.is-settled', { timeout: 5000 });
+    await page.waitForTimeout(400);
+    const m = await page.evaluate(() => {
+      const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const tile = rect('.redact-strip-page');
+      const sheet = rect('.redact-controls-body > .ui-surface');
+      const first = rect('.redact-arrows button');
+      const chosen = document.querySelector('.redact-strip [aria-checked=true]');
+      const other = document.querySelector('.redact-strip [aria-checked=false]');
+      return {
+        // 8 px more than the column's 16 above Page and above Mark what to hide (SectionHeading(top = 8.dp)).
+        pageHeading: rect('.redact-pages .ui-section-heading').top - rect('.redact-find').bottom,
+        markHeading: rect('.redact-head').top - rect('.redact-pages').bottom,
+        // The strip's first page 16 under its heading.
+        tile: tile.top - rect('.redact-pages .ui-section-heading').bottom,
+        // Delete box 8 px under the sheet; the four moves 4 px in from the sheet's edge (1 px) and the hairline.
+        del: rect('.redact-controls-body > .ui-btn').top - sheet.bottom,
+        movesTop: first.top - sheet.top,
+        movesBottom: rect('.redact-controls-body .ui-divider').top - first.bottom,
+        chosenBg: getComputedStyle(chosen).backgroundColor,
+        otherBg: getComputedStyle(other).backgroundColor,
+      };
+    });
+    near(m.pageHeading, 24, 0.6, '16 and 8 above Page');
+    near(m.markHeading, 24, 0.6, '16 and 8 above Mark what to hide');
+    near(m.tile, 16, 0.6, 'the strip 16 px under Page');
+    near(m.del, 8, 0.6, 'Delete box 8 px under the sheet');
+    near(m.movesTop, 1 + 4, 0.6, 'the moves 4 px in from the sheet\'s edge');
+    near(m.movesBottom, 4, 0.6, 'and 4 px above the hairline');
+    eq(m.chosenBg, await token(page, '--u-lilac'), 'the chosen page is lilac');
+    assert(m.otherBg !== m.chosenBg, `and the others aren't: ${m.otherBg}`);
+    // Remove all asks with a destructive button; Cancel is an ordinary one.
+    await page.click('.redact-remove-all');
+    await page.waitForSelector('dialog[open]');
+    eq(await page.$$eval('dialog[open] button', (n) => n.map((b) => [b.textContent.trim(), b.classList.contains('ui-btn--danger')])),
+      [[common.cancel, false], [strings.redact_remove_all, true]], 'Remove all is the destructive button');
+  }, { viewport: PHONE });
+});
+
+await test('the bar shown while a PDF is added has the rest 16 px under it, and takes no room once it has gone (phone)', async () => {
+  await withPage(async (page, url) => {
+    const locked = await samplePdf({ pages: 1, password: 'secret' });
+    await openHanded(page, url, locked.bytes, 'Locked.pdf');
+    // The PDF is being opened while its password is asked for.
+    await page.waitForSelector('dialog[open] input[type=password]');
+    await page.waitForSelector('.redact-opening-fold.is-settled', { timeout: 5000 });
+    const open = await page.evaluate(() => {
+      const bar = document.querySelector('.redact-opening').getBoundingClientRect();
+      return { below: document.querySelector('.redact-page .ui-empty').getBoundingClientRect().top - bar.bottom, above: bar.top - document.querySelector('.redact-page').getBoundingClientRect().top };
+    });
+    near(open.below, 16, 0.6, '16 px under the bar');
+    near(open.above, 12, 0.6, '12 px under the top bar, as the rest of the screen');
+    // Cancelled: the bar leaves with its gap, and Choose PDF is where it is without one.
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
+    await page.waitForSelector('.redact-page .ui-empty:not([aria-disabled])', { timeout: 5000 });
+    await page.waitForSelector('.redact-opening-fold', { state: 'hidden', timeout: 5000 });
+    near(await page.evaluate(() => document.querySelector('.redact-page .ui-empty').getBoundingClientRect().top - document.querySelector('.redact-page').getBoundingClientRect().top), 12, 0.6, 'the same 12 px once it has gone');
+  }, { viewport: PHONE });
+});
+
+await test('forced colours: the strip\'s dot shows beside a page that has boxes (phone, light and dark)', async () => {
+  for (const scheme of ['light', 'dark']) {
+    await withPage(async (page, url) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme: scheme });
+      await openHanded(page, url, sample.bytes);
+      await waitReady(page);
+      await handle(page, (r) => r.addBox({ page: 1, left: 0.1, top: 0.1, right: 0.3, bottom: 0.15 }));
+      await page.waitForSelector('.redact-strip-dot:not([hidden])');
+      await page.waitForTimeout(300);
+      const m = await page.evaluate(() => {
+        const tile = document.querySelector('.redact-strip [aria-label="Page 2"]');
+        const dot = tile.querySelector('.redact-strip-dot');
+        const probe = (css) => { const i = document.createElement('i'); i.style.cssText = css; document.body.append(i); const c = getComputedStyle(i).backgroundColor; i.remove(); return c; };
+        return { dot: getComputedStyle(dot).backgroundColor, tile: getComputedStyle(tile).backgroundColor, text: probe('background-color: CanvasText'), size: [dot.getBoundingClientRect().width, dot.getBoundingClientRect().height] };
+      });
+      assert(m.dot !== m.tile, `${scheme}: the dot isn't the tile's own colour (it would show nothing): ${JSON.stringify(m)}`);
+      eq(m.dot, m.text, `${scheme}: it is the text colour of the forced palette`);
+      eq(m.size, [6, 6], `${scheme}: 6 px`);
+    }, { viewport: PHONE });
+  }
+});
+
+await test('"Has boxes" describes the pages that have boxes and is not read as text after the strip (phone)', async () => {
+  await withPage(async (page, url, context) => {
+    await openHanded(page, url, sample.bytes);
+    await waitReady(page);
+    const marked = () => page.evaluate((text) => {
+      const layout = document.querySelector('.redact-layout');
+      const span = [...layout.querySelectorAll('.redact-pages span')].find((n) => n.textContent === text);
+      return { hidden: span.hidden, display: getComputedStyle(span).display, visuallyHidden: span.classList.contains('visually-hidden'), text: layout.innerText.includes(text) };
+    }, strings.redact_page_marked);
+    // What the screen reader's tree says, from the browser: the pages' descriptions and any text of it.
+    const tree = async () => {
+      const cdp = await context.newCDPSession(page);
+      try {
+        await cdp.send('Accessibility.enable');
+        const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+        const live = nodes.filter((n) => !n.ignored);
+        return {
+          radios: live.filter((n) => n.role?.value === 'radio').map((n) => [n.name?.value, n.description?.value ?? '']),
+          text: live.filter((n) => n.role?.value === 'StaticText' && n.name?.value === strings.redact_page_marked).length,
+        };
+      } finally {
+        await cdp.detach();
+      }
+    };
+    let seen = await marked();
+    eq([seen.hidden, seen.display, seen.visuallyHidden, seen.text], [true, 'none', false, false], 'out of the page when no page has boxes: not read as text');
+    eq((await tree()).text, 0, 'nothing for a screen reader to read in turn');
+    await handle(page, (r) => r.addBox({ page: 2, left: 0.1, top: 0.1, right: 0.3, bottom: 0.15 }));
+    await page.waitForSelector('.redact-strip-dot:not([hidden])');
+    seen = await marked();
+    eq([seen.hidden, seen.text], [true, false], 'and with a box');
+    const ax = await tree();
+    eq(ax.text, 0, 'still no text of its own after the strip');
+    eq(ax.radios, [['Page 1', ''], ['Page 2', ''], ['Page 3', strings.redact_page_marked], ['Page 4', '']], 'only the page with a box is described by it');
+  }, { viewport: PHONE });
+});
+
 await test('320 px wide: nothing scrolls sideways', async () => {
   await withPage(async (page, url) => {
     await openHanded(page, url, sample.bytes);
     await waitReady(page);
     await handle(page, (r) => r.addBox({ page: 0, left: 0.1, top: 0.1, right: 0.3, bottom: 0.15 }));
     await controlsShown(page);
+    await page.waitForSelector('.redact-remove-fold.is-settled');
     assert(await page.evaluate(() => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth), 'no sideways scroll');
     const r = await sheetBox(page);
-    assert(r.width <= 280.5, `the page fits: ${r.width}`);
+    // 16 px at each side of the screen: the page is at most 288 wide.
+    assert(r.width <= 288.5, `the page fits: ${r.width}`);
+    // Add box and Remove all share a row, inside the margins; each page of the strip is 72 wide.
+    const add = await page.locator('.redact-actions .ui-btn--outlined').boundingBox();
+    const remove = await page.locator('.redact-remove-all').boundingBox();
+    assert(add.x >= 15.5 && remove.x + remove.width <= 320 - 15.5, `the row fits: ${JSON.stringify({ add, remove })}`);
+    eq((await page.locator('.redact-strip-page').first().boundingBox()).width, 72, 'a page of the strip');
+    // The four moves fit in a row of the sheet here, centred.
+    const sheet = await page.locator('.redact-controls-body > .ui-surface').boundingBox();
+    const moves = await page.$$eval('.redact-arrows button', (n) => n.map((b) => { const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; }));
+    eq(new Set(moves.map((m) => m.top)).size, 1, 'the four moves in one row');
+    near((moves[0].left - sheet.x) - (sheet.x + sheet.width - moves[3].right), 0, 1.5, 'centred in the sheet');
   }, { viewport: { width: 320, height: 640 } });
+});
+
+await test('206 px wide (a phone at 200 % zoom): the moves wrap instead of sticking out of their sheet', async () => {
+  await withPage(async (page, url) => {
+    await openHanded(page, url, sample.bytes);
+    await waitReady(page);
+    await handle(page, (r) => r.addBox({ page: 0, left: 0.1, top: 0.1, right: 0.3, bottom: 0.15 }));
+    await page.waitForSelector('.redact-controls.is-settled', { timeout: 5000 });
+    assert(await page.evaluate(() => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth), 'no sideways scroll');
+    const sheet = await page.locator('.redact-controls-body > .ui-surface').boundingBox();
+    const moves = await page.$$eval('.redact-arrows button', (n) => n.map((b) => { const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, width: r.width, height: r.height }; }));
+    for (const m of moves) {
+      assert(m.left >= sheet.x - 0.5 && m.right <= sheet.x + sheet.width + 0.5, `a move inside its sheet: ${JSON.stringify({ m, sheet })}`);
+      eq([m.width, m.height], [48, 48], 'still a 48 px target');
+    }
+    assert(new Set(moves.map((m) => m.top)).size === 2, `four 48 px buttons don't fit one row of ${sheet.width - 2} px: they go on two lines`);
+    // Width and Height wrap inside it as well.
+    const sizes = await page.$$eval('.redact-sizes button', (n) => n.map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.right]; }));
+    assert(sizes.every(([l, r]) => l >= sheet.x - 0.5 && r <= sheet.x + sheet.width + 0.5), `Width and Height inside it: ${JSON.stringify(sizes)}`);
+  }, { viewport: { width: 206, height: 700 } });
 });
 
 for (const browser of quick ? [] : ['firefox', 'webkit']) {
