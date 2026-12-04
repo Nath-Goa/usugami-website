@@ -820,7 +820,8 @@ export function splitGroups(options, pageCount) {
  * @param {{ groups?: number[][], mode?: string, pages?: string, pagesPerFile?: string|number,
  *           combine?: boolean, fileName?: string }} options
  *   `groups` (zero-based page lists) or the screen's choices (see splitGroups). `fileName` is the
- *   name typed, without ".pdf" (default: defaultName('split', input)); parts add "_1_1-3" and so on.
+ *   name typed, without ".pdf" (default: defaultName('split', input)); with more than one part, each adds the pages it holds,
+ *   "_p1-3", "_p4,6" and so on (partSuffix), and a part alone keeps the name as it is.
  * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [hooks]
  * @returns {Promise<Array<{ name: string, bytes: Uint8Array, type: string, pageCount: number }>>}
  */

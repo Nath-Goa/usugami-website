@@ -118,7 +118,7 @@ export function withSuffix(base, suffix, fallback, spare = 0) {
 
 /**
  * Names for files made together from one `base`, each followed by its own suffix, such as
- * "Report_1_1-3" and "Report_2_4-6". A long base is cut once, so the names all begin alike.
+ * "Report_p1-3" and "Report_p4-6". A long base is cut once, so the names all begin alike.
  */
 export function withSuffixes(base, suffixes, fallback) {
   const longest = suffixes.reduce((m, s) => Math.max(m, utf8Size(s)), 0);

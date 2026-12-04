@@ -335,7 +335,7 @@ FileNames.kt, ported with its unit tests.
 - *extra*: `withSuffix(base, suffix, fallback, spare = 0)` (`'Report_redacted'`, cutting the base,
   never the suffix; `spare` bytes left free for an ending still to come),
   `withSuffixes(base, suffixes, fallback)` (Split's parts: the base is cut once, for the longest
-  suffix, so they all begin alike: `withSuffixes('Report', ['_1_1-3', '_2_4-6'], 'x')`),
+  suffix, so they all begin alike: `withSuffixes('Report', ['_p1-3', '_p4-6'], 'x')`),
   `uniqueName(base, taken)` (also exported as `unique`, the app's name: `unique('a', ['A'])` →
   `'a (2)'`), `sanitize` (= `sanitizeName`), `naturalCompare(a, b)` ("IMG_2" before "IMG_10", for
   `sort`), `utf8Size(text)`.
