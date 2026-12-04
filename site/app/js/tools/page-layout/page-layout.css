@@ -1,0 +1,179 @@
+/* Page layout (index.js), as the app's PageLayoutOptions: the mode sheet, then Crop's or Pages per
+   sheet's choices, items 16 px apart, each section carrying the 16 px above it so the gap opens and
+   closes with it. The page strip's look is the redact strip's own (redact/strip.css). */
+
+.page-layout-screen {
+  /* The border round each page on the first sheet: the PDF's own line (BORDER_GRAY 0.5), data
+     drawn on the page, the same in both themes. */
+  --layout-border: #808080;
+}
+
+.layout-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-block-start: 16px;
+}
+
+/* ---- Crop ---- */
+
+/* The crop box editor: the page as real paper in 8 px of room for the handles, the box drawn over
+   it and a little beyond. A touch that starts away from the handles scrolls the screen. */
+.layout-editor {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.layout-editor-frame {
+  position: relative;
+  flex: none;
+  /* The page is the page: shares are measured from its left in any language. */
+  direction: ltr;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  forced-color-adjust: none;
+}
+
+.layout-editor-page {
+  position: absolute;
+  inset: 8px;
+  overflow: hidden;
+  border-radius: var(--u-radius-paper);
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
+}
+
+.layout-editor-page > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.layout-editor-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* The line under the page and the one under the first sheet: 8 px down, centred, bodySmall. */
+.layout-hint,
+.layout-made {
+  margin: 8px 0 0;
+  padding-inline: 8px;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+  text-align: center;
+}
+
+/* The sheet of four rows, then Whole page 8 px under it, centred. */
+.layout-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.layout-sides {
+  align-self: stretch;
+}
+
+.layout-side {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 56px;
+  padding-inline: 16px 4px;
+}
+
+.layout-side-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
+}
+
+.layout-whole {
+  margin-block-start: 8px;
+}
+
+/* Pages to crop: the heading, the track 16 px under it, the field 16 px under that. */
+.layout-pages {
+  display: flex;
+  flex-direction: column;
+}
+
+.layout-some {
+  margin-block-start: 16px;
+}
+
+.layout-pages-section .layout-pages-field {
+  margin-block-start: 16px;
+}
+
+/* ---- Pages per sheet ---- */
+
+.layout-paper {
+  display: flex;
+  flex-direction: column;
+}
+
+.layout-papers {
+  margin-block-start: 16px;
+}
+
+.layout-auto-note {
+  margin-block-start: 6px;
+}
+
+.layout-preview {
+  display: flex;
+  flex-direction: column;
+}
+
+.layout-sheet-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+/* The first sheet: white real paper, its pages placed as on the sheet made. */
+.layout-sheet {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  direction: ltr;
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
+  forced-color-adjust: none;
+}
+
+/* A page not drawn yet: a block of the page's edge colour. */
+.layout-slot {
+  position: absolute;
+  background: var(--u-page-edge);
+}
+
+.layout-slot.has-picture {
+  background: var(--u-page);
+}
+
+.layout-slot > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The border, centred on the page's edge as the PDF's line is. */
+.layout-sheet.has-border .layout-slot::after {
+  content: "";
+  position: absolute;
+  inset: calc(-0.5 * var(--layout-border-width, 1px));
+  border: var(--layout-border-width, 1px) solid var(--layout-border);
+}
