@@ -7,6 +7,7 @@ import {
   PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef,
 } from './objects.js';
 import { mapped, intersection, multiply, IDENTITY } from './boxes.js';
+import { keptUses, KeptReading } from '../cleanup.js';
 
 // ---- Tokens ----
 
@@ -16,6 +17,9 @@ const DELIM = new Uint8Array(256);
 for (const c of '()<>[]{}/%') DELIM[c.charCodeAt(0)] = 1;
 const NUMERIC = new Uint8Array(256);
 for (const c of '+-.0123456789') NUMERIC[c.charCodeAt(0)] = 1;
+/** Each byte's value as a hexadecimal digit, or -1. */
+const HEX = new Int8Array(256).fill(-1);
+for (const c of '0123456789abcdefABCDEF') HEX[c.charCodeAt(0)] = parseInt(c, 16);
 
 /** A name operand, such as /Im1. */
 export class Name {
@@ -75,16 +79,22 @@ export function tokenize(bytes) {
         i += 2;
         continue;
       }
+      // A hexadecimal string: its digits, anything else between them passed over, a last
+      // digit alone followed by 0.
       let j = i + 1;
-      let hex = '';
+      let digits = 0;
       while (j < n && bytes[j] !== 0x3E) {
-        const ch = String.fromCharCode(bytes[j]);
-        if (/[0-9A-Fa-f]/.test(ch)) hex += ch;
+        if (HEX[bytes[j]] >= 0) digits++;
         j++;
       }
-      if (hex.length % 2) hex += '0';
-      const out = new Uint8Array(hex.length / 2);
-      for (let k = 0; k < out.length; k++) out[k] = parseInt(hex.substr(2 * k, 2), 16);
+      const out = new Uint8Array((digits + 1) >> 1);
+      for (let k = i + 1, d = 0; k < j; k++) {
+        const v = HEX[bytes[k]];
+        if (v < 0) continue;
+        if (d & 1) out[d >> 1] |= v;
+        else out[d >> 1] = v << 4;
+        d++;
+      }
       push(new Str(out));
       i = j + 1;
       continue;
@@ -115,7 +125,8 @@ export function tokenize(bytes) {
       let j = i;
       while (j < n && NUMERIC[bytes[j]]) j++;
       const text = latin1(bytes, i, j);
-      const value = Number.parseFloat(text.replace(/^[+-]+/, (s) => (s.includes('-') ? '-' : '')));
+      const signed = c === 0x2B || c === 0x2D;
+      const value = Number.parseFloat(signed ? text.replace(/^[+-]+/, (s) => (s.includes('-') ? '-' : '')) : text);
       push(Number.isFinite(value) ? value : 0);
       i = j;
       continue;
@@ -502,10 +513,9 @@ export function mayDraw(reader, node, xobjects, known) {
 
 /**
  * Adds to `into` the images, forms, patterns and soft masks a page's content draws (those inside
- * forms included), with all they hold. Form resources met go in `contexts`. Throws if the
- * content can't be read.
+ * forms included), with all they hold. Throws if the content can't be read.
  */
-function drawnXObjects(reader, node, into, contexts) {
+function drawnXObjects(reader, node, into) {
   const followed = new Set();
   const follow = (resource) => {
     if (resource != null && !followed.has(resource)) {
@@ -523,7 +533,6 @@ function drawnXObjects(reader, node, into, contexts) {
         into.add(xobject);
         if (getName(xobject.dict, 'Subtype') !== 'Form') continue;
         const formResources = getDict(xobject.dict, 'Resources');
-        if (formResources) contexts.add(formResources);
         if (depth < MAX_DEPTH && !forms.has(xobject)) {
           forms.add(xobject);
           try {
@@ -550,7 +559,7 @@ function drawnXObjects(reader, node, into, contexts) {
 export function drawnBy(reader, node, into) {
   const found = new Set();
   try {
-    drawnXObjects(reader, node, found, new Set());
+    drawnXObjects(reader, node, found);
     for (const x of found) into.add(x);
   } catch {
     collect(reader.ctx, reader.resourcesOf(node), into);
@@ -558,52 +567,19 @@ export function drawnBy(reader, node, into) {
 }
 
 /**
- * Adds to `into` every image, form and pattern a page might draw: what its content draws and
- * paints with, and, to be safe, all those reachable from its fonts, shadings and annotation
- * appearances. Without `readContent`, only its annotations' appearances are looked at.
- */
-function usedBy(reader, node, into, readContent) {
-  const { ctx } = reader;
-  if (readContent) {
-    const contexts = new Set();
-    const resources = reader.resourcesOf(node);
-    if (resources) contexts.add(resources);
-    try {
-      drawnXObjects(reader, node, into, contexts);
-      for (const context of contexts) {
-        for (const key of ['Font', 'Shading', 'Properties']) collect(ctx, get(context, key), into);
-      }
-    } catch {
-      collect(ctx, resources, into);
-    }
-  }
-  // Each look by itself: the states of a check box are names its maker chose, and one named /P
-  // isn't a link up to a page.
-  for (const annotation of items(ctx, get(node, 'Annots'))) {
-    const looks = annotation instanceof PDFDict ? get(annotation, 'AP') : null;
-    if (!(looks instanceof PDFDict)) continue;
-    for (const [key] of looks.entries()) {
-      const look = get(looks, key.decodeText());
-      if (look instanceof PDFStream) collect(ctx, look, into);
-      else if (look instanceof PDFDict) {
-        for (const [state] of look.entries()) collect(ctx, get(look, state.decodeText()), into);
-      }
-    }
-  }
-}
-
-/**
  * Empties, in place, each of `drawn` that none of `users` (the pages that stay) nor the form's
- * default resources might still draw.
+ * default resources might still draw. `tick` is awaited before each page is read (cleanup.js's
+ * ticker): it throws when the work is cancelled, and lets the browser in now and then.
  */
-export function emptyUnused(reader, drawn, users, check) {
+export async function emptyUnused(reader, drawn, users, tick) {
   if (!drawn.size) return;
   const { ctx, doc } = reader;
   const used = new Set();
-  const reaches = new Map();
+  const reading = new KeptReading();
   for (const node of users) {
-    check?.();
-    usedBy(reader, node, used, mayDraw(reader, node, drawn, reaches));
+    await tick?.();
+    // What it names and reads, as the page tools count it (cleanup.js).
+    keptUses(ctx, node, drawn, reading, used);
   }
   collect(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), used);
   // What an image drawn there needs to look as it does: its soft mask, its mask, its alternates.

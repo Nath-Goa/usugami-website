@@ -8,11 +8,14 @@
 //
 //   node tests/organize.test.mjs
 import zlib from 'node:zlib';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   PDFDocument, PDFName, PDFString, PDFHexString, PDFArray, PDFDict, PDFNumber, PDFRef, PDFNull,
   PDFRawStream, PDFStream, decodePDFRawStream,
 } from '@cantoo/pdf-lib';
-import { withPage, assert, runInPage, saveOutput } from './harness.mjs';
+import fontkit from '@cantoo/fontkit';
+import { withPage, assert, runInPage, saveOutput, root } from './harness.mjs';
 import * as pageSelection from '../site/app/js/engine/page-selection.js';
 
 const {
@@ -1472,7 +1475,16 @@ async function engineTests(page, url) {
           stopped.push(e.name);
         }
       }
-      return { seen, cancelled, before, inPlace, laidOut, stopped };
+      // Cancel pressed once the pages are done, as the PDF is saved: no PDF comes of it.
+      const late = new AbortController();
+      let whileSaving;
+      try {
+        await mod.reorganizePdf({ name: 'many.pdf', bytes }, { pages: [{ page: 0 }, { page: 5 }] }, [], { signal: late.signal, onProgress: (done, total) => { if (done === total - 1) late.abort(); } });
+        whileSaving = 'finished';
+      } catch (e) {
+        whileSaving = e.name;
+      }
+      return { seen, cancelled, before, inPlace, laidOut, stopped, whileSaving };
     }, { src: new URL(ENGINE, url).href, b64: Buffer.from(many).toString('base64') });
     const totals = new Set(result.seen.map(([, t]) => t));
     check(result.seen.length > 4 && totals.size === 1 && result.seen.every(([d, t], i) => d <= t && (i === 0 || d >= result.seen[i - 1][0])), `Progress goes up to its total: ${JSON.stringify(result.seen.slice(-2))}`);
@@ -1482,6 +1494,7 @@ async function engineTests(page, url) {
     equal(result.inPlace, [[1, 3], [2, 3], [3, 3]], 'Reorganize in place: the PDF read, its pages turned and removed, the PDF saved');
     equal(result.laidOut, [[1, 4], [2, 4], [3, 4], [4, 4]], 'Reorganize with a PDF added: one step more for it');
     equal(result.stopped, ['CancelledError', 'CancelledError'], 'A signal aborted before it starts stops a reorganize, either way it saves');
+    equal(result.whileSaving, 'CancelledError', 'and one aborted while it saves');
   }
 
   // --- A long PDF stays responsive: the page keeps handling events while it is split.
@@ -1883,6 +1896,69 @@ async function splitPartsKeepOnlyWhatTheirPagesName({ call, page, url }) {
 }
 
 /**
+ * Pages with lists of resources of their own that share one list of pictures, and a form whose
+ * own resources name that list of pictures: a part of a split took every page's pictures through
+ * the form.
+ */
+async function aPartTakesNoOtherPagesPictureThroughASharedListOfPictures({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const image = (marker) => ctx.register(ctx.flateStream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' }));
+  const pictures = ctx.nextRef();
+  const logo = ctx.register(ctx.flateStream('q 100 0 0 50 0 0 cm /LogoImg Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 50], Resources: { XObject: pictures } }));
+  ctx.assign(pictures, ctx.obj({ Logo: logo, LogoImg: image('PAGE1 LOGO IMAGE'), Photo: image('PAGE2 PHOTO') }));
+  textPage(d, 'PAGE ONE', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: pictures }), extra: 'q 1 0 0 1 100 600 cm /Logo Do Q' });
+  textPage(d, 'PAGE TWO', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: pictures }), extra: 'q 200 0 0 100 100 300 cm /Photo Do Q' });
+  const bytes = await save(d);
+  const parts = await call('splitPdf', pdfIn('shared_pictures.pdf', bytes), { groups: [[0], [1]] });
+  const [first, second] = parts.map((part) => everythingIn(part.bytes));
+  check(!holds(first, 'PAGE2 PHOTO') && holds(first, 'PAGE1 LOGO IMAGE'), 'The part of page 1 has its logo, and not page 2\'s photo');
+  equal(await inked(page, url, parts[0].bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks in its part as it did');
+  check(holds(second, 'PAGE2 PHOTO'), 'The part of page 2 has its photo');
+}
+
+/**
+ * Split: each page's list of pictures is its own, and holds a form whose own list names the
+ * pictures every page's form draws from. Only what a page's list held was cut to the part's
+ * pages: a part still took every page's picture through its form.
+ */
+async function aPartTakesNoOtherPagesPictureThroughItsFormsOwnList({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const image = (marker) => ctx.register(ctx.flateStream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' }));
+  const pictures = ctx.register(ctx.obj({ Logo: image('PAGE1 LOGO IMAGE'), Photo: image('PAGE2 PHOTO') }));
+  const form = (name) => ctx.register(ctx.flateStream(`q 100 0 0 50 0 0 cm /${name} Do Q`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 50], Resources: { XObject: pictures } }));
+  textPage(d, 'PAGE ONE', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: { Fm: form('Logo') } }), extra: 'q 1 0 0 1 100 600 cm /Fm Do Q' });
+  textPage(d, 'PAGE TWO', { resources: ctx.obj({ Font: { F1: d.helv }, XObject: { Fm: form('Photo') } }), extra: 'q 1 0 0 1 100 300 cm /Fm Do Q' });
+  const bytes = await save(d);
+  const parts = await call('splitPdf', pdfIn('forms_pictures.pdf', bytes), { groups: [[0], [1]] });
+  const [first, second] = parts.map((part) => everythingIn(part.bytes));
+  check(!holds(first, 'PAGE2 PHOTO') && holds(first, 'PAGE1 LOGO IMAGE'), 'The part of page 1 has its logo, and not page 2\'s photo');
+  check(!holds(second, 'PAGE1 LOGO IMAGE') && holds(second, 'PAGE2 PHOTO'), 'The part of page 2 has its photo, and not page 1\'s logo');
+  equal(await inked(page, url, parts[0].bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks in its part as it did');
+}
+
+/**
+ * Split: the dictionary that is the pictures of the pages' lists can be their fonts and colour
+ * spaces too. Cut to the part's pictures wherever it was met, the part's page lost its font and
+ * its colour space with the other page's picture.
+ */
+async function aListOfPicturesThatIsAlsoTheFontsKeepsTheFonts({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const image = (marker) => ctx.register(ctx.flateStream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' }));
+  const all = ctx.register(ctx.obj({ F1: d.helv, CS0: ['CalRGB', { WhitePoint: [0.9505, 1, 1.089] }], Logo: image('PAGE1 LOGO IMAGE'), Photo: image('PAGE2 PHOTO') }));
+  const list = () => ctx.obj({ Font: all, ColorSpace: all, XObject: all });
+  textPage(d, 'PAGE ONE', { resources: list(), extra: '/CS0 cs 0.1 0.1 0.1 sc 100 300 200 200 re f q 100 0 0 50 100 600 cm /Logo Do Q' });
+  textPage(d, 'PAGE TWO', { resources: list(), extra: 'q 200 0 0 100 100 300 cm /Photo Do Q' });
+  const bytes = await save(d);
+  const parts = await call('splitPdf', pdfIn('fonts_and_pictures.pdf', bytes), { groups: [[0], [1]] });
+  const first = await load(parts[0].bytes);
+  equal(['Font', 'ColorSpace', 'XObject'].map((kind) => resourceNames(first, 0, kind)), [['CS0', 'F1', 'Logo', 'Photo'], ['CS0', 'F1', 'Logo', 'Photo'], ['Logo']], 'The part of page 1 keeps its font and its colour space, and of the pictures its logo');
+  equal(await inked(page, url, parts[0].bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks in its part as it did');
+}
+
+/**
  * An inline image whose data runs straight into its EI (four pixels and "EI", hexadecimal ending
  * ">EI") was taken to go on to the end of the page, and what the page draws after it for not
  * drawn: a kept page lost the picture it shares with a removed page, and a removed page's own
@@ -2001,6 +2077,14 @@ async function layersShowAsTheyDidOnceMerged({ call, page, url }) {
   }
 }
 
+/** Split: a part had none of the source's layers, and drew what the source's hide. */
+async function aPartHidesWhatTheLayersHide({ call, page, url }) {
+  const [part] = await call('splitPdf', await layered('Drawing', false), { groups: [[0]] });
+  const squares = async (index) => [await inked(page, url, part.bytes, index, [100, 300, 300, 500]) > 30000, await inked(page, url, part.bytes, index, [100, 600, 300, 700]) > 0];
+  equal(await squares(0), [true, false], 'The part draws its layer and not its drafts');
+  equal(layersShown(await load(part.bytes)), { Drawing: true, 'Drawing drafts': false }, 'The part has the layers, one shown and one not');
+}
+
 /**
  * A bookmark that leads nowhere itself and only holds others (a heading) stayed, with its title,
  * when every bookmark under it went with a removed page.
@@ -2085,6 +2169,63 @@ async function whatAGlyphOrALookTakesFromThePagesListStays({ call, page, url }) 
     for (const kept of pictures) check(holds(everything, kept), `Page 2 ${what}: "${kept}", which page 1 still shows, is in the file`);
     equal(await inked(page, url, out.bytes, 0), was, `Page 2 ${what}: page 1 looks as it did`);
   }
+}
+
+/**
+ * A pattern, a soft mask, a Type 3 font and a comment's look whose resources are the list the
+ * pages share (as LibreOffice writes them) made a kept page that uses them count every picture of
+ * that list as its own: a removed page's photo stayed in the file.
+ */
+async function aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+  const image = (marker) => stream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+  const shared = ctx.nextRef();
+  const cell = stream('q 12 0 0 12 0 0 cm /Kept Do Q', { Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 12, 12], XStep: 12, YStep: 12, Resources: shared });
+  const group = stream('1 g 0 0 600 850 re f q 200 0 0 100 350 300 cm /Kept Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 600, 850], Group: { S: 'Transparency', CS: 'DeviceGray' }, Resources: shared });
+  const glyph = stream('100 0 d0 q 100 0 0 100 0 0 cm /Kept Do Q');
+  const type3 = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 100, 100], FontMatrix: [0.01, 0, 0, 0.01, 0, 0], CharProcs: { a: glyph }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [100], Resources: shared }));
+  ctx.assign(shared, ctx.obj({
+    Font: { F1: d.helv, T3: type3 }, XObject: { Kept: image('KEPT IMAGE'), Gone: image('GONE PHOTO') }, Pattern: { P1: cell },
+    ExtGState: { GS1: { Type: 'ExtGState', SMask: { Type: 'Mask', S: 'Luminosity', G: group } } },
+  }));
+  const first = textPage(d, 'PAGE ONE', { resources: shared, extra: '/Pattern cs /P1 scn 100 450 200 100 re f q /GS1 gs 0 g 350 300 100 100 re f Q BT /T3 40 Tf 100 200 Td (a) Tj ET' });
+  const look = stream('q 50 0 0 50 0 0 cm /Kept Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50], Resources: shared });
+  addAnnots(first, [ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Stamp', Rect: [100, 100, 150, 150], F: 4, P: first.ref, AP: { N: look } }))]);
+  textPage(d, 'PAGE TWO', { resources: shared, extra: 'q 200 0 0 100 100 300 cm /Gone Do Q' });
+  const bytes = await save(d);
+  check(holds(everythingIn(bytes), 'GONE PHOTO'), 'The fixture holds the photo');
+  const out = await call('reorganizePdf', pdfIn('named_list.pdf', bytes), pagesOf(0));
+  const everything = everythingIn(out.bytes);
+  check(!holds(everything, 'GONE PHOTO') && holds(everything, 'KEPT IMAGE'), 'Page 2 removed: its photo is gone, the picture page 1 paints with stays');
+  equal(await inked(page, url, out.bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks as it did');
+}
+
+/**
+ * A push button of a page kept shows an icon whose resources are the list every page shares, and
+ * that list holds a Type 3 font. The fonts of a field's looks count whole, and this one's own
+ * resources, the same list, brought every picture of it along: the removed page's photo stayed.
+ */
+async function aButtonsType3FontCountsWhatItsGlyphsDraw({ call, page, url }) {
+  const d = await newDoc();
+  const ctx = d.context;
+  const stream = (text, dict) => ctx.register(ctx.flateStream(text, dict));
+  const image = (marker) => stream(marker.padEnd(32, '.'), { Type: 'XObject', Subtype: 'Image', Width: 16, Height: 2, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+  const shared = ctx.nextRef();
+  const type3 = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 100, 100], FontMatrix: [0.01, 0, 0, 0.01, 0, 0], CharProcs: { a: stream('100 0 d0 q 100 0 0 100 0 0 cm /Kept Do Q') }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [100], Resources: shared }));
+  ctx.assign(shared, ctx.obj({ Font: { F1: d.helv, T3: type3 }, XObject: { Kept: image('KEPT IMAGE'), Icon: image('ICON IMAGE'), Gone: image('GONE PHOTO') } }));
+  const first = textPage(d, 'PAGE ONE', { resources: shared });
+  const icon = stream('q 50 0 0 50 0 0 cm /Icon Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50], Resources: shared });
+  const button = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: S('button'), Rect: [400, 700, 450, 750], P: first.ref, MK: { I: icon }, AP: { N: icon } }));
+  addAnnots(first, [button]);
+  d.catalog.set(N('AcroForm'), ctx.register(ctx.obj({ Fields: [button] })));
+  textPage(d, 'PAGE TWO', { resources: shared, extra: 'q 200 0 0 100 100 300 cm /Gone Do Q' });
+  const bytes = await save(d);
+  const out = await call('reorganizePdf', pdfIn('button.pdf', bytes), pagesOf(0));
+  const everything = everythingIn(out.bytes);
+  check(!holds(everything, 'GONE PHOTO') && holds(everything, 'ICON IMAGE') && holds(everything, 'KEPT IMAGE'), 'Page 2 removed: its photo is gone; the button\'s icon and what the font\'s glyph draws stay');
+  equal(await inked(page, url, out.bytes, 0), await inked(page, url, bytes, 0), 'Page 1 looks as it did');
 }
 
 /**
@@ -2220,12 +2361,586 @@ async function anObjectThatCantBeReadIsCopiedWithWhatItNames({ call, page, url }
   equal(locked, 'pdf_process_failed', 'nor can one of a PDF opened with a password, whose bytes are still encrypted');
 }
 
+// Fonts a page kept shares with a page left out (engine/redact/fonts.js). LibreOffice gives every
+// page of a PDF one list of fonts and numbers each font's letters as the text first uses them, so
+// a font's /ToUnicode map spelled, with the repeats left out, what the pages left out said.
+
+/** What three pages say in one font, the subset pdf-lib embeds (its letters numbered as LibreOffice numbers them). */
+const SPELLED = ['Wolfgang Tifflinger', 'gnome', 'omen'];
+const lettersIn = (...texts) => [...new Set(texts.join(''))].sort().join('');
+
+/**
+ * Three pages saying SPELLED, each under PAGE 1, PAGE 2, PAGE 3 in Helvetica, in one embedded
+ * subset font that page i names `names[i]`: in a list of fonts the three pages share for /F2, in
+ * one of its own for another name. With `odd`, page 2's content has an operator the PDF format
+ * hasn't (BX ... EX, which viewers pass over).
+ */
+async function spelled({ names = ['F2', 'F2', 'F2'], odd = false } = {}) {
+  const doc = await newDoc();
+  doc.registerFontkit(fontkit);
+  const ctx = doc.context;
+  const font = await doc.embedFont(await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')), { subset: true });
+  const shared = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font.ref } }));
+  SPELLED.forEach((text, i) => {
+    const resources = names[i] === 'F2' ? shared : ctx.obj({ Font: { F1: doc.helv, [names[i]]: font.ref } });
+    const extra = `BT /${names[i]} 20 Tf 72 600 Td ${font.encodeText(text)} Tj ET${odd && i === 1 ? ' BX EX' : ''}`;
+    textPage(doc, `PAGE ${i + 1}`, { resources, extra });
+  });
+  return save(doc);
+}
+
+/** LibreOffice Writer's own two pages: page 1 says 山田太郎 様, page 2 太郎, in one TrueType font whose map read 山田太郎 様. */
+const libreOfficeLetter = async () => new Uint8Array(await readFile(join(root, 'tests', 'fixtures', 'redact', 'libreoffice-letter.pdf')));
+
+/** The letters each font's /ToUnicode map gives, sorted, for each font with a map. */
+async function mapLetters(bytes) {
+  const doc = await load(bytes);
+  const out = [];
+  for (const [, dict] of doc.context.enumerateIndirectObjects()) {
+    const map = dict instanceof PDFDict && dict.lookup(N('Type')) === N('Font') ? dict.lookup(N('ToUnicode')) : null;
+    if (!(map instanceof PDFRawStream)) continue;
+    const text = Buffer.from(decodePDFRawStream(map).decode()).toString('latin1');
+    const utf16 = (hex) => (hex.match(/.{4}/g) ?? []).map((h) => String.fromCharCode(parseInt(h, 16))).join('');
+    let letters = '';
+    for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+      for (const m of block[1].matchAll(/<[0-9A-Fa-f]+>\s*<([0-9A-Fa-f]+)>/g)) letters += utf16(m[1]);
+    }
+    for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+      for (const m of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([^\]]*)\])/g)) {
+        const [low, high] = [parseInt(m[1], 16), parseInt(m[2], 16)];
+        if (m[3] !== undefined) for (let c = low; c <= high; c++) letters += String.fromCharCode(parseInt(m[3], 16) + c - low);
+        else for (const u of m[4].matchAll(/<([0-9A-Fa-f]+)>/g)) letters += utf16(u[1]);
+      }
+    }
+    out.push([...new Set(letters)].sort().join(''));
+  }
+  return out;
+}
+
+/** How many glyphs of each TrueType program in the file have an outline. */
+async function outlinedGlyphs(bytes) {
+  const doc = await load(bytes);
+  const out = [];
+  for (const [, dict] of doc.context.enumerateIndirectObjects()) {
+    const file = dict instanceof PDFDict ? dict.lookup(N('FontFile2')) : null;
+    if (!(file instanceof PDFRawStream)) continue;
+    const b = Buffer.from(decodePDFRawStream(file).decode());
+    const tables = {};
+    for (let i = 0; i < b.readUInt16BE(4); i++) tables[b.subarray(12 + 16 * i, 16 + 16 * i).toString('latin1')] = b.readUInt32BE(20 + 16 * i);
+    const long = b.readInt16BE(tables.head + 50);
+    const start = (g) => (long ? b.readUInt32BE(tables.loca + 4 * g) : 2 * b.readUInt16BE(tables.loca + 2 * g));
+    let outlined = 0;
+    for (let g = 0; g < b.readUInt16BE(tables.maxp + 4); g++) if (start(g + 1) > start(g)) outlined++;
+    out.push(outlined);
+  }
+  return out;
+}
+
+/** Each page as pdf.js draws it at twice its size (a checksum of its pixels) and as it copies out (its text items, where and how wide). */
+async function drawnAndRead(page, url, bytes) {
+  return page.evaluate(async ({ src, b64 }) => {
+    const { openPdfJs } = await import(src);
+    const doc = await openPdfJs(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    const out = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const p = await doc.getPage(i);
+      const view = p.getViewport({ scale: 2 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(view.width);
+      canvas.height = Math.round(view.height);
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      await p.render({ canvasContext: g, viewport: view }).promise;
+      const pixels = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      let sum = 0;
+      for (let k = 0; k < pixels.length; k += 4) sum = (sum * 31 + pixels[k] + pixels[k + 1] * 7 + pixels[k + 2] * 13) >>> 0;
+      const items = (await p.getTextContent()).items.map((item) => [item.str, ...item.transform, item.width].map((v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v)));
+      out.push({ size: [canvas.width, canvas.height], sum, items });
+    }
+    await doc.loadingTask.destroy();
+    return out;
+  }, { src: new URL('app/js/lib/pdfjs.js', url).href, b64: Buffer.from(bytes).toString('base64') });
+}
+
+/** Checks that each [page of `out`, page of `before`] of `pairs` looks and copies out as it did. */
+async function looksAsBefore(page, url, before, out, pairs, message) {
+  const [was, is] = [await drawnAndRead(page, url, before), await drawnAndRead(page, url, out)];
+  for (const [index, of] of pairs) check(JSON.stringify(is[index]) === JSON.stringify(was[of]), `${message}: page ${of + 1} looks and copies out as before`);
+}
+
+/** Reorganize: the fonts the pages kept share with a page removed forget the letters only it showed, in their maps and their glyphs. */
+async function fontsForgetTheLettersOfAPageRemoved({ call, page, url }) {
+  const bytes = await spelled();
+  const letter = await libreOfficeLetter();
+  equal(await mapLetters(bytes), [lettersIn(...SPELLED)], 'The fixture: the map spells the letters of the three pages');
+  equal(await mapLetters(letter), [lettersIn('山田太郎 様')], 'The letter: its map spells the name');
+  const blank = { blank: true, width: 100, height: 100 };
+  for (const [what, plan, letterPlan] of [['removed', pagesOf(1, 2), pagesOf(1)], ['removed among pages laid out again', [{ page: 2 }, { page: 1 }], [{ page: 1 }, blank]]]) {
+    const out = await call('reorganizePdf', pdfIn('spelled.pdf', bytes), plan);
+    equal(await mapLetters(out.bytes), [lettersIn(' ', SPELLED[1], SPELLED[2])], `Page 1 ${what}: the map has the letters of pages 2 and 3, the space, and no other`);
+    const [outlined] = await outlinedGlyphs(out.bytes);
+    check(outlined <= lettersIn(SPELLED[1]).length + 1 && outlined < (await outlinedGlyphs(bytes))[0], `Page 1 ${what}: only the glyphs of g, n, o, m, e (and the one for no letter) are left: ${outlined}`);
+    await looksAsBefore(page, url, bytes, out.bytes, plan.map((ref, index) => [index, ref.page]), `Page 1 ${what}`);
+    const kept = await call('reorganizePdf', pdfIn('letter.pdf', letter), letterPlan);
+    equal(await mapLetters(kept.bytes), [lettersIn(' 太郎')], `The letter's page 1 ${what}: the map has the two letters page 2 shows, and the space`);
+    check((await outlinedGlyphs(kept.bytes))[0] <= 3, `The letter's page 1 ${what}: the other glyphs are blank`);
+    await looksAsBefore(page, url, letter, kept.bytes, [[0, 1]], `The letter's page 1 ${what}`);
+  }
+}
+
+/** Merge by pages: the pages of each PDF left out leave none of their letters in the fonts of the pages merged. */
+async function fontsForgetTheLettersOfPagesLeftOutOfAMerge({ call, page, url }) {
+  const bytes = await spelled();
+  const letter = await libreOfficeLetter();
+  const out = await call('mergePdfs', [pdfIn('letter.pdf', letter), pdfIn('spelled.pdf', bytes)], { pages: [{ input: 1, page: 2 }, { input: 0, page: 1 }, { input: 1, page: 1 }] });
+  equal((await mapLetters(out.bytes)).sort(), [lettersIn(' ', SPELLED[1], SPELLED[2]), lettersIn(' 太郎')].sort(), 'Each font\'s map has the letters of the pages merged, and no other');
+  await looksAsBefore(page, url, bytes, out.bytes, [[0, 2], [2, 1]], 'Merged');
+  await looksAsBefore(page, url, letter, out.bytes, [[1, 1]], 'Merged, the letter\'s');
+}
+
+/**
+ * Split: each part's fonts keep only the letters its own pages show. The parts share their fonts'
+ * data with the PDF split: one made after the others, of every page, is still the PDF as it was,
+ * and the PDF given is the same byte for byte.
+ */
+async function eachPartOfASplitSpellsOnlyItsOwnPages({ call, page, url }) {
+  const bytes = await spelled();
+  const parts = await call('splitPdf', pdfIn('spelled.pdf', bytes), { groups: [[0], [1], [2], [0, 1, 2]] });
+  const [one, two, three] = await Promise.all(parts.slice(0, 3).map((part) => outlinedGlyphs(part.bytes)));
+  for (const [index, texts] of [[SPELLED[0]], [SPELLED[1]], [SPELLED[2]], SPELLED].entries()) {
+    equal(await mapLetters(parts[index].bytes), [lettersIn(' ', ...texts)], `The part of ${index === 3 ? 'every page' : `page ${index + 1}`}: its map has the letters its pages show, and the space`);
+  }
+  check(one[0] > two[0] && two[0] > three[0] && three[0] <= lettersIn(SPELLED[2]).length + 1, `Each part's program has the glyphs of its letters only: ${[one, two, three]}`);
+  for (const index of [0, 1, 2]) await looksAsBefore(page, url, bytes, parts[index].bytes, [[0, index]], `The part of page ${index + 1}`);
+  await looksAsBefore(page, url, bytes, parts[3].bytes, [[0, 0], [1, 1], [2, 2]], 'The part of every page, made last');
+  equal((await outlinedGlyphs(parts[3].bytes))[0], (await outlinedGlyphs(bytes))[0], 'and its program has every glyph');
+  const letterParts = await call('splitPdf', pdfIn('letter.pdf', await libreOfficeLetter()), { groups: [[1], [0]] });
+  equal(await Promise.all(letterParts.map((part) => mapLetters(part.bytes))), [[lettersIn(' 太郎')], [lettersIn('山田太郎 様')]], 'The letter split: the part of page 2 spells 太郎 and the space only');
+  const unchanged = await page.evaluate(async ({ src, b64 }) => {
+    const { splitPdf } = await import(src);
+    const given = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const copy = given.slice();
+    await splitPdf({ name: 'spelled.pdf', bytes: given }, { groups: [[0], [1], [2]] });
+    return given.every((b, i) => b === copy[i]);
+  }, { src: new URL(ENGINE, url).href, b64: Buffer.from(bytes).toString('base64') });
+  check(unchanged, 'The PDF split is the same, byte for byte');
+}
+
+/**
+ * A font a page kept names /P or /Parent: elsewhere names that lead up to a page or a field, here
+ * the way to the font its text is in. Taken for one no page kept could reach, it would be emptied
+ * under the page.
+ */
+async function aFontAKeptPageNamesPStaysItsFont({ call, page, url }) {
+  const bytes = await spelled({ names: ['F2', 'P', 'Parent'] });
+  const out = await call('reorganizePdf', pdfIn('named.pdf', bytes), pagesOf(1, 2));
+  equal(await mapLetters(out.bytes), [lettersIn(' ', SPELLED[1], SPELLED[2])], 'Page 1 removed: the map has the letters of the pages that name the font /P and /Parent');
+  await looksAsBefore(page, url, bytes, out.bytes, [[0, 1], [1, 2]], 'Page 1 removed');
+  const parts = await call('splitPdf', pdfIn('named.pdf', bytes), { groups: [[1], [2]] });
+  for (const index of [0, 1]) await looksAsBefore(page, url, bytes, parts[index].bytes, [[0, index + 1]], `The part of page ${index + 2}`);
+}
+
+/** A page kept whose content isn't read to the end with certainty may show any letter: every font stays whole. */
+async function fontsStayWholeWhenAPageKeptCantBeRead({ call, page, url }) {
+  const bytes = await spelled({ odd: true });
+  const [program] = await outlinedGlyphs(bytes);
+  const out = await call('reorganizePdf', pdfIn('odd.pdf', bytes), pagesOf(1, 2));
+  equal([await mapLetters(out.bytes), await outlinedGlyphs(out.bytes)], [[lettersIn(...SPELLED)], [program]], 'Page 1 removed: the font is whole');
+  const [part] = await call('splitPdf', pdfIn('odd.pdf', bytes), { groups: [[1]] });
+  equal([await mapLetters(part.bytes), await outlinedGlyphs(part.bytes)], [[lettersIn(...SPELLED)], [program]], 'The part of page 2: the font is whole');
+  await looksAsBefore(page, url, bytes, part.bytes, [[0, 1]], 'The part of page 2');
+}
+
+/**
+ * A field draws its value again with the font its /DA names (a value typed in, or the form asking
+ * viewers to, /NeedAppearances), and viewers find that font in the look's own list too, where
+ * pdf-lib puts it: cut to the letters the look shows, the letters typed would be drawn without
+ * widths, piled on each other. Here page 2, left out, shows other letters in that font.
+ */
+async function aFieldKeepsTheFontItsValueIsDrawnWith({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const widths = Array.from({ length: 95 }, (_, i) => 400 + (i % 9) * 40);
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126, Widths: widths }));
+  const field = textPage(doc, 'PAGE 1');
+  textPage(doc, 'PAGE 2', { resources: ctx.obj({ Font: { F1: doc.helv, FA: font } }), extra: 'BT /FA 12 Tf 72 600 Td (Hello xyz) Tj ET' });
+  const look = ctx.register(ctx.flateStream('/Tx BMC q BT /FA 12 Tf 2 6 Td (ab) Tj ET Q EMC', {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 250, 24], Resources: { Font: { FA: font } },
+  }));
+  const widget = ctx.register(ctx.obj({
+    Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: S('name'), V: S('abc xyz'), DA: S('/FA 12 Tf 0 g'), Rect: [72, 400, 322, 424], P: field.ref, F: 4, AP: { N: look },
+  }));
+  addAnnots(field, [widget]);
+  doc.catalog.set(N('AcroForm'), ctx.register(ctx.obj({ Fields: [widget], NeedAppearances: true })));
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('field.pdf', bytes), pagesOf(0));
+  const [part] = await call('splitPdf', pdfIn('field.pdf', bytes), { groups: [[0]] });
+  for (const [what, out] of [['Page 2 removed', kept.bytes], ['The part of page 1', part.bytes]]) {
+    const shown = (await load(out)).getPages()[0].node.lookup(N('Annots')).lookup(0, PDFDict).lookup(N('AP')).lookup(N('N'));
+    const fontWidths = shown.dict.lookup(N('Resources')).lookup(N('Font')).lookup(N('FA')).lookup(N('Widths')).asArray().map((w) => w.asNumber());
+    equal(fontWidths, widths, `${what}: the field's font keeps every width`);
+    await looksAsBefore(page, url, bytes, out, [[0, 0]], `${what}, its value drawn again`);
+  }
+}
+
+/**
+ * The fonts of the form's own list, of a field's and of a field's look, without /Type (PDFBox and
+ * pdf.js need none): a viewer draws a field's value with them, any letter typed. They stay whole.
+ */
+async function aFontOfAFormsListStaysWholeWithoutType({ call }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const widths = Array.from({ length: 95 }, (_, i) => 400 + (i % 9) * 40);
+  const [formFont, fieldFont, lookFont] = ['Helvetica', 'Times-Roman', 'Courier'].map((name) => ctx.register(ctx.obj({ Subtype: 'Type1', BaseFont: name, Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126, Widths: widths })));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FA: formFont, FB: fieldFont, FC: lookFont } }));
+  const field = textPage(doc, 'PAGE 1', { resources, extra: 'BT /FA 12 Tf 72 600 Td (ab) Tj /FB 12 Tf (ab) Tj /FC 12 Tf (ab) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FA 12 Tf 72 600 Td (Hello xyz) Tj /FB 12 Tf (Hello xyz) Tj /FC 12 Tf (Hello xyz) Tj ET' });
+  const look = ctx.register(ctx.flateStream('/Tx BMC q BT /FC 12 Tf 2 6 Td (ab) Tj ET Q EMC', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 250, 24], Resources: { Font: { FC: lookFont } } }));
+  const widget = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: S('name'), DA: S('/FB 12 Tf 0 g'), DR: { Font: { FB: fieldFont } }, Rect: [72, 400, 322, 424], P: field.ref, F: 4, AP: { N: look } }));
+  addAnnots(field, [widget]);
+  doc.catalog.set(N('AcroForm'), ctx.register(ctx.obj({ Fields: [widget], DR: { Font: { FA: formFont } }, DA: S('/FA 12 Tf 0 g'), NeedAppearances: true })));
+  const kept = await call('reorganizePdf', pdfIn('dr.pdf', await save(doc)), pagesOf(0));
+  const fonts = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font'));
+  for (const name of ['FA', 'FB', 'FC']) equal(fonts.lookup(N(name)).lookup(N('Widths')).asArray().map((w) => w.asNumber()), widths, `Page 2 removed: /${name} keeps every width`);
+}
+
+/** A /ToUnicode map giving each one-byte code of `pairs` ([code, text]) its text. */
+function oneByteMap(ctx, pairs) {
+  const hex = (n, digits) => n.toString(16).toUpperCase().padStart(digits, '0');
+  const entries = pairs.map(([code, text]) => `<${hex(code, 2)}> <${[...text].map((c) => hex(c.charCodeAt(0), 4)).join('')}>`);
+  return ctx.register(ctx.flateStream(`/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n${pairs.length} beginbfchar\n${entries.join('\n')}\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`));
+}
+
+/**
+ * A font whose /Encoding is a /Differences list alone, every code of which only a page left out
+ * shows: the codes stay listed, as /.notdef. Left empty, the list would read to pdf.js as no
+ * encoding at all, and the page kept would copy out otherwise ("ab'cé" for "ab’cØ"). (A font
+ * not one of the standard 14, with a descriptor: see aStandardFontsDifferencesStayWhole.)
+ */
+async function aFontKeepsItsEncodingWhenTheCodesItListsGo({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const font = ctx.register(ctx.obj({
+    Type: 'Font', Subtype: 'Type1', BaseFont: 'Usugami-Sans', Encoding: { Type: 'Encoding', Differences: [128, 'Euro'] },
+    FontDescriptor: { Type: 'FontDescriptor', FontName: 'Usugami-Sans', Flags: 32, FontBBox: [-166, -225, 1000, 931], ItalicAngle: 0, Ascent: 718, Descent: -207, CapHeight: 718, StemV: 88 },
+    ToUnicode: oneByteMap(ctx, [[0x61, 'a'], [0x80, '€']]),
+  }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FE: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FE 20 Tf 72 600 Td <80> Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: "BT /FE 20 Tf 72 600 Td (ab'c\\351) Tj ET" });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('euro.pdf', bytes), pagesOf(1));
+  const [part] = await call('splitPdf', pdfIn('euro.pdf', bytes), { groups: [[1]] });
+  for (const [what, out] of [['Page 1 removed', kept.bytes], ['The part of page 2', part.bytes]]) {
+    const encoding = (await load(out)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FE')).lookup(N('Encoding'));
+    equal(encoding.lookup(N('Differences')).asArray().map(String), ['128', '/.notdef'], `${what}: the code page 1 showed is listed, without its glyph's name`);
+    await looksAsBefore(page, url, bytes, out, [[0, 1]], what);
+  }
+}
+
+/**
+ * Helvetica, not embedded, with a /Differences list that says again what its base encoding says:
+ * PDFBox (the app's reader) takes it for the standard font only while each name the list gives is
+ * the base encoding's (PDSimpleFont.isStandard14), and otherwise draws each glyph stretched to
+ * /Widths. A code named /.notdef there turned that, and the page kept looked otherwise in PDFBox.
+ * The list stays whole.
+ */
+async function aStandardFontsDifferencesStayWhole({ call }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const font = ctx.register(ctx.obj({
+    Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: { Type: 'Encoding', BaseEncoding: 'WinAnsiEncoding', Differences: [65, 'A', 'B', 'C'] },
+    FirstChar: 65, LastChar: 67, Widths: [700, 700, 700],
+  }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FS: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FS 20 Tf 72 600 Td (AB) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FS 20 Tf 72 600 Td (C) Tj ET' });
+  const kept = await call('reorganizePdf', pdfIn('standard.pdf', await save(doc)), pagesOf(0));
+  const encoding = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FS')).lookup(N('Encoding'));
+  equal(encoding.lookup(N('Differences')).asArray().map(String), ['65', '/A', '/B', '/C'], 'Page 2 removed: the list is whole');
+}
+
+/**
+ * A /ToUnicode map that lists only a code a page left out shows, the rest of the text coming from
+ * the encoding: cut, it would have no entry left, and pdf.js would make a map of its own instead
+ * ("It’s Ø ‘x" for "It's é `x"). It keeps one entry, which gives the code no letter (U+FFFD).
+ */
+async function aMapThatWouldBeLeftEmptyKeepsOneEntry({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', ToUnicode: oneByteMap(ctx, [[0x80, '€']]) }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FE: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FE 20 Tf 72 600 Td <80> Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: "BT /FE 20 Tf 72 600 Td (It's \\351 \\140x) Tj ET" });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('map.pdf', bytes), pagesOf(1));
+  const [part] = await call('splitPdf', pdfIn('map.pdf', bytes), { groups: [[1]] });
+  for (const [what, out] of [['Page 1 removed', kept.bytes], ['The part of page 2', part.bytes]]) {
+    equal(await mapLetters(out), ['\uFFFD'], `${what}: the map keeps one entry, without the letter`);
+    await looksAsBefore(page, url, bytes, out, [[0, 1]], what);
+  }
+}
+
+/**
+ * pdf.js takes a font whose widths that aren't 0 are all one for a fixed-pitch font, and draws one
+ * that isn't embedded with a fixed-pitch font of the system's. A part that shows only digits,
+ * which share a width, keeps its font's widths whole.
+ */
+async function aFontDoesNotTurnFixedPitch({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  // The digits, and the space, which a font keeps whatever pages show it, as wide as they.
+  const widths = Array.from({ length: 95 }, (_, i) => (i === 0 || (i >= 16 && i <= 25) ? 556 : 400 + (i % 9) * 40));
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'MyCustomSans', Flags: 32, FontBBox: [-665, -325, 2000, 1006], ItalicAngle: 0, Ascent: 905, Descent: -212, CapHeight: 716, StemV: 80 });
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'TrueType', BaseFont: 'MyCustomSans', FirstChar: 32, LastChar: 126, Widths: widths, Encoding: 'WinAnsiEncoding', FontDescriptor: descriptor }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FC: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FC 30 Tf 72 600 Td (Quick brown fox) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FC 30 Tf 72 600 Td (20241999) Tj ET' });
+  const bytes = await save(doc);
+  const [part] = await call('splitPdf', pdfIn('digits.pdf', bytes), { groups: [[1]] });
+  const kept = (await load(part.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FC')).lookup(N('Widths'));
+  equal(kept.asArray().map((w) => w.asNumber()), widths, 'The part of page 2: the font keeps its widths');
+  await looksAsBefore(page, url, bytes, part.bytes, [[0, 1]], 'The part of page 2');
+}
+
+/**
+ * On a long PDF, reading every page kept for the fonts (a page left out shows a letter no other
+ * does) took more than a second at once, the screen still and Cancel unheard. forgetFonts awaits
+ * its `tick` (cleanup.js's ticker) before each page it reads: it stops there on Cancel, and lets
+ * the screen in now and then.
+ */
+async function theFontsAreReadPageByPage({ page, url }) {
+  const bytes = await spelled();
+  const result = await page.evaluate(async ({ fonts, content, common, b64 }) => {
+    const { forgetFonts } = await import(fonts);
+    const { ContentReader } = await import(content);
+    const { loadPdf } = await import(common);
+    const read = async () => {
+      const doc = await loadPdf(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      return [new ContentReader(doc), doc.getPages().map((p) => p.node)];
+    };
+    let ticks = 0;
+    const [reader, nodes] = await read();
+    const work = forgetFonts(reader, nodes, new Set([0]), async () => { ticks++; });
+    const promised = work instanceof Promise;
+    await work;
+    let stopped = 'finished';
+    try {
+      await forgetFonts(...await read(), new Set([0]), async () => { throw new Error('cancelled'); });
+    } catch (e) {
+      stopped = e.message;
+    }
+    return { promised, ticks, stopped };
+  }, {
+    fonts: new URL('app/js/engine/redact/fonts.js', url).href, content: new URL('app/js/engine/redact/content.js', url).href,
+    common: new URL('app/js/engine/pdf-common.js', url).href, b64: Buffer.from(bytes).toString('base64'),
+  });
+  check(result.promised && result.ticks >= 3, `Its tick is awaited before each of the three pages is read: ${result.ticks}`);
+  equal(result.stopped, 'cancelled', 'It stops where its tick throws');
+}
+
+/**
+ * A composite font whose glyphs keep the numbers the font has as sold (Word keeps them), and whose
+ * /W lists the widths of the glyphs the text used: those numbers name the letters, through the
+ * font anyone can get. /W forgets the glyphs only the pages left out showed.
+ */
+async function aCompositeFontsWidthsForgetThePagesLeftOut({ call, page, url }) {
+  const program = await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf'));
+  const sold = fontkit.create(program);
+  const glyph = (letter) => sold.glyphForCodePoint(letter.codePointAt(0)).id;
+  const texts = ['Alpha', 'Zebra quiz'];
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const W = [...new Set(texts.join(''))].flatMap((letter) => [glyph(letter), [Math.round(sold.getGlyph(glyph(letter)).advanceWidth * 1000 / sold.unitsPerEm)]]);
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'LiberationSans', Flags: 32, FontBBox: [-200, -300, 1200, 1000], ItalicAngle: 0, Ascent: 905, Descent: -212, CapHeight: 700, StemV: 80, FontFile2: ctx.register(ctx.flateStream(program, { Length1: program.length })) });
+  const descendant = ctx.obj({ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: 'LiberationSans', CIDSystemInfo: { Registry: S('Adobe'), Ordering: S('Identity'), Supplement: 0 }, FontDescriptor: descriptor, CIDToGIDMap: 'Identity', W });
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'LiberationSans', Encoding: 'Identity-H', DescendantFonts: [descendant] }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font } }));
+  const hex = (text) => `<${[...text].map((letter) => glyph(letter).toString(16).padStart(4, '0')).join('')}>`;
+  texts.forEach((text, i) => textPage(doc, `PAGE ${i + 1}`, { resources, extra: `BT /F2 24 Tf 72 600 Td ${hex(text)} Tj ET` }));
+  const bytes = await save(doc);
+  const listed = async (out) => {
+    const w = (await load(out)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('F2')).lookup(N('DescendantFonts')).lookup(0, PDFDict).lookup(N('W')).asArray();
+    const cids = [];
+    for (let i = 0; i < w.length; i += 2) w[i + 1].asArray().forEach((_, k) => cids.push(w[i].asNumber() + k));
+    return cids.sort((a, b) => a - b);
+  };
+  const alpha = [...new Set([...'Alpha'].map(glyph))].sort((a, b) => a - b);
+  const kept = await call('reorganizePdf', pdfIn('word.pdf', bytes), pagesOf(0));
+  const [part] = await call('splitPdf', pdfIn('word.pdf', bytes), { groups: [[0]] });
+  for (const [what, out] of [['Page 2 removed', kept.bytes], ['The part of page 1', part.bytes]]) {
+    equal(await listed(out), alpha, `${what}: /W lists the glyphs of Alpha only`);
+    await looksAsBefore(page, url, bytes, out, [[0, 0]], what);
+  }
+}
+
+/**
+ * A composite font whose CIDs are the glyph numbers of the font as sold, as PDFBox cuts fonts down,
+ * and whose /CIDToGIDMap leads each CID the text used to its glyph: that map names the letters too.
+ * It forgets the CIDs only the page left out showed.
+ */
+async function aCompositeFontsGlyphMapForgetsThePagesLeftOut({ call, page, url }) {
+  const program = await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf'));
+  const sold = fontkit.create(program);
+  const glyph = (letter) => sold.glyphForCodePoint(letter.codePointAt(0)).id;
+  const texts = ['Alpha', 'Zebra quiz'];
+  const used = [...new Set([...texts.join('')].map(glyph))];
+  const table = new Uint8Array(2 * (Math.max(...used) + 1));
+  for (const gid of used) table.set([gid >> 8, gid & 0xFF], 2 * gid);
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'LiberationSans', Flags: 32, FontBBox: [-200, -300, 1200, 1000], ItalicAngle: 0, Ascent: 905, Descent: -212, CapHeight: 700, StemV: 80, FontFile2: ctx.register(ctx.flateStream(program, { Length1: program.length })) });
+  const descendant = ctx.obj({ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: 'LiberationSans', CIDSystemInfo: { Registry: S('Adobe'), Ordering: S('Identity'), Supplement: 0 }, FontDescriptor: descriptor, CIDToGIDMap: ctx.register(ctx.flateStream(table)) });
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'LiberationSans', Encoding: 'Identity-H', DescendantFonts: [descendant] }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font } }));
+  const hex = (text) => `<${[...text].map((letter) => glyph(letter).toString(16).padStart(4, '0')).join('')}>`;
+  texts.forEach((text, i) => textPage(doc, `PAGE ${i + 1}`, { resources, extra: `BT /F2 24 Tf 72 600 Td ${hex(text)} Tj ET` }));
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('sold.pdf', bytes), pagesOf(0));
+  const map = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('F2')).lookup(N('DescendantFonts')).lookup(0, PDFDict).lookup(N('CIDToGIDMap'));
+  const left = Buffer.from(decodePDFRawStream(map).decode());
+  const mapped = [];
+  for (let cid = 0; 2 * cid + 1 < left.length; cid++) if (left.readUInt16BE(2 * cid)) mapped.push(cid);
+  equal(mapped, [...new Set([...'Alpha'].map(glyph))].sort((a, b) => a - b), 'Page 2 removed: the glyph map leads the CIDs of Alpha only');
+  await looksAsBefore(page, url, bytes, kept.bytes, [[0, 0]], 'Page 2 removed');
+}
+
+/**
+ * Only the page left out shows a space, in a composite font and in one that isn't embedded; and,
+ * in a Type 3 font without a space of its own (as TeX's bitmap fonts), the letters whose widths
+ * PDFBox (the app's reader) averages for one. Readers copy a gap out as a space by the space's
+ * width: the space stays, and the Type 3 font keeps its widths.
+ */
+async function theSpaceStaysWhereOnlyAPageLeftOutShowsIt({ call, page, url }) {
+  const doc = await newDoc();
+  doc.registerFontkit(fontkit);
+  const ctx = doc.context;
+  const embedded = await doc.embedFont(await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')), { subset: true });
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'Verdana', Flags: 32, FontBBox: [-166, -225, 1000, 931], ItalicAngle: 0, Ascent: 718, Descent: -207, CapHeight: 718, StemV: 88 });
+  const widths = [352, ...Array.from({ length: 94 }, (_, i) => 556 + (i % 2) * 44)];
+  const plain = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'TrueType', BaseFont: 'Verdana', Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126, Widths: widths, FontDescriptor: descriptor }));
+  const proc = (width) => ctx.register(ctx.stream(`${width} 0 0 0 ${width} 700 d1 0 0 ${width / 2} 700 re f`));
+  const type3Widths = Array.from({ length: 22 }, (_, i) => [1000, 500][i] ?? (i >= 18 ? 100 : 0));
+  const type3 = ctx.register(ctx.obj({
+    Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 1000, 700], FontMatrix: [0.001, 0, 0, 0.001, 0, 0], Resources: {},
+    CharProcs: { W: proc(1000), X: proc(500), i: proc(100), j: proc(100), k: proc(100), l: proc(100) },
+    Encoding: { Type: 'Encoding', Differences: [87, 'W', 'X', 105, 'i', 'j', 'k', 'l'] }, FirstChar: 87, LastChar: 108, Widths: type3Widths,
+  }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FE: embedded.ref, FP: plain, F3: type3 } }));
+  textPage(doc, 'PAGE 1', { resources, extra: `BT /FE 20 Tf 72 600 Td ${embedded.encodeText('A B C')} Tj /FP 20 Tf 0 -40 Td (A B C) Tj /F3 20 Tf 0 -40 Td (ijkl) Tj ET` });
+  const gaps = (write) => `${write('WX')} Tj 60 0 Td ${write('WW')} Tj -60 -40 Td`;
+  const plainly = (text) => `(${text})`;
+  textPage(doc, 'PAGE 2', { resources, extra: `BT /FE 20 Tf 72 600 Td ${gaps((text) => embedded.encodeText(text))} /FP 20 Tf ${gaps(plainly)} /F3 20 Tf ${gaps(plainly)} ET` });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('space.pdf', bytes), pagesOf(1));
+  const fonts = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font'));
+  equal(await mapLetters(kept.bytes), [' WX'], 'Page 1 removed: the composite font keeps its space');
+  equal([...' ABC'].map((c) => fonts.lookup(N('FP')).lookup(N('Widths')).lookup(c.charCodeAt(0) - 32).asNumber()), [352, 0, 0, 0], 'The font not embedded keeps the width of its space');
+  const f3 = fonts.lookup(N('F3'));
+  equal([f3.lookup(N('Widths')).asArray().map((w) => w.asNumber()), [...'ijkl'].map((c) => Buffer.from(f3.lookup(N('CharProcs')).lookup(N(c)).getContents()).toString('latin1'))],
+    [type3Widths, ['0 0 d0', '0 0 d0', '0 0 d0', '0 0 d0']], 'The Type 3 font keeps its widths, and forgets the drawings of i, j, k and l');
+  await looksAsBefore(page, url, bytes, kept.bytes, [[0, 1]], 'Page 1 removed');
+}
+
+/**
+ * A subset font numbers its letters as the text first uses them, and its map gives no space: code
+ * 32 stays for the width PDFBox takes for the space from the font, and kept its letter in the map
+ * too ("f", here only the page left out showed it).
+ */
+async function aMapForgetsCode32sLetterWhereItGivesNoSpace({ call, page, url }) {
+  const doc = await newDoc();
+  doc.registerFontkit(fontkit);
+  const ctx = doc.context;
+  const font = await doc.embedFont(await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')), { subset: true });
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, F2: font.ref } }));
+  textPage(doc, 'PAGE 1', { resources, extra: `BT /F2 14 Tf 72 600 Td ${font.encodeText('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij')} Tj ET` });
+  textPage(doc, 'PAGE 2', { resources, extra: `BT /F2 14 Tf 72 600 Td ${font.encodeText('0123456789')} Tj ET` });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('subset.pdf', bytes), pagesOf(1));
+  equal(await mapLetters(kept.bytes), ['0123456789'], 'Page 1 removed: the map has the digits page 2 shows, and no f');
+  await looksAsBefore(page, url, bytes, kept.bytes, [[0, 1]], 'Page 1 removed');
+}
+
+/**
+ * pdf.js draws a code of a Type 1 font it has no program for, whose glyph has no name (code 128
+ * in the standard encoding) and no width, as wide as the width of code 32 (or of 1, i or I). Only
+ * the page left out showed code 32 (here a letter): its width went to 0, and the page kept moved.
+ */
+async function aType1FontKeepsTheWidthPdfjsTakesForItsSpace({ call, page, url }) {
+  const doc = await newDoc();
+  const ctx = doc.context;
+  const descriptor = ctx.obj({ Type: 'FontDescriptor', FontName: 'Usugami-Sans', Flags: 32, FontBBox: [-166, -225, 1000, 931], ItalicAngle: 0, Ascent: 718, Descent: -207, CapHeight: 718, StemV: 88 });
+  const map = ctx.register(ctx.flateStream('/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /U def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <81> <0020> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end'));
+  const widths = Array.from({ length: 98 }, (_, i) => [667, 500][Math.min(i, 1)]);
+  widths[96] = 0;
+  widths[97] = 278;
+  const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Usugami-Sans', FirstChar: 32, LastChar: 129, Widths: widths, Encoding: { Type: 'Encoding', Differences: [32, 'A'] }, ToUnicode: map, FontDescriptor: descriptor }));
+  const resources = ctx.register(ctx.obj({ Font: { F1: doc.helv, FT: font } }));
+  textPage(doc, 'PAGE 1', { resources, extra: 'BT /FT 30 Tf 72 600 Td ( Z) Tj ET' });
+  textPage(doc, 'PAGE 2', { resources, extra: 'BT /FT 30 Tf 72 600 Td (Hello\\200World) Tj ET' });
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('space1.pdf', bytes), pagesOf(1));
+  const cut = (await load(kept.bytes)).getPages()[0].node.Resources().lookup(N('Font')).lookup(N('FT')).lookup(N('Widths'));
+  equal([32, 90, 128, 129].map((code) => cut.lookup(code - 32).asNumber()), [667, 0, 0, 278], 'Page 1 removed: code 32 keeps its width, Z forgets its own');
+  await looksAsBefore(page, url, bytes, kept.bytes, [[0, 1]], 'Page 1 removed');
+}
+
+/**
+ * A page kept paints with a shading pattern whose graphics state has a soft mask, and the mask's
+ * drawing shows X, Y and Z in the font the pages share: those letters are the page's too, though
+ * only the page left out shows them in its own content.
+ */
+async function aShadingsSoftMaskKeepsItsLetters({ call }) {
+  const doc = await newDoc();
+  doc.registerFontkit(fontkit);
+  const ctx = doc.context;
+  const font = await doc.embedFont(await readFile(join(root, 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')), { subset: true });
+  const fonts = ctx.obj({ F2: font.ref });
+  const mask = ctx.register(ctx.flateStream(`BT /F2 60 Tf 1 1 1 rg 20 100 Td ${font.encodeText('XYZ')} Tj ET`, {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 400, 400], Group: { S: 'Transparency', CS: 'DeviceRGB' }, Resources: { Font: fonts },
+  }));
+  const shading = ctx.obj({ ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [0, 0, 400, 0], Function: { FunctionType: 2, Domain: [0, 1], C0: [1, 0, 0], C1: [0, 0, 1], N: 1 } });
+  const pattern = ctx.register(ctx.obj({ Type: 'Pattern', PatternType: 2, Shading: shading, ExtGState: { SMask: { Type: 'Mask', S: 'Luminosity', G: mask } } }));
+  const resources = ctx.register(ctx.obj({ Font: fonts, Pattern: { P0: pattern } }));
+  for (const content of [`BT /F2 30 Tf 72 700 Td ${font.encodeText('XYZ')} Tj ET`, `BT /F2 30 Tf 72 700 Td ${font.encodeText('A')} Tj ET /Pattern cs /P0 scn 0 0 400 400 re f`]) {
+    const p = doc.addPage(A4);
+    p.node.set(N('Resources'), resources);
+    p.node.set(N('Contents'), ctx.register(ctx.flateStream(content)));
+  }
+  const bytes = await save(doc);
+  const kept = await call('reorganizePdf', pdfIn('mask.pdf', bytes), pagesOf(1));
+  const [part] = await call('splitPdf', pdfIn('mask.pdf', bytes), { groups: [[1]] });
+  equal([await mapLetters(kept.bytes), await mapLetters(part.bytes)], [['AXYZ'], ['AXYZ']], 'Page 1 removed, and the part of page 2: the font keeps the letters the soft mask shows');
+}
+
+/**
+ * Parts of a split that show the same letters (a heading on every page) get the same cut of a
+ * font: it is compressed once, for the first, and the parts after take those bytes (FontCache).
+ * Each part's map, program and page are as the first's.
+ */
+async function partsShowingTheSameLettersShareTheirFontsCut({ call, page, url }) {
+  const letter = await libreOfficeLetter();
+  const parts = await call('splitPdf', pdfIn('letter.pdf', letter), { groups: [[1], [1], [1]] });
+  const [first] = await outlinedGlyphs(parts[0].bytes);
+  for (const [index, part] of parts.entries()) {
+    equal([await mapLetters(part.bytes), await outlinedGlyphs(part.bytes)], [[lettersIn(' 太郎')], [first]], `Part ${index + 1}: its map spells 太郎 and the space, its program keeps their glyphs`);
+    await looksAsBefore(page, url, letter, part.bytes, [[0, 1]], `Part ${index + 1}`);
+  }
+  check(first <= 3, `Only the glyphs of 太郎 (and the one for no letter) have outlines: ${first}`);
+}
+
 const AUDIT_TESTS = [
   mergeLeavesOutAPdfWithNoPageInTheList, aStaticXfaFormGoesWithItsLastField, fieldsThatWentAreNotKeptByAButton,
-  splitPartsKeepOnlyWhatTheirPagesName, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
-  aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
-  whatAGlyphOrALookTakesFromThePagesListStays, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
-  anObjectThatCantBeReadIsCopiedWithWhatItNames,
+  splitPartsKeepOnlyWhatTheirPagesName, aPartTakesNoOtherPagesPictureThroughASharedListOfPictures, aPartTakesNoOtherPagesPictureThroughItsFormsOwnList, aListOfPicturesThatIsAlsoTheFontsKeepsTheFonts, anInlineImageMayRunIntoItsEnd, pagesAddedKeepTheirOwnTurnAndCropBox,
+  aMergedPdfOpensAsItsFirstPdfSays, layersShowAsTheyDidOnceMerged, aPartHidesWhatTheLayersHide, aHeadingLeftWithoutBookmarksGoes, aPictureNamedPIsStillDrawn,
+  whatAGlyphOrALookTakesFromThePagesListStays, aRemovedPagesPhotoGoesThoughWhatAKeptPageUsesNamesTheSharedList, aButtonsType3FontCountsWhatItsGlyphsDraw, aPartHasNothingOfTheTags, anArticleGoesWithItsLastBead,
+  anObjectThatCantBeReadIsCopiedWithWhatItNames, fontsForgetTheLettersOfAPageRemoved, fontsForgetTheLettersOfPagesLeftOutOfAMerge,
+  eachPartOfASplitSpellsOnlyItsOwnPages, aFontAKeptPageNamesPStaysItsFont, fontsStayWholeWhenAPageKeptCantBeRead,
+  aFieldKeepsTheFontItsValueIsDrawnWith, aFontKeepsItsEncodingWhenTheCodesItListsGo, aStandardFontsDifferencesStayWhole, aMapThatWouldBeLeftEmptyKeepsOneEntry,
+  aFontDoesNotTurnFixedPitch, theFontsAreReadPageByPage, aCompositeFontsWidthsForgetThePagesLeftOut, theSpaceStaysWhereOnlyAPageLeftOutShowsIt, aType1FontKeepsTheWidthPdfjsTakesForItsSpace, aMapForgetsCode32sLetterWhereItGivesNoSpace,
+  aCompositeFontsGlyphMapForgetsThePagesLeftOut, aFontOfAFormsListStaysWholeWithoutType,
+  aShadingsSoftMaskKeepsItsLetters, partsShowingTheSameLettersShareTheirFontsCut,
 ];
 
 async function auditTests(page, url) {

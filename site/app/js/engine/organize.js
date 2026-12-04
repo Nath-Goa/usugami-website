@@ -16,9 +16,11 @@ import { sanitizeName as sanitize, withSuffixes, uniqueName as unique } from '..
 import {
   nm, resolve, dictOf, arrayOf, nameOf, numberOf, textOf, ticker, MAX_DEPTH,
   readPages, repairPageTree, setPages, removePages, rotationOf, boxesOf, resourcesOf, inherited, annotationsOf,
-  treePairs, withExplicitDestination, Copier, copyPage, newPage, namedBy, namedOnly, fieldsElsewhere, collectFields,
+  treePairs, withExplicitDestination, Copier, copyPage, newPage, namedBy, namedOnly, NAMED_KINDS, fieldsElsewhere, collectFields,
   dropRemovedPages, recountOutline,
 } from './cleanup.js';
+import { ContentReader } from './redact/content.js';
+import { forgetFonts, FontCache } from './redact/fonts.js';
 
 const PDF = 'application/pdf';
 const A4 = { width: 595.27563, height: 841.8898 };
@@ -758,6 +760,17 @@ function turn(ctx, page, degrees) {
   page.set(nm('Rotate'), PDFNumber.of(floorMod(rotationOf(ctx, page) + degrees, 360)));
 }
 
+/**
+ * What dropRemovedPages calls (its `fonts`) to make the fonts of `doc` forget what only the pages
+ * left out showed (engine/redact/fonts.js). LibreOffice gives every page of a PDF one list of
+ * fonts and numbers each font's letters as the text first uses them, so a font the pages kept
+ * share with those left out spelled out what those said. `tick` (see ticker) is awaited between
+ * the pages it reads: it stops on the signal, and lets the screen in on a long PDF.
+ */
+function forgetting(doc, tick) {
+  return (nodes, going) => forgetFonts(new ContentReader(doc), nodes, going, tick);
+}
+
 function output(name, bytes, pageCount, inputs) {
   const file = { name: `${name}.pdf`, bytes, type: PDF, pageCount };
   // The screen says so, as the app does ("The new PDF has no password").
@@ -798,11 +811,11 @@ export function splitGroups(options, pageCount) {
 /**
  * Split PDF: a PDF of each part. Each part holds only its own pages: links between them still
  * work, links to pages left out lead nowhere, and nothing of the other pages (their text, pictures,
- * form values) comes along. Form fields on its pages stay fillable. Of a list of resources its
+ * form values, the letters of the fonts they share) comes along. Form fields on its pages stay fillable. Of a list of resources its
  * pages share with others, a part keeps the pictures and forms, patterns and graphics states its
  * own pages name, also where a form names that list as its own; a page whose content can't be
- * read to its end keeps all it lists. A part has no tags, and no field of another page's, however
- * a link or a button of its pages leads to them.
+ * read to its end keeps all it lists. A part has the source's layers, so what they hide stays hidden.
+ * A part has no tags, and no field of another page's, however a link or a button of its pages leads to them.
  * @param {{ name: string, bytes: Uint8Array, password?: string }} input
  * @param {{ groups?: number[][], mode?: string, pages?: string, pagesPerFile?: string|number,
  *           combine?: boolean, fileName?: string }} options
@@ -851,6 +864,30 @@ export function splitPdf(input, options = {}, hooks = {}) {
       const list = resourcesOf(ctx, dict);
       if (list) pageLists.add(list);
     }
+    // And the lists of pictures and forms, of patterns and of graphics states those hold: pages
+    // with lists of resources of their own can share one, and a form can name it in its own.
+    const kindLists = new Set();
+    for (const list of pageLists) {
+      for (const kind of NAMED_KINDS) {
+        const entries = dictOf(ctx, list.get(nm(kind)));
+        if (entries && !pageLists.has(entries)) kindLists.add(entries);
+      }
+    }
+    // Such lists the lists of the content pages draw hold too (a form's, a pattern cell's, a soft
+    // mask's, a glyph's or a look's own), with the pages that meet each as they are read: the forms,
+    // patterns and soft masks of several pages can share one.
+    const metBy = new Map();
+    for (const { dict } of pages) {
+      await tick();
+      for (const [resources] of namedFor(dict) ?? []) {
+        for (const kind of NAMED_KINDS) {
+          const entries = dictOf(ctx, resources.get(nm(kind)));
+          if (!entries || pageLists.has(entries)) continue;
+          if (!metBy.has(entries)) metBy.set(entries, new Set());
+          metBy.get(entries).add(dict);
+        }
+      }
+    }
     const resourcesCache = new Map();
     const resourcesFor = (page) => {
       if (!resourcesCache.has(page)) {
@@ -872,6 +909,8 @@ export function splitPdf(input, options = {}, hooks = {}) {
     const allFields = formFields ? collectFields(ctx, formFields, new Set(), 0) : new Set();
     const tags = tagsOf(src);
     const locked = wasEncrypted(src);
+    // The fonts of every part are copies of the same: their data is decoded once (see FontCache).
+    const fontCache = new FontCache();
 
     const taken = new Set();
     const outputs = [];
@@ -895,8 +934,7 @@ export function splitPdf(input, options = {}, hooks = {}) {
       // A form, a pattern or a soft mask of the part's pages may name one of the PDF's page lists
       // as its own resources, and would bring all of it: the copy of such a list keeps what the
       // part's pages name of it, and no other picture, pattern or graphics state. Not when one of
-      // the pages can't be read: what it names of the list isn't known then. (The app copies
-      // such a list whole.)
+      // the pages can't be read: what it names of the list isn't known then.
       const readings = group.map((p) => namedFor(pages[p].dict));
       const certain = readings.every(Boolean);
       const listCopies = new Map();
@@ -913,6 +951,65 @@ export function splitPdf(input, options = {}, hooks = {}) {
         }
         return listCopies.get(list);
       };
+      // So does a list of pictures, patterns or graphics states that one of the page lists holds
+      // (see kindLists), or that pages outside the part meet too (see metBy): it keeps what the
+      // part's pages name of it through any list of resources that holds it, and nothing else. A
+      // list only the part's pages meet is theirs, and stays whole.
+      const inPart = new Set(group.map((p) => pages[p].dict));
+      const shared = new Map();
+      const isShared = (entries) => {
+        if (!shared.has(entries)) {
+          let outside = kindLists.has(entries);
+          for (const met of outside ? [] : metBy.get(entries) ?? []) {
+            if (!inPart.has(met)) {
+              outside = true;
+              break;
+            }
+          }
+          shared.set(entries, outside);
+        }
+        return shared.get(entries);
+      };
+      const asked = new Map();
+      if (certain) {
+        for (const reading of readings) {
+          for (const [resources, kinds] of reading) {
+            for (const kind of NAMED_KINDS) {
+              const entries = dictOf(ctx, resources.get(nm(kind)));
+              if (!entries) continue;
+              if (!asked.has(entries)) asked.set(entries, new Set());
+              for (const name of kinds.get(kind) ?? []) asked.get(entries).add(name);
+            }
+          }
+        }
+      }
+      const kindCopies = new Map();
+      const kindCopy = (entries) => {
+        if (!kindCopies.has(entries)) {
+          const names = asked.get(entries) ?? new Set();
+          const kept = PDFDict.withContext(ctx);
+          for (const [name, value] of entries.entries()) if (names.has(name)) kept.set(name, value);
+          kindCopies.set(entries, kept.keys().length === entries.keys().length ? entries : kept);
+        }
+        return kindCopies.get(entries);
+      };
+      // Such a list is narrowed where a list of resources holds it under its kind, never where it is
+      // met otherwise: the same dictionary can be a list's fonts or colour spaces too, and those
+      // stay whole.
+      const narrowed = (dict) => {
+        if (!certain) return dict;
+        if (pageLists.has(dict)) return listCopy(dict);
+        let copy = dict;
+        for (const kind of NAMED_KINDS) {
+          const entries = dictOf(ctx, dict.get(nm(kind)));
+          if (!entries || pageLists.has(entries) || !isShared(entries)) continue;
+          const kept = kindCopy(entries);
+          if (kept === entries) continue;
+          if (copy === dict) copy = dict.clone(ctx);
+          copy.set(nm(kind), kept);
+        }
+        return copy;
+      };
       // References to the part's own pages lead to their copies; those to the other pages, their
       // annotations, the form fields of other pages and the tags are cut.
       const copier = new Copier(ctx, destCtx, {
@@ -927,7 +1024,7 @@ export function splitPdf(input, options = {}, hooks = {}) {
           if ((allFields.has(obj) && !owners.has(obj)) || tags.has(obj)) return null;
           return undefined;
         },
-        transform: (dict) => withExplicitDestination(src, certain && pageLists.has(dict) ? listCopy(dict) : dict),
+        transform: (dict) => withExplicitDestination(src, narrowed(dict)),
         locked,
       });
       for (const [p, ref] of refs) {
@@ -939,6 +1036,17 @@ export function splitPdf(input, options = {}, hooks = {}) {
       root.set(nm('Kids'), destCtx.obj(refs.map(([, ref]) => ref)));
       root.set(nm('Count'), PDFNumber.of(refs.length));
       copyPartForm(src, dest, copier, kept, owners);
+      // The layers, as the source has them (all of them, as Merge PDF takes them): what the part's
+      // pages draw in a layer the source hides at first stays hidden.
+      const layers = src.catalog.get(nm('OCProperties'));
+      const layersCopy = layers === undefined ? undefined : copier.copy(layers);
+      if (layersCopy !== undefined) dest.catalog.set(nm('OCProperties'), layersCopy);
+      await tick();
+      // The fonts came whole, with the letters of every page of the PDF: they keep only those the
+      // part's pages show (engine/redact/fonts.js). Only the part's own objects change, never the
+      // source's, whose streams' data the part shares.
+      const partPages = refs.map(([, ref]) => destCtx.lookup(ref));
+      await forgetFonts(new ContentReader(dest), partPages, new Set(), tick, { everyFont: true, cache: fontCache });
       await tick();
       outputs.push(output(name, await savePdf(dest), group.length, [input]));
       step();
@@ -1012,7 +1120,7 @@ function sourceIndex(list, key) {
  * Merge PDF: the PDFs joined in order, with their bookmarks, links, form fields (renamed when two
  * PDFs' names clash), page labels and tags. With `pages` (page mode), only those pages, in that
  * order, each turned by its `rotation` more; the pages left out are gone from the file, their
- * bookmarks and fields too, and a PDF none of whose pages is in the list isn't joined at all (nor
+ * bookmarks and fields too, and the letters only they showed from the fonts; a PDF none of whose pages is in the list isn't joined at all (nor
  * opened: nothing of it, title, attached files or scripts, is in the result). The result opens as
  * the first PDF joined says (/OpenAction), not at a later PDF's first page.
  * @param {Array<{ name: string, bytes: Uint8Array, password?: string, id?: any }>} inputs  at least two
@@ -1077,8 +1185,8 @@ export function mergePdfs(inputs, options = {}, hooks = {}) {
         return page;
       });
       setPages(dest, order);
-      // Bookmarks, links and form fields of the pages left out mustn't carry them into the file.
-      await dropRemovedPages(dest, originals.map((p) => p.dict), tick);
+      // Bookmarks, links, form fields and fonts of the pages left out mustn't carry them into the file.
+      await dropRemovedPages(dest, originals.map((p) => p.dict), tick, { fonts: forgetting(dest, tick) });
       step();
     }
     restoreLabels(dest, labels);
@@ -1092,8 +1200,8 @@ export function mergePdfs(inputs, options = {}, hooks = {}) {
 /**
  * Reorganize PDF: `input` with its pages as `plan` lists them: its own pages, pages of `extraInputs`
  * (other PDFs the user added) and blank pages, each turned by its `rotation` more. Pages left out
- * are really gone: their bookmarks, form fields, tags and the pictures only they drew go too, and
- * links to them lead nowhere. The PDF's bookmarks, form, tags and document details are kept; an added PDF's come
+ * are really gone: their bookmarks, form fields, tags and the pictures only they drew go too, the
+ * fonts forget the letters only they showed, and links to them lead nowhere. The PDF's bookmarks, form, tags and document details are kept; an added PDF's come
  * along with its pages, as in Merge. Each page keeps its label.
  *
  * While `plan` lists only the PDF's own pages in the order they have there (some turned, some left
@@ -1131,14 +1239,17 @@ export function reorganizePdf(input, plan, extraInputs = [], hooks = {}) {
     const doc = await open(input, tick);
     const own = repairPageTree(doc).pages;
     step();
+    const fonts = forgetting(doc, tick);
     if (inOwnOrder(refs, from) && eachOnce(own)) {
-      await turnAndRemove(doc, own, refs, tick);
+      await turnAndRemove(doc, own, refs, tick, fonts);
     } else {
-      await rearrange(doc, own, refs, from, used.map((i) => [i, extras[i]]), tick, step);
+      await rearrange(doc, own, refs, from, used.map((i) => [i, extras[i]]), tick, step, fonts);
     }
     step();
     const name = sanitize(plan?.fileName ?? defaultName('reorganize', input), 'Reorganized');
     const bytes = await savePdf(doc);
+    // Cancel may be pressed while the PDF is saved (pdf-lib lets the screen in as it writes).
+    checkCancelled(hooks.signal);
     step();
     // Counted from the PDF saved, not taken from the list (the app gives doc.numberOfPages): the
     // count then says what the file holds, whatever the list asked for.
@@ -1165,9 +1276,9 @@ function eachOnce(pages) {
  * leaves out are taken out of its page tree, their bookmarks and form fields with them (links to
  * them lead nowhere), and the pages it turns get their /Rotate changed. Nothing else of a page or of the page
  * tree changes: its nesting, and the sizes, crop boxes and turns pages inherit from it, stay. The
- * pages left keep their labels.
+ * pages left keep their labels. `fonts`: see forgetting.
  */
-async function turnAndRemove(doc, all, refs, tick) {
+async function turnAndRemove(doc, all, refs, tick, fonts) {
   const ctx = doc.context;
   const kept = new Map();
   for (const ref of refs) {
@@ -1187,7 +1298,7 @@ async function turnAndRemove(doc, all, refs, tick) {
   if (!removed.length) return;
   removePages(doc, removed);
   await tick();
-  await dropRemovedPages(doc, removed, tick);
+  await dropRemovedPages(doc, removed, tick, { fonts });
   if (labels) restoreLabels(doc, labels);
 }
 
@@ -1196,8 +1307,9 @@ async function turnAndRemove(doc, all, refs, tick) {
  * (`own`), those of the PDFs added (`extras`, as [place, input]) and blank ones laid out flat in
  * `refs`' order (see setPages), each turned as it says, and the pages left out dropped with their
  * bookmarks and form fields (links to them lead nowhere). `step` is called once for each PDF added.
+ * `fonts`: see forgetting.
  */
-async function rearrange(doc, own, refs, from, extras, tick, step) {
+async function rearrange(doc, own, refs, from, extras, tick, step, fonts) {
   const ctx = doc.context;
   const sources = new Map([[-1, own]]);
   // Each PDF's own page labels, read before an extra one is joined (see merge).
@@ -1243,7 +1355,7 @@ async function rearrange(doc, own, refs, from, extras, tick, step) {
     order.push(page);
   }
   setPages(doc, order);
-  await dropRemovedPages(doc, before.map((p) => p.dict), tick);
+  await dropRemovedPages(doc, before.map((p) => p.dict), tick, { fonts });
   if (labels) restoreLabels(doc, labels);
 }
 

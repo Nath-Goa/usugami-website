@@ -25,7 +25,7 @@ import { renderRedacted, renderShown, encodePicture, replaceWithPicture, release
 import { pageView, get, items, PDFDict } from './redact/objects.js';
 import { normalize } from './redact/page-text.js';
 import { sanitize, redactedName } from './redact/names.js';
-import { repairPageTree } from './cleanup.js';
+import { repairPageTree, ticker } from './cleanup.js';
 import {
   PageFrame, clamp, same, boxToRect, rectToBox, makeBox, MAX_BOXES,
 } from './redact/boxes.js';
@@ -412,7 +412,7 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
       drawnBy(reader, node, drawnThere);
     }
     // The fonts forget what only these pages show, while the pages still say what that is.
-    forgetFonts(reader, nodes, new Set(pictured), check);
+    await forgetFonts(reader, nodes, new Set(pictured), ticker(signal));
     await yieldToUI();
 
     let done = 1;
@@ -450,7 +450,7 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
     // where pages share one list of resources: they are emptied in place.
     const isPictured = new Set(pictured);
     const stay = nodes.filter((_, i) => !isPictured.has(i));
-    emptyUnused(reader, drawnThere, stay, check);
+    await emptyUnused(reader, drawnThere, stay, ticker(signal));
     check();
     removeLeaks(doc, redactedPages, removedAnnotations, searched, nodes);
     check();

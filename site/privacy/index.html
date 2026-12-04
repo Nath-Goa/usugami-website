@@ -98,7 +98,7 @@
   <main id="main">
     <section class="page-hero" aria-labelledby="page-title">
       <div class="wrap">
-        <p class="eyebrow">Updated 1 December 2026</p>
+        <p class="eyebrow">Updated 4 December 2026</p>
         <h1 id="page-title">Privacy</h1>
         <p class="lead">Usugami does not collect, share or sell any data about you. Below is the privacy policy of the Android app, followed by how this website and the web app handle your data.</p>
         <nav aria-label="On this page">
@@ -136,7 +136,7 @@
         <article class="prose" aria-labelledby="android-app">
           <p class="eyebrow">The Android app’s policy</p>
           <h2 id="android-app" class="anchor-heading">Usugami Privacy Policy</h2>
-          <p class="meta">Effective date: 1 December 2026. This is the privacy policy of the Android app, as published in <a href="https://github.com/Nath-Goa/usugami/blob/main/PRIVACY.md">PRIVACY.md</a> in Usugami’s repository. It is also inside the app.</p>
+          <p class="meta">Effective date: 4 December 2026. This is the privacy policy of the Android app, as published in <a href="https://github.com/Nath-Goa/usugami/blob/main/PRIVACY.md">PRIVACY.md</a> in Usugami’s repository. It is also inside the app.</p>
 
           <p>Usugami is an Android app that turns images, Word documents, PowerPoint presentations, Excel workbooks and EPUB e-books into PDFs; opens, annotates, prints, splits, merges, reorganizes, compresses, signs, redacts and translates PDFs; and turns PDFs into images or text. It works on your phone. It has no ads, no analytics of its own, no tracking, no accounts and no in-app purchases, and it does not collect, share or sell any data about you. In Usugami (the main edition, which is not the one on Google Play), Google’s libraries inside the app hand records of their use to Google Play services on your phone, which may send them to Google (see below).</p>
           <p>This policy covers all three editions of Usugami: “Usugami” (the main edition, Usugami.apk, from GitHub and Obtainium only), “Usugami Lite” and “Usugami OCR”. The app called “Usugami” on Google Play is Usugami OCR, and so is the one in Usugami’s F-Droid repository: they have no Translate PDF, no internet permission and no Google code. The differences that matter for privacy are text recognition (OCR) and, in the main edition only, Translate PDF and the internet permission its language packs need, explained below.</p>
@@ -152,6 +152,7 @@
             <li><strong>Take photo</strong> opens your phone’s own camera app, which saves just that one photo for Usugami. Usugami never uses the camera itself, and the photo stays in Usugami’s private working copies until you make it into a PDF or remove it.</li>
             <li>Usugami Lite and Usugami OCR have no internet permission, so Android does not let them connect to the internet, and they cannot upload your files. Usugami (the main edition) has it only so that Android’s download manager can download Translate PDF’s language packs. Usugami’s own code opens no connection, and it does not upload your files (see “Translate PDF” below).</li>
             <li>When you save a file, it goes where you choose: the Downloads folder or a folder you pick with the system file picker. When you tap Share or Open with another app, the file goes to the app you pick, and that app’s own privacy policy applies. When you tap Print, the PDF goes to Android’s print screen and then to the printer or print service you choose there.</li>
+            <li>Usugami sometimes asks you to rate it, in a dialog of its own. To know where, it asks Android which app installed it: a copy that Google Play installed asks for a rating on Google Play, and every other copy for a star on GitHub. Usugami uses the answer for that only and doesn’t store it, and it stays on your phone. <strong>Rate on Google Play</strong> opens Usugami’s page in the Play Store app, and <strong>Star on GitHub</strong> opens its repository in your browser or the GitHub app. Usugami sends nothing about you along: Google’s Privacy Policy (<a href="https://policies.google.com/privacy">https://policies.google.com/privacy</a>) or GitHub’s (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement</a>) applies to what you do there. A star on GitHub is public, under your GitHub account, as a rating on Google Play is under your Google account (see “Data collection and sharing” below).</li>
           </ul>
 
           <h3 id="what-usugami-stores" class="anchor-heading">What Usugami stores on your phone</h3>
@@ -160,6 +161,7 @@
             <li>Signatures: a signature you draw for “Sign PDF” is kept only while Usugami is open, in its memory and in the screen state Android keeps for it, so you can use it again. It is never saved in a file of its own, only in the PDFs you sign.</li>
             <li>Annotate: the text, drawings and shapes you add to a PDF in the reader are kept the same way, until you close it, and only end up in the PDF you save. Pictures you add are working copies, as above. The file you opened is never changed.</li>
             <li>Settings: your last choices (such as page size, margins and compression level), stored privately on your phone.</li>
+            <li>The request to rate Usugami: whether you answered it for good, by opening the page to rate or star Usugami or by choosing “Don’t ask again”, so that Usugami doesn’t ask again. It is one yes or no, stored privately on your phone: not which of the two you chose, and not whether you rated or starred, which Usugami can’t see.</li>
             <li>Recent files: the name, type, size and place of the last 50 files you saved with Usugami, and when you saved them, stored privately on your phone so you can open and share them again from Home. Usugami can read the files it saved to Downloads without any permission. For a file saved with “Save as”, Usugami keeps Android’s permission to read that file while it is on the list. For files saved into a folder you picked, it keeps Android’s permission to read that folder, and what is in it, while one of them is on the list, and uses it only to open, share and check on those files. Usugami gives each permission back once no file on the list needs it.</li>
             <li>Language packs (Usugami, the main edition): the packs Translate PDF has downloaded, about 45 MB each once unpacked, in Usugami’s private storage. Beside them, Google’s libraries keep a random identifier ML Kit makes for this installation, the packs’ checksums and a database of usage events. Google’s ML Kit data disclosure lists identifiers of this kind among what ML Kit collects with its usage records (see “Translate PDF” below). They keep no Firebase identifier, token or settings.</li>
             <li>Usugami excludes its data from Android’s cloud backup and device-to-device transfer.</li>
@@ -307,6 +309,7 @@
         <div class="footer-group">
           <p class="footer-label">Android app</p>
           <ul class="footer-links">
+            <li><a href="https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami">Google Play</a></li>
             <li><a href="https://github.com/Nath-Goa/usugami">Source code</a></li>
             <li><a href="https://github.com/Nath-Goa/usugami/releases">Releases</a></li>
             <li><a href="https://github.com/Nath-Goa/usugami/discussions">Questions and ideas</a></li>

@@ -230,14 +230,17 @@ export function pageList(pages, most = 8) {
  * Boxes over the glyphs of one match of Find text, given in reading order on a page shownWidth ×
  * shownHeight points big: one box for each line the match is on, reaching TEXT_MARGIN of the
  * line's height beyond the letters. A glyph is { left, top, right, bottom, across } in points from
- * the shown page's top-left corner; `across` says whether its line runs across the page.
+ * the shown page's top-left corner; `across` says whether its line runs across the page. A line
+ * that runs at a slant, as a watermark across the page, gets a box for each few of its glyphs, none
+ * much thicker than the line (see thin), not one upright box over its whole slant and the page's
+ * other text there.
  */
 export function boxesFor(page, glyphs, shownWidth, shownHeight) {
   if (!(shownWidth > 0 && shownHeight > 0)) throw new RangeError('The page must have a size');
   const lines = [];
   for (const glyph of glyphs) {
     const line = lines[lines.length - 1];
-    if (line && sameLine(line[line.length - 1], glyph)) line.push(glyph);
+    if (line && sameLine(line[line.length - 1], glyph) && thin(line, glyph)) line.push(glyph);
     else lines.push([glyph]);
   }
   return lines.map((line) => {
@@ -249,6 +252,18 @@ export function boxesFor(page, glyphs, shownWidth, shownHeight) {
     const pad = Math.max(0.5, TEXT_MARGIN * thickness);
     return clamp(between(page, (left - pad) / shownWidth, (top - pad) / shownHeight, (right + pad) / shownWidth, (bottom + pad) / shownHeight));
   });
+}
+
+/**
+ * Whether `line` with `glyph` stays no thicker than half as much again as its tallest glyph's box:
+ * along a line at a slant the box over its glyphs grows thicker with each one.
+ */
+function thin(line, glyph) {
+  const all = [...line, glyph];
+  const width = Math.max(...all.map((g) => g.right)) - Math.min(...all.map((g) => g.left));
+  const height = Math.max(...all.map((g) => g.bottom)) - Math.min(...all.map((g) => g.top));
+  const tallest = Math.max(...all.map((g) => Math.max(g.right - g.left, g.bottom - g.top)));
+  return Math.min(width, height) <= 1.5 * tallest;
 }
 
 /** Whether b carries on the line a is on: the same direction, side by side, not far apart. */

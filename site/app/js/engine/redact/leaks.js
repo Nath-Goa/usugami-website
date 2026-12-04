@@ -36,6 +36,35 @@ const SIGNATURE_KEYS = ['V', 'Lock', 'SV'];
 
 const REMOVED_PAGE_KEYS = ['Metadata', 'PieceInfo', 'AA', 'StructParents', 'B', 'AF'];
 
+/** The kinds of annotation (/Subtype) the PDF format names. */
+const ANNOTATION_SUBTYPES = new Set([
+  'Text', 'Link', 'FreeText', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Highlight', 'Underline', 'Squiggly',
+  'StrikeOut', 'Caret', 'Stamp', 'Ink', 'Popup', 'FileAttachment', 'Sound', 'Movie', 'Screen', 'Widget', 'PrinterMark',
+  'TrapNet', 'Watermark', '3D', 'Redact', 'Projection', 'RichMedia',
+]);
+
+/**
+ * A form field has at least one of these: its names (one a viewer shows, one for export), type,
+ * value, default value, rich text value or choices, or the field it belongs to. A field above
+ * others may have no name of its own, and only its tooltip, default value or choices; no other
+ * object of a PDF has any of these.
+ */
+const FIELD_KEYS = ['T', 'TU', 'TM', 'FT', 'V', 'DV', 'RV', 'Opt', 'Parent'];
+
+/**
+ * Whether `dict`, which a redacted page lists among its annotations or a field above one of them
+ * leads to, is an annotation (a /Subtype the PDF format names) or a form field (no /Subtype, one
+ * of FIELD_KEYS, and no /S, which an action or a tag has). A broken PDF may list there what is
+ * none, such as a font, a layer or the form itself, which pages that stay use.
+ */
+function annotationOrField(dict) {
+  const type = getName(dict, 'Type');
+  if (type !== null && type !== 'Annot') return false;
+  const subtype = getName(dict, 'Subtype');
+  if (subtype !== null) return ANNOTATION_SUBTYPES.has(subtype);
+  return !dict.has(N('Subtype')) && !dict.has(N('S')) && FIELD_KEYS.some((key) => dict.has(N(key)));
+}
+
 /** `widget` and the form fields it belongs to, up to the top. */
 function fieldOf(widget) {
   const out = [];
@@ -382,14 +411,15 @@ function dropFieldsHolding(doc, nodes, kids, searched) {
  * the kids that went and those that lead nowhere. A field left with nothing, or with only
  * widgets that are on no page (their page was deleted before, and they show nothing), goes too,
  * with those widgets: its value was shown on the redacted pages only. `placed` are the
- * annotations of the pages that stay. (The app prunes through /AcroForm /Fields alone.)
+ * annotations of the pages that stay, and `owners` the fields their widgets belong to. The walk
+ * stops at the page `tree`, which a broken widget may name as its parent.
  */
-function withBareFields(ctx, removed, placed) {
+function withBareFields(ctx, removed, placed, owners, tree) {
   const gone = new Set(removed);
   for (const widget of removed) {
     if (getName(widget, 'Subtype') !== 'Widget') continue;
     let field = get(widget, 'Parent');
-    for (let depth = 0; field instanceof PDFDict && !gone.has(field) && !placed.has(field) && depth < 32; depth++) {
+    for (let depth = 0; field instanceof PDFDict && !gone.has(field) && !placed.has(field) && !tree.has(field) && depth < 32; depth++) {
       const kids = getArray(field, 'Kids');
       if (!kids) break;
       for (let i = kids.size() - 1; i >= 0; i--) {
@@ -398,7 +428,7 @@ function withBareFields(ctx, removed, placed) {
       }
       const left = items(ctx, kids);
       // A kid with a name or kids of its own is a field, which may have a place elsewhere.
-      if (left.some((kid) => placed.has(kid) || kid.has(N('T')) || kid.has(N('Kids')))) break;
+      if (owners.has(field) || left.some((kid) => placed.has(kid) || kid.has(N('T')) || kid.has(N('Kids')))) break;
       gone.add(field);
       for (const kid of left) gone.add(kid);
       field = get(field, 'Parent');
@@ -450,10 +480,24 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
   }
 
   // What goes: the annotations of the pages now pictures (but one a page that stays lists too),
-  // and the fields left with no place on a page.
+  // and the fields left with no place on a page. A field that a widget of a page that stays
+  // belongs to (/Parent) has one, also where the field doesn't list that widget among its kids.
   const placed = new Set();
   for (const node of pages) for (const a of items(ctx, get(node, 'Annots'))) if (a instanceof PDFDict) placed.add(a);
-  const gone = withBareFields(ctx, [...removedAnnotations].filter((a) => !placed.has(a)), placed);
+  const owners = new Set();
+  for (const a of placed) if (getName(a, 'Subtype') === 'Widget') for (const field of fieldOf(a).slice(1)) owners.add(field);
+  // The page tree, which a broken widget may name as its field (/Parent): none of it is one.
+  const tree = new Set();
+  const top = get(catalog, 'Pages');
+  if (top instanceof PDFDict) tree.add(top);
+  for (const node of pages) {
+    let current = node;
+    for (let depth = 0; current instanceof PDFDict && depth < 64; depth++) {
+      tree.add(current);
+      current = get(current, 'Parent');
+    }
+  }
+  const gone = withBareFields(ctx, [...removedAnnotations].filter((a) => !placed.has(a) && !owners.has(a)), placed, owners, tree);
 
   const form = getDict(catalog, 'AcroForm');
   if (form) {
@@ -461,7 +505,7 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
     const fields = getArray(form, 'Fields');
     if (fields) {
       pruneFields(ctx, fields, gone, new Set());
-      for (const field of dropFieldsHolding(doc, pages, fields, searched)) gone.add(field);
+      for (const field of dropFieldsHolding(doc, pages, fields, searched)) if (!placed.has(field) && !owners.has(field)) gone.add(field);
     }
     if (!fields || fields.size() === 0) {
       catalog.delete(N('AcroForm'));
@@ -512,6 +556,11 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
   // What went is emptied where it is, so that it holds nothing whatever else still leads to it:
   // a button on a page that stays that resets, sends or hides the fields it lists (/Fields, /T)
   // keeps a field with its value and its look in the file, as does anything this doesn't know
-  // of. (The app cuts /IRT, /Parent and /Popup only.)
-  for (const dict of [...gone, ...popups]) for (const key of dict.keys()) dict.delete(key);
+  // of. What a page that stays still shows or has as a field, the page tree, and what is no
+  // annotation or field however it is listed (see annotationOrField) are left as they are.
+  const shown = new Set([...owners, ...tree]);
+  for (const node of pages) for (const a of items(ctx, get(node, 'Annots'))) shown.add(a);
+  for (const dict of [...gone, ...popups]) {
+    if (dict instanceof PDFDict && !shown.has(dict) && annotationOrField(dict)) for (const key of dict.keys()) dict.delete(key);
+  }
 }

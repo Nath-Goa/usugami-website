@@ -6,9 +6,11 @@
 //
 // So, before the pages become pictures: the fonts those pages show text with are found, and what
 // the pages that stay show with them. A font no page that stays shows text with is emptied where
-// it is. One they do use loses the codes they never show: their entries in /ToUnicode, in
-// /Widths and in /Encoding /Differences, and their glyphs where a code leads to its glyph beyond
-// doubt (see blankGlyphs).
+// it is. One they do use loses the codes only the pages that go show (with everyFont, every code
+// those that stay don't show): their entries in /ToUnicode, /Widths (/W, /CIDToGIDMap) and
+// /Encoding /Differences, and their glyphs where a code leads to its glyph beyond doubt (see blankGlyphs);
+// but a code that gives the space stays, and so do the widths where a reader may size the space
+// by their average (see spaceOf).
 //
 // A page that stays must look, and copy out, exactly as before. Whatever isn't fully understood
 // here is therefore left whole: an operator or an operand that isn't as the PDF format has it, a
@@ -17,7 +19,7 @@
 // touched: it might show any letter of any of them.
 import {
   N, get, getDict, getArray, getName, getNumber, resolve, items, streamBytes, dictOf,
-  PDFDict, PDFArray, PDFStream, PDFRef, PDFName, PDFNumber,
+  PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef, PDFName, PDFNumber,
 } from './objects.js';
 import { Name, Str, tokenize, contentStreams } from './content.js';
 
@@ -99,6 +101,8 @@ class Reading {
     /** Forms, patterns and soft masks already read, with the font they were read under. */
     this.read = new Map();
     this.sizes = new Map();
+    /** Font dictionary → a flag for each of its codes already in its Set (a page shows most of them again and again). */
+    this.flags = new Map();
   }
 
   /** Notes that `font` is set: with a Type 3 font come its glyphs' own drawings, which may show text too. */
@@ -130,7 +134,14 @@ class Reading {
       this.shown.set(font, ALL);
       return;
     }
-    for (let i = 0; i < bytes.length; i += size) codes.add(size === 1 ? bytes[i] : (bytes[i] << 8) | bytes[i + 1]);
+    let flags = this.flags.get(font);
+    if (!flags) this.flags.set(font, flags = new Uint8Array(size === 1 ? 0x100 : 0x10000));
+    for (let i = 0; i < bytes.length; i += size) {
+      const code = size === 1 ? bytes[i] : (bytes[i] << 8) | bytes[i + 1];
+      if (flags[code]) continue;
+      flags[code] = 1;
+      codes.add(code);
+    }
   }
 
   /** Reads `stream` (a form, a pattern's cell, a soft mask's group) once for each font it is read under. */
@@ -214,6 +225,18 @@ class Reading {
           const pattern = named('Pattern', last);
           if (pattern instanceof PDFStream) this.inner(pattern, resources, UNKNOWN, depth);
           else if (!(pattern instanceof PDFDict)) throw new NotUnderstood();
+          else {
+            // A shading pattern may set a graphics state, and its soft mask is content that may
+            // show text too (cleanup.js's namedBy reads it so).
+            const state = get(pattern, 'ExtGState');
+            if (state !== undefined && !(state instanceof PDFDict)) throw new NotUnderstood();
+            const mask = get(state, 'SMask');
+            if (mask instanceof PDFDict) {
+              const group = get(mask, 'G');
+              if (!(group instanceof PDFStream)) throw new NotUnderstood();
+              this.inner(group, resources, UNKNOWN, depth);
+            }
+          }
           break;
         }
         default:
@@ -244,6 +267,8 @@ function pageOps(reader, node) {
   const kept = reader.pages.get(node);
   if (kept) return kept;
   const parts = contentStreams(reader.ctx, node).map((s) => streamBytes(s));
+  // One stream reads the same without the line end put after each.
+  if (parts.length === 1) return tokenize(parts[0]);
   const all = new Uint8Array(parts.reduce((sum, p) => sum + p.length + 1, 0));
   let at = 0;
   for (const p of parts) {
@@ -351,12 +376,24 @@ const hexOf = (value, digits) => `<${value.toString(16).toUpperCase().padStart(d
  * when the map isn't fully understood. Only its bfchar and bfrange sections are written again,
  * the entries that stay as they were written; a range that loses a code in its middle becomes
  * two. A range that counts its letters up from one (rather than listing them) is only cut where
- * that count stays within the last byte, where every viewer agrees what it gives.
+ * that count stays within the last byte, where every viewer agrees what it gives. A map the cut
+ * would leave without any entry keeps one: the lowest code it drops, given U+FFFD. pdf.js takes an
+ * empty map for none, and makes one of its own from the font's encoding instead, also for the
+ * codes the pages that stay show. Not a space: PDFBox takes the code a map gives a space for the
+ * font's space. The lowest: pdf.js reads an entry of glyph 0 in a composite font's /CIDToGIDMap
+ * only for a code the map has, and takes a /CIDToGIDMap it reads no entry of for none; with the
+ * lowest code it reads one exactly where it did.
  */
 export function withoutCodes(text, dropped) {
   if (/\busecmap\b/.test(text)) return null;
   let changed = false;
   let understood = true;
+  let left = 0;
+  // The lowest code dropped, as written: { code, digits }.
+  let lowest = null;
+  const drop = (code, digits) => {
+    if (!lowest || code < lowest.code) lowest = { code, digits };
+  };
   // Nothing but the sections it finds may hold a mapping.
   if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== (text.match(SECTION) ?? []).length) return null;
   const out = text.replace(SECTION, (whole, count, gap, kind, body) => {
@@ -379,14 +416,22 @@ export function withoutCodes(text, dropped) {
       }
       at += m[0].length;
       skip();
+      // A string of an odd number of digits: pdf.js drops the last one, the format says to add a
+      // 0, so viewers read the entry, and any range cut from it, each their own way.
+      if (m[0].match(/<[^>]*>/g).some((hex) => hex.replace(/[<>\s]/g, '').length % 2)) {
+        understood = false;
+        return whole;
+      }
       if (kind === 'bfchar') {
         const code = hexValue(m[1]);
         if (Number.isNaN(code)) {
           understood = false;
           return whole;
         }
-        if (dropped(code)) cutHere = true;
-        else entries.push(m[0]);
+        if (dropped(code)) {
+          cutHere = true;
+          drop(code, m[1].replace(/\s/g, '').length);
+        } else entries.push(m[0]);
         continue;
       }
       const low = hexValue(m[1]);
@@ -402,7 +447,10 @@ export function withoutCodes(text, dropped) {
         return whole;
       }
       let cut = false;
-      for (let code = low; code <= high && !cut; code++) cut = dropped(code);
+      for (let code = low; code <= high && !cut; code++) {
+        cut = dropped(code);
+        if (cut) drop(code, digits);
+      }
       if (!cut) {
         entries.push(m[0]);
         continue;
@@ -429,6 +477,7 @@ export function withoutCodes(text, dropped) {
         from = to;
       }
     }
+    left += entries.length;
     // A section that loses nothing stays as it was written.
     if (!cutHere) return whole;
     changed = true;
@@ -440,7 +489,70 @@ export function withoutCodes(text, dropped) {
     }
     return sections;
   });
-  return understood ? { text: out, changed } : null;
+  if (!understood) return null;
+  if (left || !changed) return { text: out, changed };
+  let first = true;
+  const one = text.replace(SECTION, (whole, count, gap, kind, body) => {
+    if (!body.includes('<')) return whole;
+    if (!first) return '';
+    first = false;
+    return `1${gap}beginbfchar\n${hexOf(lowest.code, lowest.digits)} <FFFD>\nendbfchar`;
+  });
+  return { text: one, changed };
+}
+
+/**
+ * The codes a /ToUnicode map gives a space (U+0020), every way a viewer may read them: a Set, or
+ * null when the map isn't fully understood (as withoutCodes reads it). A range counted up from a
+ * letter gives a space where it counts up to one as one number (pdf.js) or in its last byte alone
+ * (PDFBox).
+ */
+export function spaceCodesOf(text) {
+  if (/\busecmap\b/.test(text)) return null;
+  if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== (text.match(SECTION) ?? []).length) return null;
+  const out = new Set();
+  const isSpace = (hex) => hex === '20' || hex === '0020';
+  const blank = /\s*/y;
+  for (const [, , , kind, body] of text.matchAll(SECTION)) {
+    const pattern = kind === 'bfchar' ? CHAR_ENTRY : RANGE_ENTRY;
+    blank.lastIndex = 0;
+    let at = blank.exec(body)[0].length;
+    while (at < body.length) {
+      pattern.lastIndex = at;
+      const m = pattern.exec(body);
+      if (!m) return null;
+      at += m[0].length;
+      blank.lastIndex = at;
+      at += blank.exec(body)[0].length;
+      const hexes = m[0].match(/<[^>]*>/g).map((hex) => hex.replace(/[<>\s]/g, '').toUpperCase());
+      // A string of an odd number of digits: viewers read it each their own way.
+      if (hexes.some((hex) => hex.length % 2)) return null;
+      const low = hexValue(m[1]);
+      if (Number.isNaN(low)) return null;
+      if (kind === 'bfchar') {
+        if (isSpace(hexes[1])) out.add(low);
+        continue;
+      }
+      const high = hexValue(m[2]);
+      if (Number.isNaN(high) || high < low || high - low > 0xFFFF) return null;
+      if (m[4] !== undefined) {
+        const listed = hexes.slice(2);
+        if (listed.length < high - low + 1) return null;
+        for (let k = 0; k <= high - low; k++) if (isSpace(listed[k])) out.add(low + k);
+        continue;
+      }
+      const first = hexes[2];
+      // Two letters or more never make one space.
+      if (!first.length || first.length > 4) continue;
+      const start = parseInt(first, 16);
+      const last = parseInt(first.slice(-2), 16);
+      const zeros = /^0*$/.test(first.slice(0, -2));
+      for (let k = 0; k <= high - low; k++) {
+        if (start + k === 0x20 || (zeros && ((last + k) & 0xFF) === 0x20)) out.add(low + k);
+      }
+    }
+  }
+  return out;
 }
 
 const latin1 = (bytes) => {
@@ -450,31 +562,196 @@ const latin1 = (bytes) => {
 };
 
 /** Gives `font` a /ToUnicode map without the codes `dropped` says to drop (a new stream: the old one may be another font's too). */
-function pruneToUnicode(ctx, font, dropped) {
+function pruneToUnicode(ctx, font, dropped, cache) {
   const map = get(font, 'ToUnicode');
   if (!(map instanceof PDFStream)) return;
   let result;
   try {
-    result = withoutCodes(latin1(streamBytes(map)), dropped);
+    result = withoutCodes(cache.text(map), dropped);
   } catch {
     return;
   }
   if (!result?.changed) return;
-  font.set(N('ToUnicode'), ctx.register(ctx.flateStream(Uint8Array.from(result.text, (c) => c.charCodeAt(0) & 0xFF))));
+  const bytes = new Uint8Array(result.text.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = result.text.charCodeAt(i) & 0xFF;
+  font.set(N('ToUnicode'), ctx.register(cache.stream(ctx, bytes)));
+}
+
+// ---- Work the parts of a split share ----
+
+/** Decoding and compressing as they are, for a document cut once (Redact, Reorganize, Merge). */
+const NO_CACHE = {
+  bytes: streamBytes,
+  text: (stream) => latin1(streamBytes(stream)),
+  stream: (ctx, raw, dict) => ctx.flateStream(raw, dict),
+};
+
+/** A stream's filters, as they are written: the same data decodes the same with the same. */
+const filtersOf = (stream) => `${stream.dict.get(N('Filter'))} ${stream.dict.get(N('DecodeParms'))}`;
+
+/** Bytes' FNV-1a hash and length, as a key. */
+function hashOf(bytes) {
+  let h = 0x811C9DC5;
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+  return `${bytes.length} ${h >>> 0}`;
+}
+
+const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** Up to `most` values and `budget` bytes of them, the oldest going first to make room. */
+class Kept {
+  constructor(most, budget) {
+    this.most = most;
+    this.budget = budget;
+    this.entries = new Map();
+    this.held = 0;
+  }
+
+  get(key) {
+    return this.entries.get(key)?.value;
+  }
+
+  /** Keeps `value`, of `size` bytes, under `key`; one larger than the whole budget isn't kept. */
+  set(key, value, size) {
+    if (size > this.budget) return;
+    this.drop(key);
+    while (this.entries.size && (this.entries.size >= this.most || this.held + size > this.budget)) this.drop(this.entries.keys().next().value);
+    this.entries.set(key, { value, size });
+    this.held += size;
+  }
+
+  drop(key) {
+    const old = this.entries.get(key);
+    if (!old) return;
+    this.entries.delete(key);
+    this.held -= old.size;
+  }
+}
+
+/**
+ * What the parts of one split share while their fonts forget (forgetFonts' `cache`). Every part's
+ * copy of a font shares its program's and its map's data with the source's (cleanup.js's Copier
+ * copies a stream's dictionary and shares its data): that data is decoded once for all the parts.
+ * And a cut that gives bytes another part's gave (the font of a heading or of a page's foot, the
+ * same few letters on every page) is compressed once. The decoded and compressed bytes are shared
+ * by the parts' streams, and nothing here writes into them. At most `most` of each kind are kept,
+ * and `budget` bytes: a PDF with more fonts, or larger ones (Chinese, Japanese, Korean), only does
+ * some of the work again.
+ */
+export class FontCache {
+  constructor(most = 64, budget = 32 * 1024 * 1024) {
+    /** A stream's data → { filters, bytes }. */
+    this.decoded = new Kept(most, budget);
+    /** Hash → { raw, packed }. */
+    this.packed = new Kept(most, budget);
+    /** Decoded bytes → the same as text. */
+    this.texts = new Kept(most, budget);
+  }
+
+  /** The decoded bytes of `stream`; not to be written into. Throws when they can't be decoded. */
+  bytes(stream) {
+    if (!(stream instanceof PDFRawStream)) return streamBytes(stream);
+    const filters = filtersOf(stream);
+    const known = this.decoded.get(stream.contents);
+    if (known?.filters === filters) return known.bytes;
+    const bytes = streamBytes(stream);
+    this.decoded.set(stream.contents, { filters, bytes }, bytes.length);
+    return bytes;
+  }
+
+  /** The decoded bytes of `stream` as text, one character a byte. */
+  text(stream) {
+    const bytes = this.bytes(stream);
+    const known = this.texts.get(bytes);
+    if (known !== undefined) return known;
+    const text = latin1(bytes);
+    this.texts.set(bytes, text, text.length);
+    return text;
+  }
+
+  /** A new stream of `ctx` holding `raw` compressed (as ctx.flateStream makes it), with `dict`. */
+  stream(ctx, raw, dict = {}) {
+    const key = hashOf(raw);
+    const known = this.packed.get(key);
+    if (known && sameBytes(known.raw, raw)) return ctx.stream(known.packed, { ...dict, Filter: 'FlateDecode' });
+    const fresh = ctx.flateStream(raw, dict);
+    this.packed.set(key, { raw, packed: fresh.contents }, raw.length + fresh.contents.length);
+    return fresh;
+  }
 }
 
 // ---- Widths and encodings of one-byte fonts ----
 
-/** Sets the widths of the dropped codes to 0 (a new array: the old one may be another font's too). */
-function pruneWidths(ctx, font, dropped) {
+/**
+ * Whether pdf.js takes `widths` for those of a fixed-pitch font: every one that isn't 0 the same,
+ * and the same as `missing` (the width of a code without one) when that isn't 0. It then draws a
+ * font that isn't embedded with a fixed-pitch one (and says so of every font).
+ */
+function fixedPitch(widths, missing) {
+  let first = missing;
+  for (const width of widths) {
+    if (!width) continue;
+    if (!first) first = width;
+    else if (first !== width) return false;
+  }
+  return true;
+}
+
+/** The mean of the widths more than 0, as PDFBox's getAverageFontWidth takes it; 0 without any. */
+function meanOf(widths) {
+  let sum = 0;
+  let count = 0;
+  for (const width of widths) {
+    if (width > 0) {
+      sum += width;
+      count++;
+    }
+  }
+  return count ? sum / count : 0;
+}
+
+/**
+ * The codes whose widths pdf.js (Font._spaceWidth) goes through, in order, for the width of a
+ * Type 1 font's space: the first that isn't 0 gives it. It draws a code at that width where the
+ * font's program is missing or can't be read, the code's glyph has no name in the encoding (as
+ * code 128 in the standard encoding) and its own width is 0.
+ */
+const PDFJS_SPACE_CODES = [0x20, 0x2212, 0x31, 0x69, 0x49];
+
+/**
+ * Sets the widths of the dropped codes to 0 (a new array: the old one may be another font's too).
+ * Not where the widths left would make a font that wasn't one look fixed-pitch (see fixedPitch):
+ * a part showing only digits, which have one width, in a font that isn't embedded. With `mean`,
+ * not where the mean of the widths would change either (see spaceOf). In a Type 1 font, the width
+ * pdf.js takes for the space stays (see PDFJS_SPACE_CODES), whichever pages showed its code.
+ */
+function pruneWidths(ctx, font, dropped, mean) {
   const first = getNumber(font, 'FirstChar');
   const widths = getArray(font, 'Widths');
   if (!Number.isInteger(first) || !widths) return;
   const values = items(ctx, widths);
   if (!values.every((v) => v instanceof PDFNumber)) return;
-  if (!values.some((_, i) => dropped(first + i) && values[i].asNumber() !== 0)) return;
-  font.set(N('Widths'), ctx.obj(values.map((v, i) => (dropped(first + i) ? 0 : v.asNumber()))));
+  const before = values.map((v) => v.asNumber());
+  const type1 = ['Type1', 'MMType1'].includes(getName(font, 'Subtype'));
+  const space = type1 ? PDFJS_SPACE_CODES.map((code) => code - first).find((i) => i >= 0 && i < before.length && before[i]) : undefined;
+  const cut = (i) => dropped(first + i) && i !== space;
+  if (!before.some((width, i) => cut(i) && width !== 0)) return;
+  const after = before.map((width, i) => (cut(i) ? 0 : width));
+  const missing = getNumber(getDict(font, 'FontDescriptor'), 'MissingWidth', 0);
+  if (fixedPitch(after, missing) && !fixedPitch(before, missing)) return;
+  if (mean && meanOf(after) !== meanOf(before)) return;
+  font.set(N('Widths'), ctx.obj(after));
 }
+
+/** The names PDFBox 2.0 takes for the standard 14 fonts (Standard14Fonts), as /BaseFont gives them. */
+const STANDARD_14 = new Set([
+  'Courier', 'Courier-Bold', 'Courier-BoldOblique', 'Courier-Oblique', 'Helvetica', 'Helvetica-Bold', 'Helvetica-BoldOblique',
+  'Helvetica-Oblique', 'Symbol', 'Times-Bold', 'Times-BoldItalic', 'Times-Italic', 'Times-Roman', 'ZapfDingbats',
+  'CourierCourierNew', 'CourierNew', 'CourierNew,Italic', 'CourierNew,Bold', 'CourierNew,BoldItalic',
+  'Arial', 'Arial,Italic', 'Arial,Bold', 'Arial,BoldItalic', 'TimesNewRoman', 'TimesNewRoman,Italic', 'TimesNewRoman,Bold',
+  'TimesNewRoman,BoldItalic', 'Symbol,Italic', 'Symbol,Bold', 'Symbol,BoldItalic', 'Times', 'Times,Italic', 'Times,Bold',
+  'Times,BoldItalic', 'ArialMT', 'Arial-ItalicMT', 'Arial-BoldMT', 'Arial-BoldItalicMT',
+]);
 
 /** An /Encoding's /Differences as a Map from code to glyph name, or null when it isn't as the format has it. */
 function differencesOf(ctx, encoding) {
@@ -491,26 +768,223 @@ function differencesOf(ctx, encoding) {
 }
 
 /**
- * Takes the dropped codes' glyph names out of /Encoding /Differences, which lists them code by
- * code (in a new dictionary: the old one may be another font's too).
+ * Names the dropped codes' glyphs /.notdef in /Encoding /Differences, which lists them code by
+ * code (in a new dictionary: the old one may be another font's too). Each code stays listed:
+ * viewers read a font whose /Differences list is empty, or shorter, otherwise (pdf.js takes one
+ * without /BaseEncoding and with an empty list for a font with no encoding, and looks its codes
+ * up another way).
+ *
+ * Left whole where PDFBox (the app's reader) would read the font otherwise for any name changed
+ * there: a font one of the standard 14's names names, or a name PDFBox takes for one (it takes it
+ * for that font, unless it is embedded, only while each name /Differences gives is the one its
+ * base encoding gives, PDSimpleFont.isStandard14, and otherwise stretches each glyph to /Widths;
+ * a cut may turn that either way), embedded or not (PDFBox takes a program it can't read for
+ * none); and a font without a descriptor, which PDFBox takes for symbolic or not by the names
+ * /Differences gives (isFontSymbolic). pdf.js and PDFium read neither so. A Type 3 font draws its
+ * glyphs by name, whatever else.
  */
 function pruneDifferences(ctx, font, dropped) {
   const encoding = getDict(font, 'Encoding');
   if (!encoding) return;
+  if (getName(font, 'Subtype') !== 'Type3' && (STANDARD_14.has(getName(font, 'BaseFont')) || !getDict(font, 'FontDescriptor'))) return;
   const names = differencesOf(ctx, encoding);
-  if (!names || ![...names.keys()].some(dropped)) return;
+  const notdef = N('.notdef');
+  if (!names || ![...names].some(([code, name]) => dropped(code) && name !== notdef)) return;
   const list = [];
   let next = null;
   for (const [code, name] of [...names].sort((a, b) => a[0] - b[0])) {
-    if (dropped(code)) continue;
     if (code !== next) list.push(PDFNumber.of(code));
-    list.push(name);
+    list.push(dropped(code) ? notdef : name);
     next = code + 1;
   }
   const fresh = ctx.obj({});
   for (const [key, value] of encoding.entries()) fresh.set(key, value);
   fresh.set(N('Differences'), ctx.obj(list));
   font.set(N('Encoding'), fresh);
+}
+
+/**
+ * Takes the dropped codes out of a composite font's /W (in a new array, on its descendant font,
+ * which only this font may use). Its codes are its CIDs (see codeBytes), and /W lists the widths
+ * of the CIDs the text used: where those are the glyph numbers of the font as its maker sells it
+ * (Word keeps them), the list names the letters. A CID it no longer lists takes /DW, and no page
+ * that stays shows one. Left as it is where /W isn't as the format has it, or where the widths
+ * left would make pdf.js take the font for a fixed-pitch one (see fixedPitch; /DW counts as
+ * `missing`, 1000 without it), or, with `mean`, change the mean of the widths (see spaceOf).
+ */
+function pruneCompositeWidths(ctx, font, dropped, users, mean) {
+  const descendants = items(ctx, get(font, 'DescendantFonts'));
+  if (descendants.length !== 1 || !(descendants[0] instanceof PDFDict) || users().get(descendants[0]) !== 1) return;
+  const [descendant] = descendants;
+  const widths = compositeWidths(ctx, descendant);
+  if (!widths || ![...widths.keys()].some(dropped)) return;
+  const left = [...widths].filter(([cid]) => !dropped(cid)).sort((a, b) => a[0] - b[0]);
+  const dw = getNumber(descendant, 'DW');
+  const missing = dw === undefined ? 1000 : Math.ceil(dw);
+  if (fixedPitch(left.map(([, w]) => w), missing) && !fixedPitch([...widths.values()], missing)) return;
+  if (mean && meanOf(left.map(([, w]) => w)) !== meanOf(widths.values())) return;
+  // Each run of CIDs one after the other as `first [w1 w2 ...]`.
+  const list = [];
+  for (let k = 0; k < left.length;) {
+    let end = k;
+    while (end + 1 < left.length && left[end + 1][0] === left[end][0] + 1) end++;
+    list.push(PDFNumber.of(left[k][0]), ctx.obj(left.slice(k, end + 1).map(([, w]) => w)));
+    k = end + 1;
+  }
+  descendant.set(N('W'), ctx.obj(list));
+}
+
+/**
+ * A descendant font's /W as CID → width, a CID listed again taking the width given last, as
+ * viewers read it; null when it isn't as the format has it.
+ */
+function compositeWidths(ctx, descendant) {
+  const values = items(ctx, getArray(descendant, 'W'));
+  const widths = new Map();
+  const isInteger = (v) => v instanceof PDFNumber && Number.isInteger(v.asNumber());
+  for (let i = 0; i < values.length;) {
+    if (!isInteger(values[i])) return null;
+    const start = values[i].asNumber();
+    if (values[i + 1] instanceof PDFArray) {
+      const listed = items(ctx, values[i + 1]);
+      if (!listed.every((w) => w instanceof PDFNumber)) return null;
+      listed.forEach((w, k) => widths.set(start + k, w.asNumber()));
+      i += 2;
+    } else if (isInteger(values[i + 1]) && values[i + 2] instanceof PDFNumber) {
+      const last = values[i + 1].asNumber();
+      if (last < start || last - start > 0xFFFF) return null;
+      for (let cid = start; cid <= last; cid++) widths.set(cid, values[i + 2].asNumber());
+      i += 3;
+    } else {
+      return null;
+    }
+  }
+  return widths;
+}
+
+// ---- The space ----
+
+/**
+ * The width a font's dictionary gives `code`, as PDFBox's getWidth reads it: a one-byte font's
+ * /Widths (from /FirstChar to /LastChar), else its descriptor's /MissingWidth; a composite font's
+ * /W, else /DW. Null where the font program gives it instead, or where this isn't sure.
+ */
+function dictionaryWidth(ctx, font, code) {
+  if (getName(font, 'Subtype') === 'Type0') {
+    const descendants = items(ctx, get(font, 'DescendantFonts'));
+    if (descendants.length !== 1 || !(descendants[0] instanceof PDFDict)) return null;
+    const widths = compositeWidths(ctx, descendants[0]);
+    if (!widths) return null;
+    if (widths.has(code)) return widths.get(code);
+    const dw = get(descendants[0], 'DW');
+    return dw === undefined ? 1000 : dw instanceof PDFNumber ? dw.asNumber() : null;
+  }
+  const widths = getArray(font, 'Widths');
+  const first = getNumber(font, 'FirstChar');
+  const last = getNumber(font, 'LastChar');
+  if (!widths || !Number.isInteger(first) || !Number.isInteger(last)) return null;
+  if (code >= first && code <= last && code - first < widths.size()) {
+    const width = resolve(ctx, widths.get(code - first));
+    return width instanceof PDFNumber ? width.asNumber() : null;
+  }
+  const descriptor = getDict(font, 'FontDescriptor');
+  return descriptor ? getNumber(descriptor, 'MissingWidth', 0) : null;
+}
+
+/** A TrueType program's table `tag`: { offset, length }, or null. */
+function tableOf(program, tag) {
+  const view = new DataView(program.buffer, program.byteOffset, program.byteLength);
+  if (program.length < 12) return null;
+  for (let i = 0; i < view.getUint16(4) && 12 + 16 * i + 16 <= program.length; i++) {
+    const at = 12 + 16 * i;
+    if (String.fromCharCode(...program.subarray(at, at + 4)) !== tag) continue;
+    const offset = view.getUint32(at + 8);
+    const length = view.getUint32(at + 12);
+    return offset + length <= program.length ? { offset, length } : null;
+  }
+  return null;
+}
+
+/** How many glyphs a TrueType program has, or 0 when that can't be read. */
+function glyphCount(program) {
+  const maxp = tableOf(program, 'maxp');
+  return maxp && maxp.length >= 6 ? new DataView(program.buffer, program.byteOffset, program.byteLength).getUint16(maxp.offset + 4) : 0;
+}
+
+/**
+ * The width a composite font's embedded TrueType program gives `code`, as PDFBox's
+ * getWidthFromFont reads it (the advance of the code's glyph, hmtx), or null where this isn't sure.
+ */
+function programWidth(ctx, font, code, cache) {
+  if (getName(font, 'Subtype') !== 'Type0') return null;
+  const descendants = items(ctx, get(font, 'DescendantFonts'));
+  if (descendants.length !== 1 || !(descendants[0] instanceof PDFDict)) return null;
+  const file = get(getDict(descendants[0], 'FontDescriptor'), 'FontFile2');
+  if (!(file instanceof PDFStream)) return null;
+  let program;
+  try {
+    program = cache.bytes(file);
+  } catch {
+    return null;
+  }
+  if (program.length < 12 || ![0x00010000, 0x74727565].includes(new DataView(program.buffer, program.byteOffset, program.byteLength).getUint32(0))) return null;
+  const glyphOf = compositeGlyphs(ctx, font, descendants[0], cache);
+  const glyphs = glyphCount(program);
+  if (!glyphOf || !glyphs) return null;
+  // A CID past the program's glyphs leads to glyph 0.
+  const gid = glyphOf === ownGlyph && code >= glyphs ? 0 : glyphOf(code);
+  const hhea = tableOf(program, 'hhea');
+  const hmtx = tableOf(program, 'hmtx');
+  if (!hhea || !hmtx || hhea.length < 36) return null;
+  const view = new DataView(program.buffer, program.byteOffset, program.byteLength);
+  const metrics = view.getUint16(hhea.offset + 34);
+  if (!metrics || 4 * metrics > hmtx.length) return null;
+  return view.getUint16(hmtx.offset + 4 * Math.min(gid, metrics - 1));
+}
+
+/**
+ * The codes of `font` that give a space, which it never forgets: viewers and text extraction size
+ * the gaps between words by the space's width, so a page that stays would copy out with other
+ * spaces. They are those the /ToUnicode map gives a space and those /Differences names `space`
+ * (PDFium and pdf.js go by these), and those PDFBox (the app's reader) takes the space's width
+ * from as it copies text out (PDFont.getSpaceWidth): the code the map gives a space, without a
+ * map code 32; where the width the font gives that isn't more than 0, or the map gives none,
+ * code 32 in the font program; and where that isn't either, the average of all the font's widths.
+ * Returns { spaces, widths, unmapped }: widths 'free' where PDFBox goes by a width those codes
+ * keep; 'mean' where it may go by the average, which the widths left must then keep; 'whole' where
+ * the map isn't understood (which code PDFBox goes by isn't known), and the widths stay as they
+ * are. `unmapped`: code 32 is among the spaces only for its width and its glyph in the font
+ * program, which PDFBox goes by where the map gives no space it can size: the map gives code 32
+ * no space, and its entry there, which no reader takes for the space, may go like any other.
+ */
+function spaceOf(ctx, font, size, cache) {
+  const spaces = new Set();
+  const hasMap = font.has(N('ToUnicode'));
+  // The codes the map gives a space; null when the map isn't understood.
+  let mapped = new Set();
+  if (hasMap) {
+    const map = get(font, 'ToUnicode');
+    try {
+      mapped = map instanceof PDFStream ? spaceCodesOf(cache.text(map)) : null;
+    } catch {
+      mapped = null;
+    }
+  }
+  if (size === 1) {
+    for (const [code, name] of differencesOf(ctx, getDict(font, 'Encoding')) ?? []) if (name === N('space')) spaces.add(code);
+  }
+  if (mapped === null) {
+    spaces.add(32);
+    return { spaces, widths: 'whole' };
+  }
+  const given = hasMap ? [...mapped] : [32];
+  for (const code of given) spaces.add(code);
+  // The widths the font gives those codes: where each is more than 0, PDFBox goes by it alone.
+  if (given.length && given.every((code) => dictionaryWidth(ctx, font, code) > 0)) return { spaces, widths: 'free' };
+  // Else by code 32 in the font program, whose glyph stays; where that gives none, by the average.
+  const unmapped = hasMap && !spaces.has(32);
+  spaces.add(32);
+  return { spaces, widths: programWidth(ctx, font, 32, cache) > 0 ? 'free' : 'mean', unmapped };
 }
 
 // ---- Glyphs ----
@@ -861,23 +1335,29 @@ function simpleGlyphs(ctx, font, descriptor, program) {
   } else {
     return null;
   }
-  return (code) => gids[code] ?? 0;
+  return Object.assign((code) => gids[code] ?? 0, { codes: 256 });
 }
 
-/** The glyph each code of a composite TrueType font leads to, where that is beyond doubt; else null. */
-function compositeGlyphs(ctx, font, descendant) {
+/** Each code its own glyph (a composite font whose /CIDToGIDMap is Identity). */
+const ownGlyph = (code) => code;
+
+/**
+ * The glyph each code of a composite TrueType font leads to, where that is beyond doubt; else
+ * null. With `codes`, the codes past which every code leads to glyph 0.
+ */
+function compositeGlyphs(ctx, font, descendant, cache) {
   // Each code its CID (see codeBytes), and each CID its glyph: by itself, or by the font's own table.
   if (getName(descendant, 'Subtype') !== 'CIDFontType2') return null;
   const map = get(descendant, 'CIDToGIDMap');
-  if (map === undefined || (map instanceof PDFName && map.decodeText() === 'Identity')) return (code) => code;
+  if (map === undefined || (map instanceof PDFName && map.decodeText() === 'Identity')) return ownGlyph;
   if (!(map instanceof PDFStream)) return null;
   let table;
   try {
-    table = streamBytes(map);
+    table = cache.bytes(map);
   } catch {
     return null;
   }
-  return (code) => (2 * code + 1 < table.length ? (table[2 * code] << 8) | table[2 * code + 1] : 0);
+  return Object.assign((code) => (2 * code + 1 < table.length ? (table[2 * code] << 8) | table[2 * code + 1] : 0), { codes: table.length >> 1 });
 }
 
 /**
@@ -907,7 +1387,7 @@ function usersOf(reader) {
  * one-byte TrueType font with its own encoding and a single (1, 0) table, as LibreOffice and
  * ReportLab make them. Every other kind of font program is left as it is.
  */
-function pruneProgram(reader, font, kept, dropped, users) {
+function pruneProgram(reader, font, kept, spaces, dropped, users, cache) {
   const { ctx } = reader;
   const subtype = getName(font, 'Subtype');
   let holder = font;
@@ -923,30 +1403,84 @@ function pruneProgram(reader, font, kept, dropped, users) {
   if (!descriptor || !(file instanceof PDFStream) || users().get(descriptor) !== 1 || users().get(file) !== 1) return;
   let program;
   try {
-    program = streamBytes(file);
+    program = cache.bytes(file);
   } catch {
     return;
   }
-  const glyphOf = subtype === 'Type0' ? compositeGlyphs(ctx, font, holder) : simpleGlyphs(ctx, font, descriptor, program);
+  const glyphOf = subtype === 'Type0' ? compositeGlyphs(ctx, font, holder, cache) : simpleGlyphs(ctx, font, descriptor, program);
   if (!glyphOf) return;
   const needed = new Set();
   for (const code of kept) needed.add(glyphOf(code));
-  const blanked = new Set();
-  const last = subtype === 'Type0' ? 0xFFFF : 0xFF;
-  for (let code = 0; code <= last; code++) if (dropped(code)) blanked.add(glyphOf(code));
+  // And the space's, where the program has it (see spaceOf).
+  const glyphs = glyphCount(program);
+  for (const code of spaces) if (glyphOf(code) < glyphs) needed.add(glyphOf(code));
+  // The glyphs dropped codes lead to. Where each code is its own glyph, a glyph is blanked when
+  // its code is dropped (blankGlyphs asks only of glyphs the program has, none past 0xFFFF);
+  // otherwise the codes are gone through, as far as one may lead to a glyph other than 0, which
+  // stays whatever happens.
+  let blank = dropped;
+  if (glyphOf !== ownGlyph) {
+    const blanked = new Set();
+    const last = Math.min(subtype === 'Type0' ? 0x10000 : 0x100, glyphOf.codes);
+    for (let code = 0; code < last; code++) if (dropped(code)) blanked.add(glyphOf(code));
+    blank = (gid) => blanked.has(gid);
+  }
   let result;
   try {
-    result = blankGlyphs(program, needed, (gid) => blanked.has(gid), { names: subtype === 'Type0' });
+    result = blankGlyphs(program, needed, blank, { names: subtype === 'Type0' });
   } catch {
     return;
   }
   if (!result || result === program) return;
-  const fresh = ctx.flateStream(result, { Length1: result.length });
+  const fresh = cache.stream(ctx, result, { Length1: result.length });
   descriptor.set(N('FontFile2'), ctx.register(fresh));
 }
 
+/**
+ * Leads the dropped codes' CIDs to no glyph (0) in a composite font's /CIDToGIDMap (a new stream,
+ * on its descendant font, which only this font may use). Where the CIDs are the glyph numbers of
+ * the font as its maker sells it (PDFBox cuts fonts down so), the CIDs the map leads to a glyph
+ * name the letters, as /W does (see pruneCompositeWidths). No page that stays shows a CID dropped.
+ * /CIDSet, which a font cut down may have too, stays as it is.
+ *
+ * Only for a font with its own TrueType program: pdf.js draws one without it with a font of its
+ * own, and then also leads codes to glyphs by the CIDs the map lists, so one it no longer lists
+ * may change what a code that stays shows. And not where no CID would be left leading to a glyph:
+ * pdf.js reads a map that leads none anywhere as no map, each CID its own glyph.
+ */
+function pruneGlyphMap(ctx, font, dropped, users, cache) {
+  const descendants = items(ctx, get(font, 'DescendantFonts'));
+  if (descendants.length !== 1 || !(descendants[0] instanceof PDFDict) || users().get(descendants[0]) !== 1) return;
+  const [descendant] = descendants;
+  const map = get(descendant, 'CIDToGIDMap');
+  const file = get(getDict(descendant, 'FontDescriptor'), 'FontFile2');
+  if (!(map instanceof PDFStream) || !(file instanceof PDFStream)) return;
+  let table;
+  try {
+    const program = cache.bytes(file);
+    if (program.length < 12 || ![0x00010000, 0x74727565].includes(new DataView(program.buffer, program.byteOffset, program.byteLength).getUint32(0))) return;
+    // A copy: the decoded bytes may be shared (see FontCache).
+    table = cache.bytes(map).slice();
+  } catch {
+    return;
+  }
+  let changed = false;
+  let left = false;
+  for (let cid = 0; 2 * cid + 1 < table.length; cid++) {
+    if (!(table[2 * cid] | table[2 * cid + 1])) continue;
+    if (dropped(cid)) {
+      table[2 * cid] = 0;
+      table[2 * cid + 1] = 0;
+      changed = true;
+    } else {
+      left = true;
+    }
+  }
+  if (changed && left) descendant.set(N('CIDToGIDMap'), ctx.register(cache.stream(ctx, table)));
+}
+
 /** Empties the drawings of a Type 3 font's glyphs that only dropped codes lead to (in a new /CharProcs). */
-function pruneCharProcs(ctx, font, kept, dropped) {
+function pruneCharProcs(ctx, font, kept, spaces, dropped) {
   const procs = getDict(font, 'CharProcs');
   const names = differencesOf(ctx, getDict(font, 'Encoding'));
   if (!procs || !names) return;
@@ -957,6 +1491,8 @@ function pruneCharProcs(ctx, font, kept, dropped) {
     if (!name) return;
     needed.add(name);
   }
+  // A space without a glyph has none to keep.
+  for (const code of spaces) if (names.has(code)) needed.add(names.get(code));
   const gone = new Set();
   for (const [code, name] of names) if (dropped(code) && !needed.has(name) && procs.has(name)) gone.add(name);
   if (!gone.size) return;
@@ -977,28 +1513,59 @@ function emptyFont(font) {
 // ---- The whole of it ----
 
 /**
- * Makes the document's fonts forget what only the pages about to become pictures show
- * (`pictured`: their indices in `nodes`). Called while those pages still have their content;
- * the pictures are drawn from another reading of the PDF, which this doesn't change.
+ * Makes the document's fonts forget what only the pages that go show (`pictured`: their indices
+ * in `nodes`): the pages about to become pictures in Redact PDF, the pages removed in Reorganize
+ * PDF and Merge PDF. Called while those pages still have their content, resources and
+ * annotations; Redact's pictures are drawn from another reading of the PDF, which this doesn't
+ * change. Only the fonts' dictionaries are changed, with new streams, arrays and dictionaries put
+ * in them: no stream's data is written into, so a stream whose data another document shares (a
+ * part of a split shares its source's) stays as it is there.
+ *
+ * With `everyFont`, every font the pages that stay can reach counts as if a page that went had
+ * shown each of its codes: they keep only what they show themselves. For a part of a split,
+ * whose fonts came whole with its pages, and none of whose pages goes.
+ *
+ * `tick` is awaited before each page is read and each font cut: it throws when the work is
+ * cancelled, and lets the browser in now and then (cleanup.js's ticker), so that a long PDF
+ * doesn't hold the screen still while its pages are read.
  * @param {import('./content.js').ContentReader} reader
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
- * @param {() => void} [check] throws when the work is cancelled
+ * @param {() => Promise<void>} [tick]
+ * @param {{ everyFont?: boolean, cache?: FontCache }} [options] `cache`: one FontCache for all the parts of a split
+ * @returns {Promise<void>}
  */
-export function forgetFonts(reader, nodes, pictured, check) {
+export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE } = {}) {
   const { ctx, doc } = reader;
   const going = new Set([...pictured].map((index) => nodes[index]));
 
   // What the pages that go show, and with which fonts.
   const hidden = new Reading(reader);
   for (const node of going) {
-    check?.();
+    await tick?.();
     try {
       hidden.page(node);
     } catch {
       // Not understood: any font it can reach, any letter of it.
       const reached = new Set();
       fontsUnder(ctx, reader.resourcesOf(node), reached);
+      fontsUnder(ctx, get(node, 'Annots'), reached);
+      for (const font of reached) hidden.shown.set(font, ALL);
+    }
+  }
+  if (everyFont) {
+    // Every font a page that stays can reach, found as for a page that goes and can't be read.
+    const lists = new Set();
+    for (const node of new Set(nodes)) {
+      if (going.has(node)) continue;
+      await tick?.();
+      const reached = new Set();
+      const resources = reader.resourcesOf(node);
+      // Pages often share one list: it is walked once.
+      if (resources && !lists.has(resources)) {
+        lists.add(resources);
+        fontsUnder(ctx, resources, reached);
+      }
       fontsUnder(ctx, get(node, 'Annots'), reached);
       for (const font of reached) hidden.shown.set(font, ALL);
     }
@@ -1010,9 +1577,16 @@ export function forgetFonts(reader, nodes, pictured, check) {
   const reaches = new Map();
   const reach = (start) => walk(ctx, start, (object) => wanted.has(object));
   const staying = new Reading(reader);
+  // Whether the pages that stay, as far as they are read, show every code those that go show of
+  // each font: then no font loses anything, and the pages after needn't be read. (A page removed
+  // from a long PDF seldom shows a letter no other page does.)
+  const nothingToForget = () => [...hidden.shown].every(([font, codes]) => {
+    const kept = staying.shown.get(font);
+    return kept === ALL || (codes !== ALL && kept !== undefined && [...codes].every((code) => kept.has(code)));
+  });
   for (const node of new Set(nodes)) {
     if (going.has(node)) continue;
-    check?.();
+    await tick?.();
     const resources = reader.resourcesOf(node);
     if (resources && !reaches.has(resources)) reaches.set(resources, reach(resources));
     if (!(resources && reaches.get(resources)) && !reach(get(node, 'Annots'))) continue;
@@ -1022,15 +1596,28 @@ export function forgetFonts(reader, nodes, pictured, check) {
       // A page that stays can't be read: it might show any letter of any font.
       return;
     }
+    if (nothingToForget()) return;
   }
-  // A form field's text is drawn by the viewer, with a font of the form's own list: those stay whole.
+  // A form field's text is drawn by the viewer, with a font of the form's own list: those stay
+  // whole. So do the fonts of the looks of a field, or of a comment that says how its text is
+  // set (/DA, a free text comment's): a viewer draws such a look again when a value is typed in,
+  // or when the form asks it to (/NeedAppearances), and takes the font /DA names from the look's
+  // own list too (pdf.js does, and pdf-lib puts a field's font only there), for any letter typed.
+  // All those lists hold counts, a font without /Type too (PDFBox and pdf.js need none).
   const whole = new Set();
-  fontsUnder(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), whole);
+  const listed = (start) => walk(ctx, start, (object) => {
+    whole.add(object);
+  });
+  listed(get(getDict(doc.catalog, 'AcroForm'), 'DR'));
   for (const node of nodes) {
     if (going.has(node)) continue;
+    await tick?.();
     for (const annotation of items(ctx, get(node, 'Annots'))) {
+      if (annotation instanceof PDFDict && (getName(annotation, 'Subtype') === 'Widget' || annotation.has(N('DA')))) {
+        for (const look of looksOf(ctx, annotation)) listed(get(look.dict, 'Resources'));
+      }
       for (let field = annotation, depth = 0; field instanceof PDFDict && depth < 32; field = get(field, 'Parent'), depth++) {
-        fontsUnder(ctx, get(field, 'DR'), whole);
+        listed(get(field, 'DR'));
       }
     }
   }
@@ -1038,7 +1625,7 @@ export function forgetFonts(reader, nodes, pictured, check) {
   let users = null;
   const usersOnce = () => (users ??= usersOf(reader));
   for (const [font, codes] of hidden.shown) {
-    check?.();
+    await tick?.();
     if (whole.has(font)) continue;
     const kept = staying.shown.get(font);
     if (kept === ALL) continue;
@@ -1046,18 +1633,27 @@ export function forgetFonts(reader, nodes, pictured, check) {
       emptyFont(font);
       continue;
     }
+    const size = codeBytes(font);
+    if (!size) continue;
     // The codes to forget: those the pages that go show and none that stays does, or, when what
-    // the pages that go show isn't known, every code no page that stays shows.
-    const dropped = codes === ALL ? (code) => !kept.has(code) : (code) => codes.has(code) && !kept.has(code);
-    if (codes !== ALL && ![...codes].some(dropped)) continue;
-    if (!codeBytes(font)) continue;
+    // the pages that go show isn't known, every code no page that stays shows. Never those that
+    // give a space: a page that stays copies out with spaces as wide as they say (see spaceOf).
+    const { spaces, widths, unmapped } = spaceOf(ctx, font, size, cache);
+    const forgotten = codes === ALL ? (code) => !kept.has(code) : (code) => codes.has(code) && !kept.has(code);
+    const dropped = (code) => forgotten(code) && !spaces.has(code);
+    // The map forgets code 32's letter where 32 stays only for PDFBox's width of the space.
+    const unmapping = unmapped && forgotten(32) ? (code) => code === 32 || dropped(code) : dropped;
+    if (codes !== ALL && ![...codes].some(dropped) && unmapping === dropped) continue;
     const type3 = getName(font, 'Subtype') === 'Type3';
-    if (type3) pruneCharProcs(ctx, font, kept, dropped);
-    else pruneProgram(reader, font, kept, dropped, usersOnce);
-    pruneToUnicode(ctx, font, dropped);
+    if (type3) pruneCharProcs(ctx, font, kept, spaces, dropped);
+    else pruneProgram(reader, font, kept, spaces, dropped, usersOnce, cache);
+    pruneToUnicode(ctx, font, unmapping, cache);
     if (getName(font, 'Subtype') !== 'Type0') {
-      pruneWidths(ctx, font, dropped);
+      if (widths !== 'whole') pruneWidths(ctx, font, dropped, widths === 'mean');
       pruneDifferences(ctx, font, dropped);
+    } else {
+      pruneGlyphMap(ctx, font, dropped, usersOnce, cache);
+      if (widths !== 'whole') pruneCompositeWidths(ctx, font, dropped, usersOnce, widths === 'mean');
     }
   }
 }

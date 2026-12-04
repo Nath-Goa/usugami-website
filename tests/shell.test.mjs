@@ -1608,8 +1608,19 @@ await test('a deploy that arrives while the connection or the server fails: the 
       await onScreen(page, 'home');
       await waitKept(page, ['js/tools/split/index.js', 'locales/en/split.js']);
       const kept = (name) => page.evaluate(async (n) => ((await caches.has(n)) ? (await (await caches.open(n)).keys()).length : -1), name);
+      // Its screen loads Split's engine meanwhile (tools/split/frame.js), whose modules are kept as
+      // they arrive: counted once all have arrived and the count has stopped growing. A module
+      // arriving later, while only one file of version b fails, was kept for version a after the
+      // count, and the copy seemed to have changed.
+      await page.evaluate((src) => import(src), new URL('app/js/engine/organize.js', url).href);
+      let codeA = await kept('usugami-code-a');
+      for (let same = 0; same < 5; same++) {
+        await page.waitForTimeout(100);
+        const now = await kept('usugami-code-a');
+        if (now !== codeA) same = -1;
+        codeA = now;
+      }
       const shellA = await kept('usugami-shell-a');
-      const codeA = await kept('usugami-code-a');
       assert(shellA > 40 && codeA > 0, `${way}: version a kept (${shellA} and ${codeA} files)`);
       // Version b is published, and can't be fetched whole.
       version = 'b';
