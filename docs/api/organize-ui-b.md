@@ -19,7 +19,8 @@ beginPageDrag/endPageDrag, undo, hasUnsavedWork, runMerge, runReorganize). The P
 
 Reorganize PDF is the app's as it is since 13 November 2026 (its commits 640285a6 and 7db36467),
 when it took over from Rotate PDF and Delete pages: several pages are selected, turned and removed
-at once. Only what it does and says is the app's; how it looks is the web app's own.
+at once. Both screens look as the app's 4.0 (the 3.0.0 brief, Part F, pictures 60 to 62, 65 and
+65b), drawn with the kit (`docs/api/kit.md`) in the `--u-*` tokens only.
 
 ## The screens
 
@@ -37,9 +38,11 @@ export async function mount(ctx)   // ctx as in core-contract.md
   tried first. Merge takes them all; Reorganize the first. Leaving the tool while a password is
   asked for takes the question away with it (`openPdf`'s `signal`); leaving while the PDF is made
   stops the work and takes its progress dialog away at once.
-- The content is the screen's `<main data-main>`. On 840 px and wider the main button ends where
-  that column ends (the kit's `--ui-column`, the column's content width: 760 px for Merge, the
-  page's 1120 px for Reorganize, each less its 32 px padding each side).
+- The content is the screen's `<main data-main>`, the app's PdfToolScreen column: 16 px at the
+  sides, 12 above, its blocks 16 px apart, at most 560 px wide and centred **at every window width**
+  (one column; the wide two-column layouts of before are gone). The main button is the kit's
+  action bar's (`bottomBar`). Choose PDF / Add PDFs is the kit's dashed blank sheet (`emptyState`),
+  at half strength while marked off (`merge.css`, as the kit draws only a disabled one so).
 - While PDFs open or one is made, the empty card, Add PDFs / Add pages and the main button are only
   marked off (`aria-disabled`, shown as off), not `disabled`: the one pressed keeps the keyboard
   focus, and a dialog closing (a password cancelled, Cancel) gives it back. The focus goes on where
@@ -59,41 +62,72 @@ export async function mount(ctx)   // ctx as in core-contract.md
   `chosen` the keys of the selected pages, in the pages' order (`['p1:1', 'p1:4']`; empty for none).
   Ids are given in order of opening: Merge `f1, f2…`, Reorganize `p1` (the PDF), `p2…` (PDFs added).
 
-**Merge PDF**: "Add PDFs" (several; the empty card, the button, or files dropped or pasted anywhere
-on the screen: on the card while none is listed, on the screen once some are, one drop zone at a
-time), each password asked for in turn (Cancel leaves that PDF out). Files | Pages switch
-("Arrange individual pages"). Files: numbered cards with Move earlier/later and Remove (named after
-the file), drag (long press on touch, mouse), Ctrl/⌘ + ↑/↓ from any of a card's buttons, Sort A to Z /
-Z to A (case ignored, stable). Pages: Reset pages, the pages as rows (picture turned as it will be,
-"1. alpha.pdf, page 3", Rotate right, Remove), moved by drag, Ctrl/⌘ + arrows on a focused row (two
-columns from 840 px: ↑/↓ a row, ←/→ a place), Home/End, or the Move earlier/later buttons. Those sit
-among the row's buttons, before Rotate, never over the picture or the text (a press there drags,
-as the app's whole card is its drag handle): with a mouse their room is kept and they show while
-the row is pointed at; on touch screens they are out of sight until the keyboard is in the row
-(`:focus-visible`), so a tap or a drag never brings them; screen readers always reach them. One
-Tab stop for the rows; arrows move between them. A turn or a removal redraws only the rows it
-changes (`reorderList`), so a 3000-page list stays quick. Pages follow the
-files' order until pages of different files are mixed. "Add at least two PDFs to merge." with one
-PDF; "Keep at least one page." with none. File name `Merged_PDF`, reset when the list empties.
+**Merge PDF**: "Add PDFs" (several; the blank sheet with no hint line, the paper button, or files
+dropped or pasted anywhere on the screen: on the blank sheet while none is listed, on the screen once
+some are, one drop zone at a time), each password asked for in turn (Cancel leaves that PDF out).
+From top to bottom (MergeInputs, MergePages):
+
+1. **The mode's sheet** (`.merge-mode-sheet`, a `ui-surface`): a row 16 × 8 inside that is the
+   switch (`role=switch`, named "Arrange individual pages"; the kit's switch row, its switch only
+   drawn): "Files" filling the row, the kit's switch, 8 px, "Pages". Under it the mode's hint in
+   bodySmall (16 px at the sides, 12 below) and, with one PDF, "Add at least two PDFs to merge." in
+   the error colour (a polite live region, no room while empty).
+2. **Files mode** (`.merge-files-section`, 16 px under the sheet): the PDFs as rows of **one sheet**
+   (`.merge-files`, a `ui-surface`), a hairline over each row after the first from 16 px; a row is
+   8 px inside: "1." (tabular, 8 px at its sides), the name (titleMedium, one line) over "2 pages"
+   (bodySmall, tabular), Move earlier/later and Remove (named after the file). 8 px under the sheet
+   Sort A to Z and Sort Z to A, quiet buttons 8 px apart (case ignored, stable). Web only: a row is
+   also dragged (long press on touch, the mouse), shown while held as the top sheet with a stronger
+   edge inside its sheet, and Ctrl/⌘ + ↑/↓ moves it from any of its buttons.
+3. **Add PDFs**, a paper button its own width (16 px under the list).
+4. **Pages mode** (`.merge-pages-section`, 16 px under Add PDFs): Reset pages (quiet), then 16 px
+   under it a list **450 px tall** that scrolls inside itself (`.merge-pages`), its pages 8 px apart,
+   each **its own sheet** (`.merge-page-row`, 8 px inside): the page as real paper, 55 × 72, the
+   paper itself turned as the page will be (the app's `graphicsLayer { rotationZ }` over `paper()`:
+   not shrunk, so a page on its side reaches past its slot, clipped by its sheet), 8 px, "1. alpha.pdf,
+   page 3" in bodyLarge (two lines at most; a no-break space before the number), then Rotate right and
+   Remove right after it, with no room between them (the only space in the app's row is after the
+   picture). Held to be moved, its sheet is the top sheet with a stronger edge (no shadow, no scale,
+   as the app's). With no page left, "Keep at least one page." in the error colour, 16 px above it
+   and 8 px in.
+5. The file name, `Merged_PDF`, reset when the list empties; Merge PDFs on the action bar (on with two
+   PDFs or more and, in page mode, a page).
+
+Pages are moved by drag (a long press on touch screens), Ctrl/⌘ + ↑/↓ on a focused row, Home/End,
+or the Move earlier/later buttons (web only: the app's accessibility actions as buttons, two 48 px
+icon buttons side by side before Rotate). Those never lie over the picture or the text (a press
+there drags, as the app's whole sheet is its drag handle): with a mouse their room is kept and they
+show while the row is pointed at; on touch screens they are out of sight until the keyboard is in
+the row (`:focus-visible`), so a tap or a drag never brings them; screen readers always reach them.
+One Tab stop for the rows; arrows move between them. A turn or a removal redraws only the rows it
+changes (`reorderList`), so a 3000-page list stays quick. Pages follow the files' order until pages
+of different files are mixed.
 
 **Reorganize PDF**: "Choose PDF" (or a PDF dropped or pasted). Then, from top to bottom as in
 the app:
 
-1. The PDF's card. Remove asks "Discard your changes?" when the pages differ from the PDF's own.
-2. A row: "3 pages" (the list's count now, said as it changes), **Select all** (which is **Select
-   none** while every page is selected) and Undo.
-3. The **Selected pages** field (the kit's `textField`), with "For example: 2,5-7. Or tap the pages
-   below." under it, or what is wrong in its place, and a cross ("Clear the selected pages") at its
-   end while it holds text (spaces count).
-4. The bar, directly above the pages.
-5. The page grid (`core/pagegrid.js`, `selectable: true`, `reorderable`, no move buttons), which
-   scrolls inside itself (480 px tall at most on a phone).
-6. "Long-press a page and drag to move it. Pages you add go after the last selected page."
-7. **Add pages** (menu: Pages from a PDF, Blank page) and **Reset pages**.
-8. The file name, `<name>_reorganized`, and Save PDF in the bar at the foot of the screen.
+1. The PDF's sheet (the kit's `fileCard`, its other pages fanned under the thumbnail, no Add
+   foot). Remove asks "Discard your changes?" when the pages differ from the PDF's own.
+2. A row: "3 pages" (titleMedium, 8 px in, the list's count now, said as it changes), **Select
+   all** (a quiet button, which is **Select none** while every page is selected) and Undo.
+3. 4 px under it, the **Selected pages** well (the kit's `textField`), with "For example: 2,5-7. Or
+   tap the pages below." under it, or what is wrong in its place, and a cross ("Clear the selected
+   pages") at its end while it holds text (spaces count).
+4. 8 px under it, the bar: 16 px corners, 48 px tall at least, 16 px in at the start and 4 at the
+   end; a well with `onSurfaceVariant` while nothing is selected, lilac with `onLilac` once pages
+   are (over 120 ms); its text in labelLarge.
+5. 4 px under the bar, the page grid (`core/pagegrid.js`, `selectable: true`, `seal: true`,
+   `reorderable`, no move buttons): tiles at least 96 px wide, 8 px apart, a selected one lilac with
+   its 2 px primary edge and the kit's 20 px seal in its page's corner; 8 px of room inside at its
+   top and foot; it scrolls inside itself past 480 px.
+6. 8 px under it, "Long-press a page and drag to move it. Pages you add go after the last selected
+   page." (a note: bodySmall, 8 px in).
+7. 8 px under it, **Add pages** (a paper button with a + glyph; its menu: Pages from a PDF, Blank
+   page) and **Reset pages** (quiet, off until something changed), 8 px apart, wrapping.
+8. The file name, `<name>_reorganized`, and Save PDF on the action bar.
 
-On 840 px and wider the bar, the grid and its hint stand beside the rest, and the grid takes the
-screen's height.
+A blank page is drawn as real paper of its own shape saying "Blank" in labelMedium, in paperInk
+faded towards the page (the app's `Color.Gray`; read from the `--u-*` tokens when drawn).
 
 *The selection* is a set of page keys (`pageKey`), so it follows the pages wherever they go. After
 every change to the page list the pages no longer in it leave the selection, and nothing is ever
@@ -103,9 +137,8 @@ Start over, the PDF's Remove and another PDF chosen empty it.
 
 - *A tap* on a page (or Space or Enter on it) puts it into the selection or takes it out. Each page
   is a check box (`role=checkbox`, `aria-checked`) named "Page 3", "Page 3, from Other.pdf" or
-  "Page 3, blank", then ", Turned right" and so on. A selected page has the grid's frame and a
-  check mark in its picture's top corner at the end of the line (the grid's `badge`, shown by
-  `reorganize.css`; for the eye only).
+  "Page 3, blank", then ", Turned right" and so on. A selected page has the grid's frame and the
+  seal in its picture's top corner at the end of the line (the grid's `seal`; for the eye only).
 - While what is typed can't be read, a tap selects nothing, leaves the text as it is, and shows why.
 - *Typing* makes the pages named the selection on every change: none while the text can't be read
   ("2," selects nothing, "2,5-7" four pages). The grammar is the app's (`engine/page-choice.js`).
@@ -274,10 +307,13 @@ announced, focus kept, or handed to the row's other move button), `rowOf(key)`, 
 
 ## merge/thumbs.js
 
-- `turnedThumb({ width, height })` → `{ el, setRotation(deg), load(draw), unload() }`: a page picture
-  in a box, turned the short way round and fitted when sideways; `draw({ signal })` resolves with a canvas.
+- `turnedThumb({ width, height })` → `{ el, setRotation(deg), load(draw), unload() }`: a page as
+  real paper `width` × `height` (`.merge-thumb-turn.ui-paper`, the PDF glyph in paperInk until the
+  page fades in), the paper itself turned the short way round on the ui spring, not shrunk;
+  `draw({ signal })` resolves with a canvas, fitted inside it.
 - `blankPicture(width, height, label, cssWidth, cssHeight = cssWidth·4/3)` → canvas: a blank page of
-  that shape, white, `label` ("Blank") in gray.
+  that shape in `--u-page`, `label` ("Blank") in `--u-paper-ink` at 65 % (the colours read from the
+  tokens as it is drawn).
 
 ## merge/tool-run.js
 
@@ -286,8 +322,8 @@ announced, focus kept, or handed to the row's other move button), `rowOf(key)`, 
   PDF…" after 400 ms, Cancel; failures said in a snackbar once the dialog has gone (cancelling says
   nothing). The optional `signal` (the tool's leaving) stops the work as Cancel does and closes
   the dialog at once.
-- `setOff(el, off)`: marks a control off with `aria-disabled` (merge.css shows it as off), keeping
-  its focus; its handler checks for itself.
+- `setOff(el, off)`: marks a control off with `aria-disabled` (the kit draws buttons so; merge.css
+  the blank sheet), keeping its focus; its handler checks for itself.
 - `engineLoader(() => import(...))` → `load()`: the same promise each time, tried again after a
   failure (offline).
 - `resultScreen(ctx, view, { onStartOver, onBack? })` → `{ show(files, options), onStep(step), showing, isSaved(), destroy() }`.

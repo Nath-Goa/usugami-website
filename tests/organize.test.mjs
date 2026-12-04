@@ -17,7 +17,7 @@ import * as pageSelection from '../site/app/js/engine/page-selection.js';
 
 const {
   parsePageSelection, parseRanges, fixedChunks, formatPages, formatPagesInOrder, PageSelectionError,
-  defaultName: lightDefaultName,
+  defaultName: lightDefaultName, pagesText, pageParts,
 } = pageSelection;
 
 const ENGINE = 'app/js/engine/organize.js';
@@ -641,7 +641,7 @@ async function engineTests(page, url) {
   const betaIn = pdfIn('beta.pdf', beta);
 
   // --- Names (the view model's defaultName and FileNames)
-  equal(await call('defaultName', 'split', { name: 'Report.pdf', pageCount: 12 }), 'Report_split', 'Split default name');
+  equal(await call('defaultName', 'split', { name: 'Report.pdf', pageCount: 12 }), 'Report', 'Split default name: each part adds its pages');
   equal(await call('defaultName', 'merge', { name: 'Report.pdf' }), 'Merged_PDF', 'Merge default name');
   equal(await call('defaultName', 'reorganize', { name: 'Report.pdf' }), 'Report_reorganized', 'Reorganize default name');
   // The same names from page-selection.js, which the screens use before the engine has loaded.
@@ -661,8 +661,17 @@ async function engineTests(page, url) {
   }
   const long = 'é'.repeat(150);
   const longSplit = await call('defaultName', 'split', { name: `${long}.pdf`, pageCount: 120 });
-  check(longSplit.endsWith('_split') && Buffer.byteLength(longSplit) + '_12_120-120'.length <= 200, `A long name is cut, not its _split: ${longSplit.length}`);
-  equal(await call('partSuffix', 1, [3, 4, 5]), '_2_4-6', 'Part suffix');
+  equal(longSplit, 'é'.repeat(100), 'A long name is cut to 200 bytes');
+  equal(await call('partSuffix', 1, [3, 4, 5]), '_p4-6', 'Part suffix: its pages');
+  // FileNamesTest.splitPartsAreNamedByTheirPages.
+  equal(pageParts('Report', [[0], [1], [2]], 'x'), ['Report_p1', 'Report_p2', 'Report_p3'], 'Parts named by their pages');
+  equal(pageParts('Report.pdf', [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [10]], 'x'), ['Report_p1-5', 'Report_p6-10', 'Report_p11'], 'Ranges');
+  equal(pageParts('Report', [[9, 0, 1, 2, 4]], 'x'), ['Report_p10,1-3,5'], 'Pages in the order they go in');
+  equal(pageParts('Report', [[0, 1, 2], [0, 1, 2]], 'x'), ['Report_p1-3', 'Report_p1-3 (2)'], 'The same pages twice are told apart');
+  equal(pageParts('Report', [Array.from({ length: 100 }, (_, i) => i * 2)], 'x'), ['Report_p1,3,5,7,9,11,13,15,17,19,21,23,25,…,199'], 'A long list says its first pages and its last');
+  equal(pagesText([0, 2, 4]), '1,3,5', 'pagesText');
+  equal(pageParts('क'.repeat(67), [[0], [98, 99]], 'x'), ['क'.repeat(64) + '_p1', 'क'.repeat(64) + '_p99-100'], 'A long name is cut alike for all, the pages kept whole');
+  equal(pageParts(' ', [[0]], 'x'), ['x_p1'], 'A blank name');
   const named = await page.evaluate(async (src) => {
     const { fileNames } = await import(src);
     return [fileNames.sanitize(' a/b ', 'X'), fileNames.sanitize('Report.pdf.', 'X'), fileNames.sanitize('CON', 'X'), fileNames.sanitize('nul.notes', 'X'),
@@ -679,14 +688,14 @@ async function engineTests(page, url) {
   await saveOutput('organize_split_selected.pdf', selected[0].bytes);
 
   const chunks = await call('splitPdf', alphaIn, { groups: [[0, 1], [2]], fileName: 'chunks' });
-  equal(chunks.map((f) => [f.name, f.pageCount]), [['chunks_1_1-2.pdf', 2], ['chunks_2_3-3.pdf', 1]], 'Parts are named by number and pages');
+  equal(chunks.map((f) => [f.name, f.pageCount]), [['chunks_p1-2.pdf', 2], ['chunks_p3.pdf', 1]], 'Parts are named by their pages');
 
   // The screen's choices, as runSplit reads them.
   const sel = await call('splitPdf', alphaIn, { mode: 'selected', pages: '3,1', combine: true });
-  equal(sel.map((f) => f.name), ['alpha_split.pdf'], 'Selected pages combined, default name');
+  equal(sel.map((f) => f.name), ['alpha.pdf'], 'Selected pages combined, default name (the screen adds the pages, as runSplit)');
   equal(squash((await readBack(page, url, sel[0].bytes)).texts), ['ALPHATHREE', 'ALPHAONE'], 'In the order typed');
   const each = await call('splitPdf', alphaIn, { mode: 'selected', pages: '3,1', combine: false });
-  equal(each.map((f) => f.name), ['alpha_split_1_3-3.pdf', 'alpha_split_2_1-1.pdf'], 'One PDF per selected page');
+  equal(each.map((f) => f.name), ['alpha_p3.pdf', 'alpha_p1.pdf'], 'One PDF per selected page');
   equal((await call('splitPdf', alphaIn, { mode: 'selected', pages: '3,1' })).length, 1, 'Combined unless asked not to, as on the screen');
   equal((await call('splitGroups', { mode: 'custom', pages: '1-2;3', combine: false }, 3)), [[0, 1], [2]], 'Ranges apart');
   equal((await call('splitGroups', { mode: 'EVERY_PAGE' }, 2)), [[0], [1]], 'The app\'s mode names');
@@ -696,9 +705,9 @@ async function engineTests(page, url) {
   const fixed = await call('splitPdf', alphaIn, { mode: 'fixed', pagesPerFile: '2' });
   equal(fixed.map((f) => f.pageCount), [2, 1], 'Fixed chunks');
   const every = await call('splitPdf', alphaIn, { mode: 'every' });
-  equal(every.map((f) => f.name), ['alpha_split_1_1-1.pdf', 'alpha_split_2_2-2.pdf', 'alpha_split_3_3-3.pdf'], 'Every page');
+  equal(every.map((f) => f.name), ['alpha_p1.pdf', 'alpha_p2.pdf', 'alpha_p3.pdf'], 'Every page');
   const clash = await call('splitPdf', alphaIn, { groups: [[0], [0]], fileName: 'same' });
-  equal(clash.map((f) => f.name), ['same_1_1-1.pdf', 'same_2_1-1.pdf'], 'Parts keep their own names');
+  equal(clash.map((f) => f.name), ['same_p1.pdf', 'same_p1 (2).pdf'], 'Parts with the same pages keep their own names');
   await rejects(call('splitPdf', alphaIn, { mode: 'custom', pages: '1-3,5' }), /pdf_ranges_format/, 'Custom ranges typed with commas');
   await rejects(call('splitPdf', alphaIn, { mode: 'fixed', pagesPerFile: '4' }), /pdf_pages_chunk/, 'Chunks bigger than the PDF');
   await rejects(call('splitPdf', alphaIn, { groups: [[3]] }), /pdf_pages_range/, 'A page that is not there');
@@ -1634,7 +1643,7 @@ async function otherBrowserTests(page, url, browser) {
   const deleted = await call('reorganizePdf', chaptersIn, pagesOf(0, 2, 4));
   check(!holds(everythingIn(deleted.bytes), 'SECRET VALUE') && deleted.pageCount === 3, `${browser}: pages removed`);
   const parts = await call('splitPdf', chaptersIn, { mode: 'custom', pages: '1-2;3-5', combine: false });
-  equal(parts.map((p) => p.name), ['chapters_split_1_1-2.pdf', 'chapters_split_2_3-5.pdf'], `${browser}: split`);
+  equal(parts.map((p) => p.name), ['chapters_p1-2.pdf', 'chapters_p3-5.pdf'], `${browser}: split`);
   const merged = await call('mergePdfs', [chaptersIn, chaptersIn], { pages: [{ input: 1, page: 4 }, { input: 0, page: 0, rotation: 90 }] });
   equal(merged.pageCount, 2, `${browser}: merge`);
   const reo = await call('reorganizePdf', chaptersIn, [{ page: 1 }, { blank: true, width: 200, height: 200 }]);
@@ -1651,7 +1660,7 @@ async function otherBrowserTests(page, url, browser) {
   const locked = await encrypted(await simple('ALPHA', 3), 'AES-256');
   const part = await call('splitPdf', pdfIn('locked.pdf', locked, { password: 'test123' }), { groups: [[2]] });
   equal(part[0].pageCount, 1, `${browser}: a protected PDF`);
-  equal(await call('defaultName', 'split', { name: `${'é'.repeat(10)}.pdf`, pageCount: 3 }), `${'é'.repeat(10)}_split`, `${browser}: names`);
+  equal(await call('defaultName', 'split', { name: `${'é'.repeat(10)}.pdf`, pageCount: 3 }), 'é'.repeat(10), `${browser}: names`);
 }
 
 // -----------------------------------------------------------------------------------------------

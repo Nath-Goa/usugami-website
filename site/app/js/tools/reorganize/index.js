@@ -8,7 +8,6 @@
 // selected page (or at the end). Undo takes back one change at a time; Save PDF makes the new PDF.
 import { h, ensureCss, announce, prefersReducedMotion } from '../../core/dom.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
-import { icon } from '../../core/icons.js';
 import {
   topBar, button, iconButton, bottomBar, textField, emptyState, fileCard, linearProgress, snackbar,
   alertDialog, menu, dropZone,
@@ -85,8 +84,6 @@ export async function mount(ctx) {
   let shownPages = [];
   let grid = null;
   let card = null;
-  /** Each page's check mark, by its key: a tile drawn again gets the same one back. */
-  const checkMarks = new Map();
 
   const inputOf = (id) => (main?.id === id ? main : extras.find((e) => e.id === id));
   /** The selected page that comes last in the list (pages added go after it), or null with none. */
@@ -167,7 +164,7 @@ export async function mount(ctx) {
   const barButtons = h('div', { class: 'reorganize-bar-buttons' }, earlier, later, turnLeft, turnRight, removeButton);
   const actionBar = h('div', { class: 'reorganize-bar' }, barLabel, barButtons);
   const gridSlot = h('div', { class: 'reorganize-grid-slot' });
-  const hint = h('p', { class: 'reorganize-hint' }, t('reorganize_move_hint'));
+  const hint = h('p', { class: 'ui-note reorganize-hint' }, t('reorganize_move_hint'));
   const pagesPane = h('div', { class: 'reorganize-pages' }, actionBar, gridSlot, hint);
 
   const addButton = button({ label: t('reorganize_add'), icon: 'add', variant: 'outlined', onClick: () => openAddMenu() });
@@ -217,11 +214,12 @@ export async function mount(ctx) {
       count: pages.length,
       thumbnail: (i, width, o) => thumbnailOf(pages.pages[i], width, o),
       tileLabel: (i) => tileName(i),
-      // Each page is a check box, as the app's tiles: tapped, it goes into the selection or out of it.
+      // Each page is a check box, as the app's tiles: tapped, it goes into the selection or out of it,
+      // and a selected page shows the seal in its corner.
       selectable: true,
       selected: chosenSet,
       onToggle: (i) => tapped(i),
-      badge: (i) => checkMark(i),
+      seal: true,
       reorderable: true,
       moveButtons: false,
       ariaLabel: t('tool_reorganize'),
@@ -270,22 +268,6 @@ export async function mount(ctx) {
         : t('pdf_page_number', n);
     const turned = turnedKey(ref.rotation);
     return turned ? `${name}, ${t(turned)}` : name;
-  }
-
-  /**
-   * The check mark in the corner of page `i`: every page has one, which reorganize.css shows while
-   * the page is selected, so it fades in and out. Only for the eye: the check box says its state.
-   */
-  function checkMark(i) {
-    const ref = pages.pages[i];
-    if (!ref) return null;
-    const key = pageKey(ref);
-    let mark = checkMarks.get(key);
-    if (!mark) {
-      mark = h('span', { class: 'reorganize-check', 'aria-hidden': 'true' }, icon('check', { size: 16 }));
-      checkMarks.set(key, mark);
-    }
-    return mark;
   }
 
   /** The tile of the page at `place` in the grid, or undefined. */
@@ -498,7 +480,9 @@ export async function mount(ctx) {
       card = fileCard({
         name: main.name,
         detail: t('result_details', tp('page_count', main.pageCount), formatSize(main.size)),
-        thumbnail: main.src.thumbnail(0, 58, { maxCssHeight: 78 }).catch(() => null),
+        thumbnail: main.src.thumbnail(0, 44, { maxCssHeight: 58 }).catch(() => null),
+        // Its other pages fanned under it (FileSheet's FileThumbnail); no Add foot.
+        pages: main.pageCount,
         onRemove: () => removeMain(),
       });
       cardSlot.replaceChildren(card);
@@ -652,7 +636,6 @@ export async function mount(ctx) {
     grid?.destroy();
     grid = null;
     gridSlot.replaceChildren();
-    checkMarks.clear();
     shown = [];
     shownPages = [];
     card = null;
@@ -717,8 +700,6 @@ export async function mount(ctx) {
         // hands it to the page now in its place.
         const tilesBefore = [...grid.querySelectorAll('.ui-page-tile')];
         const focused = tilesBefore.findIndex((tileEl) => tileEl.contains(document.activeElement));
-        const there = new Set(keys);
-        for (const key of checkMarks.keys()) if (!there.has(key)) checkMarks.delete(key);
         grid.setCount(keys.length);
         if (focused >= 0 && keys.length) grid.focusIndex(Math.min(focused, keys.length - 1));
       }

@@ -602,6 +602,120 @@ async function shot(page, name) {
   await page.screenshot({ path: join(shots, name + '.png') });
 }
 
+/**
+ * Whether a style sheet of the tool (its href in tools/<name>/) uses an old alias, or a colour of
+ * its own (#hex, rgb() or hsl()) rather than a --u- token. Read in the page; rules in @media,
+ * @container and @keyframes too.
+ */
+function sheetLook(names) {
+  const tool = new RegExp(`tools/(${names})/`);
+  const aliases = [];
+  const raw = [];
+  const walk = (rules) => {
+    for (const r of rules) {
+      const text = r.style?.cssText ?? '';
+      if (/var\(--(primary|surface|outline|radius|shadow|ui-column|on-surface)/.test(text)) aliases.push(text);
+      if (/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i.test(text)) raw.push(text);
+      if (r.cssRules) walk(r.cssRules);
+    }
+  };
+  let read = 0;
+  for (const sheet of document.styleSheets) {
+    if (!tool.test(sheet.href ?? '')) continue;
+    try {
+      walk(sheet.cssRules);
+      read++;
+    } catch { /* not readable */ }
+  }
+  return { read, aliases, raw };
+}
+
+/** The form's top under the tool's bar (PdfToolScreen: 12 px). */
+const formTop = (page) => page.evaluate(() => {
+  const bar = document.querySelector('.merge-view > .ui-topbar').getBoundingClientRect();
+  const form = document.querySelector('.merge-page > .merge-content').getBoundingClientRect();
+  return Math.round(form.top - bar.bottom);
+});
+
+/**
+ * Merge's look in file mode (MergeInputs; picture 61): the form 12 px under the bar; the switch's
+ * row, its hint and the warning on one sheet; every PDF a row of one sheet, the hairline over a row
+ * from 16 px; only --u- tokens in Merge's style sheets.
+ */
+async function checkMergeFilesLook(page) {
+  equal(await formTop(page), 12, 'the form 12 px under the bar');
+  const look = await page.evaluate(() => {
+    const sheet = document.querySelector('.merge-mode-sheet');
+    const files = [...document.querySelectorAll('.merge-file')];
+    const lists = new Set(files.map((f) => f.closest('.merge-files')));
+    const list = files[0]?.closest('.merge-files');
+    const second = files[1];
+    const line = second && getComputedStyle(second, '::before');
+    return {
+      modeSheet: !!sheet?.classList.contains('ui-surface') && ['.merge-mode', '.merge-hint', '.merge-error'].every((s) => sheet.querySelector(s)),
+      oneSheet: lists.size === 1 && !!list?.classList.contains('ui-surface'),
+      rowsPlain: files.every((f) => !f.classList.contains('ui-surface')),
+      hairline: line ? { content: line.content, start: Math.round(parseFloat(line.insetInlineStart ?? line.left)), height: line.height } : null,
+      firstLine: files[0] ? getComputedStyle(files[0], '::before').content : null,
+    };
+  });
+  check(look.modeSheet, 'the switch, its hint and the warning on one sheet');
+  check(look.oneSheet && look.rowsPlain, 'the PDFs rows of one sheet');
+  equal(look.hairline, { content: '""', start: 16, height: '1px' }, 'a hairline over the second row, from 16 px');
+  equal(look.firstLine, 'none', 'none over the first');
+  const css = await page.evaluate(sheetLook, 'merge');
+  check(css.read > 0, "Merge's style sheet is read");
+  equal(css.aliases, [], "Merge's style sheet uses no old alias");
+  equal(css.raw, [], "Merge's style sheet uses no colour of its own");
+}
+
+/**
+ * Merge's look in page mode (MergePages; picture 62): each page its own sheet, the page 55 x 72,
+ * 8 px, its line, then Rotate and Remove with no room between them or after the line (the moves,
+ * web only, shown with a mouse, sit between the line and Rotate, also with no room).
+ */
+async function checkMergePagesLook(page) {
+  const rows = await page.$$eval('.merge-pages .merge-page-row', (list) => list.slice(0, 3).map((row) => {
+    const box = (sel) => row.querySelector(sel)?.getBoundingClientRect();
+    const moves = row.querySelector('.merge-moves');
+    const shown = getComputedStyle(moves).position !== 'absolute';
+    const thumb = box('.merge-thumb');
+    const text = box('.merge-page-text');
+    const rotate = box('[aria-label^="Rotate page"]');
+    const remove = box('.merge-page-remove');
+    const before = shown ? moves.getBoundingClientRect() : text;
+    const r = row.getBoundingClientRect();
+    return {
+      surface: row.classList.contains('ui-surface'),
+      thumb: [Math.round(thumb.width), Math.round(thumb.height)],
+      inset: Math.round(thumb.left - r.left - row.clientLeft),
+      afterThumb: Math.round(text.left - thumb.right),
+      toRotate: Math.round(rotate.left - before.right),
+      toRemove: Math.round(remove.left - rotate.right),
+      end: Math.round(r.right - row.clientLeft - remove.right),
+      movesAfterText: shown ? Math.round(moves.getBoundingClientRect().left - text.right) : 0,
+    };
+  }));
+  check(rows.length > 0 && rows.every((r) => r.surface), 'each page its own sheet');
+  for (const [i, r] of rows.entries()) {
+    equal([r.thumb, r.inset, r.afterThumb], [[55, 72], 8, 8], `page ${i + 1}: the page 55 x 72, 8 px in, 8 px before its line`);
+    equal([r.movesAfterText, r.toRotate, r.toRemove, r.end], [0, 0, 0, 8], `page ${i + 1}: Rotate and Remove with no room between, 8 px from the sheet's end`);
+  }
+}
+
+/**
+ * Reorganize's look (picture 65): the form 12 px under the bar; the PDF's pages fanned under its
+ * thumbnail; the grid with the kit's seal; only --u- tokens in its and Merge's style sheets.
+ */
+async function checkReorganizeLook(page) {
+  equal(await formTop(page), 12, 'the form 12 px under the bar');
+  equal(await page.$eval('.reorganize-card .ui-file-thumb', (n) => n.dataset.sheets ?? null), '2', "a 3-page PDF's pages fanned under its first");
+  const css = await page.evaluate(sheetLook, 'merge|reorganize');
+  check(css.read >= 2, "Reorganize's and Merge's style sheets are read");
+  equal(css.aliases, [], 'they use no old alias');
+  equal(css.raw, [], 'they use no colour of their own');
+}
+
 /** No sideways scrolling of the page. */
 async function noSideScroll(page) {
   const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
@@ -631,6 +745,7 @@ async function mergeFiles(page, url, { wide }) {
   equal(await page.textContent('.merge-hint'), 'Move whole PDFs into the order you want.', 'file mode hint');
   equal(await page.inputValue('.merge-page .ui-field-input'), 'Merged_PDF', 'the default name');
   await shot(page, `merge-files-${wide ? 'desktop' : 'phone'}`);
+  await checkMergeFilesLook(page);
   await noSideScroll(page);
 
   // The buttons, which name their file; the focus stays with the file moved.
@@ -695,10 +810,10 @@ async function mergePages(page, url, { wide }) {
   equal(await pageLines(page), ['1. gamma.pdf, page\u00a01', '2. Beta.pdf, page\u00a01', '3. Beta.pdf, page\u00a02', '4. alpha.pdf, page\u00a01', '5. alpha.pdf, page\u00a02', '6. alpha.pdf, page\u00a03'], 'every page, in the files\' order');
   await waitFor(page, () => document.querySelectorAll('.merge-pages .merge-thumb canvas').length >= 4);
   check(true, 'the pages are drawn');
-  if (wide) {
-    const cols = await page.evaluate(() => getComputedStyle(document.querySelector('.merge-pages')).gridTemplateColumns.split(' ').length);
-    equal(cols, 2, 'two columns on a wide screen');
-  }
+  // One column of page sheets at every width, in the 560 px column, 450 px tall (MergePages).
+  const list = await page.$eval('.merge-pages', (l) => ({ display: getComputedStyle(l).display, width: l.getBoundingClientRect().width, height: Math.round(l.getBoundingClientRect().height) }));
+  check(list.display === 'flex' && list.width <= 564 && list.height === 450, 'one column, 450 px tall, as in the app', list);
+  await checkMergePagesLook(page);
 
   // Turned twice, then one removed.
   await page.click('[aria-label="Rotate page 2 right"]');
@@ -715,17 +830,9 @@ async function mergePages(page, url, { wide }) {
   // Keyboard: the row focused moves with Ctrl and the arrow keys; arrows alone move the focus.
   await page.focus('.merge-pages .merge-page-row:nth-of-type(5)');
   await page.keyboard.press('Control+ArrowUp');
-  if (wide) {
-    // Two columns: up is a row up; right and left are one place.
-    equal((await pageLines(page))[2], '3. alpha.pdf, page\u00a03', 'Ctrl+Up: a row up');
-    await page.keyboard.press('Control+ArrowRight');
-    equal((await pageLines(page))[3], '4. alpha.pdf, page\u00a03', 'Ctrl+Right: one place later');
-    await page.keyboard.press('Control+ArrowLeft');
-  } else {
-    await page.keyboard.press('Control+ArrowUp');
-  }
+  await page.keyboard.press('Control+ArrowUp');
   equal((await pageLines(page))[2], '3. alpha.pdf, page\u00a03', 'moved to place 3');
-  await page.keyboard.press(wide ? 'ArrowLeft' : 'ArrowUp');
+  await page.keyboard.press('ArrowUp');
   equal(await page.evaluate(() => document.activeElement.querySelector('.merge-page-text')?.textContent), '2. Beta.pdf, page\u00a01', 'arrow keys move the focus');
   // Its own move buttons show on focus, and name its place.
   await page.keyboard.press('Tab');
@@ -953,16 +1060,24 @@ async function reorganizeSelects(page, url, { wide }) {
   equal(await fieldReads(page), '2', 'the field says the page tapped');
   equal(await barSays(page), 'Page 2', 'the bar, for page 2');
   equal(await checked(page), [2], 'page 2 shows as selected');
-  // Its check mark fades in, in the picture's top corner at the end of the line.
-  await waitFor(page, () => getComputedStyle(document.querySelectorAll('.reorganize-grid .reorganize-check')[1]).opacity === '1');
+  // Its seal (the kit's, 20 px) fades in, in the picture's top corner at the end of the line.
+  await waitFor(page, () => {
+    const seal = document.querySelectorAll('.reorganize-grid .ui-page-tile')[1].querySelector('.ui-page-seal');
+    return seal && getComputedStyle(seal).opacity === '1';
+  });
   const marks = await page.$$eval('.reorganize-grid .ui-page-tile', (n) => n.map((el) => {
-    const mark = el.querySelector('.reorganize-check');
+    const mark = el.querySelector('.ui-page-seal');
+    if (!mark) return { shown: false, corner: false, forTheEye: true };
     const m = mark.getBoundingClientRect();
     const p = el.querySelector('.ui-page-picture').getBoundingClientRect();
-    return { shown: getComputedStyle(mark).opacity === '1', corner: m.top - p.top < 12 && p.right - m.right < 12 && m.width >= 16, forTheEye: mark.getAttribute('aria-hidden') === 'true' };
+    return {
+      shown: getComputedStyle(mark).opacity === '1',
+      corner: m.top - p.top < 12 && p.right - m.right < 12 && Math.round(m.width) === 20,
+      forTheEye: mark.querySelector('svg')?.getAttribute('aria-hidden') === 'true',
+    };
   }));
-  equal(marks.map((m) => m.shown), [false, true, false], 'a check mark on the page selected, on no other');
-  check(marks[1].corner && marks.every((m) => m.forTheEye), 'in the top corner, for the eye only: the check box says its state', marks);
+  equal(marks.map((m) => m.shown), [false, true, false], 'a seal on the page selected, on no other');
+  check(marks[1].corner && marks.every((m) => m.forTheEye), 'in the top corner, 20 px, for the eye only: the check box says its state', marks);
 
   // Select all selects every page, and becomes Select none.
   await tap(SELECT_ALL);
@@ -1193,15 +1308,17 @@ async function reorganize(page, url, { wide }) {
 
   // The screen from top to bottom, in the app's order: the PDF's card; the page count with Select
   // all and Undo; the Selected pages field; the bar; the pages; their hint; Add pages and Reset
-  // pages; the file name; Save PDF. On a wide screen the bar, the pages and their hint stand beside
-  // the rest.
+  // pages; the file name; Save PDF. One column at every width, at most 560 px wide (PdfToolScreen).
   const top = (selector) => page.$eval(selector, (e) => Math.round(e.getBoundingClientRect().top));
   const tops = async (...selectors) => Promise.all(selectors.map(top));
   const goingDown = (list) => list.every((y, i) => i === 0 || y > list[i - 1]);
   const beside = await tops('.reorganize-bar', '.reorganize-grid', '.reorganize-hint');
   const column = await tops('.reorganize-card', '.reorganize-head', '.reorganize-select');
   const below = await tops('.reorganize-actions', NAME_FIELD);
-  check(goingDown(wide ? [...column, ...below] : [...column, ...beside, ...below]) && goingDown(beside), 'the parts in the app\'s order', { column, beside, below });
+  check(goingDown([...column, ...beside, ...below]), 'the parts in the app\'s order', { column, beside, below });
+  const form = await page.$eval('.reorganize-page .merge-content', (e) => Math.round(e.getBoundingClientRect().width));
+  check(form <= 560, 'the form at most 560 px wide', form);
+  await checkReorganizeLook(page);
   equal(await page.textContent('.merge-view > .ui-bottombar .ui-btn'), 'Save PDF', 'Save PDF in the bar at the foot of the screen');
   equal(await page.$$eval('.reorganize-head > *', (n) => n.map((x) => x.getAttribute('aria-label') ?? x.textContent)), ['3 pages', 'Select all', 'Undo'], 'the count, Select all and Undo in one row');
   equal(await page.$$eval('.reorganize-actions > *', (n) => n.map((x) => x.textContent)), ['Add pages', 'Reset pages'], 'Add pages and Reset pages in one row');
@@ -1621,8 +1738,8 @@ async function reorganizeStill(page, url) {
   await openReorganize(page, url, fx.many, 24);
   equal(await page.$eval('.reorganize-grid .ui-page-turn', (e) => getComputedStyle(e).transitionDuration), '0s', 'no turning animation with reduced motion');
   await page.tap(tile(1));
-  const mark = await page.$eval('.reorganize-grid .reorganize-check', (e) => ({ time: getComputedStyle(e).transitionDuration, opacity: getComputedStyle(e).opacity }));
-  check(mark.time.split(',').every((d) => parseFloat(d) === 0) && mark.opacity === '1', 'the check mark is there at once', mark);
+  const mark = await page.$eval('.reorganize-grid .ui-page-seal', (e) => ({ time: getComputedStyle(e).transitionDuration, opacity: getComputedStyle(e).opacity }));
+  check(mark.time.split(',').every((d) => parseFloat(d) === 0) && mark.opacity === '1', 'the seal is there at once', mark);
   await page.tap('[aria-label="Rotate page 1 right"]');
   const angle = await page.$eval('.reorganize-grid .ui-page-turn', (e) => {
     const x = new DOMMatrix(getComputedStyle(e).transform);

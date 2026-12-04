@@ -2,7 +2,7 @@
 // "1-3;5;7-9" for Split's separate ranges (the app's PdfPageSelection.kt). Typed numbers count from
 // 1; the page indexes returned count from 0.
 import { UserError } from '../core/errors.js';
-import { withSuffix, baseName } from '../core/names.js';
+import { withSuffix, withSuffixes, sanitizeName, uniqueName, baseName } from '../core/names.js';
 
 /** Why typed pages can't be used, and the string that says so (strings.xml). */
 const PROBLEM_KEYS = {
@@ -197,27 +197,63 @@ export function formatPagesInOrder(pages) {
 // than in organize.js so a screen can show the name before that engine, with pdf-lib, has loaded;
 // organize.js exports them too.
 
+/** The most characters a part's name gives its pages (FileNames.MAX_PAGES_TEXT). */
+const MAX_PAGES_TEXT = 40;
+
 /**
- * What Split adds to the name of part `index` (zero-based), which holds `pages`: its number and
- * its first and last pages, counted from 1, as in "_2_4-6".
+ * Zero-based `pages` (in order) as a part's name says them (FileNames.pagesText): "3", "3-5",
+ * "10,1-3,5"; a list longer than 40 characters keeps its first items and its last, "1,3,5,…,99".
+ * @param {number[]} pages
+ * @returns {string}
+ */
+export function pagesText(pages) {
+  const all = writeRuns([...pages]);
+  if (all.length <= MAX_PAGES_TEXT) return all;
+  const items = all.split(',');
+  const end = ',…,' + items[items.length - 1];
+  let start = items[0];
+  for (const item of items.slice(1, -1)) {
+    if (start.length + 1 + item.length + end.length > MAX_PAGES_TEXT) break;
+    start += ',' + item;
+  }
+  return start + end;
+}
+
+/**
+ * What Split adds to the name of part `index` (zero-based), which holds `pages`: the pages,
+ * counted from 1, as in "_p3-5" (FileNames.pageParts). `index` is not part of it: two parts with
+ * the same pages are kept apart as files made together are, "Report_p1-3 (2)".
  */
 export function partSuffix(index, pages) {
-  return `_${index + 1}_${pages[0] + 1}-${pages[pages.length - 1] + 1}`;
+  return '_p' + pagesText(pages);
+}
+
+/**
+ * The names of Split's parts (FileNames.pageParts): `base` followed by each part's pages, a long
+ * base cut once so they all begin alike, and unique among them, ignoring case.
+ * @param {string} base
+ * @param {number[][]} parts zero-based pages of each part
+ * @param {string} fallback
+ * @returns {string[]}
+ */
+export function pageParts(base, parts, fallback) {
+  const taken = new Set();
+  return withSuffixes(base, parts.map((pages, i) => partSuffix(i, pages)), fallback).map((name) => {
+    const unique = uniqueName(name, taken);
+    taken.add(unique);
+    return unique;
+  });
 }
 
 /**
  * The name the tool's PDF gets unless another is typed (no extension), after `input`, the (first)
- * PDF: { name, pageCount? }. tool: 'split', 'merge' or 'reorganize'. Report.pdf gives
- * "Report_split", "Merged_PDF" and "Report_reorganized". Split leaves room for the part endings a
- * PDF of this many pages can get.
+ * PDF: { name, pageCount? }. tool: 'split', 'merge' or 'reorganize'. Report.pdf gives "Report"
+ * (each part adds its pages after it: "Report_p3-5"), "Merged_PDF" and "Report_reorganized".
  */
 export function defaultName(tool, input) {
   const base = input?.name ? baseName(input.name) : 'Usugami';
   switch (tool) {
-    case 'split': {
-      const last = Math.max(1, input?.pageCount ?? 1) - 1;
-      return withSuffix(base, '_split', 'Usugami', partSuffix(last, [last]).length);
-    }
+    case 'split': return sanitizeName(base, 'Usugami');
     case 'merge': return 'Merged_PDF';
     case 'reorganize': return withSuffix(base, '_reorganized', 'Usugami');
     default: throw new Error(`Unknown tool ${tool}`);

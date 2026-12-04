@@ -58,7 +58,7 @@ What every engine here does, as the app does:
 { onProgress?: (done, total) => void, signal?: AbortSignal }
 
 // OutputFile
-{ name: 'Report_split_1_1-3.pdf', bytes: Uint8Array, type: 'application/pdf', pageCount: 3, passwordRemoved?: true }
+{ name: 'Report_p1-3.pdf', bytes: Uint8Array, type: 'application/pdf', pageCount: 3, passwordRemoved?: true }
 ```
 
 Page numbers passed to engines are **zero-based**; typed text is one-based ("1,3-5").
@@ -66,7 +66,10 @@ Page numbers passed to engines are **zero-based**; typed text is one-based ("1,3
 ## page-selection.js
 
 Also `defaultName(tool, input)` and `partSuffix(index, pages)` (see organize.js below), which the
-screens import from here, light, before the engine has loaded.
+screens import from here, light, before the engine has loaded; and `pagesText(pages)` and
+`pageParts(base, parts, fallback)` (FileNames.pagesText and pageParts): `pageParts('Report',
+[[0, 1, 2], [0, 1, 2], [9, 0]], 'x')` → `['Report_p1-3', 'Report_p1-3 (2)', 'Report_p10,1']`, a
+list longer than 40 characters said by its first pages and its last (`1,3,5,…,199`).
 
 All throw `PageSelectionError` (a `UserError`: show `t(e.key, ...e.args)`), whose `problem` is one of
 `'FORMAT' | 'RANGES_FORMAT' | 'OUT_OF_RANGE' | 'REVERSED' | 'CHUNK_SIZE'` and
@@ -131,9 +134,10 @@ splitGroups({ mode: 'fixed', pagesPerFile: '2' }, 5)                  // [[0, 1]
 ### splitPdf(input, options, hooks) → Promise<OutputFile[]>
 A PDF of each part. `options` is `splitGroups`' options, or `groups` (zero-based page lists) to
 give the parts directly, plus `fileName` (the name typed, no extension; default
-`defaultName('split', input)`). One part is named `fileName.pdf`; several get the app's endings
-`_<n>_<first>-<last>` (`Report_split_2_4-6.pdf`), a long name cut the same for all, told apart
-if two clash. A page may be in a part twice (custom ranges overlapping, combined).
+`defaultName('split', input)`). One part is named `fileName.pdf`; several get the app's endings,
+their pages (`_p4-6`, `_p10,1-3,5`: `Report_p4-6.pdf`), a long name cut the same for all, told
+apart if two clash (`Report_p1 (2).pdf`). The screen names a single part by its pages too when
+`fileName` is the PDF's own name (runSplit's `byPages`), and its ZIP `Report_split.zip` then. A page may be in a part twice (custom ranges overlapping, combined).
 
 Each part holds only its pages: links between them still work (also links by name), other links
 lead nowhere, and the form fields on its pages stay fillable in a form of their own.
@@ -151,8 +155,8 @@ lead nowhere, and the form fields on its pages stay fillable in a form of their 
 - A part has no tags and no field of another page: a link with a structure destination (`/SD`)
   and a button that lists fields (`/Fields`, `/T`) are cut from them.
 ```js
-const parts = await splitPdf(input, { mode: 'custom', pages: '1-3;4-6', combine: false, fileName: 'Report_split' }, hooks);
-// [{ name: 'Report_split_1_1-3.pdf', pageCount: 3, ... }, { name: 'Report_split_2_4-6.pdf', ... }]
+const parts = await splitPdf(input, { mode: 'custom', pages: '1-3;4-6', combine: false, fileName: 'Report' }, hooks);
+// [{ name: 'Report_p1-3.pdf', pageCount: 3, ... }, { name: 'Report_p4-6.pdf', ... }]
 ```
 
 ### mergePdfs(inputs, options, hooks) → Promise<OutputFile>
@@ -247,13 +251,13 @@ The name the tool's PDF gets unless another is typed (no extension), as the view
 loads without pdf-lib, so a screen can show the name before this engine has loaded; organize.js
 exports both too.
 ```js
-defaultName('split', { name: 'Report.pdf', pageCount: 12 })   // 'Report_split' (room left for '_12_12-12')
+defaultName('split', { name: 'Report.pdf', pageCount: 12 })   // 'Report' (each part adds its pages)
 defaultName('merge')                                          // 'Merged_PDF'
 defaultName('reorganize', { name: 'Report.pdf' })             // 'Report_reorganized'
 ```
 
 ### partSuffix(index, pages) → string
-What Split adds to part `index`'s name: `partSuffix(1, [3, 4, 5])` → `'_2_4-6'`.
+What Split adds to part `index`'s name, its pages: `partSuffix(1, [3, 4, 5])` → `'_p4-6'`.
 
 ### shownPageSize(input, index) → Promise<{ width, height }>
 Page `index` as shown (crop box turned by its rotation), in points; A4 if it can't be read.

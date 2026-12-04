@@ -1,38 +1,25 @@
-// Page pictures for Merge PDF's page list and Reorganize PDF's blank pages: a thumbnail turned as
-// the page will be (TurnedThumbnail, turnedBy: sideways it shrinks to fit the space of an upright
-// one, and turns the short way round), and a blank page's own picture (BlankPage).
+// Page pictures for Merge PDF's page list and Reorganize PDF's blank pages: a page as real paper
+// turned as it will be (MergePages: the 55 x 72 white page itself turns, the page drawn in it, as
+// the app's graphicsLayer { rotationZ } over paper()), and a blank page's own picture (BlankPage).
 import { h } from '../../core/dom.js';
 import { icon } from '../../core/icons.js';
 
 /**
- * A box `width` × `height` CSS px for a page's picture, drawn by `load(draw)` where
+ * A page `width` × `height` CSS px as real paper, its picture drawn by `load(draw)` where
  * draw({ signal }) resolves with a canvas. el, setRotation(degrees), load(draw), unload().
  */
 export function turnedThumb({ width, height }) {
-  const turnEl = h('div', { class: 'merge-thumb-turn' });
-  const placeholder = h('span', { class: 'merge-thumb-placeholder', 'aria-hidden': 'true' }, icon('picture_as_pdf', { size: 20 }));
-  const el = h('div', { class: 'merge-thumb', style: { width: width + 'px', height: height + 'px' }, 'aria-hidden': 'true' }, placeholder, turnEl);
-  const box = width / height;
+  // The PDF glyph in paperInk until the page fades in over it (PdfThumbnail).
+  const placeholder = h('span', { class: 'merge-thumb-placeholder', 'aria-hidden': 'true' }, icon('picture_as_pdf', { size: 24 }));
+  const turnEl = h('div', { class: 'merge-thumb-turn ui-paper' }, placeholder);
+  const el = h('div', { class: 'merge-thumb', style: { width: width + 'px', height: height + 'px' }, 'aria-hidden': 'true' }, turnEl);
   let angle = 0;
-  let aspect = null;
   let node = null;
   let controller = null;
 
-  const apply = () => {
-    let scale = 1;
-    if (aspect && Math.abs(angle) % 180 === 90) {
-      // Fitted upright in the box (its height 1, its width `box`), the picture is w × hgt; turned,
-      // it must fit across the other way.
-      const w = aspect > box ? box : aspect;
-      const hgt = aspect > box ? box / aspect : 1;
-      scale = Math.min(box / hgt, 1 / w);
-    }
-    turnEl.style.transform = `rotate(${angle}deg)` + (scale !== 1 ? ` scale(${scale.toFixed(4)})` : '');
-  };
-
   return {
     el,
-    /** Turns the picture to `degrees`, the short way round from where it is. */
+    /** Turns the page to `degrees`, the short way round from where it is (animatePdfPageRotationAsState). */
     setRotation(degrees) {
       const target = ((Math.round(degrees / 90) * 90) % 360 + 360) % 360;
       const now = ((angle % 360) + 360) % 360;
@@ -40,7 +27,7 @@ export function turnedThumb({ width, height }) {
       if (delta > 180) delta -= 360;
       if (delta < -180) delta += 360;
       angle += delta;
-      apply();
+      turnEl.style.transform = `rotate(${angle}deg)`;
     },
     load(draw) {
       if (node || controller) return;
@@ -50,11 +37,9 @@ export function turnedThumb({ width, height }) {
         if (controller !== mine || mine.signal.aborted || !canvas) return;
         controller = null;
         node = canvas;
-        aspect = canvas.width && canvas.height ? canvas.width / canvas.height : null;
         canvas.classList.add('ui-fade-in');
-        turnEl.replaceChildren(canvas);
+        turnEl.append(canvas);
         el.classList.add('has-picture');
-        apply();
       }, () => {
         if (controller === mine) controller = null;
       });
@@ -63,17 +48,27 @@ export function turnedThumb({ width, height }) {
       controller?.abort();
       controller = null;
       if (node) {
+        node.remove();
         node = null;
-        turnEl.replaceChildren();
         el.classList.remove('has-picture');
       }
     },
   };
 }
 
+/** A colour token's value, as the page's style sheet has it now (light or dark). */
+function token(name, fallback) {
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
- * A blank page's picture: white, its own shape (`width` × `height` points), saying `label`
- * ("Blank") in gray, drawn to fit `cssWidth` × `cssHeight` CSS px at the screen's density.
+ * A blank page's picture: real paper of its own shape (`width` × `height` points), saying `label`
+ * ("Blank") in labelMedium, gray on the white, drawn to fit `cssWidth` × `cssHeight` CSS px at the
+ * screen's density.
  * @returns {HTMLCanvasElement}
  */
 export function blankPicture(width, height, label, cssWidth, cssHeight = cssWidth * 4 / 3) {
@@ -90,13 +85,15 @@ export function blankPicture(width, height, label, cssWidth, cssHeight = cssWidt
   canvas.height = Math.max(1, Math.round(hgt * density));
   canvas.className = 'ui-page-canvas';
   const g = canvas.getContext('2d');
-  g.fillStyle = '#ffffff';
+  // The page (--u-page, white in both themes); the word in paperInk, faded to the app's gray.
+  g.fillStyle = token('--u-page', 'white');
   g.fillRect(0, 0, canvas.width, canvas.height);
   const family = getComputedStyle(document.body).fontFamily || 'sans-serif';
   // labelMedium: 12 px, medium weight, smaller on a narrow page.
   const size = Math.max(8, Math.min(12, w / 6)) * density;
   g.font = `500 ${size}px ${family}`;
-  g.fillStyle = '#888888';
+  g.fillStyle = token('--u-paper-ink', 'black');
+  g.globalAlpha = 0.65;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(label, canvas.width / 2, canvas.height / 2, canvas.width - 4 * density);

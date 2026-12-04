@@ -1,11 +1,12 @@
 // Split PDF (PdfToolScreen.kt's SplitOptions, PdfToolsViewModel.runSplit): "Selected pages" picked by
 // tapping previews or typed like 1,3,5-8, "Custom ranges" like 1-3;5;7-9, "Fixed chunks" of a size,
 // or "Every page"; the selected pages or ranges combined into one PDF or each its own.
-import { h, isWide } from '../../core/dom.js';
+import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
-import { chips, switchRow, textField, uid } from '../../core/ui.js';
+import { chips, switchRow, textField, uid, sheet, sectionHeading, fadeEdges } from '../../core/ui.js';
 import { pageGrid } from '../../core/pagegrid.js';
-import { parsePageSelection, formatPagesInOrder } from '../../engine/page-selection.js';
+import { parsePageSelection, formatPagesInOrder, pageParts, defaultName } from '../../engine/page-selection.js';
+import { sanitizeName, withSuffix } from '../../core/names.js';
 import { mountPdfTool, collapsible, updateSelection } from './frame.js';
 
 /** The modes, in the app's order, with their chips' strings. */
@@ -64,8 +65,8 @@ export function mount(ctx) {
     let mode = 'selected';
     let text = '';
 
-    const headingId = uid('split-heading');
-    const heading = h('h2', { class: 'onepdf-heading', id: headingId }, t('tool_split'));
+    const heading = sectionHeading(t('tool_split'));
+    heading.id = uid('split-heading');
 
     // One field for every mode, as the app's: a new mode gives it its label, hint and keyboard.
     const field = textField({
@@ -115,11 +116,13 @@ export function mount(ctx) {
       moveButtons: false,
     });
     const picker = h('div', { class: 'split-picker' }, grid);
-    // On phones the pages are one row, as the app's: up and down don't go to another row.
+    // One row of pages that scrolls sideways at every width, as the app's PageRowPicker: up and down
+    // don't go to another row; its edges fade where more pages lie beyond them.
     picker.addEventListener('keydown', (e) => {
-      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !isWide() && e.target.closest?.('.ui-page')) e.stopPropagation();
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.closest?.('.ui-page')) e.stopPropagation();
     }, true);
-    const pickerBox = collapsible(picker, { cls: 'split-section' });
+    const stopFading = fadeEdges(grid);
+    const pickerBox = collapsible(picker, { cls: 'split-section split-picker-section' });
 
     function showSelection() {
       updateSelection(grid, selected, typedPages(text, count));
@@ -142,20 +145,34 @@ export function mount(ctx) {
     const modes = chips({
       options: MODES.map(([value, key]) => ({ value, label: t(key) })),
       value: mode,
-      labelledBy: headingId,
+      labelledBy: heading.id,
       onChange: setMode,
     });
     modes.classList.add('split-modes');
 
-    const options = h('div', { class: 'split-options' }, modes, fieldBox, combineBox, pickerBox);
+    // The chips, the field and the switch on one sheet; the pages under it, carrying their gap.
+    const options = h('div', { class: 'split-options' },
+      sheet({ content: [modes, fieldBox, combineBox], padded: true, cls: 'split-sheet' }),
+      pickerBox);
 
     return {
       nodes: [heading, options],
       ready: () => true,
       unsaved: () => false,
       prepare: () => engine.splitGroups({ mode, pages: text, pagesPerFile: text, combine }, count),
-      run: (input, groups, fileName, hooks) => engine.splitPdf(input, { groups, fileName }, hooks),
-      destroy: () => grid.destroy(),
+      run: async (input, groups, fileName, hooks) => {
+        // As runSplit: each PDF is named by its pages after the name typed ("Report_p3-5"). A single
+        // one is named as typed, unless that is the PDF's own name, which it would then take.
+        const ownName = sanitizeName(fileName, 'Usugami') === defaultName('split', { name: input.name });
+        const name = groups.length === 1 && ownName ? pageParts(fileName, groups, 'Split')[0] : fileName;
+        const files = await engine.splitPdf(input, { groups, fileName: name }, hooks);
+        // Their ZIP file is named as typed too, or else says they were split from it: "Report_split.zip".
+        return { files, result: { zipName: ownName ? withSuffix(fileName, '_split', 'Usugami') : fileName } };
+      },
+      destroy: () => {
+        stopFading();
+        grid.destroy();
+      },
       // For tests and the screen's own checks.
       get mode() { return mode; },
       get text() { return text; },

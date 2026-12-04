@@ -1,65 +1,82 @@
-/* The screen around Split PDF's options (frame.js): the app's PdfToolScreen column, its sections
-   opening and closing as pdfSectionEnter and pdfSectionExit. */
+/* The tool host for one PDF (frame.js), as the app's PdfToolScreen: the form under the top bar,
+   16 px at the sides, 12 above and 16 below, its content at most 560 px wide and centred, its
+   blocks 16 px apart; the sections in it opening and closing as Motion's sectionEnter and
+   sectionExit. */
 
 .onepdf {
-  /* The column the main button ends at on wide screens (the kit reads it): .page--narrow's content,
-     760 px less its padding. */
-  --ui-column: calc(760px - 2 * var(--space-6));
   display: flex;
   flex: 1;
   flex-direction: column;
 }
 
-.onepdf-main {
+.onepdf > .onepdf-main {
   flex: 1;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--u-content) + 2 * var(--u-space-screen));
+  margin-inline: auto;
+  padding-block: 12px 16px;
+  padding-inline: max(var(--u-space-screen), env(safe-area-inset-left, 0px)) max(var(--u-space-screen), env(safe-area-inset-right, 0px));
 }
 
-/* The column's 16 dp between its parts (Arrangement.spacedBy(16.dp)). */
+/* The column's 16 px between its blocks (Arrangement.spacedBy(16.dp)). */
 .onepdf-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
 }
 
+/* While the PDF is being added: the 4 px bar first, 16 px above the rest. */
 .onepdf-loading .ui-progress {
-  margin-bottom: var(--space-4);
+  margin-block-end: 16px;
 }
 
+/* The file sheet takes the focus once its PDF opens, as a whole; the ring inside its corners. */
 .onepdf-card:focus {
   outline: none;
 }
 
 .onepdf-card:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
 }
 
-/* Under the name: the thumbnail's width in, so the text button's label lines up with the name
-   (the button's own padding takes the gap's place). */
+/* The file sheet's foot (FileSheet's "Add PDFs" row, here "Choose another PDF"): a hairline the
+   sheet's whole width, 16 px under the row, then a row 52 px tall at least. */
 .onepdf-card .ui-file-actions {
-  margin-inline-start: 58px;
+  display: block;
+  margin: 8px calc(-1 * var(--u-space-sheet)) calc(-1 * var(--u-space-sheet));
 }
 
-/* titleMedium */
-.onepdf-heading {
-  margin: 0;
-  color: var(--on-surface);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
+.onepdf-card-foot {
+  overflow: hidden;
+  border-end-start-radius: calc(var(--u-radius-sheet) - 1px);
+  border-end-end-radius: calc(var(--u-radius-sheet) - 1px);
 }
 
-/* A section that opens and closes: its content's height and opacity move together. */
+.onepdf-card-foot .ui-list-item {
+  min-height: 52px;
+}
+
+/* A heading on the ground (the kit's sectionHeading): 8 px above it and none below on a tool's
+   form, as SectionHeading(top = 8.dp, bottom = 0.dp), besides the column's 16. */
+.onepdf-body .ui-section-heading {
+  margin-block: 8px 0;
+}
+
+/* A section that opens and closes: its height on the ui spring; it fades in over 120 ms and out on
+   the spring (the transition of the state it goes to is the one that plays). */
 .onepdf-collapse {
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
-  transition: grid-template-rows var(--ui-medium) cubic-bezier(0.4, 0, 0.2, 1), opacity var(--ui-medium) linear;
+  transition: grid-template-rows var(--u-dur-ui) var(--u-spring), opacity var(--u-dur-appear) var(--u-ease-standard);
 }
 
 .onepdf-collapse.is-collapsed {
   grid-template-rows: 0fr;
   opacity: 0;
+  transition: grid-template-rows var(--u-dur-ui) var(--u-spring), opacity var(--u-dur-ui) var(--u-spring);
 }
 
 .onepdf-collapse-inner {
@@ -67,36 +84,13 @@
   min-height: 0;
 }
 
-/* Clipped only while it moves, so focus rings and shadows show once it is open. */
+/* Clipped only while it moves, so focus rings show once it is open. */
 .onepdf-collapse:not(.is-settled) > .onepdf-collapse-inner {
   overflow: hidden;
 }
 
-/* Off for a moment (a PDF being opened or made) while keeping the focus: as off as disabled. */
-.onepdf .ui-btn[aria-disabled="true"],
-.onepdf .ui-empty[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.onepdf .ui-btn--filled[aria-disabled="true"] {
-  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
-  box-shadow: none;
-}
-
-.onepdf .ui-empty[aria-disabled="true"] .ui-empty-icon,
-.onepdf .ui-empty[aria-disabled="true"] .ui-empty-detail,
-.onepdf .ui-empty[aria-disabled="true"] .ui-empty-drop {
-  color: inherit;
-}
-
-.onepdf .ui-btn[aria-disabled="true"]::before,
-.onepdf .ui-empty[aria-disabled="true"]::before {
-  display: none;
-}
-
-/* Files dragged over the screen while a PDF is open take its place: the column is marked, not
-   the whole screen (the kit tints any drop zone). */
+/* Files dragged over the screen while a PDF is open take its place: the column is marked, as the
+   kit marks a drop zone, not the whole screen. */
 .onepdf.is-dragover {
   background: transparent;
   box-shadow: none;
@@ -104,8 +98,18 @@
 }
 
 .onepdf.is-dragover .onepdf-main {
-  border-radius: var(--radius-l);
-  background: color-mix(in srgb, var(--primary-container) 45%, transparent);
-  outline: 2px dashed var(--primary);
-  outline-offset: -6px;
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-lilac);
+  box-shadow: inset 0 0 0 2px var(--u-primary);
+}
+
+@media (forced-colors: active) {
+  .onepdf.is-dragover .onepdf-main {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+
+  .onepdf .ui-empty[aria-disabled="true"] {
+    color: GrayText;
+  }
 }

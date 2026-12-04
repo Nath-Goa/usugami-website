@@ -1,39 +1,37 @@
-/* Reorganize PDF: the page count with Select all and Undo, the Selected pages field, the bar for
-   the selected pages, the grid, its hint and Add pages (PageGrids.kt). The tool's frame and the
-   result screen are merge.css's. */
-
-/* The column the main button ends at on wide screens (the kit reads it): the whole .page's content. */
-.reorganize-view {
-  --ui-column: calc(var(--content-max) - 2 * var(--space-6));
-}
+/* Reorganize PDF (PageGrids.kt's ReorganizeOptions): after the PDF's sheet, one block of the page
+   count with Select all and Undo, the Selected pages field 4 px under it, the bar for the selected
+   pages 8 px under that (a well, lilac once pages are selected), the grid 4 px under the bar, its
+   hint and the row of Add pages and Reset pages 8 px apart. The tool's column and the result are
+   merge.css's. Drawn in the --u-* tokens only. */
 
 .reorganize-options {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .reorganize-head {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
 }
 
-/* titleMedium */
-.reorganize-count:focus {
-  outline: none;
-}
-
+/* "3 pages" in titleMedium, 8 px in, filling the row. */
 .reorganize-count {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
-  letter-spacing: 0.009em;
+  padding-inline-start: 8px;
+  color: var(--u-on-surface);
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
 }
 
-.reorganize-head .ui-btn {
+.reorganize-count:focus {
+  outline: none;
+}
+
+.reorganize-head .ui-btn,
+.reorganize-head .ui-icon-btn {
   flex: none;
 }
 
@@ -41,7 +39,7 @@
 
 .reorganize-select {
   position: relative;
-  margin-top: var(--space-1);
+  margin-block-start: 4px;
 }
 
 /* Its support line and the room kept for it share one place, so the line is as tall as the tallest
@@ -65,48 +63,50 @@
   grid-area: 1 / 1;
 }
 
-/* The cross at the field's end: inside its outline, 48 px to tap. */
+/* The cross at the well's end (its trailing icon): inside it, 48 px to tap. */
 .reorganize-clear {
   position: absolute;
-  top: var(--space-1);
-  inset-inline-end: var(--space-1);
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
 }
 
 /* The text stops before the cross. */
 .reorganize-select.has-clear .ui-field-input {
-  padding-inline-end: 36px;
+  padding-inline-end: 40px;
 }
 
-/* ---- The bar ---- */
+/* ---- The bar (PageActions) ---- */
 
-/* The selected pages' bar: a rounded surface, tinted once a page is selected. As tall with two
-   lines of text as with its buttons, so it never grows and pushes the grid down. */
+/* Always there and as tall whatever is selected, so the grid never moves: 16 px corners, 48 px
+   at least, 16 px in at the start and 4 at the end. A well with onSurfaceVariant while nothing is
+   selected, lilac with onLilac once pages are (the colour changing over 120 ms). */
 .reorganize-bar {
   display: flex;
   align-items: center;
-  min-height: max(48px, calc(2.5rem + 2 * var(--space-1)));
-  margin-top: var(--space-2);
-  padding-inline: var(--space-4) var(--space-1);
-  border-radius: var(--radius-l);
-  background: var(--surface-high);
-  color: var(--on-surface-variant);
-  transition: background-color var(--ui-short) linear, color var(--ui-short) linear;
+  box-sizing: border-box;
+  min-height: 48px;
+  margin-block-start: 8px;
+  padding-inline: 16px 4px;
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-well);
+  color: var(--u-on-surface-variant);
+  transition: background-color var(--u-dur-appear) var(--u-ease-standard), color var(--u-dur-appear) var(--u-ease-standard);
 }
 
 .reorganize-bar.is-chosen {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
+  background: var(--u-lilac);
+  color: var(--u-on-lilac);
 }
 
-/* labelLarge; on a second line rather than cut short beside the buttons ("Selected: 12 of 24"). */
+/* labelLarge, filling the row; a word is never broken (a narrow phone hides it, below). */
 .reorganize-bar-label {
   display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  font: var(--u-type-label-large);
+  letter-spacing: var(--u-track-label-large);
+  overflow-wrap: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -121,13 +121,9 @@
   color: inherit;
 }
 
-.reorganize-bar .ui-icon-btn:disabled {
-  opacity: 0.38;
-}
-
 /* Too narrow for "Page 12" beside the five 48 px buttons one selected page has (a 320 px phone):
-   its name is left to screen readers (its frame and check mark in the grid show which it is), and
-   the buttons spread out. With several pages selected there are three buttons, and the text stays. */
+   its name is left to screen readers (its edge and seal in the grid show which it is), and the
+   buttons spread out. With several pages selected there are three buttons, and the text stays. */
 .reorganize-pages {
   container-type: inline-size;
 }
@@ -148,127 +144,48 @@
   }
 
   .reorganize-bar.is-one {
-    padding-inline-start: var(--space-1);
+    padding-inline-start: 4px;
   }
 }
 
 /* ---- The grid ---- */
 
-/* The grid scrolls inside the screen past this height, so the file name stays near. */
+/* 4 px under the bar, 8 px of room inside at its top and foot (for a page held to rise in); at
+   most 480 px tall, scrolling inside itself beyond that, so the file name stays near. */
 .reorganize-grid {
   max-height: 480px;
-  margin-top: var(--space-3);
-  padding: 3px;
+  margin-block-start: 4px;
+  padding-block: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 /* A page the keyboard focus goes to is scrolled clear of the grid's edge by the room its focus
-   outline takes (2 px, 2 px off the tile): the grid would cut the outline otherwise. */
+   ring takes: the grid would cut the ring otherwise. */
 .reorganize-grid .ui-page {
   scroll-margin-block: 4px;
 }
 
-/* A selected page's check mark, in the picture's top corner at the end of the line: it fades in
-   and grows as the page is selected (at once with reduced motion, which makes --ui-short nothing). */
-.reorganize-grid .ui-page-badge {
-  top: 6px;
-  inset-inline: auto 6px;
-}
-
-/* Ringed in the colour of its check: pages are white in both themes, and in dark mode the mark is
-   a light colour, which a white page would swallow without the ring. */
-.reorganize-check {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  box-shadow: 0 0 0 1px var(--on-primary);
-  color: var(--on-primary);
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity var(--ui-short) linear, transform var(--ui-short) var(--ease);
-}
-
-.ui-page-tile.is-selected .reorganize-check {
-  opacity: 1;
-  transform: none;
-}
-
-/* Also off the pages cut at the grid's foot while it scrolls inside itself. */
+/* The hint, 8 px under the pages (a note: bodySmall, 8 px in). */
 .reorganize-hint {
-  margin: var(--space-2) 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.025em;
+  margin-block-start: 8px;
 }
 
+/* Add pages and Reset pages, 8 px under the hint and 8 px apart, wrapping. */
 .reorganize-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
+  gap: 8px;
+  margin-block-start: 8px;
 }
 
-
-/* Wider screens: the PDF, its count, the Selected pages field, Add pages and the file name beside
-   the bar, the grid and its hint, which take the rest of the screen's height. */
-@media (min-width: 840px) {
-  .reorganize-page .merge-content {
-    display: grid;
-    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
-    /* The card, the count's row, the field, Add pages and the file name; the pages beside them all. */
-    grid-template-rows: auto auto auto auto 1fr;
-    align-items: start;
-    column-gap: var(--space-6);
-    row-gap: 0;
+@media (forced-colors: active) {
+  .reorganize-bar {
+    border: 1px solid CanvasText;
   }
 
-  .reorganize-options {
-    display: contents;
-  }
-
-  .reorganize-card {
-    grid-area: 1 / 1;
-    margin-bottom: var(--space-4);
-  }
-
-  .reorganize-head {
-    grid-area: 2 / 1;
-  }
-
-  .reorganize-select {
-    grid-area: 3 / 1;
-    margin-top: var(--space-2);
-  }
-
-  .reorganize-actions {
-    grid-area: 4 / 1;
-    margin-top: var(--space-3);
-  }
-
-  .reorganize-name {
-    grid-area: 5 / 1;
-    margin-top: var(--space-4);
-  }
-
-  .reorganize-pages {
-    grid-column: 2;
-    grid-row: 1 / span 5;
-    min-width: 0;
-  }
-
-  .reorganize-pages .reorganize-bar {
-    margin-top: 0;
-  }
-
-  /* The screen's height less the bars, the bar above the grid and the hint under it (two lines). */
-  .reorganize-grid {
-    max-height: max(360px, calc(100vh - 280px));
-    max-height: max(360px, calc(100dvh - 280px));
+  .reorganize-bar.is-chosen {
+    border-color: Highlight;
   }
 }

@@ -1,40 +1,52 @@
-/* Split PDF (index.js): the modes, the pages field, the combine switch and the page picker. */
+/* Split PDF (index.js), as the app's SplitOptions: a sheet holding the four mode chips, the pages
+   field 12 px under them and the Combine switch 8 px under that; then, 16 px under the sheet, the
+   row of pages to tap (PageRowPicker). */
 
 /* The sections under the chips carry the gap above them, so it opens and closes with them. */
-.split-section > .onepdf-collapse-inner > :first-child {
-  margin-top: var(--space-4);
+.split-sheet .split-field {
+  margin-block-start: 12px;
 }
 
-/* The page picker: a page chosen is framed in the accent colour, 2 dp as the app's. */
-.split-picker .ui-page-tile.is-selected .ui-page::after {
-  box-shadow: inset 0 0 0 2px var(--primary);
+/* The switch row: 8 px above and below, no room at its sides inside the sheet's own 16. */
+.split-sheet .ui-switch-row {
+  margin-block-start: 8px;
+  padding-inline: 0;
 }
 
-/* Phones: one row of pages that scrolls sideways, as the app's LazyRow, each card 105 dp wide. */
-@media (max-width: 839.98px) {
+.split-picker-section > .onepdf-collapse-inner > .split-picker {
+  margin-block-start: 16px;
+}
+
+/* One row of pages that scrolls sideways at every width, 8 px apart, each tile 105 px wide with
+   its page 118 px tall in 6 px, and its number in labelMedium (fadeEdges gives the row its room
+   above and below and fades its ends). */
+.split-picker .ui-pagegrid {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 105px;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.split-picker .ui-page-picture {
+  height: 118px;
+  aspect-ratio: auto;
+}
+
+.split-picker .ui-page-label {
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
+}
+
+/* Touch screens scroll the row with a finger: no bar under it there. */
+@media (hover: none) and (pointer: coarse) {
   .split-picker .ui-pagegrid {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: 105px;
-    gap: var(--space-2);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    /* Room for the focus ring, inside the row that clips. */
-    padding: 4px;
-    margin: -4px;
-    scroll-padding-inline: 4px;
-    scrollbar-width: thin;
+    scrollbar-width: none;
   }
-}
 
-/* Wider screens: the pages wrap into a grid that scrolls inside, so the file name stays near. */
-@media (min-width: 840px) {
-  .split-picker {
-    max-height: min(480px, 60vh);
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    padding: 4px;
-    margin: -4px;
-    scrollbar-width: thin;
+  .split-picker .ui-pagegrid::-webkit-scrollbar {
+    display: none;
   }
 }

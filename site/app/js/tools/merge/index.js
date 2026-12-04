@@ -4,7 +4,6 @@
 // then joined into one PDF named as typed ("Merged_PDF").
 import { h, ensureCss } from '../../core/dom.js';
 import { t, tp, loadStrings } from '../../core/i18n.js';
-import { icon } from '../../core/icons.js';
 import {
   topBar, button, iconButton, bottomBar, textField, emptyState, dropZone, linearProgress, snackbar, uid,
 } from '../../core/ui.js';
@@ -63,10 +62,10 @@ export async function mount(ctx) {
   });
 
   // Files | switch | Pages: the whole row flips it, and a screen reader hears what it turns on.
-  const track = h('span', { class: 'ui-switch merge-switch', 'aria-hidden': 'true' },
-    h('span', { class: 'ui-switch-thumb' }, icon('check', { size: 16 })));
+  // The kit's switch drawn in the row (the row is the control, so the switch is only drawn).
+  const track = h('span', { class: 'ui-switch merge-switch', 'aria-hidden': 'true' }, h('span', { class: 'ui-switch-thumb' }));
   const modeRow = h('button', {
-    type: 'button', role: 'switch', class: 'merge-mode', 'aria-label': t('pdf_page_mode_switch'),
+    type: 'button', role: 'switch', class: 'ui-switch-row merge-mode', 'aria-label': t('pdf_page_mode_switch'),
     onClick: () => setPageMode(!pageMode),
   },
   h('span', { class: 'merge-mode-files', 'aria-hidden': 'true' }, t('pdf_file_mode')),
@@ -75,9 +74,12 @@ export async function mount(ctx) {
   const hint = h('p', { class: 'merge-hint' });
   // Says why Merge can't be pressed yet, and a screen reader says it as it shows.
   const needTwo = h('p', { class: 'merge-error', 'aria-live': 'polite' });
+  // One sheet round the switch's row, its hint and the warning (MergeInputs).
+  const modeSheet = h('div', { class: 'ui-surface merge-mode-sheet' }, modeRow, hint, needTwo);
 
   const fileList = reorderList({
-    cls: 'merge-files',
+    // One sheet holding every PDF, its rows divided by hairlines from 16 px.
+    cls: 'merge-files ui-surface',
     keyOf: (input) => input.id,
     create: fileRow,
     onMove: (from, to) => {
@@ -122,12 +124,13 @@ export async function mount(ctx) {
   const pagesSection = h('div', { class: 'merge-pages-section merge-section' }, h('div', { class: 'merge-reset' }, resetButton), pageList, noPages);
 
   const nameField = textField({ label: t('file_name'), value: fileName, suffix: '.pdf', onInput: (v) => { fileName = v; } });
+  // MergeInputs (the mode's sheet, then the PDFs in file mode), Add PDFs with the page list under it
+  // in page mode, and the file name, 16 px apart.
   const content = h('div', { class: 'merge-content' },
-    modeRow,
-    h('div', { class: 'merge-mode-text' }, hint, needTwo, filesSection),
+    h('div', { class: 'merge-inputs' }, modeSheet, filesSection),
     h('div', { class: 'merge-add' }, addButton, pagesSection),
     nameField);
-  const page = h('main', { class: 'page page--narrow merge-page', 'data-main': '' }, busy, empty, content);
+  const page = h('main', { class: 'page merge-page', 'data-main': '' }, busy, empty, content);
   const run = button({ label: t('pdf_merge_action'), onClick: () => merge() });
   const view = h('div', { class: 'merge-view' }, bar, page, bottomBar(run));
   ctx.root.append(view);
@@ -178,6 +181,7 @@ export async function mount(ctx) {
     const text = h('span', { class: 'merge-page-text', id: textId });
     const turned = h('span', { class: 'ui-visually-hidden', id: textId + '-turned' });
     const thumb = turnedThumb({ width: 55, height: 72 });
+    // Web only: the app's accessibility actions as buttons, for the keyboard and the mouse.
     const earlier = iconButton({ icon: 'arrow_upward', label: '', cls: 'merge-move', onClick: () => pageList.moveBy(pageKey(ref), -1) });
     const later = iconButton({ icon: 'arrow_downward', label: '', cls: 'merge-move', onClick: () => pageList.moveBy(pageKey(ref), 1) });
     const rotate = iconButton({ icon: 'rotate_right', label: '', onClick: () => pages.rotate(pageKey(ref), 90) });
@@ -185,7 +189,8 @@ export async function mount(ctx) {
     rotate.querySelector('svg')?.classList.remove('icon-mirrored');
     const remove = iconButton({ icon: 'close', label: '', cls: 'merge-page-remove', onClick: () => removePage(pageKey(ref)) });
     for (const b of [earlier, later, rotate, remove]) b.dataset.rove = '';
-    const el = h('div', { class: 'merge-row merge-page-row', 'aria-labelledby': `${textId} ${textId}-turned` },
+    // Each page its own sheet; held to be moved, it turns the top sheet with a stronger edge.
+    const el = h('div', { class: 'ui-surface merge-row merge-page-row', 'aria-labelledby': `${textId} ${textId}-turned` },
       thumb.el,
       text, turned,
       h('div', { class: 'merge-moves' }, earlier, later),

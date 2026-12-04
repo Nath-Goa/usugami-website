@@ -1,5 +1,7 @@
-/* Merge PDF (and the pieces Reorganize PDF shares: the tool's frame, page pictures, the result).
-   Spacing as PdfToolScreen's column: 20 px sides, 16 px between its parts. */
+/* Merge PDF, and what Reorganize PDF shares with it: the tool's column (PdfToolScreen: 16 px at the
+   sides, 12 above, at most 560 px wide and centred, its blocks 16 px apart), page pictures and the
+   result. MergeInputs: the mode's sheet and the PDFs as rows of one sheet; MergePages: a 450 px list
+   of page sheets. Drawn in the --u-* tokens only. */
 
 .merge-view {
   display: flex;
@@ -13,47 +15,76 @@
   flex-direction: column;
 }
 
-.merge-page {
+.merge-view .merge-page {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
+  max-width: none;
+  padding-block-start: 12px;
+  padding-inline: max(var(--u-space-screen), env(safe-area-inset-left, 0px)) max(var(--u-space-screen), env(safe-area-inset-right, 0px));
+}
+
+/* The form keeps a width that reads well, in the middle, at every window width. */
+.merge-page > * {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--u-content);
+  margin-inline: auto;
 }
 
 .merge-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The bar while PDFs are being added. */
+.merge-busy {
+  flex: none;
 }
 
 /* Sections that open as they show, fading in downwards (pdfSectionEnter). */
 .merge-section:not([hidden]) {
-  animation: merge-open var(--ui-medium) var(--ease);
+  animation: merge-open var(--u-dur-medium) var(--u-ease-standard);
 }
 
 @keyframes merge-open {
   from { opacity: 0; transform: translateY(-6px); }
 }
 
-/* ---- Files | switch | Pages ---- */
+/* ---- The mode's sheet: Files | switch | Pages, its hint, and why Merge can't be pressed ---- */
 
-.merge-mode {
+.merge-inputs {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The whole row is the switch (the kit's switch row), 16 x 8 inside: "Files" filling the row, the
+   switch, 8 px, "Pages". */
+.merge-mode.ui-switch-row {
   width: 100%;
   min-height: 48px;
+  gap: 0;
   margin: 0;
-  padding: var(--space-2) 0;
+  padding: 8px 16px;
   border: 0;
-  border-radius: var(--radius-s);
   background: none;
-  color: var(--on-surface);
-  font: inherit;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
   text-align: start;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+}
+
+/* The row itself has the focus (it is the switch): its ring as the kit's rows draw theirs. */
+.merge-mode:focus-visible {
+  outline: none;
+}
+
+.merge-mode:focus-visible::after {
+  border-width: 2px;
 }
 
 .merge-mode-files {
@@ -62,12 +93,7 @@
 }
 
 .merge-mode-pages {
-  padding-inline-start: var(--space-2);
-}
-
-.merge-mode:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  padding-inline-start: 8px;
 }
 
 .merge-switch {
@@ -77,21 +103,23 @@
 
 .merge-hint {
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.025em;
+  padding: 0 16px 12px;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
 }
 
+/* In the error colour, bodyLarge as the app's Text; no room while there is nothing to say. */
 .merge-error {
-  margin: var(--space-2) 0 0;
-  color: var(--error);
-  font-size: 1rem;
-  line-height: 1.5rem;
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--u-error);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
 }
 
 .merge-error:empty {
-  margin: 0;
+  padding: 0;
 }
 
 /* ---- The lists ---- */
@@ -105,38 +133,41 @@
 .merge-files-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding-top: var(--space-4);
+  gap: 8px;
+  padding-block-start: 16px;
 }
 
-.merge-files {
-  gap: var(--space-4);
-}
-
-.merge-row,
+/* One sheet listing the PDFs: each row 8 px inside, a hairline over each after the first, from
+   16 px to the sheet's end (DividedColumn(inset = 16.dp)). */
 .merge-file {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  transition: transform var(--ui-medium) var(--ease), box-shadow var(--ui-short);
+  padding: 8px;
+  background: var(--u-sheet);
+  transition: transform var(--u-dur-move) var(--u-spring);
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
   touch-action: manipulation;
 }
 
-.merge-file {
-  padding: var(--space-2);
+.merge-file ~ .merge-file::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 16px 0;
+  height: 1px;
+  background: var(--u-hairline);
+  pointer-events: none;
 }
 
 .merge-file-number {
-  padding: 0 var(--space-2);
-  font-size: 1rem;
-  line-height: 1.5rem;
+  padding: 0 8px;
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
+  font-variant-numeric: tabular-nums;
 }
 
 .merge-file-text {
@@ -148,95 +179,133 @@
 
 .merge-file-name {
   overflow: hidden;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-title-medium);
+  letter-spacing: var(--u-track-title-medium);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .merge-file-detail {
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+  font-variant-numeric: tabular-nums;
 }
 
+/* Web only: a PDF dragged in its sheet (the app moves them with the buttons alone) is the top sheet
+   with a stronger edge while it is held, as a page held in page mode. */
+.merge-file.is-dragging {
+  z-index: 20;
+  border-radius: var(--u-radius-sheet);
+  background: var(--u-sheet-top);
+  box-shadow: inset 0 0 0 1px var(--u-hairline-strong);
+  transition: none;
+  pointer-events: none;
+}
+
+.merge-file.is-dragging::before,
+.merge-file.is-dragging + .merge-file::before {
+  display: none;
+}
+
+/* Sort A to Z and Sort Z to A: two quiet buttons 8 px apart. */
 .merge-sort {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 8px;
 }
 
+/* Add PDFs (a paper button, its own width), then in page mode the page list 16 px under it. */
 .merge-add {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
 }
 
 .merge-pages-section {
   display: flex;
   flex-direction: column;
   align-self: stretch;
-  gap: var(--space-4);
-  padding-top: var(--space-4);
+  gap: 16px;
+  min-width: 0;
+  padding-block-start: 16px;
 }
 
 .merge-reset {
   display: flex;
 }
 
-/* The page list scrolls inside the screen (450 dp in the app), so the file name stays near. */
+/* The page list is 450 px tall and scrolls inside the screen, so the file name stays near; its
+   pages 8 px apart. (2 px of room round it for the focus ring of a page, taken back with margins.) */
 .merge-pages {
-  gap: var(--space-2);
-  max-height: 450px;
+  gap: 8px;
+  height: 450px;
   margin: -2px;
   padding: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  container-type: inline-size;
 }
 
+/* Each page its own sheet: 8 px inside, the page, 8 px, its line, then Rotate and Remove with no
+   room between (MergePages: the only Spacer is after the picture). */
 .merge-page-row {
-  gap: var(--space-2);
-  padding: var(--space-2);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  padding: 8px;
   cursor: grab;
+  transition: transform var(--u-dur-move) var(--u-spring);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 .merge-page-row:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 0;
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
 }
 
+/* "1. Report.pdf, page 2" in bodyLarge, up to two lines. */
 .merge-page-text {
   display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
 
-/* Lifted while it is dragged: above the others, under the finger, with a shadow. */
-.merge-row.is-dragging,
-.merge-file.is-dragging {
+/* Held to be moved: the top sheet with a stronger edge, above the others, under the finger. */
+.merge-page-row.is-dragging {
   z-index: 20;
-  box-shadow: inset 0 0 0 2px var(--primary), var(--shadow-high);
+  border-color: var(--u-hairline-strong);
+  background: var(--u-sheet-top);
   transition: none;
   pointer-events: none;
 }
 
 .merge-list.is-dragging,
-.merge-list.is-dragging .merge-row {
+.merge-list.is-dragging .merge-page-row,
+.merge-list.is-dragging .merge-file {
   cursor: grabbing;
 }
 
-/* Move earlier and later (the app's accessibility actions): always there for screen readers, and
-   shown among the row's buttons, before Rotate, for the keyboard and the mouse. Never over the
-   picture or the text, which a press drags (the app's whole card is its drag handle).
-   Touch screens: out of sight and out of the way (a tap or a drag never brings them), unless the
-   keyboard is in the row. */
+/* Move earlier and later (web only: the app's accessibility actions as buttons), side by side
+   before Rotate. Always there for screen readers; shown for the keyboard and the mouse, never over
+   the picture or the text, which a press drags (the app's whole sheet is its drag handle). On touch
+   screens out of sight and out of the way (a tap or a drag never brings them), unless the keyboard
+   is in the row. */
 .merge-moves {
   position: absolute;
   width: 1px;
@@ -245,15 +314,13 @@
   clip-path: inset(50%);
   display: flex;
   flex: none;
-  flex-direction: column;
-  justify-content: space-between;
   align-items: center;
 }
 
 .merge-page-row:focus-visible .merge-moves {
   position: static;
   width: auto;
-  height: 72px;
+  height: auto;
   overflow: visible;
   clip-path: none;
 }
@@ -262,7 +329,7 @@
 .merge-page-row:has(:focus-visible) .merge-moves {
   position: static;
   width: auto;
-  height: 72px;
+  height: auto;
   overflow: visible;
   clip-path: none;
 }
@@ -273,12 +340,12 @@
   .merge-moves {
     position: static;
     width: auto;
-    height: 72px;
+    height: auto;
     overflow: visible;
     clip-path: none;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--ui-short);
+    transition: opacity var(--u-dur-short) var(--u-ease-standard);
   }
 
   .merge-page-row:hover .merge-moves,
@@ -293,25 +360,26 @@
   }
 }
 
-.merge-move {
-  width: 36px;
-  height: 36px;
-  isolation: isolate;
-  color: var(--on-secondary-container);
-}
-
-.merge-move::after {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  z-index: -1;
-  border-radius: var(--radius-full);
-  background: var(--secondary-container);
-  box-shadow: var(--shadow);
-}
-
 .merge-move:disabled {
   visibility: hidden;
+}
+
+/* A phone's list (under 440 px): side by side they would leave the line next to no room, so the
+   two stand one over the other in the page's 72 px, each 48 px wide and 36 px tall. */
+@container (max-width: 439px) {
+  .merge-moves {
+    flex-direction: column;
+  }
+
+  .merge-move.ui-icon-btn {
+    height: 36px;
+    border-radius: 18px;
+  }
+
+  /* The press disc a circle, 36 px. */
+  .merge-move.ui-icon-btn::before {
+    inset: 0 6px;
+  }
 }
 
 /* Not while a row is dragged (their room stays, so the rows keep their shape). */
@@ -320,51 +388,16 @@
   pointer-events: none;
 }
 
-/* Off for a moment (PDFs being opened or one made) while keeping the focus: as off as disabled. */
-.merge-view .ui-btn[aria-disabled="true"],
-.merge-view .ui-empty[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.merge-view .ui-btn--filled[aria-disabled="true"] {
-  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
-  box-shadow: none;
-}
-
-.merge-view .ui-btn--outlined[aria-disabled="true"] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, transparent);
-}
-
-.merge-view .ui-empty[aria-disabled="true"] .ui-empty-icon,
-.merge-view .ui-empty[aria-disabled="true"] .ui-empty-detail,
-.merge-view .ui-empty[aria-disabled="true"] .ui-empty-drop {
-  color: inherit;
-}
-
-.merge-view .ui-btn[aria-disabled="true"]::before,
-.merge-view .ui-empty[aria-disabled="true"]::before {
-  display: none;
-}
-
-/* ---- Page pictures ---- */
+/* ---- Page pictures: the page as real paper, 55 x 72, the paper itself turned ---- */
 
 .merge-thumb {
   position: relative;
   display: grid;
   flex: none;
-  place-items: center;
 }
 
-.merge-thumb-placeholder {
-  grid-area: 1 / 1;
-  display: inline-flex;
-  color: var(--primary);
-  transition: opacity var(--ui-short);
-}
-
-.merge-thumb.has-picture .merge-thumb-placeholder {
-  opacity: 0;
+.merge-page-row > .merge-thumb {
+  margin-inline-end: 8px;
 }
 
 .merge-thumb-turn {
@@ -373,36 +406,44 @@
   place-items: center;
   width: 100%;
   height: 100%;
-  transition: transform var(--ui-medium) var(--ease);
+  overflow: hidden;
+  transition: transform var(--u-dur-ui) var(--u-spring);
 }
 
 .merge-thumb-turn > * {
+  grid-area: 1 / 1;
+}
+
+.merge-thumb-turn > canvas {
   display: block;
   max-width: 100%;
   max-height: 100%;
-  box-shadow: 0 0 0 1px var(--outline-variant);
 }
 
-/* ---- Wider screens: the page list in two columns ---- */
-
-/* The main button ends where the column above it ends (Merge's .page--narrow: 760 px; Reorganize's
-   .page: 1120 px, each less its padding), as on the other PDF tools' screens: the kit reads
-   --ui-column. */
-.merge-view {
-  --ui-column: calc(760px - 2 * var(--space-6));
+.merge-thumb-placeholder {
+  display: inline-flex;
+  color: var(--u-paper-ink);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
-@media (min-width: 840px) {
-  .merge-pages {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-content: start;
-    max-height: min(640px, 65vh);
-  }
+.merge-thumb.has-picture .merge-thumb-placeholder {
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .merge-section:not([hidden]) {
     animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .merge-file.is-dragging,
+  .merge-page-row.is-dragging {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .merge-file ~ .merge-file::before {
+    background: CanvasText;
   }
 }

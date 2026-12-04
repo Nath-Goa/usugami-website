@@ -1,6 +1,7 @@
-// Split PDF (js/tools/split: index.js, and frame.js, the screen around its options): driven in the
-// app as a person would, by touch at phone size and by mouse and keyboard at desktop size, with the
-// PDFs made read back (page counts, text with pdf.js, what the pages show).
+// Split PDF (js/tools/split: index.js, and frame.js, the one-PDF host around its options): driven in
+// the app as a person would, by touch at phone size and by mouse and keyboard at desktop size, with
+// the PDFs made read back (page counts, text with pdf.js, what the pages show); and the host itself
+// with a made-up tool of its own engine, label, suffix and result (the host's contract, C1).
 // Run with: node tests/organize-ui-a.test.mjs   (--quick: Chromium only, no screenshots;
 // --others: Firefox and WebKit only; --review: Chromium, the reviewers' findings only)
 // Screenshots go to .tmp/organize-ui-a/screens/ to be looked at.
@@ -334,8 +335,9 @@ async function testSplit(page, url, fx, { touch, wide }) {
   await chosen(page, 'Report.pdf');
   ok(/^12 pages · [\d.]+ kB$/.test(await page.textContent('.onepdf-card .ui-file-detail')), 'pages and size');
   await page.waitForSelector('.onepdf-card .ui-file-thumb canvas');
-  eq(await page.inputValue('.onepdf-name .ui-field-input'), 'Report_split', 'default name');
+  eq(await page.inputValue('.onepdf-name .ui-field-input'), 'Report', 'default name');
   ok(!(await mainButton(page).isDisabled()), 'Split is on once a PDF is chosen');
+  await checkLook(page, { wide });
   eq(await page.textContent('.split-options .ui-chip[aria-checked="true"] .ui-chip-label'), S.selected, 'Selected pages first');
   eq(await page.textContent('.split-field .ui-field-label'), S.selected, 'field label');
   eq(await page.textContent('.split-field .ui-field-support'), S.selectedHint, 'field hint');
@@ -372,7 +374,7 @@ async function testSplit(page, url, fx, { touch, wide }) {
   // Selected pages, combined: one PDF with the pages in the order typed.
   await typeInto(page, '.split-field .ui-field-input', '3,1');
   let files = await runTool(page, { touch });
-  eq(files.map((f) => f.name), ['Report_split.pdf'], 'one PDF');
+  eq(files.map((f) => f.name), ['Report_p3,1.pdf'], 'one PDF, named by its pages, as it would otherwise take the name of the PDF it came from');
   eq(await page.textContent('.ui-result-heading'), S.oneReady, 'result heading');
   eq(await pageTexts(page, files[0].bytes), ['PAGE 3', 'PAGE 1'], 'pages in the order typed');
   const shown = await shownPages(page, files[0].bytes);
@@ -388,17 +390,17 @@ async function testSplit(page, url, fx, { touch, wide }) {
   ok(await page.isVisible('.ui-result'), 'kept');
   // Saving it: a download named after the file name.
   const [download] = await Promise.all([page.waitForEvent('download'), press(page, '.ui-result-actions .ui-list-main:has-text("Save to Downloads")', { touch })]);
-  eq(download.suggestedFilename(), 'Report_split.pdf', 'downloaded name');
+  eq(download.suggestedFilename(), 'Report_p3,1.pdf', 'downloaded name');
   eq(await pageTexts(page, new Uint8Array(await readFile(await download.path()))), ['PAGE 3', 'PAGE 1'], 'downloaded PDF');
   await backToEditing(page, { touch });
   eq(await page.inputValue('.split-field .ui-field-input'), '3,1', 'pages kept after Back to editing');
-  eq(await page.inputValue('.onepdf-name .ui-field-input'), 'Report_split', 'name kept');
+  eq(await page.inputValue('.onepdf-name .ui-field-input'), 'Report', 'name kept');
 
-  // Not combined: a PDF for each page selected, named by part and pages.
+  // Not combined: a PDF for each page selected, named by its pages.
   await press(page, '.split-options .ui-switch-row', { touch });
   eq(await page.getAttribute('.split-options .ui-switch', 'aria-checked'), 'false', 'combine off');
   files = await runTool(page, { touch });
-  eq(files.map((f) => f.name), ['Report_split_1_3-3.pdf', 'Report_split_2_1-1.pdf'], 'a PDF per page');
+  eq(files.map((f) => f.name), ['Report_p3.pdf', 'Report_p1.pdf'], 'a PDF per page');
   eq(await page.textContent('.ui-result-heading'), S.manyReady, 'several ready');
   eq(await pageTexts(page, files[0].bytes), ['PAGE 3'], 'first part');
   eq(await pageTexts(page, files[1].bytes), ['PAGE 1'], 'second part');
@@ -430,13 +432,13 @@ async function testSplit(page, url, fx, { touch, wide }) {
   await snack(page, S.rangesFormat);
   await typeInto(page, '.split-field .ui-field-input', '1-2;5;9-12');
   files = await runTool(page, { touch });
-  eq(files.map((f) => f.name), ['Report_split_1_1-2.pdf', 'Report_split_2_5-5.pdf', 'Report_split_3_9-12.pdf'], 'a PDF per range');
+  eq(files.map((f) => f.name), ['Report_p1-2.pdf', 'Report_p5.pdf', 'Report_p9-12.pdf'], 'a PDF per range');
   eq(await Promise.all(files.map(async (f) => (await PDFDocument.load(f.bytes)).getPageCount())), [2, 1, 4], 'range sizes');
   eq(await pageTexts(page, files[2].bytes), ['PAGE 9', 'PAGE 10', 'PAGE 11', 'PAGE 12'], 'last range');
   await backToEditing(page, { touch });
   await press(page, '.split-options .ui-switch-row', { touch });
   files = await runTool(page, { touch });
-  eq(files.map((f) => f.name), ['Report_split.pdf'], 'ranges combined');
+  eq(files.map((f) => f.name), ['Report_p1-2,5,9-12.pdf'], 'ranges combined');
   eq(await pageTexts(page, files[0].bytes), ['PAGE 1', 'PAGE 2', 'PAGE 5', 'PAGE 9', 'PAGE 10', 'PAGE 11', 'PAGE 12'], 'combined ranges in order');
   await backToEditing(page, { touch });
 
@@ -455,7 +457,7 @@ async function testSplit(page, url, fx, { touch, wide }) {
   await typeInto(page, '.split-field .ui-field-input', ' 5 ');
   await typeInto(page, '.onepdf-name .ui-field-input', 'Chunks');
   files = await runTool(page, { touch });
-  eq(files.map((f) => f.name), ['Chunks_1_1-5.pdf', 'Chunks_2_6-10.pdf', 'Chunks_3_11-12.pdf'], 'chunks named after the name typed');
+  eq(files.map((f) => f.name), ['Chunks_p1-5.pdf', 'Chunks_p6-10.pdf', 'Chunks_p11-12.pdf'], 'chunks named after the name typed');
   eq(await Promise.all(files.map(async (f) => (await PDFDocument.load(f.bytes)).getPageCount())), [5, 5, 2], 'chunk sizes');
   await backToEditing(page, { touch });
   ok(await page.evaluate(() => document.querySelector('.split-field') === window.__splitField), 'the same field for fixed chunks');
@@ -479,8 +481,8 @@ async function testSplit(page, url, fx, { touch, wide }) {
   await typeInto(page, '.onepdf-name .ui-field-input', '');
   files = await runTool(page, { touch });
   eq(files.length, 12, 'twelve PDFs');
-  eq(files[0].name, 'Split_1_1-1.pdf', 'a blank name falls back to Split');
-  eq(files[11].name, 'Split_12_12-12.pdf', 'last part');
+  eq(files[0].name, 'Split_p1.pdf', 'a blank name falls back to Split');
+  eq(files[11].name, 'Split_p12.pdf', 'last part');
   eq(await pageTexts(page, files[11].bytes), ['PAGE 12'], 'last page alone');
   await shot(page, `split-result-many-${size}`, { full: true });
   await press(page, '.ui-result-actions .ui-list-main:has-text("Share or save as ZIP")', { touch });
@@ -488,7 +490,7 @@ async function testSplit(page, url, fx, { touch, wide }) {
   eq(zipDownload.suggestedFilename(), 'Usugami.zip', 'ZIP named after the blank name');
   const entries = Object.keys(unzipSync(new Uint8Array(await readFile(await zipDownload.path()))));
   eq(entries.length, 12, 'every part in the ZIP');
-  ok(entries.includes('Split_7_7-7.pdf'), 'parts keep their names in the ZIP');
+  ok(entries.includes('Split_p7.pdf'), 'parts keep their names in the ZIP');
   // Saved: Start over doesn't ask.
   await page.waitForSelector('.ui-result-unsaved', { state: 'hidden' });
   await press(page, '.ui-result-startover', { touch });
@@ -505,12 +507,12 @@ async function testSplit(page, url, fx, { touch, wide }) {
   await chosen(page, 'Report.pdf');
   await typeInto(page, '.split-field .ui-field-input', '2-4');
   await typeInto(page, '.onepdf-name .ui-field-input', 'Mine');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, `.onepdf-card .ui-btn:has-text("${S.another}")`, { touch })]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, `.onepdf-card .onepdf-another:has-text("${S.another}")`, { touch })]);
   ok(!(await page.$('dialog[open]')), 'nothing asked before the picker');
   await chooser.setFiles(asFile('Other.pdf', fx.other));
   await chosen(page, 'Other.pdf');
   eq(await page.locator('.split-picker .ui-page').count(), 3, "the other PDF's pages");
-  eq(await page.inputValue('.onepdf-name .ui-field-input'), 'Other_split', 'its own name');
+  eq(await page.inputValue('.onepdf-name .ui-field-input'), 'Other', 'its own name');
   eq(await page.inputValue('.split-field .ui-field-input'), '', 'nothing typed yet');
   // Remove takes it away: the screen asks for a PDF again.
   await press(page, '.onepdf-card .ui-icon-btn[aria-label="Remove Other.pdf"]', { touch });
@@ -542,6 +544,166 @@ async function testSplit(page, url, fx, { touch, wide }) {
   await press(page, '.onepdf .ui-topbar-nav', { touch });
   await page.waitForSelector('#app .screen[data-tool="split"]', { state: 'detached' });
   ok(!(await page.$('dialog[open]')), 'nothing asked on leaving');
+}
+
+/**
+ * The app's layout (PdfToolScreen, SplitOptions, PageRowPicker; picture 63): the form 12 px under
+ * the bar, at most 560 px wide; the file sheet with the PDF's pages fanned under its first and the
+ * "Choose another PDF" foot; the heading over one sheet holding the chips, the field and the
+ * switch; the pages in one row of 105 px tiles that scrolls sideways at every width.
+ */
+async function checkLook(page, { wide }) {
+  const look = await page.evaluate(() => {
+    const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+    const bar = box('.onepdf .ui-topbar');
+    const body = box('.onepdf-body');
+    const sheetEl = document.querySelector('.split-options > .split-sheet');
+    const tiles = [...document.querySelectorAll('.split-picker .ui-page-tile')].slice(0, 6).map((t) => t.getBoundingClientRect());
+    const row = document.querySelector('.split-picker .ui-pagegrid');
+    const heading = document.querySelector('.onepdf-body > .ui-section-heading');
+    return {
+      top: Math.round(body.top - bar.bottom),
+      width: Math.round(body.width),
+      sheets: document.querySelector('.onepdf-card .ui-file-thumb')?.dataset.sheets ?? null,
+      foot: !!document.querySelector('.onepdf-card .onepdf-card-foot .ui-divider + .ui-list-item .onepdf-another'),
+      heading: heading?.textContent ?? null,
+      labelled: document.querySelector('.split-options .ui-chips')?.getAttribute('aria-labelledby') === heading?.id,
+      inSheet: !!sheetEl && ['.ui-chips', '.split-field', '.ui-switch-row'].every((s) => sheetEl.querySelector(s)),
+      oneRow: tiles.every((t) => Math.abs(t.top - tiles[0].top) < 1),
+      tileWidth: Math.round(tiles[0].width),
+      sideways: row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === 'auto',
+      fades: row.classList.contains('ui-fade-edges'),
+      oldAliases: [...document.styleSheets].some((sheet) => {
+        try {
+          return /tools\/split\//.test(sheet.href ?? '') && [...sheet.cssRules].some((r) => /var\(--(primary|surface|outline|radius|shadow|ui-column|on-surface)/.test(r.cssText));
+        } catch { return false; }
+      }),
+    };
+  });
+  eq(look.top, 12, 'the form 12 px under the bar');
+  ok(wide ? look.width === 560 : look.width <= 560, `the form at most 560 px wide (${look.width})`);
+  eq(look.sheets, '2', "a 12-page PDF's pages fanned under its first");
+  ok(look.foot, 'Choose another PDF as the file sheet\'s foot');
+  eq(look.heading, S.split, 'the heading over the options');
+  ok(look.labelled, 'the heading names the chips');
+  ok(look.inSheet, 'chips, field and switch on one sheet');
+  ok(look.oneRow, 'the pages in one row');
+  eq(look.tileWidth, 105, 'tiles 105 px wide');
+  ok(look.sideways, 'the row scrolls sideways');
+  ok(look.fades, 'its edges fade');
+  ok(!look.oldAliases, "split's style sheets use only the --u- tokens");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The host's contract (C1) with a tool of its own: its engine, its default name, its button's
+// label, its name field's suffix and line (or none), progress with a line, and a result with text
+// and notes. Mounted by hand in a box of its own, as the router would.
+
+async function testMadeUpSpec(page, url, fx) {
+  await page.goto(url + 'app/#/');
+  await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+  await page.waitForSelector('#app .screen[data-route="home"]:not([aria-busy])');
+  await page.evaluate(async (b64) => {
+    const base = location.href.replace(/#.*$/, '');
+    const { mountPdfTool } = await import(new URL('js/tools/split/frame.js', base).href);
+    const { fileItem } = await import(new URL('js/core/files.js', base).href);
+    document.getElementById('app').hidden = true;
+    const root = document.createElement('div');
+    root.id = 'made-root';
+    document.body.append(root);
+    const made = window.__made = { builds: 0, engines: [], names: [], steps: [], runs: [] };
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    let finish;
+    made.handle = await mountPdfTool({
+      root,
+      tool: { id: 'made-up', title: 'tool_split' },
+      files: [fileItem('Made.pdf', bytes, 'application/pdf')],
+      back() {},
+      pushStep: (s) => made.steps.push(s),
+      popStep: () => made.steps.push(null),
+    }, {
+      id: 'made-up',
+      namespace: 'split',
+      action: 'pdf_split_action',
+      engine: () => Promise.resolve({ marker: 'mine' }),
+      defaultName: (src, engine) => {
+        made.names.push(engine?.marker);
+        return src.name.replace(/\.pdf$/i, '') + '_made';
+      },
+      build(src, { engine, refresh }) {
+        made.builds++;
+        made.engines.push(engine.marker);
+        let mode = 'img';
+        made.setMode = (m) => { mode = m; refresh(); };
+        const pick = document.createElement('button');
+        pick.className = 'made-mode';
+        pick.textContent = 'Mode';
+        return {
+          nodes: [pick],
+          ready: () => true,
+          label: () => ({ img: 'To images', txt: 'To text' })[mode] ?? null,
+          suffix: () => ({ img: '.jpg', txt: '.txt' })[mode] ?? null,
+          nameHint: () => (mode === 'img' ? 'Each image adds its page number' : null),
+          prepare: () => mode,
+          async run(input, plan, fileName, hooks) {
+            made.runs.push({ input: input.name, plan, fileName });
+            hooks.onProgress(1, 2, 'Image 1 of 2');
+            await new Promise((r) => { finish = r; made.finish = () => r(); });
+            const text = 'Hello from the made-up tool';
+            return { files: [{ name: fileName + '.txt', bytes: new TextEncoder().encode(text), type: 'text/plain' }], result: { text, notes: ['A note of the made-up tool'] } };
+          },
+        };
+      },
+    });
+  }, Buffer.from(fx.other).toString('base64'));
+  const scope = '#made-root';
+  await page.waitForFunction(() => document.querySelector('#made-root .onepdf-card .ui-file-name')?.textContent === 'Made.pdf', null, { timeout: 20000 });
+  const state = () => page.evaluate(() => {
+    const field = document.querySelector('#made-root .onepdf-name');
+    return {
+      label: document.querySelector('#made-root .onepdf > .ui-bottombar .ui-btn').textContent.trim(),
+      field: field ? { value: field.input.value, suffix: field.querySelector('.ui-field-suffix')?.textContent ?? null, hint: field.querySelector('.ui-field-support')?.hidden ? '' : field.querySelector('.ui-field-support')?.textContent, last: field === field.parentElement.lastElementChild, focused: field.contains(document.activeElement) } : null,
+    };
+  });
+  eq(await page.evaluate(() => [window.__made.engines, window.__made.names]), [['mine'], ['mine']], "the spec's own engine, for build and the default name");
+  eq(await state(), { label: 'To images', field: { value: 'Made_made', suffix: '.jpg', hint: 'Each image adds its page number', last: true, focused: false } }, "the tool's label, suffix and line");
+  // Typed, then the suffix changes while the field has the focus: the field is made again with what
+  // was typed and keeps the focus.
+  await typeInto(page, `${scope} .onepdf-name .ui-field-input`, 'Typed');
+  await page.focus(`${scope} .onepdf-name .ui-field-input`);
+  await page.evaluate(() => window.__made.setMode('txt'));
+  eq(await state(), { label: 'To text', field: { value: 'Typed', suffix: '.txt', hint: '', last: true, focused: true } }, 'another suffix, no line, what was typed kept');
+  // No suffix: no name field; no label: the spec's action.
+  await page.evaluate(() => window.__made.setMode('none'));
+  eq(await state(), { label: S.split, field: null }, 'no name field, the spec\'s own label');
+  await page.evaluate(() => window.__made.setMode('txt'));
+  eq((await state()).field?.value, 'Typed', 'the field back with the name typed');
+  // The work: the line under the bar, then the result with the tool's text and notes.
+  await page.click(`${scope} .onepdf > .ui-bottombar .ui-btn`);
+  await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent.includes('Image 1 of 2'), null, { timeout: 10000 });
+  eq(await page.getAttribute('dialog[open] .ui-progress', 'aria-valuenow'), '50', 'the bar half full');
+  eq(await page.evaluate(() => window.__made.runs), [{ input: 'Made.pdf', plan: 'txt', fileName: 'Typed' }], 'run with the plan and the name typed');
+  await page.evaluate(() => window.__made.finish());
+  await page.waitForSelector(`${scope} .ui-result`, { timeout: 20000 });
+  const shown = await page.evaluate(() => {
+    const r = document.querySelector('#made-root .ui-result');
+    return { files: r.files.map((f) => f.name), text: r.textContent.includes('Hello from the made-up tool'), note: r.textContent.includes('A note of the made-up tool') };
+  });
+  eq(shown, { files: ['Typed.txt'], text: true, note: true }, "the result shows the tool's files, text and notes");
+  eq(await page.evaluate(() => window.__made.steps), ['result'], 'the result has its history step');
+  // Back to the tool, then another PDF: its options are made anew.
+  await page.click(`${scope} .ui-result .ui-topbar-nav`);
+  await page.waitForSelector(`${scope} .ui-result`, { state: 'detached' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${scope} .onepdf-another`)]);
+  await chooser.setFiles(asFile('Second.pdf', fx.other));
+  await page.waitForFunction(() => document.querySelector('#made-root .onepdf-card .ui-file-name')?.textContent === 'Second.pdf', null, { timeout: 20000 });
+  eq(await page.evaluate(() => window.__made.builds), 2, 'build called anew for the next PDF');
+  eq(await state(), { label: 'To images', field: { value: 'Second_made', suffix: '.jpg', hint: 'Each image adds its page number', last: true, focused: false } }, 'the next PDF starts afresh');
+  await page.evaluate(() => {
+    window.__made.handle.unmount();
+    document.getElementById('made-root').remove();
+    document.getElementById('app').hidden = false;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -818,6 +980,7 @@ await withPage(async (page, url) => {
   await step('split', () => testSplit(page, url, fx, { touch: false, wide: true }));
   await step('drop, long PDF, cancel, a PDF handed over, the password question', () => testDesktopExtras(page, url, fx));
   await step('focus, messages after the progress, paste after a result, layout', () => testReviewFixes(page, url, fx));
+  await step("the host's contract with a made-up tool", () => testMadeUpSpec(page, url, fx));
   eq(fontkit, [], 'no fontkit loaded by Split PDF');
 }, { viewport: DESKTOP, mobile: false });
 }

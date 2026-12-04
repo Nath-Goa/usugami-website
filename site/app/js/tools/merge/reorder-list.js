@@ -3,7 +3,7 @@
 // a drag with a mouse, Ctrl (⌘) and the arrow keys, Home and End, or the rows' own buttons. The row
 // held near the list's top or bottom edge scrolls it. Rows are kept by key, so a row keeps its
 // element, its focus and its picture when the list changes around it.
-import { h, announce } from '../../core/dom.js';
+import { h, announce, liveProperty } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { uid } from '../../core/ui.js';
 
@@ -469,6 +469,6 @@ export function reorderList(o) {
     if (press) clearTimeout(press.timer);
     cancelAnimationFrame(scrollFrame);
   };
-  Object.defineProperty(list, 'count', { get: count, configurable: true });
+  liveProperty(list, 'count', count);
   return list;
 }

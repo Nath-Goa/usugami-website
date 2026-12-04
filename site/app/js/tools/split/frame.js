@@ -1,26 +1,28 @@
-// The screen around Split PDF's options: the app's PdfToolScreen for a tool that works on one PDF.
-// Its top bar, the "Choose PDF" card, the chosen PDF's card, the tool's own options, the file
-// name, the main button at the bottom, the progress while the PDF is made, and the result screen.
-// The tool gives its options and its work through `spec.build` (see docs/api/organize-ui-a.md):
-// the screen was written for several tools on one PDF, and Split PDF is the one that still uses it.
-import { h, ensureCss, prefersReducedMotion } from '../../core/dom.js';
+// The tool host for one PDF: the app's PdfToolScreen for a tool that works on one PDF (Split PDF,
+// and Page layout, Document info and PDF to images or text). Its top bar, the dashed blank sheet
+// that picks the PDF, the chosen PDF's file sheet, the tool's own options, the File name field,
+// the action bar with the main button, the working dialog while the PDF is made, and the result.
+// The tool gives its options and its work through `spec.build` (see docs/api/organize-ui-a.md,
+// "The one-PDF host").
+import { h, ensureCss, prefersReducedMotion, liveProperty } from '../../core/dom.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, bottomBar, emptyState, fileCard, textField, linearProgress, progressDialog,
-  snackbar, alertDialog, dropZone,
+  snackbar, alertDialog, dropZone, divider, listItem,
 } from '../../core/ui.js';
 import { pickFiles } from '../../core/files.js';
 import { openPdf, preloadPdfJs } from '../../core/pdfdoc.js';
 import { showResult } from '../../core/output.js';
 import { UserError, CancelledError } from '../../core/errors.js';
 
-/** Matches Motion.MEDIUM: how long a section takes to open or close. */
-const SECTION_MS = 250;
+/** The ui spring's time (Motion.ui(), --u-dur-ui): how long a section takes to open or close. */
+const SECTION_MS = 240;
 
 /**
  * A section that opens downwards while fading in and closes upwards while fading out, as the app's
- * pdfSectionEnter and pdfSectionExit. Closed, it is out of the tab order and hidden from screen
- * readers. el.setShown(shown, { animate }), el.shown, el.inner (holds the content).
+ * Motion.sectionEnter and sectionExit (its height on the ui spring; it fades in over 120 ms and out
+ * on the spring). Closed, it is out of the tab order and hidden from screen readers.
+ * el.setShown(shown, { animate }), el.shown, el.inner (holds the content).
  * @param {Node|Node[]} content
  * @param {{ shown?: boolean, cls?: string }} [options]
  * @returns {HTMLElement}
@@ -61,7 +63,7 @@ export function collapsible(content, { shown = true, cls } = {}) {
       else el.hidden = true;
     }
   };
-  Object.defineProperty(el, 'shown', { get: () => now, configurable: true });
+  liveProperty(el, 'shown', () => now);
   el.inner = inner;
   return el;
 }
@@ -104,13 +106,16 @@ export function problemText(error, fallback) {
  * Mounts the screen of a tool that works on one PDF.
  * @param {object} ctx  the router's mount context
  * @param {{
- *   id: 'split',
+ *   id: string,
  *   namespace: string,
  *   action: string,
  *   css?: URL,
+ *   engine?: () => Promise<object>,
+ *   defaultName?: (src: object, engine: object) => string,
  *   build: (src: object, api: { engine: object, refresh: () => void }) => {
  *     nodes: Node[], ready: () => boolean, unsaved?: () => boolean, prepare: () => any,
- *     run: (input: object, plan: any, fileName: string, hooks: object) => Promise<object|object[]>,
+ *     run: (input: object, plan: any, fileName: string, hooks: object) => Promise<object|object[]|{ files: object[], result?: object }>,
+ *     label?: () => string|null, suffix?: () => string|null, nameHint?: () => string|null,
  *     destroy?: () => void,
  *   },
  * }} spec
@@ -128,7 +133,9 @@ export async function mountPdfTool(ctx, spec) {
   let src = null;          // the PdfSource being worked on
   let tool = null;         // what spec.build made for it
   let card = null;
+  let another = null;      // the file sheet's "Choose another PDF" row
   let nameField = null;
+  let nameSuffix = null;   // the suffix nameField was made with
   let fileName = '';
   let importing = false;
   let processing = false;
@@ -141,20 +148,66 @@ export async function mountPdfTool(ctx, spec) {
   // Leaving the tool takes a password question still open away with it.
   const leaving = new AbortController();
 
-  const main = button({ label: t(spec.action), onClick: () => start() });
+  let mainLabel = t(spec.action);
+  const main = button({ label: mainLabel, onClick: () => start() });
   const bar = topBar({ title: t(ctx.tool.title), onBack: () => ctx.back() });
   const loading = collapsible(linearProgress({ value: null, label: t('web_opening_pdf') }), { shown: false, cls: 'onepdf-loading' });
   const body = h('div', { class: 'onepdf-body' });
-  const content = h('main', { class: 'page page--narrow onepdf-main', 'data-main': '' }, loading, body);
+  const content = h('main', { class: 'page onepdf-main', 'data-main': '' }, loading, body);
   const screen = h('div', { class: ['onepdf', `${spec.id}-screen`] }, bar, content, bottomBar(main));
   ctx.root.append(screen);
+
+  // What the tool says of the main button's words and of the File name field (ToolAction): read
+  // again on each refresh(). A tool without them gets the spec's action and ".pdf".
+  const toolSays = (what, fallback) => {
+    const said = tool?.[what]?.();
+    return said === undefined ? fallback : said;
+  };
+
+  /**
+   * The File name field, the last block of the form: with the suffix the tool says (".pdf", ".jpg",
+   * ".txt"), changed in place when that changes, and taken away when the tool says null (a tool
+   * that names its files itself). The line under it is the tool's `nameHint()`.
+   */
+  const syncName = () => {
+    if (!src || !tool) return;
+    const suffix = toolSays('suffix', '.pdf');
+    const hint = toolSays('nameHint', null) ?? '';
+    if (suffix == null) {
+      nameField?.remove();
+      nameField = null;
+      nameSuffix = null;
+      return;
+    }
+    if (nameField) {
+      if (suffix !== nameSuffix) nameField.setSuffix(suffix);
+      nameSuffix = suffix;
+      nameField.setHelper(hint);
+      return;
+    }
+    nameField = textField({
+      label: t('file_name'),
+      value: fileName,
+      suffix,
+      helper: hint,
+      autocomplete: 'off',
+      spellcheck: false,
+      onInput: (v) => { fileName = v; },
+    });
+    nameField.classList.add('onepdf-name');
+    nameSuffix = suffix;
+    body.append(nameField);
+  };
 
   const refresh = () => {
     // Busy, the buttons are only marked off: the one pressed keeps the focus.
     main.disabled = !src || !tool || !tool.ready();
+    const label = toolSays('label', null) ?? t(spec.action);
+    if (label !== mainLabel) main.setLabel((mainLabel = label));
     setOff(main, importing || processing);
     if (empty) setOff(empty, importing);
-    if (card) for (const b of card.querySelectorAll('.onepdf-another')) setOff(b, importing || processing);
+    if (another) setOff(another, importing || processing);
+    syncName();
   };
 
   // Split PDF's options are never work to lose (its `unsaved` is always false), so nothing below
@@ -190,7 +243,9 @@ export async function mountPdfTool(ctx, spec) {
     src?.close();
     src = null;
     card = null;
+    another = null;
     nameField = null;
+    nameSuffix = null;
   };
 
   // Files dropped or pasted onto the screen while a PDF is open take its place (asked first when
@@ -230,26 +285,24 @@ export async function mountPdfTool(ctx, spec) {
     empty?.detachDrop?.();
     empty = null;
     screenDrop(true);
-    const another = button({ label: t('web_choose_another_pdf'), variant: 'text', icon: 'upload_file', cls: 'onepdf-another', onClick: () => pickAnother() });
+    // A web extra, in the look of the file sheet's foot (FileSheet's "Add PDFs" row): another PDF
+    // in this one's place without removing it first.
+    const anotherRow = listItem({ icon: 'upload_file', title: t('web_choose_another_pdf'), onClick: () => pickAnother(), action: 'primary' });
+    another = anotherRow.querySelector('.ui-list-main');
+    another.classList.add('onepdf-another');
     card = fileCard({
       name: src.name,
       detail: t('result_details', tp('page_count', src.pageCount), formatSize(src.size)),
-      thumbnail: src.thumbnail(0, 58, { maxCssHeight: 78 }).catch(() => null),
+      thumbnail: src.thumbnail(0, 44, { maxCssHeight: 58 }).catch(() => null),
+      pages: src.pageCount,
       onRemove: () => remove(),
-      actions: [another],
+      actions: [h('div', { class: 'onepdf-card-foot' }, divider(), anotherRow)],
     });
     card.tabIndex = -1;
     card.classList.add('onepdf-card');
-    nameField = textField({
-      label: t('file_name'),
-      value: fileName,
-      suffix: '.pdf',
-      autocomplete: 'off',
-      spellcheck: false,
-      onInput: (v) => { fileName = v; },
-    });
-    nameField.classList.add('onepdf-name');
-    body.replaceChildren(card, ...tool.nodes, nameField);
+    nameField = null;
+    nameSuffix = null;
+    body.replaceChildren(card, ...tool.nodes);
     refresh();
   };
 
@@ -266,7 +319,9 @@ export async function mountPdfTool(ctx, spec) {
     let opened = null;
     let engine = null;
     // The tool's engine loads while the PDF opens (and its password is asked for).
-    const loadingEngine = import('../../engine/organize.js').then((m) => { engine = m; }, (e) => e);
+    const loadingEngine = Promise.resolve()
+      .then(() => (spec.engine ? spec.engine() : import('../../engine/organize.js')))
+      .then((m) => { engine = m; }, (e) => e ?? new Error('engine'));
     try {
       // A password given on Choose a tool (item.password) is tried first, so it isn't asked again.
       opened = await openPdf(item, { signal: leaving.signal });
@@ -300,7 +355,10 @@ export async function mountPdfTool(ctx, spec) {
     }
     closeSource();
     src = opened;
-    fileName = engine.defaultName(spec.id, { name: src.name, pageCount: src.pageCount });
+    fileName = spec.defaultName
+      ? spec.defaultName(src, engine)
+      : engine.defaultName(spec.id, { name: src.name, pageCount: src.pageCount });
+    // Made anew for each PDF: what the options hold belongs to the PDF they were chosen for.
     tool = spec.build(src, { engine, refresh });
     showChosen();
     // The card tapped or the button in the card that was replaced: the focus goes to the new card.
@@ -356,16 +414,26 @@ export async function mountPdfTool(ctx, spec) {
     run = controller;
     const dialog = progressDialog({ title: t('pdf_working'), onCancel: () => controller.abort() });
     const source = src;
+    // Without a File name field (a tool that names its files itself), the default name.
     const name = fileName;
     let files = null;
+    let shown = null;
     let failure = null;
     try {
       const input = { name: source.name, bytes: source.bytes, ...(source.password ? { password: source.password } : {}) };
       const made = await tool.run(input, plan, name, {
         signal: controller.signal,
-        onProgress: (done, total) => dialog.update(total > 0 ? done / total : null),
+        // A job that says how far it is fills the bar; its line ("Image 3 of 40") under it, not
+        // read out as it changes (ToolProgressText). A total of 0: the bar runs on its own.
+        onProgress: (done, total, line) => dialog.update(total > 0 ? done / total : null, undefined, undefined, line),
       });
-      files = [].concat(made);
+      // A list of files, one file, or { files, result }: what the result shows besides (C2).
+      if (made && !Array.isArray(made) && Array.isArray(made.files)) {
+        files = made.files;
+        shown = made.result ?? null;
+      } else {
+        files = [].concat(made ?? []);
+      }
     } catch (e) {
       failure = e;
     } finally {
@@ -380,14 +448,16 @@ export async function mountPdfTool(ctx, spec) {
       refresh();
       return;
     }
-    showResultScreen(files, name, source);
+    showResultScreen(files, name, source, shown);
   };
 
-  const showResultScreen = (files, name, source) => {
+  const showResultScreen = (files, name, source, shown) => {
     result = showResult(ctx.root, {
-      files,
       zipName: name,
       passwordRemoved: files.some((f) => f.passwordRemoved) || !!source.password,
+      // The tool's own: text, notes, zipName, wording and the like.
+      ...(shown ?? {}),
+      files,
       onBack: () => backToEditing(),
       onStartOver: () => {
         leaveResult();
