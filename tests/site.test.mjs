@@ -982,7 +982,8 @@ function checkAppFacts(pages, part) {
     check(verifyText.includes(words), `download: Verify your download doesn't say "${words}"`);
   }
   for (const [name, html] of Object.entries(pages)) {
-    const text = html.replace(/<!--[\s\S]*?-->/g, ' ');
+    // The Android app's policy is kept word for word, and it names the phone's Play Store app.
+    const text = (name === 'privacy' ? html.replace(/<article class="prose" aria-labelledby="android-app">[\s\S]*?<\/article>/, ' ') : html).replace(/<!--[\s\S]*?-->/g, ' ');
     const hit = text.match(/Play Store|\.aab\b/);
     check(!hit, `${name}: says "${hit?.[0]}"; the store is called Google Play, and no page names the app bundle`);
   }
@@ -1014,7 +1015,7 @@ function checkAppFacts(pages, part) {
   // and, with the app's repository at hand, every word of PRIVACY.md (quotes and apostrophes
   // curly on the page).
   const effective = pages.privacy.match(/<p class="meta">Effective date: (\d{1,2} [A-Z][a-z]+ \d{4})\. This is the privacy policy of the Android app/)?.[1];
-  check(effective === '1 December 2026', `privacy: the Android app's policy should be effective from 1 December 2026 (says ${effective})`);
+  check(effective === '4 December 2026', `privacy: the Android app's policy should be effective from 4 December 2026 (says ${effective})`);
   check(/<h3 id="translate-pdf" class="anchor-heading">Translate PDF \(Usugami, the main edition, only\)<\/h3>/.test(pages.privacy), 'privacy: no Translate PDF section (h3#translate-pdf)');
   for (const nav of [/<ul class="toc">[\s\S]*?<\/ul>/, /<nav class="doc-toc"[\s\S]*?<\/nav>/]) {
     check(hrefs(part(pages.privacy, nav)).includes('#translate-pdf'), `privacy: the list of sections (${nav.source.slice(1, 20)}) doesn't link to #translate-pdf`);
@@ -1033,7 +1034,7 @@ function checkAppFacts(pages, part) {
   const policy = appFile('PRIVACY.md');
   if (policy) {
     check(policy.match(/^Effective date: (.*)$/m)?.[1] === effective, `privacy: effective ${effective}; the app's PRIVACY.md says ${policy.match(/^Effective date: (.*)$/m)?.[1]}`);
-    const plain = (s) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, '\'').replace(/&gt;/g, '>').replace(/\s+/g, ' ').replace(/ ([.,;:)])/g, '$1').trim();
+    const plain = (s) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, '\'').replace(/&gt;/g, '>').replace(/\s+/g, ' ').replace(/ ([.,;:)])/g, '$1').replace(/\( /g, '(').trim();
     const fromApp = plain(policy.replace(/^Effective date: .*$/m, '').replace(/^#+ /gm, '').replace(/\*\*/g, '').replace(/^\s*- /gm, ''));
     const article = part(pages.privacy, /<article class="prose" aria-labelledby="android-app">[\s\S]*?<\/article>/)
       .replace(/<p class="eyebrow">[\s\S]*?<\/p>/, '').replace(/<p class="meta">[\s\S]*?<\/p>/, '');

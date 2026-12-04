@@ -32,7 +32,7 @@ the latest version and its date on Download (4.0.3, 1 December 2026, the day its
 was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of December 2026"), and the policies' effective dates (the
-Android app's 1 December 2026, the web part's 9 November 2026). With the app's repository next
+Android app's 4 December 2026, the web part's 9 November 2026). With the app's repository next
 to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
 languages and the whole policy with it, so it fails on the maintainer's PC until the pages follow
 a change there.
@@ -49,7 +49,8 @@ listing, `https://play.google.com/store/apps/details?id=io.github.nath_goa.usuga
 Google's file, unaltered (`assets/img/badges/get-it-on-google-play.png`, with its clear space
 inside it), never shown smaller than the other badges, and Download's credits carry Google's
 trademark line. The store is called "Google Play", never "the Play Store", and no page names the
-app bundle (.aab); the tests check both. The app on Google Play is Usugami OCR, signed by Google
+app bundle (.aab); the tests check both, outside the Android app's policy on Privacy, which is
+kept word for word and names the phone's Play Store app (where "Rate on Google Play" leads). The app on Google Play is Usugami OCR, signed by Google
 Play with its own key, so it and an APK of Usugami or Usugami OCR can't be installed over each
 other: say so wherever a page tells how to get, update or switch the app. Google Play services
 (text recognition, Translate PDF) and Google Play Protect (the install steps) are not the store. Of the Android app, the pages say "no
