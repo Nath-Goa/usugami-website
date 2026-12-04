@@ -16,8 +16,8 @@ parts of `PdfToolsEngine.kt`, `PdfToolsViewModel.kt` and `PdfToolScreen.kt`.
 | `engine/edit/text.js` | text layout and drawing at 100 pt (PageText.kt), on the text engine |
 | `engine/edit/pictures.js` | taking pictures in, decoding them, putting them in a PDF (PagePictures.kt) |
 | `engine/edit/draw.js` | drawing an item on a screen canvas or a `PdfCanvas`, the same way |
-| `tools/edit/panel.js` | **the Annotate panel** (`createAnnotatePanel()`), what a caller mounts: the reader's Annotate, Edit PDF |
-| `tools/edit/index.js` | Edit PDF's screen around the panel (`mount(ctx)`) |
+| `tools/edit/panel.js` | **the Annotate panel** (`createAnnotatePanel()`), what the reader's Annotate mounts (`tools/reader/annotate.js`) |
+| `tools/edit/index.js` | Edit PDF's old screen: now only opens the reader in Annotate (`#/tool/reader?annotate=1`) |
 | `tools/edit/stage.js` | the page preview: drawing, zoom, touches, mouse |
 | `tools/edit/controls.js` | the sheet of tools, colours, the chosen item's sheet, the row of pages, the text dialog |
 | `tools/edit/edit.css` | its styles (`edit-` classes) |
@@ -240,9 +240,10 @@ preview and the PDF draw through the same code, so they match.
 ## The Annotate panel (`tools/edit/panel.js`)
 
 What Annotate shows under its bar (EditPdfOptions.kt, as ReaderAnnotate.kt hosts it), for a caller
-to mount in any container: the reader's Annotate (wave 2) and, until then, Edit PDF's own screen.
+to mount in any container: the reader's Annotate (`tools/reader/annotate.js`, `docs/api/reader.md`).
 The caller keeps the bar, the save note, the File name, Save PDF, the working dialog and the result;
-the panel keeps the items, Undo and Redo, the tools, the page and its keys.
+the panel keeps the items, Undo and Redo, the tools, the page and its keys, and can draw what was
+added on the caller's own pictures of the pages (`paint`), as the reader's pages show it.
 
 ```js
 const { createAnnotatePanel } = await import('../edit/panel.js');   // with the engine, the page and the controls
@@ -253,6 +254,7 @@ const panel = await createAnnotatePanel({
   onPage: (i) => {},            // the page showing changed (the row of pages, Previous/Next, Undo going to a change)
   onStyle: (style) => {},       // the next item's style changed (a colour, a size, a width picked)
   onChange: () => {},           // after every change of anything shown: read hasAdditions(), canUndo… here
+  onDrawn: () => {},            // a text laid out or a picture decoded: what paint() draws changed
 });
 column.append(panel.el);         // a <div class="edit-panel">: its blocks 12 px apart
 panel.layout();                  // once it is on the screen (and again after it was off it, a result shown)
@@ -272,6 +274,7 @@ was closed meanwhile.
 | `setLocked(b)` | while the caller makes the PDF: nothing more goes on the pages (the text dialog closes, a drag ends, the tools and Undo are off) |
 | `save({ name, signal?, onProgress? })` | → `OutputFile` (`editPages` with the items; `name` without `.pdf`); throws as `editPages`, `RangeError` with nothing added |
 | `layout()` | lays the page out again |
+| `paint(context, page, highlighters)` | draws what was added to page `page` on a 2D context set to points on the page as shown, as the PDF will have it: the highlighter's strokes (`highlighters` true) or everything else, in the order added; true when it drew anything (a text or picture not ready yet is drawn after `onDrawn`) |
 | `frame` | the page's frame, to give the focus to |
 | `inspect()` | for tests: `{ page, size, mode, zoom, keptPages, selected, canUndo, canRedo, style, items }`, pictures as their size |
 | `destroy()` | takes it away: its element, page, keys, decoded pictures and pdf.js pages go; `src` stays the caller's |
@@ -339,33 +342,17 @@ language (`formatNumber`), not the browser's.
 or null, with `close()`), `describe(item)` and `SHAPES`; `stage.js` exports `createStage(hooks)`,
 `ZOOM_MIN`, `ZOOM_MAX`. They're the panel's own, not meant for other tools.
 
-## Edit PDF's screen (`tools/edit/index.js`)
+## Edit PDF's address (`tools/edit/index.js`)
 
-Until the reader hosts the panel (wave 2), Edit PDF is the panel on a screen of its own. Loading:
-`index.js` loads nothing heavy with the screen, so "Choose PDF" shows without pdf-lib, fontkit or the
-text engine; `panel.js` (with the engine, `stage.js` and `controls.js`) loads just after the screen
-shows (`loadEditor()`, exported) and is waited for once a PDF is chosen; if it can't be fetched,
-`web_tool_load_failed` names the tool. The content is the screen's `<main data-main>`, which the skip
-link goes to, one column at most 560 px wide at every width (the app's).
-
-`mount(ctx)` (core contract): top bar "Edit PDF"; "Choose PDF" (pick, drop or paste; a PDF handed
-over in `ctx.files` opens at once, with `item.password`); then the PDF's sheet (with its fanned
-pages; Remove asks "Discard your changes?" when something was added), the panel, the File name
-(`withSuffix(baseName(pdf), '_edited', 'Usugami')`, as the app's `defaultName(EDIT)`), and **Save
-PDF** (off until something is on a page, and while a picture is taken in). Saving locks the panel and
-shows "Working on your PDF…" (Cancel), then the kit's result screen, a history step
-(`ctx.pushStep('result')`): Back to editing and the browser's (or a phone's) Back return to the
-items, as the app's result screen does; a reload on that step takes the step back. A PDF is opened
-with the screen's AbortSignal (`openPdf(item, { password, signal })`), so a password dialog still
-open closes when the user leaves; leaving while the PDF is made stops it and takes its progress
-dialog away at once. A failure is said once the progress dialog has gone (a screen reader hears
-nothing outside a modal dialog). While a PDF opens, Choose PDF is off with `aria-disabled` (it keeps
-the focus; a cancelled password dialog gives it back there). Removing the PDF or starting over makes
-a new panel for the next PDF, so the style (sizes, colours, widths) starts from the defaults, as the
-app's options start each PDF afresh.
-
-The handle: `unmount()`, `hasUnsavedWork()` (something added, the PDF being made, or a result not
-saved), `onStep(step)`, and `inspect()` (the panel's, or an empty state before a PDF is open).
+Edit PDF is the reader's Annotate, as in the app since 2.0.0. `core/tools.js` leads `#/tool/edit` to
+`#/tool/reader?annotate=1` (`MOVED_TOOLS`, `MOVED_PARAMS`), and the service worker keeps the reader
+and the panel for a visitor who used Edit PDF (`TAKEN_OVER`). `tools/edit/index.js` is left for a
+page of the app that still loads it: its `mount(ctx)` opens `#/tool/reader?annotate=1` in its place
+(`replace`), with the PDF it was handed and where its Back led. The reader shows the panel with its
+bar ("Annotate", Back to reading), the save note, File name (`Report_annotated`) and Save PDF; its
+result, history steps and "Discard your changes?" are the reader's (`docs/api/reader.md`). A new PDF
+gets a new panel, so the style (sizes, colours, widths) starts from the defaults, as the app's
+options start each PDF afresh.
 
 ## Strings (`locales/en/edit.js`)
 
@@ -378,15 +365,13 @@ From strings.xml: `pdf_edit_action`, `edit_text`, `edit_draw`, `edit_highlight`,
 `web_edit_hint_draw`, `web_edit_hint_selected_wide`, `web_fonts_unavailable`, `web_edit_opening`,
 `web_edit_picture_adding`, `web_edit_pages`, `web_edit_page_of`, `web_edit_previous_page`,
 `web_edit_next_page`, `web_edit_zoom_in`, `web_edit_zoom_out`, `web_edit_zoom_level`,
-`web_edit_tools`, `web_edit_color`, `web_edit_points`. From `common.js`/`kit.js`: `tool_edit`, `undo`,
-`redo`, `cancel`, `discard`, `keep`, `tool_discard_title`, `pick_pdf`, `file_name`,
-`pdf_page_number`, `page_count`, `result_details`, `pdf_working`, `pdf_import_failed`,
-`pdf_process_failed`, `pdf_import_failed`.
+`web_edit_tools`, `web_edit_color`, `web_edit_points`. From `common.js`/`kit.js`: `undo`, `redo`,
+`cancel`, `file_name`, `pdf_page_number`, `pdf_import_failed`, `pdf_process_failed`
+(`web_edit_opening`, `pdf_edit_action` and the reader's discard question are used by the reader's
+Annotate).
 
 ## Differences from the app
 
-- Until the reader hosts Annotate (wave 2), the panel sits on Edit PDF's own screen (its bar, the
-  PDF's sheet, File name with `_edited`, Save PDF), which the app no longer has.
 - Items, Undo and Redo live for the visit; the app keeps the items through Android closing it.
   Pictures are kept in memory, not as copies in a cache folder (so "files cleared" can't happen).
 - The web adds zoom (buttons, pinch, Ctrl+wheel) and Previous/Next page buttons in a row under the

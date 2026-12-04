@@ -7,6 +7,7 @@
 import { assert } from './harness.mjs';
 import * as G from '../site/app/js/engine/reader/geometry.js';
 import { CHUNK, MAX_MATCHES, chunks, found, merge, step } from '../site/app/js/engine/reader/found.js';
+import * as S from '../site/app/js/engine/reader/selection.js';
 
 const started = Date.now();
 let count = 0;
@@ -278,6 +279,120 @@ test('more than 2000 matches: the first kept, the search over', () => {
   // The match marked (page 6's first) is still the one marked: the 500 kept from earlier pages came before it.
   eq(r.found.current, 500, 'the match marked moved along');
   eq(r.found.matches[r.found.current][0].page, 5, 'still on page 6');
+});
+
+// =================================================================================================
+// TextSelectionTest (selection.js)
+// =================================================================================================
+
+/**
+ * A line of `text` across the page, as the reader reads it: each character a glyph 10 points wide
+ * and 12 tall, from `left`, its top at `top`; a space leaves a gap and starts the next word, and is
+ * itself left out. `wordStarts`: characters that start a word besides.
+ */
+function across(text, line, top, left = 0, wordStarts = new Set()) {
+  const glyphs = [];
+  let x = left;
+  let starts = true;
+  [...text].forEach((c, i) => {
+    if (c === ' ') {
+      starts = true;
+    } else {
+      glyphs.push(S.textGlyph(c, S.glyphBox(x, top, x + 10, top + 12, true), line, starts || wordStarts.has(i)));
+      starts = false;
+    }
+    x += 10;
+  });
+  return glyphs;
+}
+
+/** A line of `text` down the page, each glyph 12 wide and 10 tall. */
+const down = (text, line, left, top = 0) => [...text].map((c, i) => S.textGlyph(c, S.glyphBox(left, top + 10 * i, left + 12, top + 10 * (i + 1), false), line, i === 0));
+const pageOf = (...lines) => ({ glyphs: lines.flat() });
+const words = (page, r) => (r ? S.text(page, r) : null);
+const P = S.place;
+
+test('a long press takes the word under it', () => {
+  const page = pageOf(across('Hello world', 0, 0), across('漢字かな', 1, 20));
+  eq(range(S.wordAt(page, 85, 6, 3)), [5, 9], 'in "world"');
+  eq(words(page, S.wordAt(page, 85, 6, 3)), 'world', 'its text');
+  eq(range(S.wordAt(page, 52, 6, 3)), [0, 4], 'in the gap, within reach');
+  eq(range(S.wordAt(page, 15, -2, 3)), [0, 4], 'above, within reach');
+  eq(S.wordAt(page, 15, 16, 1), null, 'below, beyond reach');
+  eq(S.wordAt(page, 300, 300, 3), null, 'far from any text');
+  eq(words(page, S.wordAt(page, 15, 26, 3)), '字', 'a Chinese character alone');
+  eq(words(page, S.wordAt(page, 25, 26, 3)), 'か', 'a kana alone');
+  eq(S.wordAt({ glyphs: [] }, 0, 0, 100), null, 'no text');
+  const column = pageOf(down('縦書き', 0, 100), down('Up', 1, 80));
+  eq(words(column, S.wordAt(column, 106, 15, 3)), '書', 'down the page');
+  eq(words(column, S.wordAt(column, 86, 15, 3)), 'Up', 'a word down the page');
+});
+
+test('a handle stands on the nearest glyph of the nearest line', () => {
+  const page = pageOf(across('Hello world', 0, 0), across('Second line here', 1, 20));
+  eq(S.glyphNear(page, 15, 6), 1, 'on a glyph');
+  eq(S.glyphNear(page, 400, 4), 9, 'past the end of the first line');
+  eq(S.glyphNear(page, 25, 17), 10 + 2, 'between the lines, nearer the second');
+  eq(S.glyphNear(page, 25, 14), 2, 'between the lines, nearer the first');
+  eq(S.glyphNear(page, -50, 500), 10, 'far below, left of it');
+  eq(S.glyphNear(page, 51, 6), 4, 'in a gap, the nearer: the first word');
+  eq(S.glyphNear(page, 59, 6), 5, 'in a gap, the nearer: the second word');
+  const columns = pageOf(down('縦書き', 0, 100), down('右から', 1, 70));
+  eq(S.glyphNear(columns, 118, 25), 2, 'columns: the nearest across');
+  eq(S.glyphNear(columns, 60, 14), 3 + 1, 'columns: its glyph nearest down it');
+  eq(S.glyphNear({ glyphs: [] }, 0, 0), null, 'no text');
+});
+
+test("a selection over pages takes each page's part", () => {
+  const from = P(1, 5);
+  const to = P(3, 2);
+  for (const [a, b] of [[from, to], [to, from]]) {
+    eq(range(S.onPage(a, b, 1, 10)), [5, 9], 'the first page from the glyph on');
+    eq(range(S.onPage(a, b, 2, 7)), [0, 6], 'a page between, whole');
+    eq(range(S.onPage(a, b, 3, 8)), [0, 2], 'the last up to the glyph');
+    eq(S.onPage(a, b, 0, 10), null, 'before');
+    eq(S.onPage(a, b, 4, 10), null, 'after');
+    eq(S.onPage(a, b, 2, 0), null, 'a page between without text');
+  }
+  eq(range(S.onPage(P(2, 6), P(2, 3), 2, 9)), [3, 6], 'one page, either order');
+  eq(range(S.onPage(P(2, 4), P(2, 4), 2, 9)), [4, 4], 'one glyph');
+  eq([P(1, 3), P(0, 9), P(1, 0)].sort(S.comparePlaces), [P(0, 9), P(1, 0), P(1, 3)], 'places by page, then glyph');
+});
+
+test('lines get one box each', () => {
+  const page = pageOf(across('Hello world', 0, 0), across('Second line', 1, 20));
+  eq(S.lineBoxes(page, { first: 6, last: 12 }), [S.glyphBox(70, 0, 110, 12, true), S.glyphBox(0, 20, 30, 32, true)], 'two lines');
+  const column = pageOf(down('縦書き', 0, 100));
+  eq(S.lineBoxes(column, { first: 0, last: 2 }), [S.glyphBox(100, 0, 112, 30, false)], 'a column down the page');
+});
+
+test('text has spaces, line breaks and plain letters', () => {
+  const page = pageOf(
+    across('Hello world', 0, 0),
+    across('ﬁne', 1, 20),
+    across('漢字', 2, 40, 0, new Set([1])),
+    across('中文 and', 3, 60),
+  );
+  eq(S.text(page, { first: 0, last: page.glyphs.length - 1 }), 'Hello world\nfine\n漢字\n中文 and', 'all of it');
+  eq(S.pageText(page), 'Hello world\nfine\n漢字\n中文 and', 'the whole page');
+  eq(S.text(page, { first: 3, last: 5 }), 'lo w', 'part of a line');
+  eq(S.text(page, { first: 7, last: 10 }), 'rld\nfi', 'part of a line, then part of the next');
+  eq(S.text(pageOf(down('縦書き', 0, 100)), { first: 0, last: 2 }), '縦書き', 'down the page');
+});
+
+test('handles swap ends in right-to-left text', () => {
+  const latin = pageOf(across('Hello', 0, 0));
+  eq(S.startHandle(latin, 0), [0, 12], 'left to right: start');
+  eq(S.endHandle(latin, 4), [50, 12], 'left to right: end');
+  const hebrew = { glyphs: [...'שלום'].map((c, i) => S.textGlyph(c, S.glyphBox(90 - 10 * i, 0, 100 - 10 * i, 12, true), 0, i === 0)) };
+  eq(S.startHandle(hebrew, 0), [100, 12], 'Hebrew: start');
+  eq(S.endHandle(hebrew, 3), [60, 12], 'Hebrew: end');
+  const alone = { glyphs: [S.textGlyph('ש', S.glyphBox(0, 0, 10, 12, true), 0, true)] };
+  eq(S.startHandle(alone, 0), [10, 12], 'alone: start');
+  eq(S.endHandle(alone, 0), [0, 12], 'alone: end');
+  const column = pageOf(down('縦書き', 0, 100));
+  eq(S.startHandle(column, 0), [106, 0], 'down: start');
+  eq(S.endHandle(column, 2), [106, 30], 'down: end');
 });
 
 console.log(`reader: ${count} tests passed in ${((Date.now() - started) / 1000).toFixed(1)} s`);

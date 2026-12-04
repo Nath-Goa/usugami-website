@@ -2,7 +2,9 @@
 // name; Find text and More, with the hairline always), the pages in one scroll on the desk, zoomed
 // by pinching, double-tapping, Ctrl and the wheel or keys, the page pill that opens Go to page, Find
 // text's bar and its marks on the pages, the More menu with what applies, the note on a document
-// shown as a PDF. Used by the reader's screen (index.js) and its preview (preview.js).
+// shown as a PDF, text selected and copied (select.js), with Copy on the action bar under the pages
+// over the screen's Save PDF, and what Annotate added drawn on the pages. Used by the reader's
+// screen (index.js) and its preview (preview.js).
 //
 // How the pages lie (engine/reader/geometry.js has the arithmetic): a list W wide, each page
 // W − 16 wide in its shape, 8 apart, scaled by the zoom from its top-left corner inside a box of
@@ -12,10 +14,11 @@
 // pages stop moving while zoomed in, a sharp part of each page showing, one pixel to the screen's.
 import { h, prefersReducedMotion } from '../../core/dom.js';
 import { t, tp } from '../../core/i18n.js';
-import { topBar, iconButton, button, textField, linearProgress, menu, snackbar, alertDialog } from '../../core/ui.js';
+import { topBar, iconButton, button, toolButton, bottomBar, textField, linearProgress, menu, snackbar, alertDialog } from '../../core/ui.js';
 import * as G from '../../engine/reader/geometry.js';
 import { chunks, found as makeFound, merge, step as stepFound, MAX_MATCHES } from '../../engine/reader/found.js';
 import { CancelledError } from '../../core/errors.js';
+import { textSelection } from './select.js';
 
 /** The margin beside each page, and the gap between two. */
 const MARGIN = 8;
@@ -59,7 +62,8 @@ function freeCanvas(canvas) {
  * @param {{
  *   doc: object, sizes: number[][], name: string, documentName?: string|null, preview?: boolean,
  *   actions: { back: () => void, share?: (() => void)|null, print?: (() => void)|null, tools?: (() => void)|null,
- *     openElsewhere?: (() => void)|null, saveAsPdf?: (() => void)|null },
+ *     openElsewhere?: (() => void)|null, saveAsPdf?: (() => void)|null, annotate?: (() => void)|null },
+ *     read each time the menu opens, so a getter may change what it offers
  *   start?: { page?: number, zoom?: number },
  *   steps?: { push: () => void, pop: () => void } | null,
  * }} options
@@ -79,21 +83,28 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
     title: name,
     onBack: () => actions.back(),
     line: 'always',
-    actions: [{ icon: 'search', label: t('redact_find'), onClick: () => openFind() }],
+    actions: [
+      { icon: 'search', label: t('redact_find'), onClick: () => openFind() },
+      // Not in a preview: a finished PDF is only looked at.
+      ...(actions.annotate ? [{ icon: 'edit_note', label: t('reader_annotate'), onClick: () => actions.annotate?.() }] : []),
+    ],
   });
   bar.classList.add('reader-bar');
   bar.querySelector('.ui-topbar-actions').append(moreBtn);
   const findBtn = bar.actions[0];
+  const annotateBtn = actions.annotate ? bar.actions[1] : null;
   head.append(bar);
 
   // ---- The note on a document shown as a PDF ----
   let note = null;
+  let noteSave = null;
   if (documentName) {
     const save = actions.saveAsPdf
       ? button({ label: t('reader_save_as_pdf'), variant: 'text', cls: 'reader-note-save', onClick: () => actions.saveAsPdf() })
       : null;
     note = h('div', { class: 'reader-note', role: 'group' },
       h('p', { class: 'reader-note-text' }, t('reader_converted_note', documentName)), save);
+    noteSave = save;
   }
 
   // ---- The pages ----
@@ -110,9 +121,19 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
   handing.hidden = true;
   const zoomIn = iconButton({ icon: 'zoom_in', label: t('reader_zoom_in'), variant: 'paper', onClick: () => zoomStep(true) });
   const zoomOut = iconButton({ icon: 'zoom_out', label: t('reader_zoom_out'), variant: 'paper', onClick: () => zoomStep(false) });
-  const zoomButtons = h('div', { class: 'reader-zoom' }, zoomIn, zoomOut);
+  // The screen reader's "Copy the text of this page" (a page action in the app): the page showing.
+  const copyPageBtn = iconButton({ icon: 'content_copy', label: t('reader_copy_page'), variant: 'paper', onClick: () => selection.copyPage(pageShowing()) });
+  const zoomButtons = h('div', { class: 'reader-zoom' }, zoomIn, zoomOut, copyPageBtn);
   const area = h('div', { class: 'reader-area' }, scroll, searchBar, handing, zoomButtons, h('div', { class: 'reader-pill-row' }, pill));
-  const el = h('div', { class: ['reader', preview ? 'reader--preview' : null] }, head, note, area);
+  // The action bar under the pages: Copy while text is selected, over the screen's Save PDF.
+  const copyBtn = toolButton({ icon: 'content_copy', label: t('reader_copy'), cls: 'reader-copy', onClick: () => selection.copy() });
+  const saveSlot = h('div', { class: 'reader-save' });
+  const actionBar = bottomBar(copyBtn, saveSlot);
+  actionBar.classList.add('reader-actions');
+  copyBtn.hidden = true;
+  saveSlot.hidden = true;
+  actionBar.hidden = true;
+  const el = h('div', { class: ['reader', preview ? 'reader--preview' : null] }, head, note, area, actionBar);
 
   // ---- Layout: the list in list pixels (CSS px at zoom 1) ----
   let W = 0;            // the page area's width and height, CSS px
@@ -283,13 +304,17 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
     pageEl.style.top = `${tops[i]}px`;
     pageEl.style.width = `${widths[i]}px`;
     pageEl.style.height = `${heights[i]}px`;
+    // What Annotate added, Find text's marks, then the text selected.
+    const ink = h('div', { class: 'reader-ink', 'aria-hidden': 'true' });
     const marks = h('div', { class: 'reader-marks', 'aria-hidden': 'true' });
-    pageEl.append(marks);
-    const rec = { el: pageEl, picture: null, tile: null, failed: false, marks };
+    const selected = h('div', { class: 'reader-marks reader-selection', 'aria-hidden': 'true' });
+    pageEl.append(ink, marks, selected);
+    const rec = { el: pageEl, picture: null, tile: null, failed: false, marks, ink, selected };
     const [pw, ph] = pictureSize(i);
     const kept = takeWaiting(i, pw, ph);
     if (kept) setPicture(rec, kept);
     renderMarks(i, rec);
+    drawInk(i, rec);
     return rec;
   };
 
@@ -305,7 +330,9 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
     shown.delete(i);
     giveBack(i, rec.picture);
     freeCanvas(rec.tile?.canvas);
+    for (const c of [...rec.ink.children]) freeCanvas(c);
     rec.el.remove();
+    selection?.pageDropped(i);
   };
 
   const showFailed = (rec) => {
@@ -328,6 +355,7 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
         const rec = makePage(i);
         shown.set(i, rec);
         list.append(rec.el);
+        selection?.pageShown(i);
       }
     }
     pumpPictures();
@@ -467,8 +495,8 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
       canvas.style.height = `${tile.height / d}px`;
       freeCanvas(rec.tile?.canvas);
       rec.tile = { canvas, tile, ownWidth };
-      // Over the picture, under the marks.
-      rec.marks.before(canvas);
+      // Over the picture, under what was added and the marks.
+      rec.ink.before(canvas);
     }
   };
 
@@ -482,6 +510,7 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
       syncPages();
       renderPill();
       scheduleTiles();
+      selection?.moved();
     });
   };
   scroll.addEventListener('scroll', () => {
@@ -681,6 +710,124 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
   resizing.observe(scroll);
   requestAnimationFrame(() => relayout());
 
+  // ---- Text selected (select.js), what Annotate added, and the action bar ----
+  const geo = {
+    /** Where the point (x, y) of page `i` (points on it as shown) is in the page area. */
+    toArea(i, x, y) {
+      const lx = MARGIN + (itemWidth - widths[i]) / 2 + (x / sizes[i][0]) * widths[i];
+      const ly = tops[i] + (y / sizes[i][1]) * heights[i];
+      return [lx * zoom - G.clampPan(pan, zoom, W), (ly - listTop) * zoom];
+    },
+    /**
+     * The page under the point (x, y) of the page area, and the point on it (points), with how many
+     * points a screen pixel is there. With `nearest` (a handle dragged), also the page level with it
+     * beside it, or the nearest page when it is between two or past the last; without it, a point
+     * beside the pages is on none.
+     */
+    pageUnder(x, y, nearest) {
+      if (!laidOut || !count) return null;
+      const lx = (x + G.clampPan(pan, zoom, W)) / zoom;
+      const ly = y / zoom + listTop;
+      let i = firstFrom(ly);
+      if (ly < tops[i]) {
+        if (!nearest) return null;
+        if (i > 0 && ly - (tops[i - 1] + heights[i - 1]) < tops[i] - ly) i -= 1;
+      } else if (ly > tops[i] + heights[i] && !nearest) {
+        return null;
+      }
+      const left = MARGIN + (itemWidth - widths[i]) / 2;
+      if (!nearest && (lx < left || lx >= left + widths[i])) return null;
+      const perList = sizes[i][0] / widths[i];
+      return { page: i, x: (lx - left) * perList, y: ((ly - tops[i]) * sizes[i][1]) / heights[i], perPixel: perList / zoom };
+    },
+    height: () => H,
+    /** Scrolls the pages `dy` screen pixels on (back, when negative). */
+    scrollBy(dy) {
+      listTop += dy / zoom;
+      apply();
+    },
+  };
+
+  const updateActionBar = () => {
+    actionBar.hidden = copyBtn.hidden && saveSlot.hidden;
+  };
+
+  const selection = textSelection({
+    doc,
+    count,
+    sizes,
+    area,
+    scroll,
+    geo,
+    pageLayer: (i) => shown.get(i)?.selected ?? null,
+    onChange: (selecting) => {
+      if (!alive) return;
+      copyBtn.hidden = !selecting;
+      updateActionBar();
+      if (!selecting) return;
+      // Text just selected low on the screen: the bar with Copy makes the page area shorter, so the
+      // pages move up until the end handle shows above the bar and can be taken.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        relayout();
+        const end = alive ? selection.endHandle() : null;
+        const over = end ? end[1] + 24 - H : 0;
+        if (over > 0) geo.scrollBy(over);
+      }));
+    },
+  });
+
+  // Escape lets go of the text selected first (before closing Find text); Ctrl+C copies it.
+  el.addEventListener('keydown', (e) => {
+    if (!alive || !selection.active() || e.isComposing || e.defaultPrevented) return;
+    const top = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (top && !top.contains(el)) return;
+    const inField = e.target instanceof HTMLElement && e.target.matches('input, textarea');
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      selection.letGo();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'c' || e.key === 'C') && !inField) {
+      e.preventDefault();
+      selection.copy();
+    }
+  });
+
+  /**
+   * Draws what Annotate added (the painter's) on page `i`, as the PDF will have it: the highlighter's
+   * strokes on a picture of their own multiplied with the page (as the PDF multiplies them), under
+   * the rest.
+   */
+  let inkPainter = null;
+  function drawInk(i, rec = shown.get(i)) {
+    if (!rec) return;
+    const [pw, ph] = pictureSize(i);
+    ['highlight', 'ink'].forEach((layer, k) => {
+      const old = rec.ink.children[k] ?? null;
+      let canvas = old;
+      if (!canvas) {
+        canvas = document.createElement('canvas');
+        canvas.className = `reader-ink-picture reader-ink-picture--${layer}`;
+        canvas.width = 0;
+        canvas.height = 0;
+        rec.ink.append(canvas);
+      }
+      const g = canvas.getContext('2d');
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, pw, ph);
+      g.scale(pw / sizes[i][0], ph / sizes[i][1]);
+      // Nothing to draw: the picture keeps no pixels.
+      if (!inkPainter || !inkPainter(g, i, layer === 'highlight')) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    });
+  }
+
   // ---- More ----
   const openMenu = () => {
     if (!alive) return;
@@ -705,7 +852,7 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
   findField.classList.add('reader-find-field');
   findField.input.setAttribute('aria-label', t('reader_find_hint'));
   findField.input.setAttribute('enterkeyhint', 'search');
-  // Escape closes the search, as Back does, wherever the focus is in the reader.
+  // Escape closes the search, as Back does, wherever the focus is in the reader (once nothing is selected).
   el.addEventListener('keydown', (e) => {
     if (!alive || !finding || e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
     // A dialog over the reader has the keys (a preview is a dialog of its own).
@@ -872,6 +1019,35 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
     goToPage,
     state: () => ({ page: pageShowing(), zoom }),
     setHandingOver(b) { handing.hidden = !b; },
+    /** Annotate's button in the bar (null in a preview). */
+    annotateButton: annotateBtn,
+    /** Text is selected. */
+    selecting: () => selection.active(),
+    /** Lets go of the text selected (Annotate, Back). */
+    letGoSelection: () => selection.letGo(),
+    /**
+     * The screen's Save PDF on the action bar, under Copy (null: none). While there is one, the
+     * note's Save as PDF hides: Save PDF saves the PDF with what was added.
+     */
+    setSave(saveButton) {
+      saveSlot.replaceChildren(...(saveButton ? [saveButton] : []));
+      saveSlot.hidden = !saveButton;
+      if (noteSave) noteSave.hidden = !!saveButton;
+      updateActionBar();
+    },
+    /**
+     * What Annotate added, drawn on the pages: painter(context, page, highlighters) draws in points
+     * the highlighter's strokes (highlighters true) or everything else, true when it drew anything;
+     * null for none.
+     */
+    setInk(painter) {
+      inkPainter = painter;
+      for (const i of shown.keys()) drawInk(i);
+    },
+    /** Draws what was added again (it changed). */
+    redrawInk() {
+      for (const i of shown.keys()) drawInk(i);
+    },
     /** Back in the page after a result screen took its place: where it was, as it was. */
     reattached() {
       if (!alive || !laidOut) return;
@@ -879,7 +1055,13 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
       renderPill();
     },
     /** For tests and the screen: what the pill says, the zoom, the page showing. */
-    debug: () => ({ zoom, pan, listTop, page: pageShowing(), pill: pillText.textContent, found }),
+    debug: () => ({ zoom, pan, listTop, page: pageShowing(), pill: pillText.textContent, found, selection: selection.state() }),
+    /** For tests: where page `i`'s point (x, y) in points is on the screen (client pixels). */
+    clientPoint(i, x, y) {
+      const r = area.getBoundingClientRect();
+      const [ax, ay] = geo.toArea(i, x, y);
+      return [r.left + ax, r.top + ay];
+    },
     destroy() {
       if (!alive) return;
       alive = false;
@@ -888,6 +1070,7 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
       cancelAnimationFrame(frame);
       clearTimeout(tileTimer);
       resizing.disconnect();
+      selection.destroy();
       for (const job of [drawing, tiling]) {
         if (!job) continue;
         job.cancelled = true;

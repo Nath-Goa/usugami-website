@@ -649,6 +649,15 @@ export function unreadable(glyphs) {
   return glyphs.some((g) => !g.unicode.length || NO_LETTER.test(g.unicode));
 }
 
+/**
+ * The glyphs of a page in lines, as Find text reads them in drawing order: on the page as shown,
+ * without spaces that take no room, without what is kept out. The reader selects text on these
+ * (engine/reader/text.js), so the two read text the same way.
+ */
+export function readingLines(glyphs, frame) {
+  return lines(kept(withoutUnseenSpaces(onShownPage(glyphs, frame))));
+}
+
 /** The page's text as Find text reads it in drawing order (for tests and checks). */
 export function pageTextOf(glyphs, frame) {
   return readText(kept(withoutUnseenSpaces(onShownPage(glyphs, frame)))).text.text;

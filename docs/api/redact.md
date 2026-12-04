@@ -305,7 +305,8 @@ yourself and draw boxes where needed."), when every page is unread.
 ## Helpers under `engine/redact/` (internal)
 
 `boxes.js` (geometry), `page-text.js` (folding and matching), `bidi.js` (reading order),
-`glyphs.js` (glyph positions from pdf.js's operator list; lines and words as PDFBox reads them),
+`glyphs.js` (glyph positions from pdf.js's operator list; lines and words as PDFBox reads them;
+its `readingLines` also gives the reader's text selection its lines),
 `content.js` (content stream tokenizer, image/form placements, emptying unused XObjects),
 `hidden.js` (pages keeping hidden content out of sight), `leaks.js` (comment search, leak removal),
 `fonts.js` (what fonts must forget: reading which codes pages show, cutting `/ToUnicode`, blanking

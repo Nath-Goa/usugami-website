@@ -257,6 +257,112 @@
   white-space: nowrap;
 }
 
+/* ---- Text selected, and what Annotate added ---- */
+
+.reader {
+  /* The text selected, and its handles: ink purple in both themes, as the pages are white in both. */
+  --reader-handle: var(--u-paper-ink);
+  --reader-selection: color-mix(in srgb, var(--u-paper-ink) 30.2%, transparent);
+}
+
+/* The pages' own text selection is the reader's, not the browser's; a long press opens no menu. */
+.reader-scroll {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (pointer: fine) {
+  .reader-page {
+    cursor: text;
+  }
+}
+
+.reader-ink,
+.reader-ink-picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* The highlighter's strokes are multiplied with the page, as the PDF has them. */
+.reader-ink-picture--highlight {
+  mix-blend-mode: multiply;
+}
+
+.reader-selected {
+  position: absolute;
+  background: var(--reader-selection);
+}
+
+/* A handle: a 48 px round target (a finger within 24 px of its centre takes it) round an 18 px dot,
+   placed by its centre (view.js moves it with a transform), the same size at any zoom. */
+.reader-handle {
+  position: absolute;
+  top: -24px;
+  left: -24px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.reader-handle[hidden] {
+  display: none;
+}
+
+.reader-handle-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--reader-handle);
+}
+
+/* The action bar under the pages: Copy (96 px, centred) over Save PDF, 8 px apart; its round
+   corners open onto the desk, as the pages' margins do. */
+.reader-actions.ui-bottombar {
+  --ui-bar-behind: var(--u-desk);
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.reader-actions[hidden] {
+  display: none;
+}
+
+.reader-copy.ui-tool-btn {
+  width: 96px;
+}
+
+.reader-save {
+  display: flex;
+  align-self: stretch;
+}
+
+.reader-save > .ui-btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ---- Annotate (annotate.js): Edit PDF's column (edit.css), the save note over File name ---- */
+
+.reader-save-note {
+  margin: 0;
+  padding-inline: var(--u-space-ground);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
 /* ---- The preview: the same view in a dialog over the whole window ---- */
 
 dialog.ui-dialog.reader-preview {
@@ -296,5 +402,16 @@ dialog.ui-dialog.reader-preview > .reader {
 
   .reader-note {
     border-block-end: 1px solid CanvasText;
+  }
+
+  .reader-selected {
+    background: Highlight;
+    opacity: 0.4;
+    forced-color-adjust: none;
+  }
+
+  .reader-handle-dot {
+    background: Highlight;
+    forced-color-adjust: none;
   }
 }

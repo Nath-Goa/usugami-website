@@ -1,9 +1,11 @@
-// Edit PDF: the engine (PageEdits.kt's geometry with its unit tests ported, EditHistory, and the PDF
-// it makes: every kind of item where the preview put it on upright, turned and cropped pages, real
-// text, a see-through highlighter, pictures compressed, untouched pages byte for byte the same, form
-// fields and comments under items made part of the page) and the screen (each kind of item added,
-// moved, resized, recoloured and deleted with a mouse and with a finger, Undo and Redo, keys, the
-// saved PDF checked against the preview, screenshots at phone and desktop sizes, light and dark).
+// Edit PDF, now the reader's Annotate: the engine (PageEdits.kt's geometry with its unit tests
+// ported, EditHistory, and the PDF it makes: every kind of item where the preview put it on upright,
+// turned and cropped pages, real text, a see-through highlighter, pictures compressed, untouched pages
+// byte for byte the same, form fields and comments under items made part of the page) and the Annotate
+// panel, driven in the reader at #/tool/reader?annotate=1 (where Edit PDF's address leads): each kind
+// of item added, moved, resized, recoloured and deleted with a mouse and with a finger, Undo and Redo,
+// keys, Back to reading and the browser's Back, "Discard your changes?", the next PDF starting afresh,
+// the saved PDF checked against the preview, screenshots at phone and desktop sizes, light and dark.
 //
 // Run: node tests/edit.test.mjs   (--quick: the engine and the phone screen in Chromium only)
 import { withPage, assert, saveOutput, outputDir, chooserFromKeyboard } from './harness.mjs';
@@ -762,18 +764,20 @@ console.log(`Engine: ${checks} checks passed.`);
 // The screen
 // =================================================================================================
 
-/** Opens Edit PDF with `bytes` as the PDF, as Choose a tool hands a PDF over. */
+/**
+ * Opens the reader in Annotate (#/tool/reader?annotate=1, where Edit PDF's address leads) with
+ * `bytes` as the PDF, as Choose a tool hands a PDF over.
+ */
 async function openEditor(page, url, bytes, name = 'Mixed.pdf') {
-  await page.goto(url + 'app/#/tool/edit');
+  await page.goto(url + 'app/#/');
   await page.waitForSelector('html[data-ready="true"]');
-  await page.waitForSelector('.screen[data-tool="edit"]:not([aria-busy])');
   await page.evaluate(`(${pageHelpers.toString()})()`);
   await page.evaluate(async ({ data, name }) => {
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     const { navigate } = await import('./js/core/router.js');
-    await navigate('/tool/edit', { files: [{ name, type: 'application/pdf', size: bytes.length, lastModified: 0, bytes }], force: true });
+    await navigate('/tool/reader?annotate=1', { files: [{ name, type: 'application/pdf', size: bytes.length, lastModified: 0, bytes }], force: true });
   }, { data: b64(bytes), name });
-  await page.waitForSelector('.edit-frame.is-drawn', { timeout: 30000 });
+  await page.waitForSelector('.reader-annotate .edit-frame.is-drawn', { timeout: 30000 });
   await page.evaluate(`(${pageHelpers.toString()})()`);
   // The screen's handle, so state can be waited for without awaiting anything.
   await page.evaluate(async () => { window.__edit = (await import('./js/core/router.js')).currentHandle(); });
@@ -883,8 +887,8 @@ await withPage(async (page, url, context) => {
   let s = await inspect(page);
   ok(s.page === 0 && s.items.length === 0, 'opens on page 1 with nothing added');
   ok(await page.locator('.edit-hint').textContent() === 'Add text, a drawing, a shape or a picture to this page.', 'the start hint');
-  ok(await page.getByRole('button', { name: 'Save PDF' }).isDisabled(), 'Save PDF is off until something is added');
-  ok(await page.locator('.edit-name input').inputValue() === 'Mixed_edited', 'the file name is Mixed_edited');
+  ok(await page.getByRole('button', { name: 'Save PDF' }).count() === 0, 'Save PDF shows only once something is added');
+  ok(await page.locator('.edit-name input').inputValue() === 'Mixed_annotated', 'the file name is Mixed_annotated');
 
   // A filled rectangle, in the middle, chosen.
   await addShape(page, 'Filled rectangle');
@@ -1056,11 +1060,20 @@ await withPage(async (page, url, context) => {
   await page.screenshot({ path: join(outputDir, 'edit-phone-items.png') });
   ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 360, 'nothing scrolls sideways at 360 px');
 
+  // Back to reading: the page Annotate showed, what was added drawn on it, Save PDF under the pages.
+  await page.getByRole('button', { name: 'Back to reading', exact: true }).click();
+  await page.locator('.reader .reader-page canvas.reader-picture').first().waitFor();
+  ok(await page.evaluate(() => document.querySelector('.reader').readerView.debug().page) === 0, 'reading on page 1, where Annotate was');
+  ok(await page.locator('.reader-actions').getByRole('button', { name: 'Save PDF', exact: true }).isVisible(), 'Save PDF on the reading screen too');
   // Leaving with additions asks first.
-  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  await page.locator('.reader-bar').getByRole('button', { name: 'Back', exact: true }).click();
   await page.locator('dialog[open]').getByText('Discard your changes?').waitFor();
   await page.locator('dialog[open]').getByRole('button', { name: 'Keep' }).click();
-  ok(await page.locator('.edit-frame').isVisible(), 'Keep stays');
+  ok(await page.locator('.reader-bar').isVisible(), 'Keep stays');
+  // Annotate again: what was added is still there.
+  await page.getByRole('button', { name: 'Annotate', exact: true }).click();
+  await page.locator('.reader-annotate .edit-frame.is-drawn').waitFor();
+  ok((await inspect(page)).items.length > 0, 'Annotate again keeps what was added');
 }, { viewport: { width: 360, height: 780 } });
 
 // ---- A computer, with a mouse and keys; the saved PDF against the preview ----
@@ -1197,27 +1210,29 @@ await withPage(async (page, url) => {
 
 // ---- A PDF with a password, picked with the file picker ----
 
-step('a PDF with a password, picked: asked for, edited, saved without it');
+step('a PDF with a password, picked: asked for, annotated, saved without it; Start over leaves the reader');
 await withPage(async (page, url) => {
+  // Edit PDF's old address: the reader, in Annotate once a file is chosen.
   await page.goto(url + 'app/#/tool/edit');
-  await page.waitForSelector('.screen[data-tool="edit"]:not([aria-busy])');
+  await page.waitForSelector('.screen[data-tool="reader"]:not([aria-busy])');
+  ok(await page.evaluate(() => location.hash) === '#/tool/reader?annotate=1', "Edit PDF's address leads to the reader's Annotate");
   await page.evaluate(`(${pageHelpers.toString()})()`);
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.ui-empty').click()]);
   await chooser.setFiles({ name: 'Locked.pdf', mimeType: 'application/pdf', buffer: Buffer.from(locked) });
   await page.locator('dialog[open] input[type="password"]').fill('secret');
   await page.locator('dialog[open]').getByRole('button', { name: 'Open PDF' }).click();
-  await page.waitForSelector('.edit-frame.is-drawn', { timeout: 30000 });
+  await page.waitForSelector('.reader-annotate .edit-frame.is-drawn', { timeout: 30000 });
   await page.evaluate(async () => { window.__edit = (await import('./js/core/router.js')).currentHandle(); });
-  ok(await page.locator('.edit-name input').inputValue() === 'Locked_edited', 'named after the PDF');
+  ok(await page.locator('.edit-name input').inputValue() === 'Locked_annotated', 'named after the PDF');
   await addShape(page, 'Arrow');
   await page.getByRole('button', { name: 'Save PDF', exact: true }).click();
   await page.locator('.ui-result').waitFor({ timeout: 30000 });
   ok(await page.getByText('The new PDF has no password.').isVisible(), 'the result says the new PDF has no password');
-  // Start over asks first while the PDF isn't saved, then shows "Choose PDF" again.
+  // Start over asks first while the PDF isn't saved, then leaves the reader, with nothing more asked.
   await page.getByRole('button', { name: 'Start over' }).click();
   await page.locator('dialog[open]').getByRole('button').last().click();
-  await page.locator('.ui-empty').waitFor();
-  ok((await page.locator('.edit-frame').count()) === 0, 'started over');
+  await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+  ok((await page.locator('dialog[open]').count()) === 0, 'started over: Home, no second question');
 }, { viewport: { width: 1280, height: 800 } });
 
 // ---- The browser's Back: the result is a step; leaving closes a password dialog ----
@@ -1233,8 +1248,18 @@ for (const browser of quick ? ['chromium'] : ['chromium', 'firefox', 'webkit']) 
     await page.goBack();
     await page.locator('.edit-frame').waitFor();
     ok((await page.locator('.ui-result').count()) === 0, "the browser's Back leaves the result");
-    ok(await page.evaluate(() => location.hash) === '#/tool/edit', 'still on Edit PDF');
+    ok(await page.evaluate(() => location.hash) === '#/tool/reader?annotate=1', 'still in Annotate');
+    ok(await page.locator('.reader-annotate').isVisible(), 'Annotate shows again');
     ok((await inspect(page)).items.length === 1, 'back to editing, the arrow kept');
+    // The browser's Back from Annotate: reading, Save PDF on the action bar; once more: asked first.
+    await page.goBack();
+    await page.locator('.reader-bar').waitFor();
+    ok(await page.locator('.reader-actions').getByRole('button', { name: 'Save PDF', exact: true }).isVisible(), "the browser's Back goes back to reading");
+    await page.goBack();
+    await page.locator('dialog[open]').getByText('Discard your changes?').waitFor();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Discard' }).click();
+    await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+    ok(await page.evaluate(() => location.hash) === '#/', 'Discard leaves the reader');
     // A PDF with a password handed over from Home: the browser's Back while it is asked for closes
     // the dialog with the screen.
     await page.evaluate(async () => (await import('./js/core/router.js')).navigate('/'));
@@ -1249,10 +1274,10 @@ for (const browser of quick ? ['chromium'] : ['chromium', 'firefox', 'webkit']) 
     // next leaves; either way no dialog stays behind.
     await page.goBack();
     await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
-    if (await page.evaluate(() => location.hash) === '#/tool/edit') await page.goBack();
+    if ((await page.evaluate(() => location.hash)).startsWith('#/tool/reader')) await page.goBack();
     await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
     await page.waitForTimeout(300);
-    ok((await page.locator('.screen[data-tool="edit"]').count()) === 0 && !(await page.$('dialog[open]')), `${browser}: the password dialog went with the screen`);
+    ok((await page.locator('.screen[data-tool="reader"]').count()) === 0 && !(await page.$('dialog[open]')), `${browser}: the password dialog went with the screen`);
   }, { browser, viewport: { width: 412, height: 915 } });
 }
 
@@ -1383,15 +1408,25 @@ await withPage(async (page, url) => {
 
   // The next PDF starts with the app's default style.
   ok((await inspect(page)).style.textColor !== '#000000', 'the style follows the colour picked');
-  await page.locator('.edit-card').getByRole('button', { name: 'Remove Mixed.pdf' }).click();
+  // Left (Back to reading, Back, Discard), then another PDF handed over in the same visit of the app.
+  await page.getByRole('button', { name: 'Back to reading', exact: true }).click();
+  await page.locator('.reader-bar').getByRole('button', { name: 'Back', exact: true }).click();
   await page.locator('dialog[open]').getByRole('button', { name: 'Discard' }).click();
-  await page.locator('.ui-empty').waitFor();
-  await openEditor(page, url, mixed);
+  await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+  await page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const { navigate } = await import('./js/core/router.js');
+    await navigate('/tool/reader?annotate=1', { files: [{ name: 'Other.pdf', type: 'application/pdf', size: bytes.length, lastModified: 0, bytes }] });
+  }, b64(mixed));
+  await page.waitForSelector('.reader-annotate .edit-frame.is-drawn', { timeout: 30000 });
+  await page.evaluate(async () => { window.__edit = (await import('./js/core/router.js')).currentHandle(); });
   const fresh = await page.evaluate(async () => {
     const { DEFAULT_STYLE } = await import('./js/engine/edit/layout.js');
-    return { style: window.__edit.inspect().style, DEFAULT_STYLE };
+    return { style: window.__edit.inspect().style, items: window.__edit.inspect().items.length, DEFAULT_STYLE };
   });
   ok(JSON.stringify(fresh.style) === JSON.stringify(fresh.DEFAULT_STYLE), 'another PDF starts with the default style');
+  ok(fresh.items === 0, 'and with nothing of the first PDF on it');
+  ok(await page.locator('.edit-name input').inputValue() === 'Other_annotated', 'named after the new PDF');
 }, { viewport: { width: 1366, height: 900 } });
 
 step('the page keeps what pdf.js decoded only for the page showing');
@@ -1627,18 +1662,25 @@ await withPage(async (page0, url, context) => {
   ok(!seen.seen[0].modal, 'once the progress dialog has gone, so a screen reader hears it');
 }, { viewport: { width: 1280, height: 800 } });
 
-step('the editor\'s code loads after the empty card shows; a cancelled password leaves the focus on Choose PDF');
+step("Annotate's code loads with Annotate: the reader works without it, Annotate says it couldn't load; a cancelled password leaves the focus on the picker");
 await withPage(async (page, url) => {
-  // pdf-lib and fontkit never arrive: Choose PDF shows all the same.
-  await page.route('**/vendor/pdf-lib/**', () => {});
-  await page.route('**/vendor/fontkit/**', () => {});
+  // pdf-lib and fontkit never arrive: the picker and the pages show all the same.
+  await page.route('**/vendor/pdf-lib/**', (route) => route.abort());
+  await page.route('**/vendor/fontkit/**', (route) => route.abort());
   await page.goto(url + 'app/#/tool/edit');
   await page.locator('.ui-empty').waitFor({ timeout: 8000 });
-  ok(await page.locator('.ui-empty').isVisible(), 'Choose PDF shows without pdf-lib or fontkit');
+  ok(await page.locator('.ui-empty').isVisible(), 'the picker shows without pdf-lib or fontkit');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.ui-empty').click()]);
+  await chooser.setFiles({ name: 'Mixed.pdf', mimeType: 'application/pdf', buffer: Buffer.from(mixed) });
+  // Annotate opens (the ?annotate=1 of Edit PDF's address), can't load its code, says so, and the pages show.
+  await page.locator('.ui-snackbar.is-shown').getByText("Couldn't load Annotate").waitFor({ timeout: 30000 });
+  await page.locator('.reader .reader-page canvas.reader-picture').first().waitFor({ timeout: 30000 });
+  ok(await page.locator('.reader-annotate').count() === 0, 'back to reading');
+  ok(await page.locator('.reader-actions').isHidden(), 'nothing to save');
 }, { viewport: { width: 1280, height: 800 }, ignoreProblems: true });
 await withPage(async (page, url) => {
   await page.goto(url + 'app/#/tool/edit');
-  await page.waitForSelector('.screen[data-tool="edit"]:not([aria-busy])');
+  await page.waitForSelector('.screen[data-tool="reader"]:not([aria-busy])');
   ok((await page.locator('main[data-main]').count()) === 1, 'the screen has one main landmark');
   const chooser = await chooserFromKeyboard(page, '.ui-empty');
   await chooser.setFiles({ name: 'Locked.pdf', mimeType: 'application/pdf', buffer: Buffer.from(locked) });
@@ -1646,8 +1688,7 @@ await withPage(async (page, url) => {
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   await page.waitForTimeout(200);
-  ok(await page.evaluate(() => document.activeElement?.classList.contains('ui-empty')), 'the password dialog cancelled, the focus is back on Choose PDF');
-  ok(!(await page.locator('.ui-empty').evaluate((b) => b.disabled)), 'which was never disabled');
+  ok(await page.evaluate(() => document.activeElement?.classList.contains('ui-empty')), 'the password dialog cancelled, the focus is back on the picker');
 }, { viewport: { width: 1280, height: 800 } });
 
 // ---- Screenshots: phone and desktop, light and dark ----
@@ -1658,7 +1699,7 @@ for (const [w, hgt, label] of [[360, 780, 'phone'], [1366, 768, 'desktop']]) {
     await withPage(async (page, url) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(url + 'app/#/tool/edit');
-      await page.waitForSelector('.screen[data-tool="edit"]:not([aria-busy])');
+      await page.waitForSelector('.screen[data-tool="reader"]:not([aria-busy])');
       await page.screenshot({ path: join(outputDir, `edit-${label}-${scheme}-empty.png`) });
       await openEditor(page, url, mixed);
       await addShape(page, 'Filled rectangle');
@@ -1716,4 +1757,4 @@ if (!quick) {
   }
 }
 
-console.log(`All ${checks} Edit PDF checks passed in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+console.log(`All ${checks} Edit PDF (Annotate) checks passed in ${((Date.now() - started) / 1000).toFixed(1)} s.`);

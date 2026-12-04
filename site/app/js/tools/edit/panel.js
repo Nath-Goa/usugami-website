@@ -5,8 +5,9 @@
 // shapes and pictures go in the middle of the page, chosen, ready to move; Draw and Highlight stay
 // on. Everything but drawing itself also works with buttons and the keyboard.
 //
-// The caller keeps the bar, the file's name, Save PDF and what follows saving (Edit PDF's screen in
-// index.js today; the reader's Annotate next). See docs/api/edit.md, "The Annotate panel".
+// The caller keeps the bar, the file's name, Save PDF and what follows saving (the reader's
+// Annotate, tools/reader/annotate.js), and may draw what was added on pages of its own (paint()).
+// See docs/api/edit.md, "The Annotate panel".
 import { h } from '../../core/dom.js';
 import { t, tWeb, formatNumber } from '../../core/i18n.js';
 import { iconButton, linearProgress, snackbar, dropZone, menu } from '../../core/ui.js';
@@ -61,10 +62,10 @@ async function pageSizes(src) {
  * is known, with the panel; its `el` goes where the caller wants it.
  * @param {{
  *   src: object, page?: number, style?: object,
- *   onPage?(index: number): void, onStyle?(style: object): void, onChange?(): void,
- * }} options
+ *   onPage?(index: number): void, onStyle?(style: object): void, onChange?(): void, onDrawn?(): void,
+ * }} options  onDrawn: a text or picture just laid out or decoded, so what paint() draws changed
  */
-export async function createAnnotatePanel({ src, page: firstPage = 0, style: firstStyle, onPage: tellPage, onStyle: tellStyle, onChange } = {}) {
+export async function createAnnotatePanel({ src, page: firstPage = 0, style: firstStyle, onPage: tellPage, onStyle: tellStyle, onChange, onDrawn } = {}) {
   const { sizes, fallback } = await pageSizes(src);
   if (src.closed) throw new CancelledError();
 
@@ -99,7 +100,10 @@ export async function createAnnotatePanel({ src, page: firstPage = 0, style: fir
         layouts.set(key, 'pending');
         engine.textLayout(text, item.color).then((layout) => {
           layouts.set(key, layout);
-          if (!gone) stage.redraw();
+          if (!gone) {
+            stage.redraw();
+            onDrawn?.();
+          }
         }, () => layouts.delete(key));
       }
       return null;
@@ -113,6 +117,7 @@ export async function createAnnotatePanel({ src, page: firstPage = 0, style: fir
           if (gone) { bitmap.close?.(); return; }
           previews.set(item.picture.id, bitmap);
           stage.redraw();
+          onDrawn?.();
         }, () => previews.set(item.picture.id, 'failed'));
       }
       return null;
@@ -538,6 +543,26 @@ export async function createAnnotatePanel({ src, page: firstPage = 0, style: fir
     },
     /** Lays the page out again (once the panel is back on the screen). */
     layout: () => stage.layout(),
+    /**
+     * Draws what was added to page `page` on the 2D context `g`, set to points on the page as shown,
+     * as the PDF will have it: the highlighter's strokes (`highlighters` true) or everything else,
+     * in the order added. True when it drew anything. A text or picture not ready yet is drawn once
+     * it is (onDrawn says when).
+     */
+    paint(g, page, highlighters) {
+      let drew = false;
+      for (const item of history.items) {
+        if (item.page !== page || (item.type === 'ink' && !!item.highlighter) !== !!highlighters) continue;
+        g.save();
+        try {
+          engine.drawItem(g, item, look);
+        } finally {
+          g.restore();
+        }
+        drew = true;
+      }
+      return drew;
+    },
     /** The page's frame, which takes the focus when nothing else should have it. */
     get frame() { return stage.frame; },
     /** What is being edited, for tests: the items (pictures by their size), the page showing and its size. */

@@ -1,15 +1,21 @@
 // Read and annotate, the reader (the app's ReaderScreen with its part of UsugamiApp and
 // PdfToolsViewModel): the file handed over (ctx.files[0]: a PDF, or a Word, Excel, PowerPoint or
-// EPUB file, which is first made into the PDF it shows) in one scroll of pages, with Find text, Go to
-// page, and More: Save as PDF, Share, Print, Tools, Go to page and Open with another app, those that
-// apply. "Opening…" while it is read, its password asked for (Cancel leaves). The file and the page
-// showing are kept in this module while the app is open, so coming back to #/tool/reader shows them
-// again. Opened at its address with nothing to show, it offers the picker (a web extra).
+// EPUB file, which is first made into the PDF it shows) in one scroll of pages, with Find text,
+// Annotate, Go to page, and More: Save as PDF, Share, Print, Tools, Go to page and Open with another
+// app, those that apply. Text is selected and copied on the pages (view.js, select.js). "Opening…"
+// while it is read, its password asked for (Cancel leaves). The file and the page showing are kept
+// in this module while the app is open, so coming back to #/tool/reader shows them again. Opened at
+// its address with nothing to show, it offers the picker (a web extra).
 //
-// Not yet (round three's second wave): selecting and copying text, and Annotate.
+// Annotate (annotate.js, what Edit PDF was) opens on the page showing; Back to reading returns to the
+// page Annotate showed, what was added drawn on the pages. Once something is added, Save PDF shows
+// on the action bar, while reading and in Annotate, and makes a new PDF with it ("Report_annotated");
+// meanwhile More leaves out Share, Print and Open with another app, which would give the file without
+// it, and a document's Save as PDF hides; leaving asks "Discard your changes?". ?annotate=1 opens the
+// file in Annotate (Edit PDF's old address leads there).
 import { h, ensureCss } from '../../core/dom.js';
 import { t, tWeb, loadStrings } from '../../core/i18n.js';
-import { topBar, button, emptyState, linearProgress, progressDialog, snackbar } from '../../core/ui.js';
+import { topBar, button, emptyState, linearProgress, progressDialog, snackbar, alertDialog } from '../../core/ui.js';
 import { pickFiles, fileKind, fileItem, ACCEPT } from '../../core/files.js';
 import { preloadPdfJs } from '../../core/pdfdoc.js';
 import { showResult, share, openFile, canShareFiles } from '../../core/output.js';
@@ -19,6 +25,7 @@ import { baseName } from '../../core/names.js';
 import { UserError, CancelledError } from '../../core/errors.js';
 import { openForReading, closeDoc } from './open.js';
 import { readerView } from './view.js';
+import { createAnnotate } from './annotate.js';
 
 /** The kinds the reader opens, and each document kind's converter. */
 const OFFICE = { docx: 'word', pptx: 'powerpoint', xlsx: 'excel', epub: 'epub' };
@@ -38,14 +45,20 @@ export function handOverName(name) {
 
 /** The message a problem shows: a UserError's own, else `fallback`'s. */
 function problemText(error, fallback) {
-  return error instanceof UserError ? t(error.key, ...(error.args ?? [])) : t(fallback);
+  if (error instanceof UserError) {
+    // The app's "this phone" words, as the web says them.
+    if (error.key === 'watermark_no_font') return tWeb('watermark_no_font');
+    return t(error.key, ...(error.args ?? []));
+  }
+  return t(fallback);
 }
 
 /** Renders the reader. */
 export async function mount(ctx) {
   preloadPdfJs();
   await Promise.all([
-    loadStrings('reader', 'redact', 'office'),
+    // Edit PDF's strings are Annotate's, and Save PDF's.
+    loadStrings('reader', 'redact', 'office', 'edit'),
     ensureCss(new URL('./reader.css', import.meta.url)),
   ]);
 
@@ -58,6 +71,16 @@ export async function mount(ctx) {
   let stepPushed = false;
   let emptyEl = null;
   let detachEmpty = null;
+  // Annotate: made the first time it opens for the PDF showing, kept while that PDF shows.
+  let annotate = null;
+  let annotating = false;
+  let annotatePage = 0;
+  // ?annotate=1: the file opens in Annotate (once).
+  let annotateOnOpen = ctx.params?.annotate === '1';
+  let processing = false;    // Save PDF making its PDF
+  let saveRun = null;
+  let saveDialog = null;
+  let readSaveBtn = null;    // Save PDF on the reading screen's action bar
   const screen = h('div', { class: 'reader-screen' });
   ctx.root.append(screen);
 
@@ -65,7 +88,14 @@ export async function mount(ctx) {
     if (!gone) ctx.back();
   };
 
+  const closeAnnotate = () => {
+    annotate?.destroy();
+    annotate = null;
+    annotating = false;
+  };
+
   const closeView = () => {
+    closeAnnotate();
     if (view) {
       if (kept) Object.assign(kept, view.state());
       view.destroy();
@@ -250,19 +280,150 @@ export async function mount(ctx) {
         push: () => { ctx.pushStep?.('find'); },
         pop: () => { ctx.popStep?.(); },
       },
+      // Read as the menu opens: while what was added can be saved, Share, Print and Open with
+      // another app would give the file without it, and Save PDF stands for Save as PDF.
       actions: {
         back: () => leave(),
         // A PDF opened as it is, not one made of a document: that one is shared and printed from
         // the result Save as PDF leads to.
-        share: plain && canShareFiles([file]) ? () => handOver(file) : null,
-        print: plain && canPrint() ? () => printIt(item) : null,
+        get share() { return plain && !canSave() && canShareFiles([file]) ? () => handOver(file) : null; },
+        get print() { return plain && !canSave() && canPrint() ? () => printIt(item) : null; },
         tools: () => openTools(),
-        openElsewhere: plain ? () => openFile(file) : null,
-        saveAsPdf: documentName ? () => saveAsPdf() : null,
+        get openElsewhere() { return plain && !canSave() ? () => openFile(file) : null; },
+        get saveAsPdf() { return documentName && !canSave() ? () => saveAsPdf() : null; },
+        annotate: () => startAnnotating(),
       },
     });
     screen.replaceChildren(view.el);
     focusTitle();
+    if (annotateOnOpen) {
+      annotateOnOpen = false;
+      startAnnotating();
+    }
+  };
+
+  // ---- Annotate ----
+
+  /** Something was added that Save PDF would put in a new PDF. */
+  const canSave = () => !!annotate?.panel?.hasAdditions();
+
+  /** Save PDF, on both action bars, once something is added; on while nothing else is under way. */
+  const refreshSave = () => {
+    const shown = canSave();
+    const enabled = shown && !processing && !annotate.panel.busy;
+    annotate?.setSave({ shown, enabled });
+    if (shown) {
+      readSaveBtn ??= button({ label: t('pdf_edit_action'), onClick: () => save() });
+      readSaveBtn.disabled = !enabled;
+    }
+    view?.setSave(shown ? readSaveBtn : null);
+  };
+
+  /** Annotate on the page showing: the selection let go, Find text closed (its step passed over later). */
+  const startAnnotating = () => {
+    if (!view || !kept || annotating || gone || processing || result) return;
+    annotatePage = view.state().page;
+    view.letGoSelection();
+    if (view.finding()) view.closeFind({ fromHistory: true });
+    if (!annotate) {
+      const made = createAnnotate({
+        item: kept.item,
+        page: annotatePage,
+        onBack: () => backToReading(),
+        onSave: () => save(),
+        onChange: () => refreshSave(),
+        // A text laid out or a picture decoded: drawn on the pages too.
+        onDrawn: () => { if (!annotating) view?.redrawInk(); },
+        onFailed: (e) => {
+          if (e instanceof CancelledError) return;
+          snackbar(e instanceof UserError ? problemText(e, 'pdf_import_failed') : t('web_tool_load_failed', t('reader_annotate')));
+          if (annotate === made) {
+            if (annotating) backToReading();
+            closeAnnotate();
+            view?.setInk(null);
+          }
+        },
+      });
+      annotate = made;
+      view.setInk((g, page, highlighters) => annotate?.panel?.paint(g, page, highlighters) ?? false);
+    } else {
+      annotate.panel?.setPage(annotatePage);
+    }
+    annotating = true;
+    detachEmpty?.();
+    screen.replaceChildren(annotate.el);
+    window.scrollTo(0, 0);
+    annotate.shown();
+    focusTitle();
+    ctx.pushStep?.('annotate');
+    refreshSave();
+  };
+
+  /** Back to reading: the page Annotate showed, with what was added drawn on it. */
+  const backToReading = ({ fromHistory = false } = {}) => {
+    if (!annotating) return;
+    annotating = false;
+    annotatePage = annotate?.panel?.page ?? annotatePage;
+    if (view && !result) {
+      screen.replaceChildren(view.el);
+      view.reattached();
+      view.goToPage(annotatePage + 1);
+      view.redrawInk();
+      view.annotateButton?.focus({ preventScroll: true });
+    }
+    refreshSave();
+    if (!fromHistory) ctx.popStep?.();
+  };
+
+  /** Save PDF: a new PDF with what was added, named as File name says; then the result. */
+  const save = async () => {
+    const a = annotate;
+    const panel = a?.panel;
+    if (!panel || !panel.hasAdditions() || panel.busy || processing || result || gone) return;
+    // Once Save is tapped, nothing more goes on the pages: the PDF is made from them as they were.
+    processing = true;
+    panel.setLocked(true);
+    refreshSave();
+    const controller = new AbortController();
+    saveRun = controller;
+    const progress = progressDialog({ title: t('pdf_working'), onCancel: () => controller.abort() });
+    saveDialog = progress;
+    let out = null;
+    let failure = null;
+    try {
+      out = await panel.save({
+        name: a.fileName,
+        signal: controller.signal,
+        onProgress: (done, total) => progress.update(total > 0 ? done / total : null),
+      });
+    } catch (e) {
+      if (!(e instanceof CancelledError) && !controller.signal.aborted) failure = e;
+    } finally {
+      await progress.close();
+      processing = false;
+      if (!gone && annotate === a) panel.setLocked(false);
+      if (saveRun === controller) {
+        saveRun = null;
+        saveDialog = null;
+      }
+    }
+    // Said once the progress dialog has gone: while it is open, a screen reader hears nothing outside it.
+    if (failure && !gone) snackbar(problemText(failure, 'pdf_process_failed'));
+    if (gone || !out || annotate !== a) {
+      if (!gone) refreshSave();
+      return;
+    }
+    if (view?.finding()) view.closeFind({ fromHistory: true });
+    view?.letGoSelection();
+    result = showResult(ctx.root, {
+      files: [out],
+      zipName: baseName(out.name),
+      passwordRemoved: !!kept?.password,
+      onBack: () => backFromResult(),
+      onStartOver: () => startOver(),
+    });
+    ctx.pushStep?.('result');
+    stepPushed = true;
   };
 
   /** Share: the file under its own name, a thin moving bar while the browser takes it. */
@@ -288,8 +449,12 @@ export async function mount(ctx) {
   };
 
   /** Tools: Choose a tool, with the reader's PDF in it; Back from there goes where Back from here would. */
-  const openTools = () => {
+  const openTools = async () => {
     if (!kept) return;
+    // What was added would be left behind: asked first, as leaving is.
+    if (canSave() && !(await alertDialog({ title: t('tool_discard_title'), confirm: t('discard'), dismiss: t('keep'), destructive: true }))) return;
+    if (gone || !kept) return;
+    closeAnnotate();
     setSharedPdfs([kept.item]);
     ctx.navigate('/choose', { replaceScreen: true });
   };
@@ -304,17 +469,20 @@ export async function mount(ctx) {
     result = showResult(ctx.root, {
       files: [out],
       zipName: base,
-      onBack: () => backToReading(),
-      onStartOver: () => {
-        // The PDF is put away, and the reader with it.
-        leaveResult();
-        kept = null;
-        stepPushed = false;
-        leave();
-      },
+      onBack: () => backFromResult(),
+      onStartOver: () => startOver(),
     });
     ctx.pushStep?.('result');
     stepPushed = true;
+  };
+
+  /** Start over on a result: the PDF is put away, what was added with it, and the reader with it. */
+  const startOver = () => {
+    leaveResult();
+    closeAnnotate();
+    kept = null;
+    stepPushed = false;
+    leave();
   };
 
   const leaveResult = () => {
@@ -322,11 +490,14 @@ export async function mount(ctx) {
     result.destroy();
     result = null;
     ctx.root.replaceChildren(screen);
-    view?.reattached();
+    if (annotating) annotate?.shown();
+    else view?.reattached();
+    refreshSave();
     return true;
   };
 
-  const backToReading = () => {
+  /** Back to editing on a result: where Save PDF or Save as PDF was tapped. */
+  const backFromResult = () => {
     if (leaveResult()) focusTitle();
     if (stepPushed) {
       stepPushed = false;
@@ -349,12 +520,16 @@ export async function mount(ctx) {
     unmount() {
       gone = true;
       cancelOpening();
+      saveRun?.abort();
+      // Its progress dialog goes with the screen at once, not once the work notices.
+      saveDialog?.close();
       detachEmpty?.();
       result?.destroy();
       result = null;
       closeView();
     },
-    hasUnsavedWork: () => !!result && !result.isSaved(),
+    // A result not saved, the PDF being made, or what was added not saved yet.
+    hasUnsavedWork: () => processing || (result ? !result.isSaved() : canSave()),
     onStep(step) {
       if (step !== 'result' && result) {
         stepPushed = false;
@@ -362,13 +537,26 @@ export async function mount(ctx) {
       }
       if (step == null) {
         if (view?.finding()) view.closeFind({ fromHistory: true });
-      } else if (step === 'find' && !view?.finding()) {
-        // A search that has gone (Forward to it, or one closed by Save as PDF): back over it.
+        if (annotating) backToReading({ fromHistory: true });
+      } else if (step === 'find') {
+        if (annotating) backToReading({ fromHistory: true });
+        // A search that has gone (Forward to it, or one closed by Annotate or a result): back over it.
+        if (!view?.finding()) ctx.popStep?.();
+      } else if (step === 'annotate' && !annotating) {
         ctx.popStep?.();
       } else if (step === 'result' && !result) {
         ctx.popStep?.();
       }
     },
+    /** For tests: Annotate's panel's state (the edit tests' inspect()), or an empty one. */
+    inspect() {
+      return annotate?.panel?.inspect() ?? {
+        page: 0, size: { width: 595, height: 842 }, mode: 'select', zoom: 1, keptPages: 0, selected: null,
+        canUndo: false, canRedo: false, style: null, items: [],
+      };
+    },
+    /** For tests: whether Annotate shows. */
+    annotating: () => annotating,
   };
 }
 

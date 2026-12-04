@@ -1,12 +1,15 @@
-// Read and annotate, the reader (js/tools/reader/: index.js, view.js, open.js, preview.js), driven
-// as a person would: by touch at phone size (Chromium), by mouse and keys at desktop size, and the
-// main cases in Firefox and WebKit. A PDF handed over and one picked, the page pill's words and
-// what a screen reader hears, Go to page, zoom (double tap, pinch, Ctrl and the wheel, keys, the
-// zoom buttons), Find text (found, Next and Previous, nothing found, the cap of 2000, from the page
-// showing, the bar of pages searched, Back and Escape closing it), the More menu by case, Print
-// cancelled saying nothing, a Word file made into a PDF with its note and
-// Save as PDF, a PDF with a password, the file kept while the app is open, Tools, the preview
-// (openPreview) closed by Back, and 320 px.
+// Read and annotate, the reader (js/tools/reader/: index.js, view.js, select.js, annotate.js,
+// open.js, preview.js), driven as a person would: by touch at phone size (Chromium), by mouse and keys
+// at desktop size, and the main cases in Firefox and WebKit. A PDF handed over and one picked, the
+// page pill's words and what a screen reader hears, Go to page, zoom (double tap, pinch, Ctrl and the
+// wheel, keys, the zoom buttons), Find text (found, Next and Previous, nothing found, the cap of 2000,
+// from the page showing, the bar of pages searched, Back and Escape closing it), the More menu by
+// case, Print cancelled saying nothing, a Word file made into a PDF with its note and Save as PDF, a
+// PDF with a password, the file kept while the app is open, Tools, the preview (openPreview) closed
+// by Back, and 320 px. Text selected (a long press, a handle dragged onto the next page and held at
+// the foot, a mouse drag) and copied (Copy, Ctrl+C, Copy the text of this page), Annotate in the
+// reader (Back to reading on its page, what was added drawn, Save PDF, More, discard, the next PDF),
+// and a real tool's result opened in the preview.
 //
 // Run with: node tests/reader-ui.test.mjs   (--quick: Chromium only, no screenshots)
 // Screenshots go to .tmp/reader-ui/screens/ to be looked at.
@@ -92,7 +95,11 @@ async function fixtures() {
     locked = { bytes: await doc.save(), password: 'test123' };
   }
   const docx = new Uint8Array(await fixture('docx/report.docx'));
-  return { report, long, capped, locked, docx };
+  // A page with no text: only a picture of a page (a rectangle here), as a scan is.
+  const scanDoc = await PDFDocument.create();
+  scanDoc.addPage([595, 842]).drawRectangle({ x: 60, y: 300, width: 400, height: 400, color: rgb(0.2, 0.2, 0.2) });
+  const scan = await scanDoc.save();
+  return { report, long, capped, locked, docx, scan };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -126,9 +133,10 @@ async function handOver(page, url, name, bytes, type = 'application/pdf') {
   }, { name, b64: Buffer.from(bytes).toString('base64'), type });
 }
 
-/** Waits for the pages to show, their first picture drawn. */
+/** Waits for the pages to show, their first picture drawn, and the screen to be in place (it slides in). */
 async function pagesShown(page) {
   await page.waitForSelector('.reader .reader-page canvas.reader-picture', { timeout: 30000 });
+  await page.waitForFunction(() => Math.abs(document.querySelector('.reader-area')?.getBoundingClientRect().left ?? 1) < 0.5);
 }
 
 const state = (page) => page.evaluate(() => document.querySelector('.reader')?.readerView?.debug());
@@ -220,7 +228,8 @@ async function testPhone(page, url, fx) {
   eq(await title(page), 'Report.pdf', 'the bar says the file\'s name');
   eq(await pill(page), { text: '1 of 12', spoken: 'Page 1 of 12' }, 'the pill');
   eq(await page.evaluate(() => document.querySelector('.reader-bar').classList.contains('ui-topbar--line')), true, 'the hairline always');
-  eq(await page.evaluate(() => document.querySelectorAll('.reader-bar .ui-topbar-actions .ui-icon-btn').length), 2, 'Find text and More, no Annotate yet');
+  eq(await page.evaluate(() => [...document.querySelectorAll('.reader-bar .ui-topbar-actions .ui-icon-btn')].map((b) => b.getAttribute('aria-label'))),
+    [S.findText, 'Annotate', S.more], 'Find text, Annotate and More');
   // Only the pages near the view are in the page.
   const inPage = await page.evaluate(() => document.querySelectorAll('.reader-page').length);
   ok(inPage >= 2 && inPage < 12, `only the pages near the view are made (${inPage})`);
@@ -582,7 +591,337 @@ async function testOtherBrowser(page, url, fx, browser) {
   eq((await state(page)).zoom, 2.5, `${browser}: zoom by keys`);
   await page.waitForSelector('.reader-page canvas.reader-tile', { timeout: 20000 });
   checks++;
+  await page.keyboard.press('Control+0');
+  // Text selected with the mouse, and Copy.
+  await goToPage(page, 1, { touch });
+  const from = await at(page, 0, 91, 194);
+  const to = await at(page, 0, 212, 194);
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(to[0], to[1], { steps: 8 });
+  await page.mouse.up();
+  await page.waitForSelector('.reader-copy:not([hidden])');
+  eq((await selection(page)).start, { page: 0, glyph: 8 }, `${browser}: a mouse drag selects`);
+  await page.click('.reader-copy');
+  await snack(page, 'Text copied');
+  ok(await selection(page) === null, `${browser}: Copy lets go`);
   await testWord(page, url, fx, { touch });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text selected and copied, Annotate in the reader, and a result's Open (round three, wave 2)
+
+/** Where page `i`'s point (x, y), in points from its top-left corner, is on the screen. */
+const at = (page, i, x, y) => page.evaluate(([i, x, y]) => document.querySelector('.reader').readerView.clientPoint(i, x, y), [i, x, y]);
+const selection = async (page) => (await state(page))?.selection ?? null;
+// The system's clipboard on Windows gives line breaks back as CR LF.
+const clipboard = async (page) => (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n');
+
+/** A finger held still on (x, y) long enough to be a long press. */
+async function longPress(page, cdp, [x, y]) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  await page.waitForTimeout(700);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+/**
+ * A finger dragged from `from` to `to`, held still there a moment before it lifts (lifted while
+ * moving, Chromium flings, and its next tap only stops the fling: no click).
+ */
+async function touchDrag(page, cdp, from, to, steps = 12) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from[0], y: from[1], id: 2 }] });
+  for (let i = 1; i <= steps; i++) {
+    const k = i / steps;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from[0] + (to[0] - from[0]) * k, y: from[1] + (to[1] - from[1]) * k, id: 2 }] });
+  }
+  await page.waitForTimeout(150);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: to[0], y: to[1], id: 2 }] });
+  await page.waitForTimeout(150);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+/** The centre of handle `k` (0: the start's, 1: the end's) on the screen. */
+async function handle(page, k) {
+  const box = await page.locator('.reader-handle').nth(k).boundingBox();
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+// The report's lines (makePdf): "PAGE n" 48 pt, baseline 120 pt from the top; "the quick brown fox
+// jumps" 18 pt, baseline 200 pt down; "quick" from x 90 to 132 (glyphs 8 to 12, after "PAGE1" and "the").
+const QUICK_AT = [105, 194];
+const PAGE_DIGIT_AT = [220, 104];
+
+async function testSelectPhone(page, url, fx, context) {
+  const cdp = await context.newCDPSession(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // Tall enough for page 2's first line to show clear of the edge where a handle scrolls the pages.
+  await page.setViewportSize({ width: PHONE.width, height: 1000 });
+  await handOver(page, url, 'Report.pdf', fx.report);
+  await pagesShown(page);
+  ok(await page.locator('.reader-actions').isHidden(), 'no action bar while nothing is selected');
+
+  // A long press on a word selects it: its box on the page, a handle at each end, Copy on the bar.
+  await longPress(page, cdp, await at(page, 0, ...QUICK_AT));
+  await page.waitForSelector('.reader-copy:not([hidden])');
+  eq(await selection(page), { start: { page: 0, glyph: 8 }, end: { page: 0, glyph: 12 }, dragging: false }, 'a long press selects "quick"');
+  eq(await page.locator('.reader-page[aria-label="Page 1 of 12"] .reader-selected').count(), 1, 'one box, on its line');
+  eq(await page.locator('.reader-handle:not([hidden])').count(), 2, 'a handle at each end');
+  const copy = await page.locator('.reader-copy').boundingBox();
+  ok(Math.abs(copy.width - 96) < 0.6, `Copy is 96 px wide (${copy.width})`);
+  eq(await page.locator('.reader-copy').textContent(), 'Copy', 'Copy says so');
+  // The handles hang 12 px under the word's ends, 18 px round.
+  const word = await at(page, 0, 90, 0);
+  const start = await handle(page, 0);
+  ok(Math.abs(start[0] - word[0]) < 2, `the start handle under the word's start (${start[0]} vs ${word[0]})`);
+  const dot = await page.locator('.reader-handle-dot').first().boundingBox();
+  ok(Math.abs(dot.width - 18) < 0.6, 'the handle is 18 px round');
+
+  // The end handle dragged onto page 2's "PAGE 2": the selection runs over two pages.
+  const end = await handle(page, 1);
+  const glyphEnd = await at(page, 0, 129.5, 194);
+  const target = await at(page, 1, ...PAGE_DIGIT_AT);
+  await touchDrag(page, cdp, end, [end[0] + target[0] - glyphEnd[0], end[1] + target[1] - glyphEnd[1]]);
+  await page.waitForFunction(() => document.querySelector('.reader').readerView.debug().selection?.end.page === 1);
+  eq(await selection(page), { start: { page: 0, glyph: 8 }, end: { page: 1, glyph: 4 }, dragging: false }, 'the end handle dragged onto the next page');
+  ok(await page.locator('.reader-page[aria-label="Page 2 of 12"] .reader-selected').count() === 1, 'page 2 marked too');
+
+  // Copy: the text as PDF to images or text writes it, the pages' parts a line apart; then let go.
+  await page.locator('.reader-copy').tap();
+  await snack(page, 'Text copied');
+  eq(await clipboard(page), 'quick brown fox jumps\nPAGE 2', 'Copy copies the selection');
+  ok(await selection(page) === null && await page.locator('.reader-actions').isHidden(), 'Copy lets go, and the bar goes');
+  eq(await page.locator('.reader-selected').count(), 0, 'no box left');
+
+  // A tap elsewhere lets go; a long press on blank paper selects nothing and says nothing.
+  await longPress(page, cdp, await at(page, 0, ...QUICK_AT));
+  await page.waitForSelector('.reader-copy:not([hidden])');
+  await page.touchscreen.tap(...(await at(page, 0, 400, 500)));
+  await page.waitForFunction(() => document.querySelector('.reader').readerView.debug().selection === null);
+  checks++;
+  await longPress(page, cdp, await at(page, 0, 400, 500));
+  await page.waitForTimeout(400);
+  ok(await selection(page) === null && !(await page.$('.ui-snackbar')), 'blank paper of a page with text: nothing');
+
+  // A page without text says so.
+  await handOver(page, url, 'Scan.pdf', fx.scan);
+  await pagesShown(page);
+  await longPress(page, cdp, await at(page, 0, 200, 300));
+  await snack(page, 'This page has no text to select. If it is a scan, PDF to images or text can read it.');
+  ok(await selection(page) === null, 'nothing selected');
+
+  // A handle held near the foot of the pages scrolls them, and its end follows onto later pages.
+  await page.setViewportSize(PHONE);
+  await handOver(page, url, 'Report.pdf', fx.report);
+  await pagesShown(page);
+  await longPress(page, cdp, await at(page, 0, ...QUICK_AT));
+  await page.waitForSelector('.reader-copy:not([hidden])');
+  const before = (await state(page)).listTop;
+  const foot = await page.evaluate(() => document.querySelector('.reader-area').getBoundingClientRect().bottom);
+  const h1 = await handle(page, 1);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: h1[0], y: h1[1], id: 3 }] });
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: h1[0], y: h1[1] + (foot - 10 - h1[1]) * i / 8, id: 3 }] });
+  await page.waitForTimeout(1200);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const after = await state(page);
+  ok(after.listTop > before + 200, `held at the foot, the pages scroll (${before} → ${after.listTop})`);
+  ok(after.selection.end.page >= 1, `and the end follows onto a later page (page ${after.selection.end.page + 1})`);
+  await page.locator('.reader-copy').click();
+  await snack(page, 'Text copied');
+  ok((await clipboard(page)).startsWith('quick brown fox jumps\nPAGE 2'), 'Copy takes every page between');
+}
+
+async function testSelectDesktop(page, url, fx, context) {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await handOver(page, url, 'Report.pdf', fx.report);
+  await pagesShown(page);
+  // A mouse dragged from "quick" to "fox": the glyphs between, the handles at the ends. The code
+  // that reads a page's text comes late: a drag let go before it is there selects all the same.
+  await page.route('**/engine/reader/text.js', async (route) => {
+    await new Promise((r) => setTimeout(r, 800));
+    await route.continue();
+  });
+  const from = await at(page, 0, 91, 194);
+  const to = await at(page, 0, 212, 194);
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(to[0], to[1], { steps: 8 });
+  await page.mouse.up();
+  await page.waitForSelector('.reader-copy:not([hidden])');
+  const s = await selection(page);
+  eq([s.start, s.end.page, s.dragging], [{ page: 0, glyph: 8 }, 0, false], 'a mouse drag selects from where it went down, also let go before the text was read');
+  // Ctrl+C copies it (a web extra), as Copy does.
+  await page.keyboard.press('Control+c');
+  await snack(page, 'Text copied');
+  eq(await clipboard(page), 'quick brown fox', 'Ctrl+C copies the selection');
+  ok(await selection(page) === null, 'and lets go');
+  // A click lets go; so does Escape, before anything else it closes.
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(to[0], to[1], { steps: 8 });
+  await page.mouse.up();
+  await page.waitForSelector('.reader-copy:not([hidden])');
+  await openFind(page, { touch: false });
+  await page.keyboard.press('Escape');
+  ok(await selection(page) === null && await page.isVisible('.reader-findbar'), 'Escape lets go first, Find text stays open');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.reader-findbar', { state: 'detached' });
+  checks++;
+  // The screen reader's "Copy the text of this page", on the keyboard: the page showing, whole.
+  await page.focus('.reader-zoom .ui-icon-btn[aria-label="Copy the text of this page"]');
+  ok(await page.isVisible('.reader-zoom .ui-icon-btn[aria-label="Copy the text of this page"]'), 'Copy the text of this page shows while focused');
+  await page.keyboard.press('Enter');
+  await snack(page, 'Text copied');
+  eq(await clipboard(page), 'PAGE 1\nthe quick brown fox jumps', 'the whole page copied');
+}
+
+async function testAnnotate(page, url, fx) {
+  const touch = true;
+  await handOver(page, url, 'Report.pdf', fx.report);
+  await pagesShown(page);
+  // Annotate opens on the page showing.
+  await goToPage(page, 3, { touch });
+  await press(page, '.reader-bar .ui-icon-btn[aria-label="Annotate"]', { touch });
+  await page.waitForSelector('.reader-annotate .edit-frame.is-drawn', { timeout: 30000 });
+  const handle = () => page.evaluate(async () => (await import(new URL('js/core/router.js', location.href).href)).currentHandle());
+  const inspect = () => page.evaluate(async () => (await import(new URL('js/core/router.js', location.href).href)).currentHandle().inspect());
+  void handle;
+  eq((await inspect()).page, 2, 'Annotate opens on page 3, the page showing');
+  eq(await page.textContent('.reader-annotate .ui-topbar-title'), 'Annotate', 'its bar');
+  eq(await page.getAttribute('.reader-annotate .ui-topbar-nav', 'aria-label'), 'Back to reading', 'its arrow');
+  ok(await page.evaluate(() => document.querySelector('.reader-annotate-bar').classList.contains('ui-topbar--line')), 'the hairline always');
+  eq(await page.textContent('.reader-save-note'), 'Saving makes a new PDF with what you added. The file you opened stays as it is.', 'the save note');
+  eq(await page.inputValue('.reader-annotate .edit-name input'), 'Report_annotated', 'File name');
+  ok(await page.locator('.reader-annotate .ui-bottombar').isHidden(), 'no Save PDF before anything is added');
+  eq(await page.evaluate(() => history.state?.step), 'annotate', 'Annotate is a step of the history');
+
+  // Something added: Save PDF; Back to reading on the same page, what was added drawn on it.
+  await page.locator('.edit-tool', { hasText: 'Shape' }).tap();
+  await page.getByRole('menuitem', { name: 'Filled rectangle', exact: true }).tap();
+  await page.waitForSelector('.reader-annotate .ui-bottombar:not([hidden])');
+  checks++;
+  await press(page, '.reader-annotate .ui-topbar-nav', { touch });
+  await page.waitForSelector('.reader .reader-page canvas.reader-picture');
+  eq([(await state(page)).page, (await pill(page)).text], [2, '3-4 of 12'], 'back to reading on page 3, at the top (the landscape page 3 leaves room for 4)');
+  ok(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Annotate'), 'the focus back on Annotate');
+  await page.waitForFunction(() => {
+    const c = document.querySelector('.reader-page[aria-label="Page 3 of 12"] canvas.reader-ink-picture--ink');
+    return c && c.width > 0;
+  });
+  checks++;
+  ok(await page.evaluate(() => !document.querySelector('.reader-page[aria-label="Page 2 of 12"] canvas.reader-ink-picture--ink')?.width), 'nothing drawn on another page');
+  ok(await page.locator('.reader-actions').getByRole('button', { name: 'Save PDF', exact: true }).isVisible(), 'Save PDF under the pages');
+  // More leaves out what would give the file without the rectangle.
+  eq(await menuItems(page, { touch }), [S.tools, S.goToPage], 'More while what was added can be saved');
+  // Text selected: Copy over Save PDF, 8 px apart.
+  const cdp = await page.context().newCDPSession(page);
+  await longPress(page, cdp, await at(page, 2, ...QUICK_AT));
+  await page.waitForSelector('.reader-copy:not([hidden])');
+  const [c, sv] = await Promise.all([page.locator('.reader-copy').boundingBox(), page.locator('.reader-save .ui-btn').boundingBox()]);
+  ok(Math.abs(sv.y - (c.y + c.height) - 8) < 1, `Copy over Save PDF, 8 px apart (${sv.y - c.y - c.height})`);
+  // Annotate lets go of it.
+  await press(page, '.reader-bar .ui-icon-btn[aria-label="Annotate"]', { touch });
+  await page.waitForSelector('.reader-annotate .edit-frame.is-drawn');
+  ok((await inspect()).items.length === 1, 'Annotate again: the rectangle is there');
+  // Annotate turned to the next page: reading comes back on that page, not the one it opened on.
+  await press(page, '.reader-annotate .edit-pagenav .ui-icon-btn:last-child', { touch });
+  await page.waitForFunction(() => document.querySelector('.reader-annotate .edit-nav-label')?.textContent === 'Page 4 of 12');
+  eq((await inspect()).page, 3, 'Annotate on page 4');
+  await page.goBack();
+  await page.waitForSelector('.reader .reader-page canvas.reader-picture');
+  ok(await selection(page) === null, "Annotate let go of the selection; the browser's Back returned to reading");
+  eq((await state(page)).page, 3, 'reading again on page 4, where Annotate ended');
+
+  // Save PDF from the reading screen: the result; Back to editing returns to reading.
+  await press(page, '.reader-actions .ui-btn', { touch });
+  await page.waitForSelector('.ui-result', { timeout: 30000 });
+  eq(await page.evaluate(() => document.querySelector('.ui-result').files.map((f) => f.name)), ['Report_annotated.pdf'], 'named as File name said');
+  await page.goBack();
+  await page.waitForSelector('.ui-result', { state: 'detached' });
+  await page.waitForSelector('.reader .reader-page canvas.reader-picture');
+  ok(await page.locator('.reader-actions .ui-btn').isVisible(), 'back to reading, Save PDF still there');
+
+  // Leaving asks first; Discard leaves; the next PDF has nothing of it.
+  await press(page, '.reader-bar .ui-topbar-nav', { touch });
+  await page.waitForSelector('dialog[open]');
+  eq(await page.textContent('dialog[open] .ui-dialog-title'), 'Discard your changes?', 'asked first');
+  await press(page, 'dialog[open] .ui-btn:has-text("Discard")', { touch });
+  await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+  await handOver(page, url, 'Other.pdf', fx.report);
+  await pagesShown(page);
+  await goToPage(page, 3, { touch });
+  await page.waitForTimeout(300);
+  ok(await page.locator('.reader-actions').isHidden(), 'another PDF: nothing to save');
+  ok(await page.evaluate(() => !document.querySelector('.reader-page[aria-label="Page 3 of 12"] canvas.reader-ink-picture--ink')?.width), 'another PDF: nothing drawn');
+  eq(await menuItems(page, { touch }), await plainMenu(page), 'another PDF: More as for any PDF');
+
+  // A document shown as a PDF: its note's Save as PDF goes while what was added can be saved.
+  await handOver(page, url, 'report.docx', fx.docx, DOCX);
+  await page.waitForSelector('.reader-note', { timeout: 60000 });
+  await pagesShown(page);
+  ok(await page.isVisible('.reader-note .reader-note-save'), "the note's Save as PDF");
+  await press(page, '.reader-bar .ui-icon-btn[aria-label="Annotate"]', { touch });
+  await page.waitForSelector('.reader-annotate .edit-frame.is-drawn', { timeout: 30000 });
+  eq(await page.inputValue('.reader-annotate .edit-name input'), 'report_annotated', 'named after the document');
+  await page.locator('.edit-tool', { hasText: 'Shape' }).tap();
+  await page.getByRole('menuitem', { name: 'Arrow', exact: true }).tap();
+  await press(page, '.reader-annotate .ui-topbar-nav', { touch });
+  await page.waitForSelector('.reader-note');
+  ok(await page.isHidden('.reader-note .reader-note-save'), "the note's Save as PDF hides");
+  ok(!(await menuItems(page, { touch })).includes(S.saveAsPdf), 'and More has none');
+  await press(page, '.reader-bar .ui-topbar-nav', { touch });
+  await press(page, 'dialog[open] .ui-btn:has-text("Discard")', { touch });
+  await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+}
+
+async function testResultOpen(page, url, fx, context) {
+  const touch = true;
+  // Split PDF's result, from the real tool: Open shows the PDF in the preview.
+  await page.goto(url + 'app/#/');
+  await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+  await page.evaluate(async (b64) => {
+    const { navigate } = await import(new URL('js/core/router.js', location.href).href);
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    await navigate('/tool/split', { files: [{ name: 'Report.pdf', type: 'application/pdf', size: bytes.length, lastModified: 0, bytes }] });
+  }, Buffer.from(fx.report).toString('base64'));
+  await page.waitForSelector('.split-field .ui-field-input', { timeout: 30000 });
+  await page.fill('.split-field .ui-field-input', '3,1');
+  await press(page, '.onepdf > .ui-bottombar .ui-btn', { touch });
+  await page.waitForSelector('.ui-result', { timeout: 60000 });
+  await page.locator('.ui-result').getByRole('button', { name: 'Open', exact: true }).tap();
+  await page.waitForSelector('dialog.reader-preview[open] .reader-page canvas.reader-picture', { timeout: 30000 });
+  eq(await page.textContent('dialog.reader-preview .reader-bar .ui-topbar-title'), 'Report_p3,1.pdf', 'the preview shows the result');
+  eq(await page.evaluate(() => document.querySelector('dialog.reader-preview .reader').readerView.debug().pill), '1-2 of 2', 'its two pages (the first landscape)');
+  // Text is selected in a preview too; Back lets go of it first, then closes the preview.
+  const cdp = await context.newCDPSession(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await longPress(page, cdp, await page.evaluate((p) => document.querySelector('dialog.reader-preview .reader').readerView.clientPoint(0, ...p), QUICK_AT));
+  await page.waitForSelector('dialog.reader-preview .reader-copy:not([hidden])');
+  checks++;
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector('dialog.reader-preview .reader')?.readerView.debug().selection === null);
+  ok(await page.$('dialog.reader-preview[open]') !== null, 'Back let go of the selection, the preview stays');
+  await page.goBack();
+  await page.waitForSelector('dialog.reader-preview', { state: 'detached' });
+  ok(await page.isVisible('.ui-result'), 'Back closed the preview: the result is still there');
+  eq(await page.evaluate(() => [location.hash, history.state?.step]), ['#/tool/split', 'result'], 'on the result step of Split PDF');
+  ok(await page.evaluate(() => document.activeElement?.textContent.includes('Open')), 'the focus back on Open');
+
+  // A file opened with the app while the preview shows: once the result is discarded, the new
+  // screen takes its place and the preview goes with the result.
+  await page.locator('.ui-result').getByRole('button', { name: 'Open', exact: true }).tap();
+  await page.waitForSelector('dialog.reader-preview[open] .reader-page canvas.reader-picture', { timeout: 30000 });
+  await page.evaluate(async (b64) => {
+    const { receiveFiles } = await import(new URL('js/core/share-inbox.js', location.href).href);
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    receiveFiles([new File([bytes], 'Other.pdf', { type: 'application/pdf' })], { opened: true });
+  }, Buffer.from(fx.report).toString('base64'));
+  const discard = page.locator('dialog[open]:not(.reader-preview)').getByRole('button', { name: 'Discard', exact: true });
+  await discard.waitFor();
+  await discard.tap();
+  await page.waitForSelector('#app .reader-bar .ui-topbar-title:text-is("Other.pdf")', { timeout: 30000 });
+  await page.waitForSelector('dialog.reader-preview', { state: 'detached', timeout: 5000 }).catch(() => {});
+  ok(await page.$('dialog.reader-preview') === null, "the result's preview closed with the result");
+  eq(await page.evaluate(() => location.hash), '#/tool/reader', 'the reader showing the file opened');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -605,6 +944,13 @@ await withPage(async (page, url) => {
   await step('the preview, closed by Back', () => testPreview(page, url, fx));
 }, { viewport: PHONE });
 
+console.log('Text and Annotate, phone (412 px, touch), Chromium');
+await withPage(async (page, url, context) => {
+  await step('text selected by a long press, a handle dragged onto the next page, Copy, a tap letting go, a page without text', () => testSelectPhone(page, url, fx, context));
+  await step('Annotate: on the page showing, Back to reading, drawn on the pages, Save PDF, More, discard, the next PDF, a document', () => testAnnotate(page, url, fx));
+  await step("Split PDF's result: Open in the preview, Back letting go, then closing it", () => testResultOpen(page, url, fx, context));
+}, { viewport: PHONE });
+
 console.log('320 px, Chromium');
 await withPage(async (page, url) => {
   await step('320 px', () => testNarrow(page, url, fx));
@@ -614,6 +960,9 @@ console.log('Desktop (1366 px, mouse and keyboard), Chromium');
 await withPage(async (page, url) => {
   await step('the picker, the wheel, keys, double click, Ctrl+F, a file of another kind', () => testDesktop(page, url, fx));
   await step('a long PDF: the bar of pages searched, Print cancelled', () => testLong(page, url, fx));
+}, { viewport: DESKTOP, mobile: false });
+await withPage(async (page, url, context) => {
+  await step('text selected with the mouse, Ctrl+C, Escape, Copy the text of this page', () => testSelectDesktop(page, url, fx, context));
 }, { viewport: DESKTOP, mobile: false });
 
 if (!QUICK) {

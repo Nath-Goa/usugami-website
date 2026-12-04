@@ -1,6 +1,6 @@
-// Edit PDF's strings (EditPdfOptions.kt, EditPreview.kt). Keys and English texts are the Android
-// app's (strings.xml); those the app doesn't have start with web_. Shared strings (Undo, Redo,
-// Cancel, Choose PDF, File name, the result screen) come from common.js and kit.js.
+// Edit PDF's strings (EditPdfOptions.kt, EditPreview.kt): the reader's Annotate and its Save PDF.
+// Keys and English texts are the Android app's (strings.xml); those the app doesn't have start with
+// web_. Shared strings (Undo, Redo, Cancel, File name, the result screen) come from common.js and kit.js.
 export default {
   pdf_edit_action: 'Save PDF',
 
@@ -50,6 +50,7 @@ export default {
   web_edit_hint_draw: 'Draw on the page with your finger, a pen or the mouse. To scroll, swipe beside the page.',
   // The chosen item's hint where the main pointer is a mouse: the arrow keys move it too.
   web_edit_hint_selected_wide: 'Drag it, or move it with the arrow buttons or the arrow keys.',
+  // Annotate's moving bar while its code and the PDF load.
   web_edit_opening: 'Opening the PDF…',
   web_edit_picture_adding: 'Adding the picture…',
   // The row of pages, and the buttons beside the preview.

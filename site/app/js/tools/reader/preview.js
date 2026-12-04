@@ -7,6 +7,7 @@ import { h, ensureCss } from '../../core/dom.js';
 import { t, loadStrings } from '../../core/i18n.js';
 import { topBar, button, linearProgress, snackbar } from '../../core/ui.js';
 import { openFile } from '../../core/output.js';
+import { onRouteChange } from '../../core/router.js';
 import { openForReading, closeDoc } from './open.js';
 import { readerView } from './view.js';
 
@@ -26,10 +27,14 @@ export function openPreview(file, { returnFocus = null } = {}) {
   let view = null;
   let doc = null;
   const controller = new AbortController();
+  let stopWatching = null;
 
-  const close = () => {
+  // `left`: another screen took the result's place (a file opened with the app, a share), so the
+  // focus stays with that screen.
+  const close = ({ left = false } = {}) => {
     if (done) return;
     done = true;
+    stopWatching?.();
     controller.abort();
     view?.destroy();
     view = null;
@@ -37,7 +42,7 @@ export function openPreview(file, { returnFocus = null } = {}) {
     doc = null;
     if (dialog.open) dialog.close();
     dialog.remove();
-    if (previous && previous.isConnected && typeof previous.focus === 'function') previous.focus({ preventScroll: true });
+    if (!left && previous && previous.isConnected && typeof previous.focus === 'function') previous.focus({ preventScroll: true });
     resolveClosed();
   };
 
@@ -46,8 +51,10 @@ export function openPreview(file, { returnFocus = null } = {}) {
   // stays on its screen: the mark is taken off again at once when only the search closed.
   dialog.addEventListener('cancel', (e) => {
     e.preventDefault();
-    if (view?.finding()) {
-      view.closeFind();
+    // Text selected is let go first, then Find text's bar closes, then the preview.
+    if (view?.selecting() || view?.finding()) {
+      if (view.selecting()) view.letGoSelection();
+      else view.closeFind();
       dialog.classList.add('is-closing');
       queueMicrotask(() => dialog.classList.remove('is-closing'));
       return;
@@ -58,6 +65,8 @@ export function openPreview(file, { returnFocus = null } = {}) {
 
   document.body.append(dialog);
   dialog.showModal();
+  // The preview belongs to the screen it opened over: when a new screen shows (not a step), it goes.
+  stopWatching = onRouteChange(() => close({ left: true }));
 
   (async () => {
     try {

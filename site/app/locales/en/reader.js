@@ -45,6 +45,17 @@ export default {
   reader_converted_note: 'This is {1} as Usugami lays it out as a PDF. It may look different in the app that made it.',
   reader_save_as_pdf: 'Save as PDF',
   reader_annotate: 'Annotate',
+  // Annotate's back arrow, which returns to the page it showed.
+  reader_back_to_reading: 'Back to reading',
+  // Over Annotate's File name.
+  reader_save_note: 'Saving makes a new PDF with what you added. The file you opened stays as it is.',
+  // Text selected on the pages: the button that copies it, and what is said.
+  reader_copy: 'Copy',
+  reader_copy_page: 'Copy the text of this page',
+  reader_copy_too_long: 'That is too much text to copy in one go. Select less, or use PDF to images or text to get all of it.',
+  // {1} is the page's number.
+  reader_copy_unread: "The text on page {1} couldn't be read, so nothing was copied.",
+  reader_no_text: 'This page has no text to select. If it is a scan, PDF to images or text can read it.',
 
   // ---- The web app's own strings ----
 
