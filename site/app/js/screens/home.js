@@ -3,11 +3,12 @@
 // that scans an ID card's two sides onto one page; the files saved last (if any) under Recent files
 // and See all; the search well; and the tools in their sections, each a heading over one sheet of
 // rows, in the app's order (core/tools.js). Documents to PDF picks files at once and opens their
-// converter. While something is typed, what it finds shows in one list instead (a count line, Scan
+// converter; Read and annotate picks one PDF, Word, PowerPoint, Excel or EPUB file and opens the
+// reader with it. While something is typed, what it finds shows in one list instead (a count line, Scan
 // document first when it is found, one sheet of rows), and Scan document and the files leave the
 // top. "/" goes to the search field, and files dropped or pasted open as shared files do.
 import { h } from '../core/dom.js';
-import { t, tp, tWeb } from '../core/i18n.js';
+import { t, tp, tWeb, loadStrings, hasString } from '../core/i18n.js';
 import { icon } from '../core/icons.js';
 import { TOOLS, CONVERTERS, SHOWN_SECTIONS } from '../core/tools.js';
 import { search } from '../core/search.js';
@@ -17,7 +18,7 @@ import { topBar, button, sheet, listItem, sectionHeading, searchField, dropZone,
 // doesn't open one after an await, as the tap no longer counts.
 import { pickFiles, fileKind, ACCEPT } from '../core/files.js';
 import { listOfNames } from '../core/names.js';
-import { recentRow, keepRowFocus } from './recent.js';
+import { recentRow, keepRowFocus, focusOpenedRow } from './recent.js';
 import { showSection, reducedMotion } from './section.js';
 
 /** How many of the files saved last Home shows. */
@@ -65,6 +66,24 @@ function documentsAccept() {
   const types = DOCUMENT_KINDS.map((kind) => ACCEPT[kind]);
   if (/Android/i.test(globalThis.navigator?.userAgent ?? '')) types.push('application/octet-stream');
   return types.join(',');
+}
+
+/** The kinds of file the reader opens (OpenedFiles.READABLE): a PDF as it is, a document made into one. */
+const READER_KINDS = ['pdf', ...DOCUMENT_KINDS];
+
+/** What Read and annotate's picker offers (ReaderTypes): PDFs and the documents the reader makes into PDFs. */
+function readerAccept() {
+  return [ACCEPT.pdf, documentsAccept()].join(',');
+}
+
+/**
+ * "Usugami can't open <name>. It opens PDF, Word, Excel, PowerPoint and EPUB files." (the reader's
+ * string, loaded for it); where the reader's strings can't be loaded (offline before it was ever
+ * used), the shell's own words for a file left out.
+ */
+async function cantOpenText(name) {
+  await loadStrings('reader').catch(() => {});
+  return hasString('reader_cant_open') ? t('reader_cant_open', name) : tp('share_unsupported', 1, 1, name);
 }
 
 /** Between the Scan block's two buttons (ScanButtonGap). */
@@ -158,6 +177,24 @@ export async function mount(ctx) {
     else navigate('/tool/scan', { files });
   };
 
+  /**
+   * Read and annotate (onOpenFile): picks one PDF, Word, PowerPoint, Excel or EPUB file, then opens
+   * the reader with it. A file of another kind leaves Home as it is, saying so; nor does the reader
+   * open once Home has gone while the picker showed.
+   */
+  const pickForReader = async () => {
+    const files = await pickFiles({ accept: readerAccept(), multiple: false });
+    if (!files.length || !mounted) return;
+    const [file] = files;
+    if (!READER_KINDS.includes(fileKind(file))) {
+      const text = await cantOpenText(file.name);
+      if (mounted) snackbar(text);
+      return;
+    }
+    lastOpened = 'reader';
+    navigate('/tool/reader', { files: [file] });
+  };
+
   /** The ID card's two sides on one page (onScanCard): the images tool starts its card flow. */
   const scanCard = () => navigate('/tool/scan', { params: { card: '1' } });
 
@@ -219,7 +256,11 @@ export async function mount(ctx) {
       icon: TOOLS[id].icon,
       title: t(TOOLS[id].title),
       detail: tWeb(TOOLS[id].detail),
-      onClick: () => (id === 'documents' ? pickDocuments() : openTool(id)),
+      onClick: () => {
+        if (id === 'documents') pickDocuments();
+        else if (id === 'reader') pickForReader();
+        else openTool(id);
+      },
     });
     row.classList.add('home-tool');
     row.dataset.toolCard = id;
@@ -396,8 +437,15 @@ export async function mount(ctx) {
       stopDrop();
     },
     hasUnsavedWork: () => false,
-    /** Back from a tool opened here: the focus goes back to its row (the router asks). */
+    /**
+     * Back from a tool opened here: the focus goes back to its row, or to the row of the file saved
+     * last that the reader showed (the router asks).
+     */
     restoreFocus() {
+      if (focusOpenedRow(recentBox.querySelector('.recent-list'), 'home')) {
+        lastOpened = null;
+        return true;
+      }
       if (!lastOpened) return false;
       const shown = Array.from(root.querySelectorAll(`[data-tool-card="${lastOpened}"]`)).find((el) => el.getClientRects().length);
       const target = shown?.matches('button, a') ? shown : shown?.querySelector('button, a, [tabindex]');

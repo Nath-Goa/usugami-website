@@ -55,13 +55,15 @@ cases; don't reinvent them.
 ```
 site/app/
   index.html              the app shell (loads js/main.js)
-  manifest.webmanifest    installable app; share_target (Share to Usugami) and file_handlers
+  manifest.webmanifest    installable app; share_target (Share to Usugami), file_handlers (Open
+                          with: the reader) and shortcuts (Scan, Images, Merge, Compress)
   sw.js                   service worker: works offline, receives shared files
   css/app.css             app-wide components (uses ../../assets/css/tokens.css)
   js/main.js              boot
   js/lib/                 vendor wrappers (done)
   js/core/                app framework: dom, i18n, settings, router, ui, icons, files, pdfdoc,
-                          pagegrid, output, batch, recent, names, search, errors, tools, coffee
+                          pagegrid, output, batch, recent, names, search, errors, tools, coffee,
+                          print, share-inbox (shared and opened files, launcher shortcuts)
   js/screens/             home, settings, donate, recent files, choose a tool
   js/engine/              processing without UI (may use canvas/OffscreenCanvas):
     pdf-common.js         loadPdf / savePdf / needsPassword / createPdf / pruneUnreferenced (done)
@@ -81,7 +83,13 @@ site/app/
                           so browsers show them instead of downloading them)
 ```
 
-Tools and their sections are listed in `js/core/tools.js` (done; the same as the app's Home).
+Tools and their sections are listed in `js/core/tools.js` (the same as the app's Home: View, Create
+PDF, Organize, Edit and sign, Optimize and protect, Convert from PDF). A tool another took over
+keeps its address there (`MOVED_TOOLS`, with `MOVED_PARAMS`): Rotate PDF and Delete pages lead to
+Reorganize PDF, the four converters to Documents to PDF, and Edit PDF to the reader in Annotate
+(`#/tool/reader?annotate=1`); `sw.js`'s `TAKEN_OVER` keeps the new tool's files for a visitor who
+used the old one. The reader (Read and annotate) opens what Home's row picks, Recent files' PDFs
+(Back returns to the list) and a file opened with the installed app.
 
 ## Contracts between parts
 
@@ -142,7 +150,8 @@ export async function mount(ctx) {
   // ctx.root     an empty element filling the screen: render the top bar and everything else in it
   // ctx.tool     the tool's entry in core/tools.js
   // ctx.params   ctx.tool.params (e.g. { kind: 'word' }, { start: 'scan' }) plus any route params
-  // ctx.files    FileItem[] handed over (shared to the app, Choose a tool, Home), or null
+  // ctx.files    FileItem[] handed over (shared to or opened with the app, Choose a tool, Home,
+  //              Recent files), or null
   // ctx.back()   leave the tool (the router asks first if hasUnsavedWork() is true)
   // ctx.navigate(path, options)
   return {

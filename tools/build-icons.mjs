@@ -5,7 +5,9 @@
 //      icon: 'name', iconName: 'name', placeholderIcon = 'name', and names chosen in an expression
 //      such as icon(busy ? 'sync' : 'done'). Names the Material set lacks are listed when it runs.
 //   2. site/app/icons/: the app icon (icon.svg, from the Android app's docs/icon.svg) as PNGs for
-//      the manifest, home screens and browser tabs, rendered with Playwright.
+//      the manifest, home screens and browser tabs, rendered with Playwright; and, with the
+//      Android app beside this repository, the four launcher shortcuts' icons as the app draws
+//      them (res/drawable/ic_shortcut_<id>_glyph.xml on the brand colour), shortcut-<id>-96.png.
 //
 //   node tools/build-icons.mjs                 both
 //   node tools/build-icons.mjs --js            only icons.js
@@ -294,6 +296,34 @@ function artSvg(source) {
   return g;
 }
 
+/** The launcher shortcuts the manifest lists, as the app's AppShortcuts.kt. */
+const SHORTCUTS = ['scan', 'images', 'merge', 'compress'];
+
+/**
+ * The shortcuts' icons as the app's adaptive icons draw them: the glyph of each
+ * res/drawable/ic_shortcut_<id>_glyph.xml (108 x 108, Android path data, which SVG reads as it
+ * is) on a circle of the app icon's background, cut to the 72 x 72 a round launcher shows. None
+ * without the Android app beside this repository (the PNGs made before stay).
+ */
+async function shortcutIcons(background) {
+  const drawables = join(root, '..', 'pdfer', 'app', 'src', 'main', 'res', 'drawable');
+  if (!existsSync(drawables)) return [];
+  const out = [];
+  for (const id of SHORTCUTS) {
+    const xml = await readFile(join(drawables, `ic_shortcut_${id}_glyph.xml`), 'utf8');
+    const num = (name) => Number(xml.match(new RegExp(`android:${name}="([-0-9.]+)"`))?.[1] ?? (name.startsWith('scale') ? 1 : 0));
+    const paths = [...xml.matchAll(/<path\s([^>]*)\/>/g)].map(([, attrs]) => {
+      const fill = attrs.match(/android:fillColor="(#[0-9A-Fa-f]{6})"/)[1];
+      const d = attrs.match(/android:pathData="([^"]+)"/)[1];
+      return `<path fill="${fill}" d="${d}"/>`;
+    });
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72"><circle cx="54" cy="54" r="36" fill="${background}"/>`
+      + `<g transform="translate(${num('translateX')} ${num('translateY')}) scale(${num('scaleX')} ${num('scaleY')})">${paths.join('')}</g></svg>`;
+    out.push({ file: `shortcut-${id}-96.png`, size: 96, svg, transparent: true });
+  }
+  return out;
+}
+
 async function buildPngs() {
   const { chromium } = await import('playwright');
   await mkdir(outIcons, { recursive: true });
@@ -316,6 +346,7 @@ async function buildPngs() {
     { file: 'favicon-32.png', size: 32, svg: source, transparent: true },
     { file: 'icon-maskable-512.png', size: 512, svg: square('0 0 108 108') },
     { file: 'apple-touch-icon.png', size: 180, svg: square('12 12 84 84') },
+    ...(await shortcutIcons(background)),
   ];
   const browser = await chromium.launch();
   try {

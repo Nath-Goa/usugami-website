@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Usugami",
   "short_name": "Usugami",
-  "description": "PDF tools that work in your browser: images, Word, PowerPoint, Excel and EPUB to PDF, and split, merge, reorganize, rotate, edit, sign, number, watermark, compress, redact and flatten PDFs. Your files never leave your device.",
+  "description": "PDF tools that work in your browser: read and annotate PDFs and documents; images, Word, PowerPoint, Excel and EPUB to PDF; and split, merge, reorganize, crop, sign, number, watermark, compress, redact and flatten PDFs, or turn them into images or text. Your files never leave your device.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./",
@@ -59,6 +59,12 @@
       },
       "launch_type": "single-client"
     }
+  ],
+  "shortcuts": [
+    { "name": "Scan document", "short_name": "Scan", "url": "./?shortcut=scan", "icons": [{ "src": "icons/shortcut-scan-96.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Images to PDF", "short_name": "Images", "url": "./?shortcut=images", "icons": [{ "src": "icons/shortcut-images-96.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Merge PDF", "short_name": "Merge", "url": "./?shortcut=merge", "icons": [{ "src": "icons/shortcut-merge-96.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Compress PDF", "short_name": "Compress", "url": "./?shortcut=compress", "icons": [{ "src": "icons/shortcut-compress-96.png", "sizes": "96x96", "type": "image/png" }] }
   ],
   "launch_handler": {
     "client_mode": ["focus-existing", "auto"]

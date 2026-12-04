@@ -1,12 +1,43 @@
 // Recent files (RecentFilesScreen.kt): every file on the list, newest first, as slices of one
-// sheet, each opened with a tap and shared or taken off the list from its menu, and Clear list,
-// which asks first. Home shows the last three with the same rows (recentRow).
+// sheet, each opened with a tap and shared, printed (a PDF, where the browser prints) or taken off
+// the list from its menu, and Clear list, which asks first. A PDF opens in the reader, and Back
+// comes back to the list it was tapped in; other files open as the result's Open opens them. Home
+// shows the last three with the same rows (recentRow).
 import { h } from '../core/dom.js';
-import { t, formatSize, formatDate } from '../core/i18n.js';
+import { t, tWeb, formatSize, formatDate } from '../core/i18n.js';
 import { listRecent, getRecentBytes, removeRecent, clearRecent, onRecentChange } from '../core/recent.js';
 import { topBar, alertDialog, menu, snackbar, iconButton, listItem, note } from '../core/ui.js';
+import { fileItem } from '../core/files.js';
+import { canPrint, printPdf } from '../core/print.js';
+import { CancelledError } from '../core/errors.js';
+import { navigate, currentRoute } from '../core/router.js';
 
 const ZIP = 'application/zip';
+const PDF = 'application/pdf';
+
+/**
+ * The listed file opened last in the reader: its id, and the list it was tapped in ('recent' for
+ * Recent files, 'home' for Home's rows), so the focus goes back to its row there.
+ * @type {{ id: string, from: 'recent'|'home' }|null}
+ */
+let openedInReader = null;
+
+/**
+ * The id of the listed file opened last in the reader when it was tapped in `from`'s list, once:
+ * the screen coming back puts the focus on its row. The mark goes either way, so a later trip back
+ * to the other list (Recent files left by another way, then Home) doesn't take it.
+ * @param {'recent'|'home'} from
+ */
+export function takeOpenedRecent(from) {
+  const mark = openedInReader;
+  openedInReader = null;
+  return mark && mark.from === from ? mark.id : null;
+}
+
+/** Whether a listed file is a PDF (the reader opens it, and it can be printed). */
+function isPdf(file) {
+  return file.type === PDF || (!file.type && /\.pdf$/i.test(file.name ?? ''));
+}
 
 function sameDay(a, b) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -42,12 +73,37 @@ async function lost(file) {
   if (remove) await removeRecent(file.id);
 }
 
-/** Opens a listed file, as the result screen's Open does. */
+/**
+ * Opens a listed file: a PDF in the reader, from which Back comes back to the list it was tapped
+ * in (Recent files, or Home's three rows); another file as the result screen's Open does.
+ */
 export async function openRecent(file) {
   const out = await outputFile(file);
   if (!out) return lost(file);
+  if (isPdf(file)) {
+    const fromList = currentRoute()?.name === 'recent';
+    openedInReader = { id: file.id, from: fromList ? 'recent' : 'home' };
+    await navigate('/tool/reader', { files: [fileItem(out.name, out.bytes, PDF)], ...(fromList ? { from: '/recent' } : {}) });
+    return;
+  }
   const output = await import('../core/output.js');
   await output.openFile(out);
+}
+
+/**
+ * Prints a listed PDF; one whose copy is gone gets the dialog that says so, as Open does. Cancel
+ * while the pages are made ready says nothing, as on the result screen.
+ */
+export async function printRecent(file) {
+  const out = await outputFile(file);
+  if (!out) return lost(file);
+  try {
+    await printPdf(out);
+  } catch (e) {
+    if (e instanceof CancelledError || e?.name === 'CancelledError') return;
+    console.warn(e);
+    snackbar(tWeb('print_failed'));
+  }
 }
 
 /**
@@ -101,7 +157,8 @@ export function kindIcon(type) {
 /**
  * A file on the list (RecentFileRow), a slice of the list's one sheet: an icon for its kind, its
  * name (two lines at most), when it was saved and its size. A tap anywhere on the row opens it; its
- * menu also shares it (where this browser can share files) or takes it off the list.
+ * menu also shares it (where this browser can share files), prints it (a PDF, where the browser
+ * can print) or takes it off the list.
  * @param {{ id: string, name: string, type: string, size: number, savedAt: number }} file
  */
 export function recentRow(file, now = new Date()) {
@@ -116,6 +173,7 @@ export function recentRow(file, now = new Date()) {
     menu(more, [
       { label: t('open'), icon: 'open_in_new', onClick: () => failSoftly(openRecent(file)) },
       canShare() ? { label: t('share'), icon: 'share', onClick: () => failSoftly(shareRecent(file), 'web_share_failed') } : null,
+      isPdf(file) && canPrint() ? { label: t('print'), icon: 'print', onClick: () => failSoftly(printRecent(file)) } : null,
       { label: t('recent_remove'), icon: 'remove_circle_outline', onClick: () => removeRecent(file.id) },
     ].filter(Boolean));
   });
@@ -156,6 +214,22 @@ export function keepRowFocus(list, fallback) {
     const row = now[Math.min(at, now.length - 1)];
     (row?.querySelector('.recent-open') ?? fallback())?.focus();
   };
+}
+
+/**
+ * Puts the focus on the row of the file opened last in the reader, in `list` (a .recent-list), if
+ * it was tapped in `from`'s list and is there; whether it did.
+ * @param {HTMLElement|null} list
+ * @param {'recent'|'home'} from
+ */
+export function focusOpenedRow(list, from) {
+  const id = takeOpenedRecent(from);
+  if (!id || !list) return false;
+  const target = Array.from(list.querySelectorAll('.recent-row')).find((r) => r.dataset.id === id)?.querySelector('.recent-open');
+  if (!target) return false;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView?.({ block: 'nearest' });
+  return document.activeElement === target;
 }
 
 /** Renders the Recent files screen. */
@@ -219,6 +293,8 @@ export async function mount(ctx) {
       document.removeEventListener('visibilitychange', onVisible);
     },
     hasUnsavedWork: () => false,
+    /** Back from the reader: the focus goes back to the row of the file it showed (the router asks). */
+    restoreFocus: () => focusOpenedRow(listEl, 'recent'),
   };
 }
 

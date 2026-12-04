@@ -86,8 +86,8 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
   In another language, the app's translation of `key` shows while `web_<key>` has none of its own
   yet (rather than the English web wording). The `web_` strings whose meaning differs from the
   app's (`web_recent_lost_body`, `web_empty_share_hint`, `web_reorder_hint`, `web_edit_hint_draw`,
-  `web_ocr_download_note`, `web_sign_pad_hint`, `web_sign_place_hint`,
-  `web_search_keywords_compress`) must be translated before a language ships.
+  `web_ocr_download_note`, `web_sign_pad_hint`, `web_sign_place_hint`) must be translated before a
+  language ships.
 - `hasString(key): boolean` *extra*.
 - `getLanguage(): string` (`'en'`), `getDirection(): 'ltr'|'rtl'` *extra*.
 - `setLanguage(code): Promise<void>`: saves it, reloads the namespaces loaded so far, sets
@@ -114,12 +114,12 @@ throw (no storage: the values hold for the visit). The website pages read `appea
 
 Routes (hash): `#/` Home, `#/tool/<id>` (any id in `core/tools.js`'s `TOOLS`; an id in its
 `MOVED_TOOLS` leads to the tool that does that work now: `rotate` and `delete-pages` to
-Reorganize PDF, `word`, `powerpoint`, `excel` and `epub` to Documents to PDF; the address bar is
-put right in the same history entry, and its `?a=b` kept; followed while that tool already shows,
-the router steps back over the new entry, so the screen and its work stay and one Back leaves;
-`reader`, `page-layout`, `document-info` and `from-pdf` are ids of `TOOLS` before any screen
-lists them: the router imports `tools/<id>/index.js` for them as for any tool, and an address
-whose module isn't there yet shows the tool's "isn't available in the web app yet" screen),
+Reorganize PDF, `word`, `powerpoint`, `excel` and `epub` to Documents to PDF, `edit` (Edit PDF) to
+the reader in Annotate, `#/tool/reader?annotate=1` (`MOVED_PARAMS` adds `annotate=1`; the old
+address's own `?a=b` win over it); the address bar is put right in the same history entry, and
+its `?a=b` kept; followed while that tool already shows, the router steps back over the new entry,
+so the screen and its work stay and one Back leaves; an address whose module isn't there shows the
+tool's "isn't available in the web app yet" screen),
 `#/recent`, `#/settings`,
 `#/settings/about`, `#/settings/about/licenses`, `#/settings/donate` (Donate),
 `#/settings/donate/github` (GitHub Sponsors; route name `sponsors`), `#/choose` (Choose a tool),
@@ -128,7 +128,9 @@ whose module isn't there yet shows the tool's "isn't available in the web app ye
 - `navigate(path, { files?, params?, replace?, from?, force?, replaceScreen? }): Promise<void>` (resolves once the
   screen has mounted). `files` (FileItem[]) and `params` go to `mount(ctx)`. `replace` swaps the
   history entry. `from` *extra*: where the back arrow leads when there is no page to go back to
-  (a tool opened from Choose a tool passes `'/choose'`). `force` *extra*: mount again even if it is
+  (a tool opened from Choose a tool passes `'/choose'`, the reader opened from Recent files
+  `'/recent'`; a tool opened from either is one screen deeper, for the screen change's way).
+  `force` *extra*: mount again even if it is
   showing. Navigating to the screen showing with files replaces its entry. **navigate() doesn't
   ask about unsaved work**: code that leaves a tool by itself decides.
 - `back(): Promise<void>`: as the app's back arrow and Android Back. If the screen's
@@ -136,7 +138,7 @@ whose module isn't there yet shows the tool's "isn't available in the web app ye
   `discardQuestion()` (below), else `alertDialog({ title: t('tool_discard_title'),
   confirm: t('discard'), dismiss: t('keep'), destructive: true })` ("Discard your changes?",
   Discard / Keep, as the app). Then it goes to the previous page of the app, or (opened straight
-  at an address) up to the parent: tool → Home (or Choose a tool), licenses → About → Settings → Home,
+  at an address) up to the parent: tool → Home (or Choose a tool, or Recent files: its `from`), licenses → About → Settings → Home,
   GitHub Sponsors → Donate → Settings.
 - The browser's Back/Forward do the same, with the same question; Keep stays on the screen.
   Closing or reloading the tab with unsaved work gets the browser's own "Leave site?".
@@ -170,7 +172,7 @@ whose module isn't there yet shows the tool's "isn't available in the web app ye
 
 `mount(ctx)` gets, besides the contract's `root, tool, params, files, back, navigate`:
 `ctx.step` (the history step it opens on, usually null), `ctx.from` (`'/choose'` when opened from
-Choose a tool), `ctx.pushStep`, `ctx.popStep`. The screen root is
+Choose a tool, `'/recent'` for the reader opened from Recent files), `ctx.pushStep`, `ctx.popStep`. The screen root is
 `<div class="screen" data-route="tool" data-tool="<id>" aria-busy="true">` until `mount()`
 resolves (tests can wait for `:not([aria-busy])`); a thin progress bar shows after 300 ms of
 loading. After mounting, the focus moves to the screen's first `h1` (the kit's top bar title).
@@ -245,8 +247,18 @@ your internet connection and try again.") or `web_tool_crashed`, with Try again 
 `locales/en/common.js`), `icon`, `module` (its screen, `tools/<id>/index.js`), and `accepts`
 (`'pdf'`, `'image'`, `'documents'`, or `'reader'` for Read and annotate, which opens a PDF or a
 Word, PowerPoint, Excel or EPUB file). `SECTIONS` says which tools Home and Choose a tool list, and
-in what order. Round three (W3) adds four ids to `TOOLS` that are in no section yet, so their
-addresses open for the screens being built while Home, Choose a tool and the search stay as they were:
+in what order: HomeScreen.kt's sections, tool by tool.
+
+| section (`heading`) | tools |
+|---|---|
+| View (`home_section_view`) | Read and annotate |
+| Create PDF (`home_section_create`) | Images to PDF, Documents to PDF |
+| Organize (`home_section_organize`) | Merge PDF, Split PDF, Reorganize PDF, Page layout |
+| Edit and sign (`home_section_edit`) | Sign PDF, Add page numbers, Add watermark |
+| Optimize and protect (`home_section_optimize`) | Compress PDF, Redact PDF, Flatten PDF, Document info |
+| Convert from PDF (`home_section_from_pdf`) | PDF to images or text |
+
+Round three's four tools:
 
 | id | address | name (`title`) | icon | accepts | strings in |
 |---|---|---|---|---|---|
@@ -256,10 +268,19 @@ addresses open for the screens being built while Home, Choose a tool and the sea
 | `from-pdf` | `#/tool/from-pdf` | PDF to images or text (`tool_pdf_to_images_or_text`) | `image` | `'pdf'` | `locales/en/from-pdf.js` |
 
 Their `tool_*`, `tool_*_detail` and `search_keywords_*` strings are in `common.js`, as every
-tool's are. `PDF_TOOLS` (Choose a tool's list) is made from `SECTIONS`, so it doesn't hold them
-either. Listing them (View, Organize, Optimize and protect, Convert from PDF) is the shell's
-round-three work, in the app's order: Read and annotate under View, Page layout after Reorganize
-PDF, Document info after Flatten PDF, PDF to images or text under Convert from PDF.
+tool's are.
+
+- **Edit PDF** is no tool of its own any more, as in the app: it became the reader's Annotate.
+  `edit` is in `MOVED_TOOLS` (`'reader'`) and `MOVED_PARAMS` (`{ annotate: '1' }`), and the
+  reader's `alsoFoundBy` holds `tool_edit`, `tool_edit_detail` and `search_keywords_edit` (the
+  app's `EditPdfWords`), so Edit PDF's name, line and words find Read and annotate. The three keys
+  stay in `common.js` for that. (`MOVED_TOOLS`' values are tool ids, which `tests/site.test.mjs`
+  reads to check a page's button names the tool it leads to: an address's parameters go in
+  `MOVED_PARAMS`.)
+- `takesPdfs(id)`: whether the tool takes PDFs: `accepts` `'pdf'` or `'reader'` (the app's
+  `officeKind == null`), every section's tools but Create PDF's. `PDF_TOOLS`: those, in Home's order.
+- Compress PDF's keywords are the app's own (`search_keywords_compress`, with "black and white,
+  grayscale..."): `web_search_keywords_compress` is gone, now that Compress has Black and white.
 
 ## core/print.js
 
@@ -277,7 +298,8 @@ reader show a Print button or menu row only while `canPrint()` is true.
   tapped while the pages were drawn: a caller then says nothing (Recent files' Print too).
   `tWeb('msg_no_printing')` says "Printing isn't available on this device." for a tap that could
   not start it.
-- It is in `sw.js`'s `SHELL` because `output.js` imports it.
+- It is in `sw.js`'s `SHELL` because `output.js` imports it, and Recent files' screen (and so
+  Home) too; with `errors.js`, it has a `modulepreload` link in `index.html`.
 
 ## core/coffee.js
 
@@ -364,8 +386,10 @@ ToolSearch.kt, ported with its unit tests (French, Spanish and Hindi cases inclu
 ## core/share-inbox.js
 
 Files shared to the installed app (share target, via sw.js) or opened with it (file handlers,
-`launchQueue`), and dropped or pasted on Home, are routed as the app routes shared files.
-- `receiveFiles(files, { unreadable = 0 })`: File objects or FileItems. Kind by the kit's
+`launchQueue`), and dropped or pasted on Home, are routed as the app routes shared files; one file
+opened with the installed app opens in the reader, as the app's Open with. The launcher
+shortcuts come in here too.
+- `receiveFiles(files, { unreadable = 0, opened = false })`: File objects or FileItems. Kind by the kit's
   `fileKind`. Takes the kind most of them are (ties: PDF, image, Word, PowerPoint, EPUB, Excel);
   snackbars name the files left out (`share_unsupported`, `share_other_kind`) and count those that
   couldn't be read (`msg_share_unreadable`). PDFs open Choose a tool; images `/tool/images`; Word,
@@ -381,11 +405,42 @@ Files shared to the installed app (share target, via sw.js) or opened with it (f
   sorted again as one share (the kind most are opens, the others are named). While the first
   launch's language screen shows, shared files wait for the choice the same way. A tool showing with `receiveFiles` gets them directly, with
   no question; images shared while Scan document shows (`/tool/scan`, the same screen as Images to
-  PDF) go to it that way too.
+  PDF) go to it that way too. Over a result of other files than PDFs (images, a text file: no
+  `picture_as_pdf` among `.ui-result-icon`s) the words are the app's for "what you just made":
+  `files_discard_title`, `share_discard_body_files`, `files_discard_shared_body`.
+- **A job under way** (a kit progress dialog shows, `dialog.ui-dialog--progress[open]`): files
+  shared or opened wait for it to end, saying so once (`share_waits`, or `reader_open_waits` for a
+  file opened); files shared meanwhile join them. Then they open as above (asking over a result
+  not saved). The app waits the same way while a PDF is being made.
+- **Opened with the installed app** (`opened: true`, from `launchQueue`): one file of a kind the
+  reader opens (`READABLE_KINDS`: PDF, Word, PowerPoint, EPUB, Excel; `opensInReader(kinds)`)
+  opens in the reader (`/tool/reader`, `ctx.files`), in place of the screen showing; a reader
+  showing gives way to it (it is another file, not more for that one). Shares waiting are dropped,
+  as the app's `open` drops them. Over unsaved work it asks in the words for a file opened
+  (`reader_open_discard_changes`, `reader_open_discard_body`, `reader_open_discard_files`); Keep
+  makes it wait until that screen is left. Several files, or an image (the app is never offered
+  to open one, only to share it), are taken as a share: PDFs still go to Choose a tool.
 - Pure, for tests: `kindOfShared(type, name, sharedAs)` (SharedFiles.kindOf), `chosenKind(kinds)`,
   `sortShared(items, kinds, nameOf)` → `{ kind, taken, unsupported, otherKind, target }`,
-  `fallbackName(kind)`, `SHARED_KINDS`, `SHARE_TARGETS`.
-- `getSharedPdfs()`, `setSharedPdfs(items)`, `clearSharedPdfs()`: the PDFs on Choose a tool.
+  `fallbackName(kind)`, `SHARED_KINDS`, `SHARE_TARGETS`, `READABLE_KINDS`, `opensInReader(kinds)`,
+  `shortcutStep(target, scene)` (ShortcutRules.step, below), `SHORTCUTS`.
+- `getSharedPdfs()`, `setSharedPdfs(items)`, `clearSharedPdfs()`: the PDFs on Choose a tool (the
+  reader's Tools sets them to its PDF, then opens `/choose` in its place).
+- **Launcher shortcuts** (the manifest's `shortcuts`, the app's AppShortcuts.kt and
+  ShortcutRules.kt): `SHORTCUTS` = Scan `/tool/scan`, Images `/tool/images`, Merge `/tool/merge`,
+  Compress `/tool/compress`. A shortcut opens the app at `./?shortcut=<id>`, or, with the app open
+  already (`launch_handler` `focus-existing`), hands that address to `launchQueue` with no files.
+  `runShortcut(id)` acts on it: `shortcutStep(target, { place, working, waiting, unsaved,
+  editorIdle })` → `'busy'` (a job under way: `shortcut_busy`), `'stay'` (files waiting or a
+  dialog showing: the app only comes to the front), `'ask'` (a tool with unsaved work: its
+  `discardQuestion()`, else `tool_discard_title` / `pdf_discard_title` / `files_discard_title`
+  with `shortcut_discard_changes` / `_body` / `_files`; Discard opens it), `'open'` (in place of
+  the screen showing, `replaceScreen`, so Back leads Home), or `'add-photo'`. Web differences:
+  `'add-photo'` (Scan over the editor's plain list) only brings the app to the front, as the
+  camera can't open without a tap; and Merge or Compress over the editor ask first when it has
+  images, which the web's editor doesn't keep once left (the app's wait for Back). At the first
+  launch a shortcut waits for the language choice. The page's own `?shortcut=` leaves the address
+  at once, and the same launch handed over again by `launchQueue` (within a second) is used once.
 - `initShareInbox()` (main.js only).
 
 **Passwords**: Choose a tool opens each shared PDF with the kit's `openPdf` (asking for passwords
@@ -481,7 +536,16 @@ Each exports `mount(ctx)`. Also exported, for reuse:
 - `about.js`'s screen: the header (icon, name, version, the edition's line), the privacy sheet (the
   lock glyph and the web's two lines), one sheet of rows, the copyright line.
 - `recent.js`'s Recent files screen has Clear list as a text button in its top bar, as the app
-  (a topBar action with a label and no icon).
+  (a topBar action with a label and no icon). A row's tap opens its file (`openRecent(file)`): a
+  PDF in the reader (`navigate('/tool/reader', { files: [fileItem], from: '/recent' })` from the
+  list; from Home's rows without `from`, so Back leads Home), and Back comes back to the list with
+  the focus on that row (`restoreFocus`, and Home's, through `focusOpenedRow(list, from)`: the
+  mark names the list the row was tapped in, `'recent'` or `'home'`, and goes at the first look
+  either way, so Recent files left by another way doesn't send Home's focus to that row); another file
+  as the result's Open opens it (`output.js`'s `openFile`). A copy that is gone gets the "Can't open
+  this file" dialog (`recent_lost_title`, `web_recent_lost_body`, Keep and Remove from list). The
+  row's menu: Open, Share (where the browser shares files), Print (a PDF, while `canPrint()`:
+  `printRecent(file)`; Cancel says nothing, a failure `tWeb('print_failed')`), Remove from list.
 - `home.js` (HomeScreen.kt), top to bottom: the wordmark bar (`topBar({ wordmark: true })`) with
   Settings; the subtitle; Scan document (`.home-scan`): a lilac sheet (`.scan-card`) on two
   under-sheets (`.ui-stack data-sheets="2"`), the 44 px scanner glyph beside one `<h2>` holding the
@@ -500,11 +564,10 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   sectionExit: fading in over 120 ms while opening downwards on the ui spring; fading out while
   closing upwards; at once under reduced motion; a section leaving is inert and hidden from screen
   readers until it is gone), `sectionShown(el)`, `reducedMotion()`, `duration(token, fallback)`.
-- `home.js`: the sections of `core/tools.js`'s `SECTIONS` that have tools (`SHOWN_SECTIONS`), in
-  the app's order: View (empty until Read and annotate is listed), Create PDF (Images to PDF,
-  Documents to PDF), Organize, Edit and sign, Optimize and protect, Convert from PDF (empty until
-  PDF to images or text is listed). Read and annotate, Page layout, Document info and PDF to images
-  or text are in `TOOLS` but in no section yet (see core/tools.js). The search looks through Scan document and those tools, each by its name, then its
+- `home.js`: the sections of `core/tools.js`'s `SECTIONS` (`SHOWN_SECTIONS`: all of them), in
+  the app's order: View (Read and annotate), Create PDF (Images to PDF, Documents to PDF),
+  Organize, Edit and sign, Optimize and protect, Convert from PDF (PDF to images or text). The
+  search looks through Scan document and those tools, each by its name, then its
   detail and keywords (`tWeb`), with the names, details and keywords of the tools it stands for
   (`alsoFoundAs`: Documents to PDF's four converters, `CONVERTERS`) and the words that also find
   it (`alsoFoundBy`), and `search_keywords_batch` for the tools for several files; Scan document
@@ -512,7 +575,11 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   Excel and EPUB files together, several at once (the four converters' accept lists, and
   `application/octet-stream` on Android as for EPUB), then opens `/tool/documents` with them,
   which sorts them; with none of these kinds Home stays and says `share_unsupported` (the app's
-  onDocuments and pickDocuments).
+  onDocuments and pickDocuments). Read and annotate's row (onOpenFile) picks one PDF, Word,
+  PowerPoint, Excel or EPUB file (the app's `ReaderTypes`), then opens `/tool/reader` with it; a
+  file of another kind leaves Home as it is, saying the reader's `reader_cant_open` (its strings
+  loaded for it; where they can't be, offline before the reader was ever used,
+  `share_unsupported`). Read and annotate's search also finds Edit PDF's words (`alsoFoundBy`).
 - `home.js`: "/" goes to the search field only while no control has the focus (the page, or the
   heading the router focused): a "/" typed or spoken on a card stays there (WCAG 2.1.4). Back from
   a tool opened from a row focuses that row (`restoreFocus`). Take photo opens the camera (a picker on computers) and goes to
@@ -522,9 +589,14 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   picker opens within the tap (files.js is imported up front: mobile Safari opens no picker after
   an await).
 - `choose.js`: opens the shared PDFs with a `signal` its unmount aborts, so leaving takes a password
-  question with it; PDFs opened for a list since replaced are closed. `takesShared(id, count)` (ShareScreen.takesShared: any PDF tool for one PDF;
-  Merge PDF and the batch tools for several), `toolsForShared(count)`: under Home's headings in the
-  app's order (PdfToolSections), those with no tool for PDFs left out. The screen (ShareScreen.kt):
+  question with it; PDFs opened for a list since replaced are closed. `takesShared(id, count)` (ShareScreen.takesShared: any tool of
+  PDFs for one PDF, `takesPdfs`, Read and annotate among them; Merge PDF and the batch tools for
+  several), `toolsForShared(count)`: under Home's headings in the app's order (PdfToolSections),
+  those with no tool for PDFs left out (Create PDF always). For one PDF: View (Read and annotate),
+  Organize (Merge, Split, Reorganize, Page layout), Edit and sign (Sign, Add page numbers, Add
+  watermark), Optimize and protect (Compress, Redact, Flatten, Document info), Convert from PDF (PDF
+  to images or text). For several: Merge PDF; Add page numbers, Add watermark; Compress PDF,
+  Flatten PDF. The reader's Tools opens it in the reader's place with the reader's PDF. The screen (ShareScreen.kt):
   the 4 px bar while files arrive and the tools once all are in come and go as sections; a sheet
   per PDF (`fileCard` with `pages`, so its other pages fan under the thumbnail); with several, the
   hint; then the sections as on Home (a heading over one sheet of rows).
@@ -553,11 +625,14 @@ share_all save save_file keep discard undo redo`; Home (`home_title home_subtitl
 scan_title scan_detail scan_upload add_from_camera scan_id_card home_section_* home_search_*`); every tool's
 and converter's `tool_*`, `tool_*_detail`, `search_keywords_*` and `search_keywords_batch`
 (`tool_documents`, `tool_documents_detail` for Documents to PDF; `tool_reader`, `tool_page_layout`,
-`tool_document_info` and `tool_pdf_to_images_or_text` with their `_detail` and `search_keywords_*`
-for the tools Home will list); Recent files
+`tool_document_info` and `tool_pdf_to_images_or_text` with their `_detail` and `search_keywords_*`;
+`tool_edit`, `tool_edit_detail` and `search_keywords_edit`, which find Read and annotate); Recent files
 (`recent_*`); Settings, Donate and About (`language_* settings_* appearance_* donate_* about*`); sharing
 (`share_title share_several_hint share_unsupported share_other_kind msg_share_unreadable
-share_waits tool_discard_title pdf_discard_title share_discard_* pdf_discard_shared_*`); picking
+share_waits tool_discard_title pdf_discard_title files_discard_title share_discard_*
+pdf_discard_shared_* files_discard_shared_body`); a file opened with the installed app
+(`reader_open_waits reader_open_discard_changes reader_open_discard_body
+reader_open_discard_files`); picking
 (`pick_pdf pick_pdfs add_pdfs pick_several_hint remove_file move_file_earlier move_file_later`);
 opening PDFs (`pdf_import_failed[_many] pdf_certificate_unsupported[_many] pdf_wrong_password
 pdf_password_* pdf_unlock pdf_password_removed open_no_space[_many]`); work (`pdf_working[_many]
@@ -576,10 +651,6 @@ Usugami", `web_home_title`, `web_recent_open_failed`, `web_recent_share_ready`,
 `web_opens_elsewhere`, `web_size_*`, `web_home_subtitle`, `web_tool_documents_detail` and
 `web_tool_word_detail` (their lines on a device, where the app says phone), `web_print_failed` and
 `web_msg_no_printing` (Print's two lines, read through `tWeb`),
-`web_search_keywords_compress` (Compress PDF's search words without the app's "black and white,
-grayscale...", which the web app's Compress PDF can't do yet: Home shows a tool's detail and
-reads its keywords through `tWeb`, so a `web_` twin stands in for the app's string in English
-and wherever it is translated),
 `web_about_notices` "Third-party notices", `web_about_notices_detail`, `web_donate_coffee` "Buy
 me a coffee" (the button's words), `web_licenses_notices`,
 `web_lic_*`...).
@@ -596,7 +667,10 @@ me a coffee" (the button's words), `web_licenses_notices`,
   `ensureCss(new URL('….css', import.meta.url))`, read with the same patterns as the shell test
   (`keepWithImports`), so the tools used before still open offline, also when they import a module
   new in this version. A tool another took over (`TAKEN_OVER`: Rotate PDF's and Delete pages'
-  `index.js`) brings the files of Reorganize PDF and its strings, from which the rest follows.
+  `index.js`; Edit PDF's) brings the files of the tool that took it over and its strings, from
+  which the rest follows: Reorganize PDF; for Edit PDF the reader, the Annotate panel
+  (`tools/edit/panel.js`) and the reader, Redact PDF, Documents to PDF and Edit PDF strings the
+  reader loads.
   Strings a tool newly loads (`loadStrings`) are not found that way. Activating it deletes the old
   versions' shells and code (and code an older worker left in `usugami-runtime`). Offline the
   shell answers first.
@@ -643,9 +717,15 @@ me a coffee" (the button's words), `web_licenses_notices`,
   system's own share may come.
 - Manifest: name Usugami, start_url/scope/id `./`, standalone, colours from tokens.css, icons 192,
   512, maskable 512 and SVG, `share_target` (PDF, images, .docx, .pptx, .xlsx, .epub) and
-  `file_handlers` for the same (consumed through `launchQueue`), `launch_handler`
-  focus-existing. The share target takes files only (no `title`, `text`, `url`), so the app isn't
-  offered for sharing text or links, as the Android app's filters.
+  `file_handlers` for the same (consumed through `launchQueue`: one PDF or document opens in the
+  reader, images and several files go as a share), `launch_handler` focus-existing. The share
+  target takes files only (no `title`, `text`, `url`), so the app isn't offered for sharing text or
+  links, as the Android app's filters. `shortcuts`: the app's four (AppShortcuts.kt), in its order,
+  each `short_name` the app's short label (`shortcut_scan`...) and `name` its long one
+  (`scan_title`, `tool_images`, `tool_merge`, `tool_compress`), opening `./?shortcut=<id>`
+  (share-inbox.js). Each has the app's own icon for it, `icons/shortcut-<id>-96.png`, drawn by
+  `tools/build-icons.mjs --png` from the app's `ic_shortcut_<id>_glyph.xml` on the brand colour. The description names what the web app does, without
+  "rotate" (Reorganize PDF's work) or "edit" (the reader's Annotate).
 
 ## Tests
 
@@ -657,15 +737,21 @@ divided sheet of rows a section, the Scan block on its under-sheets with its but
 and stacked under 200 % text at 320 px, the ID card button's address and `card=1`, the screen
 change (one screen in the page, the new one over the old and the old taking no input, Back
 sliding it away, nothing of it left once over, none at all under reduced motion), search (Scan document first whatever its rank, Documents to PDF
-found by its converters' words, Edit PDF by its own), routes and Back with the unsaved-work
+found by its converters' words, Read and annotate by Edit PDF's, Page layout by "crop", Document
+info by "metadata", Compress PDF by "grayscale"), the registry's sections and `#/tool/edit` (the
+reader in Annotate, also offline after a deploy), routes and Back with the unsaved-work
 question and steps, Documents to PDF's picker on Home (the four kinds, several at once; none of
 them: Home stays), the old addresses of the converters, Rotate PDF and Delete pages, missing tool
 modules, Settings (appearance applied and kept from its radio rows by tap and by keys, language, About links, licenses), Donate and
 GitHub Sponsors (steps, the two links, Back), the floating "Buy me a coffee" button (where it
 shows and hides, its place, size and words at 360, 768 and 1366 px, the room under each screen's
 content, snackbars above or beside it), Recent files
-(order, de-duplication, 50 max, menu, Clear list, lost copies, no storage), shared/dropped files
-routing with Choose a tool, the manifest and icons, the service worker offline and its share
+(order, de-duplication, 50 max, menu, a PDF into the reader and Back to its row, Print and its
+Cancel, Clear list, lost copies, no storage), shared/dropped files routing with Choose a tool (its
+lists for one PDF and several), files opened with the installed app (the reader; waiting for a
+job; asking over work; several as a share), the launcher shortcuts (ShortcutRulesTest ported; at
+start used once; asking, busy, the editor), Home's Read and annotate row, the manifest (its
+shortcuts) and icons, the service worker offline and its share
 target, and 320 px layouts. Screenshots go to `tests/output/shell-*.png`. Also: FileNames' Kotlin
 whitespace and `names.js` against organize.js's `fileNames`; icons.js's header and every icon
 name used; the shell precache against the start's import graph; the screen's own discard question

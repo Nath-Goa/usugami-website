@@ -3,7 +3,7 @@
 // Sponsors), #/choose (Choose a tool) and #/language (the first launch's language choice). Each
 // screen is a module whose mount(ctx) renders into ctx.root, loaded when first shown. The browser's Back goes back as the app's back arrow does, and asks first when
 // the screen has unsaved work; with a dialog or menu open it closes that instead, as Android's Back.
-import { TOOLS, MOVED_TOOLS } from './tools.js';
+import { TOOLS, MOVED_TOOLS, MOVED_PARAMS } from './tools.js';
 import { h } from './dom.js';
 import { t, onLanguageChange } from './i18n.js';
 import { icon } from './icons.js';
@@ -68,10 +68,11 @@ export function parsePath(path) {
   const m = p.match(/^\/tool\/([a-z0-9-]+)$/);
   if (m && Object.prototype.hasOwnProperty.call(TOOLS, m[1])) return { path: p, name: 'tool', id: m[1], query };
   // A tool that is now part of another: its old address leads there (moved tells show() to put
-  // the new address in the bar, and onLocationChange to step back over it while that tool shows).
+  // the new address in the bar, and onLocationChange to step back over it while that tool shows),
+  // with what the old address adds (Edit PDF's opens the reader in Annotate).
   if (m && Object.prototype.hasOwnProperty.call(MOVED_TOOLS, m[1])) {
     const id = MOVED_TOOLS[m[1]];
-    return { path: `/tool/${id}`, name: 'tool', id, query, moved: true };
+    return { path: `/tool/${id}`, name: 'tool', id, query: { ...(MOVED_PARAMS[m[1]] ?? {}), ...query }, moved: true };
   }
   return null;
 }
@@ -90,9 +91,16 @@ export function hashPath(hash = location.hash) {
   }
 }
 
+/**
+ * The screens a tool is opened from that its back arrow leads back to (when there is no page of the
+ * app to go back to): Choose a tool, and Recent files, whose PDFs open in the reader. Opened from
+ * there, a tool is one screen deeper.
+ */
+const TOOL_FROM = ['/choose', '/recent'];
+
 /** Where the app's back arrow leads from `route` when there is no page of the app to go back to. */
 function parentOf(route, from) {
-  if (route.name === 'tool') return from === '/choose' ? '/choose' : '/';
+  if (route.name === 'tool') return TOOL_FROM.includes(from) ? from : '/';
   if (route.name === 'licenses') return '/settings/about';
   if (route.name === 'about') return '/settings';
   if (route.name === 'sponsors') return '/settings/donate';
@@ -107,7 +115,7 @@ function moduleUrl(route) {
 }
 
 function depthOf(route, from) {
-  if (route.name === 'tool') return from === '/choose' ? 2 : 1;
+  if (route.name === 'tool') return TOOL_FROM.includes(from) ? 2 : 1;
   return SCREENS[route.name].depth;
 }
 
@@ -615,7 +623,8 @@ async function show(path, state, { files = null, params = null, initial = false 
  * Shows the screen for `path` ('/', '/tool/<id>', '/recent', '/settings', '/settings/about',
  * '/settings/donate', '/choose'). `files` (FileItem[]) and `params` go to the screen's mount(ctx). `replace` swaps
  * the current history entry instead of adding one; `from` is where the back arrow leads when
- * there is no page to go back to (a tool opened from Choose a tool passes '/choose'); `force`
+ * there is no page to go back to (a tool opened from Choose a tool passes '/choose', the reader
+ * opened from Recent files '/recent'); `force`
  * shows the screen again even when it is showing already. It doesn't ask about unsaved work:
  * callers that leave a tool on their own decide that. `replaceScreen` opens it in place of the
  * screen showing (unless that is Home), as the app opens files shared to it: that screen's steps

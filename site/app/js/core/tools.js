@@ -5,7 +5,8 @@
 //   id        route: #/tool/<id>
 //   title, detail, keywords   string keys (keywords: hidden comma-separated words for Home's search).
 //             Home shows a detail and reads keywords through tWeb, so a web_ twin of the key
-//             stands in where the web app differs from the Android app (web_search_keywords_compress)
+//             stands in where the web app differs from the Android app (web_tool_documents_detail:
+//             "converted on this device", not "on this phone")
 //   icon      icon name in core/icons.js
 //   module    the tool's screen module, relative to site/app/js/
 //   accepts   the kind of file the tool opens: 'pdf', 'image', 'documents' (Word, PowerPoint,
@@ -26,13 +27,13 @@ export const TOOLS = {
     icon: 'document_scanner', module: 'tools/images/index.js', accepts: 'image', multiple: true,
     params: { start: 'scan' },
   },
-  // Read and annotate, Page layout, Document info and PDF to images or text have an address
-  // (#/tool/reader, /page-layout, /document-info, /from-pdf) before Home, Choose a tool and the
-  // search list them: they are in no entry of SECTIONS yet, so none of those shows them. Their
-  // screens (tools/<id>/index.js) are made one by one. In the app's order, as Home will list them.
+  // Read and annotate: Home's row picks a PDF, Word, PowerPoint, Excel or EPUB file to open in it.
+  // Edit PDF became its Annotate, as in the app: Edit PDF's name, detail and keywords find it
+  // (HomeScreen.kt's EditPdfWords), and Edit PDF's address leads to it (MOVED_TOOLS).
   reader: {
     id: 'reader', title: 'tool_reader', detail: 'tool_reader_detail', keywords: 'search_keywords_reader',
     icon: 'menu_book', module: 'tools/reader/index.js', accepts: 'reader',
+    alsoFoundBy: ['tool_edit', 'tool_edit_detail', 'search_keywords_edit'],
   },
   images: {
     id: 'images', title: 'tool_images', detail: 'tool_images_detail', keywords: 'search_keywords_images',
@@ -61,12 +62,6 @@ export const TOOLS = {
   'page-layout': {
     id: 'page-layout', title: 'tool_page_layout', detail: 'tool_page_layout_detail', keywords: 'search_keywords_page_layout',
     icon: 'view_quilt', module: 'tools/page-layout/index.js', accepts: 'pdf',
-  },
-  // Edit PDF stays a tool of its own until Read and annotate takes it over, as in the app; then its
-  // name, detail and keywords go to the reader's alsoFoundBy (the app's EditPdfWords).
-  edit: {
-    id: 'edit', title: 'tool_edit', detail: 'tool_edit_detail', keywords: 'search_keywords_edit',
-    icon: 'edit_note', module: 'tools/edit/index.js', accepts: 'pdf',
   },
   sign: {
     id: 'sign', title: 'tool_sign', detail: 'tool_sign_detail', keywords: 'search_keywords_sign',
@@ -116,29 +111,26 @@ export const CONVERTERS = {
 
 /**
  * Home's sections in order, each a heading over its tools (Scan document sits above them), as the
- * app's HomeSections. A section without a tool doesn't show: View waits for Read and annotate
- * ('reader'), and Convert from PDF for PDF to images or text ('from-pdf'). The app also has Page
- * layout ('page-layout') after Reorganize PDF, and Document info ('document-info') after Flatten
- * PDF. Those four are in TOOLS, so their addresses open, but in no section yet: Home, Choose a
- * tool and the search list the tools of these sections only.
+ * app's HomeSections: View, Create PDF, Organize, Edit and sign, Optimize and protect, Convert from
+ * PDF. The sections but Create PDF are also Choose a tool's (the app's PdfToolSections).
  */
 export const SECTIONS = [
-  { id: 'view', heading: 'home_section_view', tools: [] },
+  { id: 'view', heading: 'home_section_view', tools: ['reader'] },
   { id: 'create', heading: 'home_section_create', tools: ['images', 'documents'] },
-  { id: 'organize', heading: 'home_section_organize', tools: ['merge', 'split', 'reorganize'] },
-  { id: 'edit', heading: 'home_section_edit', tools: ['edit', 'sign', 'page-numbers', 'watermark'] },
-  { id: 'optimize', heading: 'home_section_optimize', tools: ['compress', 'redact', 'flatten'] },
-  { id: 'from-pdf', heading: 'home_section_from_pdf', tools: [] },
+  { id: 'organize', heading: 'home_section_organize', tools: ['merge', 'split', 'reorganize', 'page-layout'] },
+  { id: 'edit', heading: 'home_section_edit', tools: ['sign', 'page-numbers', 'watermark'] },
+  { id: 'optimize', heading: 'home_section_optimize', tools: ['compress', 'redact', 'flatten', 'document-info'] },
+  { id: 'from-pdf', heading: 'home_section_from_pdf', tools: ['from-pdf'] },
 ];
 
-/** Home's sections that have tools, in order: the ones it shows. */
+/** Home's sections that have tools, in order: the ones it shows (all of them now). */
 export const SHOWN_SECTIONS = SECTIONS.filter((s) => s.tools.length > 0);
 
 /**
  * Tools the web app had under another id: their old addresses (#/tool/rotate, kept in bookmarks and
  * linked from older pages) lead to the tool that does their work now. Rotate PDF and Delete pages
- * became part of Reorganize PDF, and Word, PowerPoint, Excel and EPUB to PDF one Documents to PDF,
- * as in the Android app.
+ * became part of Reorganize PDF, Word, PowerPoint, Excel and EPUB to PDF one Documents to PDF, and
+ * Edit PDF the reader's Annotate, as in the Android app.
  */
 export const MOVED_TOOLS = {
   rotate: 'reorganize',
@@ -147,7 +139,26 @@ export const MOVED_TOOLS = {
   powerpoint: 'documents',
   excel: 'documents',
   epub: 'documents',
+  edit: 'reader',
 };
 
-/** The tools that work on PDFs, for "Choose a tool" (PDFs shared to or opened with the app). */
-export const PDF_TOOLS = SECTIONS.flatMap((s) => s.tools).filter((id) => TOOLS[id].accepts === 'pdf');
+/**
+ * What an old address adds to the address it leads to (its own parameters win): #/tool/edit opens
+ * the reader in Annotate, #/tool/reader?annotate=1.
+ */
+export const MOVED_PARAMS = {
+  edit: { annotate: '1' },
+};
+
+/**
+ * Whether the tool takes PDFs: those of every section but Create PDF, the reader among them (it
+ * opens a PDF as it is). The app's PdfTool with no officeKind.
+ * @param {string} id
+ */
+export function takesPdfs(id) {
+  const tool = TOOLS[id];
+  return !!tool && (tool.accepts === 'pdf' || tool.accepts === 'reader');
+}
+
+/** The tools that work on PDFs, in Home's order, for "Choose a tool" (PDFs shared to or opened with the app). */
+export const PDF_TOOLS = SECTIONS.flatMap((s) => s.tools).filter(takesPdfs);

@@ -573,10 +573,14 @@ const PAGES = [
     ],
   },
   {
+    // Edit PDF became the Annotate of Read and annotate (as in the Android app): the button opens
+    // it, by this tool's old address (core/tools.js's MOVED_TOOLS), which leads to the reader in
+    // Annotate. The rest of this page is made again in round four.
     id: 'edit',
     slug: 'edit-pdf',
     card: 'edit',
     opens: 'edit',
+    button: 'Open Read and annotate',
     name: 'Edit PDF',
     title: 'Edit PDF, add text and pictures, no uploads: Usugami',
     description: 'Edit PDF files in your browser for free: add text, drawings, highlights, shapes and pictures to any page. Nothing is uploaded; files stay on your device.',

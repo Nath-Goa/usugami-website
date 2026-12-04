@@ -1,25 +1,26 @@
 // Choose a tool (ShareScreen.kt): the PDFs shared to or opened with the app, a sheet each with its
 // first page and the others fanned under it, and under Home's headings, each over one sheet of rows,
-// the tools that take them: every PDF tool for one PDF; for several, Merge PDF and the
-// tools that work on several PDFs at once. Those with a password are asked for in turn. The tool
-// chosen opens with the PDFs in it, and goes back here when the user leaves it.
+// the tools that take them: every PDF tool for one PDF, Read and annotate among them; for several,
+// Merge PDF and the tools that work on several PDFs at once. Those with a password are asked for in
+// turn. The tool chosen opens with the PDFs in it, and goes back here when the user leaves it. The
+// reader's Tools opens it too, with the reader's PDF (setSharedPdfs, then '/choose' in its place).
 import { h } from '../core/dom.js';
 import { t, tp, tWeb, formatSize } from '../core/i18n.js';
-import { TOOLS, SECTIONS } from '../core/tools.js';
+import { TOOLS, SECTIONS, takesPdfs } from '../core/tools.js';
 import { onRouteChange } from '../core/router.js';
 import { topBar, listItem, sheet, sectionHeading, fileCard, linearProgress } from '../core/ui.js';
 import { showSection } from './section.js';
 import { getSharedPdfs, setSharedPdfs, clearSharedPdfs } from '../core/share-inbox.js';
 
 /**
- * Whether the tool takes `count` PDFs shared to the app: any PDF tool takes one; Merge PDF and
- * the tools that work on several PDFs at once take several (ShareScreen.takesShared).
+ * Whether the tool takes `count` PDFs shared to the app: any tool of PDFs takes one (the reader
+ * too); Merge PDF and the tools that work on several PDFs at once take several
+ * (ShareScreen.takesShared).
  * @param {string} id
  * @param {number} count
  */
 export function takesShared(id, count) {
-  const tool = TOOLS[id];
-  return !!tool && tool.accepts === 'pdf' && (count === 1 || id === 'merge' || !!tool.batch);
+  return takesPdfs(id) && (count === 1 || id === 'merge' || !!TOOLS[id].batch);
 }
 
 /** The PDF tools under their headings as Home shows them, those taking `count` PDFs. */

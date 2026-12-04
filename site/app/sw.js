@@ -137,9 +137,16 @@ async function keepAll(cache, urls) {
  * Tools another tool took over (core/tools.js's MOVED_TOOLS), with the files of the tool that took
  * each over: a visitor who used the old tool gets those kept in its place, so its old address
  * still opens offline. The modules and style sheets they load follow from them (keepWithImports).
+ * Edit PDF became the reader's Annotate: the reader, the Annotate panel and the strings they load
+ * (the reader's own, Redact PDF's for Find text, Documents to PDF's for a document it shows, Edit
+ * PDF's for Annotate).
  */
-const TAKEN_OVER = Object.fromEntries(['js/tools/rotate/index.js', 'js/tools/delete-pages/index.js'].map((old) =>
-  [old, ['js/tools/reorganize/index.js', ...LANGUAGES.map((code) => `locales/${code}/reorganize.js`)]]));
+const TAKEN_OVER = {
+  ...Object.fromEntries(['js/tools/rotate/index.js', 'js/tools/delete-pages/index.js'].map((old) =>
+    [old, ['js/tools/reorganize/index.js', ...LANGUAGES.map((code) => `locales/${code}/reorganize.js`)]])),
+  'js/tools/edit/index.js': ['js/tools/reader/index.js', 'js/tools/edit/panel.js',
+    ...LANGUAGES.flatMap((code) => ['reader', 'redact', 'office', 'edit'].map((ns) => `locales/${code}/${ns}.js`))],
+};
 
 /**
  * What the module `text` (at `url`) imports, and the style sheets it loads, read as

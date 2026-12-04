@@ -176,6 +176,14 @@ export default {
   share_discard_changes: 'The files you shared are ready to open. Opening them discards your changes to this PDF.',
   pdf_discard_shared_body: "The images you shared are ready to convert, but this PDF isn't saved yet. Save it first if you want to keep it.",
   pdf_discard_shared_changes: 'The images you shared are ready to convert. Opening them discards your changes to this PDF.',
+  files_discard_title: 'Discard what you made?',
+  share_discard_body_files: "The files you shared are ready to open, but what you just made isn't saved yet. Save it first if you want to keep it.",
+  files_discard_shared_body: "The images you shared are ready to convert, but what you just made isn't saved yet. Save it first if you want to keep it.",
+  // A file opened with the installed app, on its way to the reader
+  reader_open_waits: 'Your file will open once this is done.',
+  reader_open_discard_changes: 'The file you opened is ready. Opening it discards your changes to this PDF.',
+  reader_open_discard_body: "The file you opened is ready, but this PDF isn't saved yet. Save it first if you want to keep it.",
+  reader_open_discard_files: "The file you opened is ready, but what you just made isn't saved yet. Save it first if you want to keep it.",
 
   // Picking files
   pick_pdf: 'Choose PDF',
@@ -302,9 +310,6 @@ export default {
   web_home_subtitle: 'Your files stay on this device. No ads, account, or uploads.',
   web_tool_documents_detail: 'Word, PowerPoint, Excel and EPUB files, converted on this device',
   web_tool_word_detail: 'Documents (.docx), converted on this device',
-  // Compress PDF's search words without the Android app's "black and white" ones: the web app's
-  // Compress PDF has no Black and white switch yet (drop this line when it gets one).
-  web_search_keywords_compress: 'shrink, reduce size, smaller, optimize, file size, email',
 
   // A tool whose screen couldn't be opened. {1} is the tool's name.
   web_tool_unavailable: "{1} isn't available in the web app yet.",

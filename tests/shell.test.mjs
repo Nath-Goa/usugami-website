@@ -11,10 +11,11 @@ import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
 import { words, matches, search } from '../site/app/js/core/search.js';
 import * as names from '../site/app/js/core/names.js';
-import { kindOfShared, chosenKind, sortShared, SHARE_TARGETS } from '../site/app/js/core/share-inbox.js';
-import { TOOLS, SECTIONS, SHOWN_SECTIONS, CONVERTERS, MOVED_TOOLS } from '../site/app/js/core/tools.js';
+import { kindOfShared, chosenKind, sortShared, SHARE_TARGETS, opensInReader, shortcutStep, SHORTCUTS } from '../site/app/js/core/share-inbox.js';
+import { TOOLS, SECTIONS, SHOWN_SECTIONS, CONVERTERS, MOVED_TOOLS, MOVED_PARAMS, PDF_TOOLS } from '../site/app/js/core/tools.js';
 import common from '../site/app/locales/en/common.js';
 import kit from '../site/app/locales/en/kit.js';
+import reader from '../site/app/locales/en/reader.js';
 
 const quick = process.argv.includes('--quick');
 const browserArg = process.argv.indexOf('--browser');
@@ -215,7 +216,7 @@ await test('shared files are routed as SharedFiles.kt routes them', async () => 
   assert(Object.values(SHARE_TARGETS).every((path) => path === '/choose' || TOOLS[path.replace('/tool/', '')]), 'every target is a tool or Choose a tool');
 });
 
-await test('the registry has Read and annotate, Page layout, Document info and PDF to images or text, in no section yet; the two functions of Print', async () => {
+await test('the registry: Home\'s sections as the app\'s, Read and annotate in place of Edit PDF, the tools for PDFs; the two functions of Print', async () => {
   // [icon, accepts, name key]: the app's HomeScreen.kt icons; the reader opens documents as well as PDFs.
   const added = {
     reader: ['menu_book', 'reader', 'tool_reader'], 'page-layout': ['view_quilt', 'pdf', 'tool_page_layout'],
@@ -227,15 +228,63 @@ await test('the registry has Read and annotate, Page layout, Document info and P
     eq([tool?.id, tool?.icon, tool?.accepts, tool?.module, tool?.title, !!tool?.multiple, !!tool?.batch], [id, icon, accepts, `tools/${id}/index.js`, title, false, false], `${id} in TOOLS`);
     assert(icons.includes(`
   ${icon}: '`), `${icon} (${id}'s icon) is in icons.js`);
-    // Not listed yet: Home, Choose a tool and the search show the tools of SECTIONS only.
-    eq(SECTIONS.some((section) => section.tools.includes(id)), false, `${id} is in no section yet`);
   }
-  eq(SHOWN_SECTIONS.flatMap((section) => section.tools).filter((id) => id in added), [], 'Home lists none of them yet');
-  for (const key of ['scan_id_card', 'print', 'print_file', 'print_failed', 'msg_no_printing', 'web_print_failed', 'web_msg_no_printing', 'copy_text', 'result_heading_text_many', 'shortcut_discard_files']) assert(typeof common[key] === 'string', `${key} in common.js`);
+  // HomeScreen.kt's sections, tool by tool: Edit PDF is no tool of Home's any more.
+  eq(SECTIONS.map((s) => [s.id, s.tools]), [
+    ['view', ['reader']],
+    ['create', ['images', 'documents']],
+    ['organize', ['merge', 'split', 'reorganize', 'page-layout']],
+    ['edit', ['sign', 'page-numbers', 'watermark']],
+    ['optimize', ['compress', 'redact', 'flatten', 'document-info']],
+    ['from-pdf', ['from-pdf']],
+  ], 'the sections and their tools, in the app\'s order');
+  eq(SHOWN_SECTIONS.length, SECTIONS.length, 'every section shows');
+  // Edit PDF became the reader's Annotate: its address leads there, and its words find the reader.
+  eq([TOOLS.edit, MOVED_TOOLS.edit, MOVED_PARAMS.edit], [undefined, 'reader', { annotate: '1' }], 'Edit PDF leads to the reader in Annotate');
+  eq(TOOLS.reader.alsoFoundBy, ['tool_edit', 'tool_edit_detail', 'search_keywords_edit'], 'the reader is found by Edit PDF\'s words (EditPdfWords)');
+  for (const key of TOOLS.reader.alsoFoundBy) assert(typeof common[key] === 'string', `${key} in common.js`);
+  // Compress PDF has Black and white now: the app's keywords, no web twin.
+  eq([common.web_search_keywords_compress, common.search_keywords_compress.includes('grayscale')], [undefined, true], 'Compress PDF\'s own keywords');
+  // The tools for PDFs (Choose a tool): every section's but Create PDF's, the reader first.
+  eq(PDF_TOOLS, SECTIONS.filter((s) => s.id !== 'create').flatMap((s) => s.tools), 'PDF_TOOLS');
+  for (const key of ['scan_id_card', 'print', 'print_file', 'print_failed', 'msg_no_printing', 'web_print_failed', 'web_msg_no_printing', 'copy_text', 'result_heading_text_many', 'shortcut_discard_files',
+    'reader_open_waits', 'reader_open_discard_changes', 'reader_open_discard_body', 'reader_open_discard_files', 'files_discard_title', 'share_discard_body_files', 'files_discard_shared_body']) assert(typeof common[key] === 'string', `${key} in common.js`);
   // Print (core/print.js, C3): canPrint() and printPdf(file), which the result fills in (it needs
   // the page, so its source is read here, not imported).
   const print = await readFile(join(root, 'site', 'app', 'js', 'core', 'print.js'), 'utf8');
   assert(/export (async )?function canPrint\(/.test(print) && /export (async )?function printPdf\(/.test(print), 'print.js exports canPrint and printPdf');
+});
+
+await test('files opened with the installed app, and the launcher shortcuts, as OpenedFiles and ShortcutRules (ShortcutRulesTest)', async () => {
+  // One PDF, Word, PowerPoint, Excel or EPUB file opens in the reader; images and several files are a share.
+  for (const kind of ['pdf', 'docx', 'pptx', 'xlsx', 'epub']) eq(opensInReader([kind]), true, `one ${kind}`);
+  eq([opensInReader(['image']), opensInReader(['pdf', 'pdf']), opensInReader(['other']), opensInReader([])], [false, false, false, false], 'not the reader\'s');
+  eq(Object.entries(SHORTCUTS), [['scan', '/tool/scan'], ['images', '/tool/images'], ['merge', '/tool/merge'], ['compress', '/tool/compress']], 'the four shortcuts, in order');
+  const targets = Object.keys(SHORTCUTS);
+  const scene = (place, o = {}) => ({ place, working: false, waiting: false, unsaved: false, editorIdle: false, ...o });
+  const steps = (sc) => targets.map((target) => shortcutStep(target, sc));
+  const all = (step) => targets.map(() => step);
+  for (const place of ['home', 'choose-tool', 'editor', 'tool']) {
+    for (const unsaved of [false, true]) {
+      for (const editorIdle of [false, true]) {
+        // A job under way refuses every shortcut, whatever else.
+        for (const waiting of [false, true]) eq(steps(scene(place, { working: true, waiting, unsaved, editorIdle })), all('busy'), `${place} working`);
+        // Files waiting or a question showing: the app only comes to the front.
+        eq(steps(scene(place, { waiting: true, unsaved, editorIdle })), all('stay'), `${place} waiting`);
+      }
+    }
+  }
+  // A PDF tool asks first over unsaved work, and opens the shortcut's tool over saved work.
+  eq(steps(scene('tool', { unsaved: true })), all('ask'), 'tool, unsaved');
+  eq(steps(scene('tool')), all('open'), 'tool');
+  // The editor: Images stays; Scan adds a photo only on the plain list; Merge and Compress open over it.
+  eq(steps(scene('editor', { editorIdle: true })), ['add-photo', 'stay', 'open', 'open'], 'editor, idle');
+  eq(steps(scene('editor')), ['stay', 'stay', 'open', 'open'], 'editor, busy with a page');
+  // Home and Choose a tool open the tool, also with stray flags only a tool or the editor reads.
+  for (const place of ['home', 'choose-tool']) {
+    eq(steps(scene(place)), all('open'), place);
+    eq(steps(scene(place, { unsaved: true, editorIdle: true })), all('open'), `${place}, stray flags`);
+  }
 });
 
 await test('common strings hold every tool, section and Home string', async () => {
@@ -616,9 +665,9 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     // Scan document is a block of its own: it comes first whatever its rank, as in the app (here
     // Images to PDF is found by its name, Scan document by its line).
     await type('images');
-    eq(await results(), ['Scan document', 'Images to PDF', 'Compress PDF'], 'scan card first, whatever its rank');
+    eq(await results(), ['Scan document', 'Images to PDF', 'PDF to images or text', 'Compress PDF'], 'scan card first, whatever its rank');
     await type('document');
-    eq(await results(), ['Scan document', 'Documents to PDF', 'Images to PDF'], 'by name, then by keyword, Scan document first');
+    eq(await results(), ['Scan document', 'Documents to PDF', 'Document info', 'Read and annotate', 'Images to PDF'], 'by name, then by keyword, Scan document first');
     // The tools for several files, Documents to PDF among them (its converters are).
     await type('batch');
     eq(await results(), ['Documents to PDF', 'Add page numbers', 'Add watermark', 'Compress PDF', 'Flatten PDF'], 'batch');
@@ -627,13 +676,19 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     // Documents to PDF stands for the four converters: their names, lines and keywords find it.
     for (const q of ['word', 'PowerPoint to PDF', 'excel', 'epub', 'docx', 'slides', 'spreadsheet', 'ebook', 'novel', 'office']) {
       await type(q);
-      eq(await results(), ['Documents to PDF'], `"${q}" finds Documents to PDF`);
+      // "word" also begins PDF to images or text's "words", as in the app.
+      eq(await results(), q === 'word' ? ['Documents to PDF', 'PDF to images or text'] : ['Documents to PDF'], `"${q}" finds Documents to PDF`);
     }
-    // Edit PDF's words find Edit PDF, a tool of its own until Read and annotate takes it over.
-    for (const q of ['edit', 'annotate', 'highlight', 'markup']) {
+    // Edit PDF's name, line and words find Read and annotate, whose Annotate it became (EditPdfWords).
+    for (const q of ['edit', 'Edit PDF', 'annotate', 'highlight', 'markup', 'shapes and pictures']) {
       await type(q);
-      eq(await results(), ['Edit PDF'], `"${q}" finds Edit PDF`);
+      eq(await results(), ['Read and annotate'], `"${q}" finds Read and annotate`);
     }
+    // The new tools by their words: cropping (Scan document crops its photos too), metadata.
+    await type('crop');
+    eq(await results(), ['Scan document', 'Page layout'], '"crop" finds Page layout');
+    await type('metadata');
+    eq(await results(), ['Document info'], '"metadata" finds Document info');
     await type('zebra');
     eq(await page.textContent('.home-results-count'), 'No tools match "zebra"', 'none');
     // A tool opened from the results, then Back: the results are as they were.
@@ -651,13 +706,13 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     // Turning and deleting pages are Reorganize PDF's work now, as in the app: its words find it.
     for (const word of ['rotate', 'turn', 'delete', 'remove', 'sideways']) {
       await type(word);
-      eq(await results(), ['Reorganize PDF'], `"${word}" finds Reorganize PDF`);
+      // "remove" also finds Document info (its "remove info"), after Reorganize PDF.
+      eq(await results(), word === 'remove' ? ['Reorganize PDF', 'Document info'] : ['Reorganize PDF'], `"${word}" finds Reorganize PDF`);
     }
-    // The app's words for what the web app can't do yet find nothing (Compress PDF has no Black and
-    // white here: its keywords are the web's own, web_search_keywords_compress), and its words for
-    // a card or passport find Scan document, which scans them as pages.
+    // Compress PDF's Black and white: the app's own keywords find it. Words for a card or passport
+    // find Scan document, which scans them as pages.
     await type('grayscale');
-    eq(await results(), [], 'no tool promises grayscale');
+    eq(await results(), ['Compress PDF'], '"grayscale" finds Compress PDF');
     await type('passport');
     eq(await results(), ['Scan document'], 'a passport is scanned');
     // Escape clears it too.
@@ -778,8 +833,16 @@ await test('routes, Back, files handed over, and the unsaved-work question', asy
     eq(await page.evaluate(async () => {
       const { parsePath } = await import('./js/core/router.js');
       return [parsePath('/tool/rotate')?.path, parsePath('/tool/delete-pages')?.id, parsePath('/tool/nothing'), parsePath('/tool/powerpoint')?.path, parsePath('/tool/excel')?.id,
-        parsePath('/tool/reader?annotate=1')?.id, parsePath('/tool/page-layout')?.path, parsePath('/tool/document-info')?.id, parsePath('/tool/from-pdf')?.path];
-    }), ['/tool/reorganize', 'reorganize', null, '/tool/documents', 'documents', 'reader', '/tool/page-layout', 'document-info', '/tool/from-pdf'], 'parsePath');
+        parsePath('/tool/reader?annotate=1')?.id, parsePath('/tool/page-layout')?.path, parsePath('/tool/document-info')?.id, parsePath('/tool/from-pdf')?.path,
+        parsePath('/tool/edit'), parsePath('/tool/edit?annotate=0&x=1')?.query];
+    }), ['/tool/reorganize', 'reorganize', null, '/tool/documents', 'documents', 'reader', '/tool/page-layout', 'document-info', '/tool/from-pdf',
+      { path: '/tool/reader', name: 'tool', id: 'reader', query: { annotate: '1' }, moved: true }, { annotate: '0', x: '1' }], 'parsePath');
+    // Edit PDF's address (bookmarks, the Edit PDF page's button) opens the reader in Annotate.
+    await page.goto(url + 'app/#/tool/edit');
+    await onScreen(page, 'tool', 'reader');
+    eq([await hashOf(page), await page.evaluate(() => [window.__tool.id, window.__tool.params.annotate])], ['#/tool/reader?annotate=1', ['reader', '1']], '#/tool/edit leads to the reader in Annotate');
+    await page.goBack();
+    await onScreen(page, 'home');
     // Opened straight at an address (a new tab), the back arrow leads up.
     const tab = await context.newPage();
     await tab.goto(url + 'app/#/settings/about/licenses');
@@ -1085,12 +1148,19 @@ await test('Buy me a coffee stays at the bottom corner of the app\'s own screens
   }, { viewport: { width: 768, height: 800 }, browser: BROWSER });
 });
 
-await test('Recent files: added, listed newest first (at most 50), removed and cleared', async () => {
+await test('Recent files: added, listed newest first (at most 50), opened (a PDF in the reader), printed, removed and cleared', async () => {
   await withPage(async (page, url) => {
+    await fakeTools(page);
     await page.route('**/app/js/core/output.js', (route) => route.fulfill({
       status: 200,
       contentType: 'text/javascript',
       body: 'export async function openFile(f) { window.__opened = [f.name, f.bytes.length]; } export async function share(files) { if (window.__shareFails) throw Object.assign(new Error("web_share_failed"), { name: "UserError", key: "web_share_failed", args: [] }); window.__shared = files.map((f) => f.name); }',
+    }));
+    // Print, as core/print.js offers it: only while the browser can print; Cancel says nothing.
+    await page.route('**/app/js/core/print.js', (route) => route.fulfill({
+      status: 200,
+      contentType: 'text/javascript',
+      body: 'export function canPrint() { return !window.__noPrint; } export async function printPdf(f) { if (window.__printCancelled) throw Object.assign(new Error("cancelled"), { name: "CancelledError" }); if (window.__printFails) throw Object.assign(new Error("print_failed"), { name: "UserError", key: "print_failed" }); window.__printed = [f.name, f.bytes.length]; }',
     }));
     // A browser that can share files (Share then shows in a row's menu).
     await page.addInitScript(() => {
@@ -1122,10 +1192,47 @@ await test('Recent files: added, listed newest first (at most 50), removed and c
       getComputedStyle(document.querySelector('.recent-list .recent-detail')).fontVariantNumeric,
       Math.round(document.querySelector('.recent-note').getBoundingClientRect().top - document.querySelector('.recent-list').getBoundingClientRect().bottom),
     ]), ['tabular-nums', 12], 'tabular details; the note 12 px under the sheet');
-    // Open, share and remove from a row's menu.
+    // A PDF opens in the reader, and Back comes back to the list, on its row (RecentFileActions.open).
     await page.click('.recent-row:has-text("Three.pdf") .recent-open');
-    await page.waitForFunction(() => window.__opened);
-    eq(await page.evaluate(() => window.__opened), ['Three.pdf', 960000], 'opened with its bytes');
+    await onScreen(page, 'tool', 'reader');
+    eq(await page.evaluate(() => [window.__tool.files, window.__tool.from, location.hash]), [['Three.pdf'], '/recent', '#/tool/reader'], 'the PDF in the reader, from the list');
+    await page.goBack();
+    await onScreen(page, 'recent');
+    eq(await page.evaluate(() => document.activeElement?.closest('.recent-row')?.querySelector('.recent-name').textContent), 'Three.pdf', 'back on the list, the focus on its row');
+    // Opened from the list but left for Home (not by Back to the list, as the reader's Tools and
+    // then Choose a tool's Back): Home's focus doesn't go to that row, which wasn't tapped on Home.
+    await page.click('.recent-row:has-text("Three.pdf") .recent-open');
+    await onScreen(page, 'tool', 'reader');
+    await go(page, '/');
+    await onScreen(page, 'home');
+    eq(await page.evaluate(() => document.activeElement?.closest('.recent-row')?.querySelector('.recent-name').textContent ?? null), null, 'Home: not on the row tapped in Recent files');
+    await go(page, '/recent');
+    await onScreen(page, 'recent');
+    // Print from a PDF's menu, with its bytes; Cancel and a failure as on the result screen.
+    await page.click('.recent-row:has-text("Two.pdf") .recent-menu');
+    eq(await page.$$eval('.ui-menu button', (els) => els.map((b) => b.textContent.trim())), [common.open, common.share, common.print, common.recent_remove], 'the menu: Open, Share, Print, Remove from list');
+    await page.click('.ui-menu button:has-text("Print")');
+    await page.waitForFunction(() => window.__printed);
+    eq(await page.evaluate(() => window.__printed), ['Two.pdf', 2500], 'printed with its bytes');
+    await page.evaluate(() => { window.__printCancelled = true; });
+    await page.click('.recent-row:has-text("Two.pdf") .recent-menu');
+    await page.click('.ui-menu button:has-text("Print")');
+    await page.waitForTimeout(300);
+    eq(await page.$$eval('.ui-snackbar-text', (els) => els.length), 0, 'Cancel says nothing');
+    await page.evaluate(() => { window.__printCancelled = false; window.__printFails = true; });
+    await page.click('.recent-row:has-text("Two.pdf") .recent-menu');
+    await page.click('.ui-menu button:has-text("Print")');
+    await page.waitForSelector('.ui-snackbar-text');
+    eq(await page.textContent('.ui-snackbar-text'), common.web_print_failed, 'a failure says so, in the web\'s words');
+    await page.evaluate(() => { window.__printFails = false; document.querySelectorAll('.ui-snackbar').forEach((n) => n.dismiss?.()); });
+    // Where the browser can't print, no Print.
+    await page.evaluate(() => { window.__noPrint = true; });
+    await page.click('.recent-row:has-text("Two.pdf") .recent-menu');
+    eq(await page.$$eval('.ui-menu button', (els, print) => els.some((b) => b.textContent.includes(print)), common.print), false, 'no Print where the browser can\'t print');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ui-menu', { state: 'detached' });
+    await page.evaluate(() => { window.__noPrint = false; });
+    // Share and remove from a row's menu.
     await page.click('.recent-row:has-text("One.pdf") .recent-menu');
     await page.click('.ui-menu button:has-text("Share")');
     await page.waitForFunction(() => window.__shared);
@@ -1176,6 +1283,14 @@ await test('Recent files: added, listed newest first (at most 50), removed and c
     await page.waitForFunction(() => document.querySelectorAll('.recent-list .recent-row').length === 4);
     eq(await page.$$eval('.recent-list .recent-row', (els) => els.map((r) => [r.querySelector('.recent-name').textContent, r.querySelector('.ui-list-icon [data-icon]')?.dataset.icon])),
       [['Five.pdf', 'picture_as_pdf'], ['Text.txt', 'text_snippet'], ['Page 1.png', 'image'], ['Pages.zip', 'folder_zip']], 'the icon of each kind of file');
+    // A file that isn't a PDF opens as the result's Open opens it, with its bytes; it has no Print.
+    await page.click('.recent-row:has-text("Pages.zip") .recent-open');
+    await page.waitForFunction(() => window.__opened);
+    eq([await page.evaluate(() => window.__opened), await hashOf(page)], [['Pages.zip', 20], '#/recent'], 'a ZIP file opened with its bytes, the list staying');
+    await page.click('.recent-row:has-text("Pages.zip") .recent-menu');
+    eq(await page.$$eval('.ui-menu button', (els, print) => els.some((b) => b.textContent.includes(print)), common.print), false, 'no Print for a ZIP file');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ui-menu', { state: 'detached' });
     // At most 50, the oldest going first.
     await page.evaluate(async () => {
       const { addRecent } = await import('./js/core/recent.js');
@@ -1232,7 +1347,9 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     eq(await page.textContent('.ui-file-name'), 'Report.pdf', 'file listed');
     await page.waitForFunction(() => /1 page · /.test(document.querySelector('.ui-file-detail')?.textContent ?? ''));
     const one = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-list-title'), (c) => c.textContent)));
-    eq(one, [['Merge PDF', 'Split PDF', 'Reorganize PDF'], ['Edit PDF', 'Sign PDF', 'Add page numbers', 'Add watermark'], ['Compress PDF', 'Redact PDF', 'Flatten PDF']], 'every PDF tool');
+    // As the app lists them (ShareScreen.takesShared): Read and annotate too, never Create PDF.
+    eq(await page.$$eval('.choose-tools section', (els) => els.map((s) => s.querySelector('h2').textContent)), [common.home_section_view, common.home_section_organize, common.home_section_edit, common.home_section_optimize, common.home_section_from_pdf], "Home's headings but Create PDF");
+    eq(one, [['Read and annotate'], ['Merge PDF', 'Split PDF', 'Reorganize PDF', 'Page layout'], ['Sign PDF', 'Add page numbers', 'Add watermark'], ['Compress PDF', 'Redact PDF', 'Flatten PDF', 'Document info'], ['PDF to images or text']], 'every PDF tool');
     // A tool opened from here gets the PDFs, and goes back here.
     await page.click('.choose-tools .ui-list-main:has-text("Split PDF")');
     await onScreen(page, 'tool', 'split');
@@ -1312,7 +1429,8 @@ await test('the manifest is valid, with icons, share target and file handlers, a
     assert(css.toLowerCase().includes(m.background_color.toLowerCase()), 'colours from the tokens');
     const sizes = m.icons.map((i) => `${i.sizes} ${i.purpose}`);
     for (const s of ['192x192 any', '512x512 any', '512x512 maskable']) assert(sizes.includes(s), 'icon ' + s);
-    const urls = [...m.icons.map((i) => i.src), m.share_target.action, ...m.file_handlers.map((f) => f.action), m.start_url, m.scope];
+    const urls = [...m.icons.map((i) => i.src), m.share_target.action, ...m.file_handlers.map((f) => f.action), m.start_url, m.scope,
+      ...m.shortcuts.flatMap((s) => [s.url, ...(s.icons ?? []).map((i) => i.src)])];
     for (const u of urls) assert(!u.startsWith('/') && !/^[a-z]+:/i.test(u), 'relative: ' + u);
     for (const i of m.icons) {
       const r = await page.request.get(new URL(i.src, href).href);
@@ -1329,6 +1447,17 @@ await test('the manifest is valid, with icons, share target and file handlers, a
     for (const a of ['application/pdf', 'image/jpeg', '.docx', '.pptx', '.xlsx', '.epub']) assert(accept.includes(a), 'share accepts ' + a);
     const handled = Object.values(m.file_handlers[0].accept).flat();
     for (const ext of ['.pdf', '.jpg', '.png', '.heic', '.docx', '.pptx', '.xlsx', '.epub']) assert(handled.includes(ext), 'opens ' + ext);
+    // The launcher shortcuts, as the app's (AppShortcuts.kt): Scan, Images, Merge and Compress, with
+    // the app's short and long labels, each opening the app at ./?shortcut=<id> (share-inbox.js).
+    eq(m.shortcuts.map((x) => [x.short_name, x.name, x.url]), [
+      [common.shortcut_scan, common.scan_title, './?shortcut=scan'],
+      [common.shortcut_images, common.tool_images, './?shortcut=images'],
+      [common.shortcut_merge, common.tool_merge, './?shortcut=merge'],
+      [common.shortcut_compress, common.tool_compress, './?shortcut=compress'],
+    ], 'the launcher shortcuts');
+    for (const i of m.shortcuts.flatMap((x) => x.icons ?? [])) eq((await page.request.get(new URL(i.src, href).href)).status(), 200, 'shortcut icon ' + i.src);
+    // Turning pages is Reorganize PDF's work, and editing the reader's Annotate: the description says so.
+    assert(!/\brotate\b|\bedit\b/i.test(m.description) && /annotate/.test(m.description), 'the description: ' + m.description);
     // The page's icons and colours.
     for (const sel of ['link[rel="icon"][type="image/svg+xml"]', 'link[rel="apple-touch-icon"]', 'meta[name="theme-color"][media*="dark"]']) assert(await page.$(sel), sel);
     const apple = await page.$eval('link[rel="apple-touch-icon"]', (l) => l.href);
@@ -1419,7 +1548,8 @@ await test('the service worker after a deploy: one version\'s code only, the too
   // Two versions of the site, served by a small server in front of the site's: sw.js's VERSION
   // and a marker in some files differ. (Playwright's routing doesn't see a service worker's own
   // requests, so it can't stand in for them.) Version b's Split PDF also imports a module version
-  // a didn't have, and version a still had Rotate PDF, which Reorganize PDF has since taken over.
+  // a didn't have, and version a still had Rotate PDF, which Reorganize PDF has since taken over,
+  // and Edit PDF, which became the reader's Annotate (its module gone from version b).
   let version = 'a';
   const marked = ['js/screens/settings.js', 'js/tools/split/index.js', 'js/core/output.js'];
   const { startServer } = await import('../tools/serve.mjs');
@@ -1430,7 +1560,8 @@ await test('the service worker after a deploy: one version\'s code only, the too
       const path = new URL(req.url, 'http://x').pathname;
       const own = path.endsWith('/app/js/tools/split/new-in-b.js') ? (version === 'b' ? 'export const b = 1;\n' : null)
         : path.endsWith('/app/js/tools/rotate/index.js') ? (version === 'a' ? 'export async function mount() {}\n' : null)
-          : undefined;
+          : path.endsWith('/app/js/tools/edit/index.js') && version === 'b' ? null
+            : undefined;
       if (own !== undefined) {
         res.writeHead(own === null ? 404 : 200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' });
         res.end(own ?? '');
@@ -1471,8 +1602,8 @@ await test('the service worker after a deploy: one version\'s code only, the too
     await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty');
     await go(page, '/settings');
     await onScreen(page, 'settings');
-    await page.evaluate(() => fetch('js/tools/rotate/index.js').then((r) => r.text()));
-    await waitKept(page, ['js/tools/split/index.js', 'locales/en/split.js', 'js/tools/rotate/index.js']);
+    await page.evaluate(() => Promise.all(['js/tools/rotate/index.js', 'js/tools/edit/index.js'].map((p) => fetch(p).then((r) => r.text()))));
+    await waitKept(page, ['js/tools/split/index.js', 'locales/en/split.js', 'js/tools/rotate/index.js', 'js/tools/edit/index.js']);
     const before = await page.evaluate(async () => (await caches.keys()).sort());
     assert(before.includes('usugami-shell-a') && before.includes('usugami-code-a'), 'version a kept: ' + before);
     // Version b is published: the next visit installs it.
@@ -1488,7 +1619,9 @@ await test('the service worker after a deploy: one version\'s code only, the too
     assert(code.some((p) => p.endsWith('/js/tools/split/index.js')), 'the tool used before is fetched again for b: ' + code.join(', '));
     // What it imports now is kept with it; Rotate PDF's visitor gets Reorganize PDF and all it loads.
     const wanted = ['js/tools/split/new-in-b.js', 'js/tools/reorganize/index.js', 'js/tools/reorganize/reorganize.css',
-      'js/tools/merge/merge.css', 'js/tools/merge/page-list.js', 'js/engine/page-choice.js', 'locales/en/reorganize.js'];
+      'js/tools/merge/merge.css', 'js/tools/merge/page-list.js', 'js/engine/page-choice.js', 'locales/en/reorganize.js',
+      // Edit PDF's visitor gets the reader, its Annotate panel and their strings (sw.js's TAKEN_OVER).
+      'js/tools/reader/index.js', 'js/tools/reader/reader.css', 'js/tools/edit/panel.js', 'locales/en/reader.js', 'locales/en/edit.js'];
     eq(wanted.filter((p) => !code.some((c) => c.endsWith('/app/' + p))), [], 'kept for b with what it imports');
     const runtimeCode = await page.evaluate(async () => (await (await caches.open('usugami-runtime')).keys()).map((r) => r.url).filter((u) => /\/app\/(js|css|locales)\//.test(u)));
     eq(runtimeCode, [], 'no code in the runtime cache');
@@ -1498,12 +1631,13 @@ await test('the service worker after a deploy: one version\'s code only, the too
     await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
     const markers = await page.evaluate((list) => Promise.all(list.map((p) => fetch(p).then((r) => r.text()).then((t) => t.match(/BUILD-(\w)/)?.[1] ?? null))), marked);
     eq(markers, ['b', 'b', 'b'], 'offline: all of version b');
-    // Both tools open offline: Split PDF with its new module, and Rotate PDF's old address.
-    for (const [path, tool] of [['/tool/split', 'split'], ['/tool/rotate', 'reorganize']]) {
+    // The tools open offline: Split PDF with its new module, Rotate PDF's old address, and Edit
+    // PDF's, which leads to the reader in Annotate.
+    for (const [path, tool] of [['/tool/split', 'split'], ['/tool/rotate', 'reorganize'], ['/tool/edit', 'reader']]) {
       await go(page, path);
       await onScreen(page, 'tool', tool);
       const screen = `#app .screen[data-tool="${tool}"]`;
-      await page.waitForSelector(`${screen} .ui-empty, ${screen} .shell-problem`);
+      await page.waitForSelector(`${screen} .ui-empty, ${screen} .shell-problem, ${screen} [data-main]`);
       eq(await page.$eval(screen, (s) => s.querySelector('.shell-problem')?.textContent ?? ''), '', `${tool} opens offline`);
       await go(page, '/');
       await onScreen(page, 'home');
@@ -2262,6 +2396,182 @@ await test('files shared open in place of the screen showing, worded as the app 
     // Opened in place of Documents to PDF and its result step: Back is Home.
     await page.click('.fake-back');
     await onScreen(page, 'home');
+  }, { browser: BROWSER });
+});
+
+await test('opened with the installed app: a file in the reader (waiting for a job, asking over work), several as a share; the launcher shortcuts; Home\'s Read and annotate and Recent rows', async () => {
+  const pdf1 = await makePdf(1);
+  await withPage(async (page, url) => {
+    await fakeTools(page);
+    // An installed app's launch queue, handed what the browser would hand it; the launch that opened
+    // the page (a shortcut's address) is handed over too, as Chromium does.
+    await page.addInitScript(() => {
+      const launched = new URL(location.href).searchParams.has('shortcut') ? [{ files: [], targetURL: location.href }] : [];
+      // (A moment later, once the shortcut's screen has opened from the address.)
+      const queue = { setConsumer(fn) { window.__consume = fn; setTimeout(() => { for (const p of launched) fn(p); }, 300); } };
+      Object.defineProperty(window, 'launchQueue', { value: queue, configurable: true });
+    });
+    const openWith = (files) => page.evaluate((list) => window.__consume({
+      files: list.map((f) => ({ getFile: async () => new File([new Uint8Array(f.bytes)], f.name, { type: f.type }) })),
+      targetURL: new URL('./', location.href).href,
+    }), files.map((f) => ({ ...f, bytes: Array.from(f.bytes) })));
+    const shortcut = (id) => page.evaluate((s) => window.__consume({ files: [], targetURL: new URL('./?shortcut=' + s, location.href).href }), id);
+    const snack = (text) => page.waitForFunction((x) => [...document.querySelectorAll('.ui-snackbar-text')].some((e) => e.textContent === x), text);
+    const noSnacks = () => page.evaluate(() => document.querySelectorAll('.ui-snackbar').forEach((n) => n.dismiss?.()));
+    // A job under way: its progress dialog shows.
+    const job = (on) => page.evaluate((x) => {
+      if (!x) return document.querySelector('.test-job')?.remove();
+      const d = document.createElement('dialog');
+      d.className = 'ui-dialog ui-dialog--progress test-job';
+      document.body.append(d);
+      d.show();
+    }, on);
+    const toolNow = () => page.evaluate(() => [window.__tool.id, window.__tool.files, location.hash]);
+
+    // Started by the Merge shortcut: Merge PDF opens once (the launch queue hands the same launch
+    // over again), the address loses its ?shortcut, and Back leads Home.
+    await openApp(page, url, '?shortcut=merge');
+    await onScreen(page, 'tool', 'merge');
+    await page.waitForTimeout(300);
+    eq([await page.evaluate(() => [window.__tool.mounted, location.search])], [[1, '']], 'the shortcut opened Merge PDF once, and left the address');
+    await page.goBack();
+    await onScreen(page, 'home');
+
+    // One PDF opened with the app: the reader, as the app's Open with.
+    await openWith([{ name: 'Opened.pdf', type: 'application/pdf', bytes: pdf1 }]);
+    await onScreen(page, 'tool', 'reader');
+    eq(await toolNow(), ['reader', ['Opened.pdf'], '#/tool/reader'], 'a PDF opened: the reader');
+    // Another file opened while the reader has work not saved: asked in the words for a file opened.
+    // Keep: it waits until the reader is left, and then shows.
+    await page.evaluate(() => { window.__toolState.unsaved = true; });
+    const asking = openWith([{ name: 'Second.pdf', type: 'application/pdf', bytes: pdf1 }]);
+    await page.waitForSelector('dialog[open] .ui-dialog-body');
+    eq([await page.textContent('dialog[open] .ui-dialog-title'), await page.textContent('dialog[open] .ui-dialog-body')], [common.tool_discard_title, common.reader_open_discard_changes], 'asked about a file opened');
+    await page.click('dialog[open] button:has-text("Keep")');
+    await asking;
+    eq(await toolNow(), ['reader', ['Opened.pdf'], '#/tool/reader'], 'kept');
+    await page.evaluate(() => { window.__toolState.unsaved = false; });
+    await page.click('.fake-back');
+    await page.waitForFunction(() => window.__tool?.files?.[0] === 'Second.pdf');
+    await onScreen(page, 'tool', 'reader');
+    // Opened while a job is under way: it waits for the job to end, saying so once.
+    await job(true);
+    const waiting = openWith([{ name: 'Third.docx', type: DOCX, bytes: ZIP_HEAD }]);
+    await snack(common.reader_open_waits);
+    await page.waitForTimeout(400);
+    eq(await toolNow(), ['reader', ['Second.pdf'], '#/tool/reader'], 'the job goes on');
+    await job(false);
+    await waiting;
+    await page.waitForFunction(() => window.__tool?.files?.[0] === 'Third.docx');
+    eq(await toolNow(), ['reader', ['Third.docx'], '#/tool/reader'], 'a Word file opened once the job ended: the reader');
+    await noSnacks();
+    // Several files at once are a share: PDFs go to Choose a tool.
+    await openWith([{ name: 'a.pdf', type: 'application/pdf', bytes: pdf1 }, { name: 'b.pdf', type: 'application/pdf', bytes: pdf1 }]);
+    await onScreen(page, 'choose');
+    await page.waitForFunction(() => document.querySelectorAll('.ui-file-name').length === 2);
+    await page.click('.ui-topbar-nav');
+    await onScreen(page, 'home');
+    // Opened over a result not saved: the question speaks of the PDF made, or, over a result that
+    // holds no PDF (images, text), of what was just made (the app's notPdf). Discard: the reader.
+    const resultIcons = (names) => page.evaluate((list) => {
+      document.querySelector('.test-result')?.remove();
+      const box = document.createElement('div');
+      box.className = 'ui-result test-result';
+      box.innerHTML = list.map((n) => `<span class="ui-result-icon"><svg data-icon="${n}"></svg></span>`).join('');
+      document.querySelector('#app > .screen').append(box);
+    }, names);
+    for (const [icons, title, body, name] of [
+      [['picture_as_pdf'], common.pdf_discard_title, common.reader_open_discard_body, 'OverPdf.pdf'],
+      [['image', 'image'], common.files_discard_title, common.reader_open_discard_files, 'OverImages.pdf'],
+    ]) {
+      await go(page, '/tool/compress');
+      await onScreen(page, 'tool', 'compress');
+      await page.click('.fake-step');
+      await resultIcons(icons);
+      await page.evaluate(() => { window.__toolState.unsaved = true; });
+      const over = openWith([{ name, type: 'application/pdf', bytes: pdf1 }]);
+      // (A wrong question fails the test below, not the whole file once the page closes under it.)
+      over.catch(() => {});
+      await page.waitForSelector('dialog[open] .ui-dialog-body');
+      eq([await page.textContent('dialog[open] .ui-dialog-title'), await page.textContent('dialog[open] .ui-dialog-body')], [title, body], `asked over a result of ${icons[0]}`);
+      await page.click('dialog[open] button:has-text("Discard")');
+      await over;
+      await page.waitForFunction((n) => window.__tool?.files?.[0] === n, name);
+      eq(await toolNow(), ['reader', [name], '#/tool/reader'], 'discarded: the file opened in the reader');
+    }
+    await go(page, '/');
+    await onScreen(page, 'home');
+
+    // A shortcut over a tool's work not saved: asked in the shortcut's words; Keep stays, Discard
+    // opens the shortcut's tool in its place, whose Back leads Home.
+    await go(page, '/tool/split');
+    await onScreen(page, 'tool', 'split');
+    await page.evaluate(() => { window.__toolState.unsaved = true; });
+    const kept = shortcut('compress');
+    await page.waitForSelector('dialog[open] .ui-dialog-body');
+    eq([await page.textContent('dialog[open] .ui-dialog-title'), await page.textContent('dialog[open] .ui-dialog-body')], [common.tool_discard_title, common.shortcut_discard_changes], 'a shortcut asks over unsaved work');
+    await page.click('dialog[open] button:has-text("Keep")');
+    await kept;
+    eq((await toolNow())[0], 'split', 'Keep: the tool stays');
+    const discarded = shortcut('compress');
+    await page.waitForSelector('dialog[open] .ui-dialog-body');
+    await page.click('dialog[open] button:has-text("Discard")');
+    await discarded;
+    await onScreen(page, 'tool', 'compress');
+    // A job under way: the shortcut says so and does nothing.
+    await job(true);
+    await shortcut('merge');
+    await snack(common.shortcut_busy);
+    eq((await toolNow())[0], 'compress', 'busy: the tool stays');
+    await job(false);
+    await noSnacks();
+    await page.goBack();
+    await onScreen(page, 'home');
+    // In the editor: Images and Scan bring the app to the front only (a photo needs a tap on the
+    // web); Merge asks over its images first, in the editor's own words.
+    await go(page, '/tool/images');
+    await onScreen(page, 'tool', 'images');
+    const mounted = await page.evaluate(() => window.__tool.mounted);
+    await shortcut('images');
+    await shortcut('scan');
+    await page.waitForTimeout(300);
+    eq([await page.evaluate(() => window.__tool.mounted), (await toolNow())[0], await page.$('dialog[open]')], [mounted, 'images', null], 'Images and Scan over the editor: it stays');
+    await page.evaluate(() => { window.__toolState.unsaved = true; window.__toolState.question = { title: 'Discard these images?', message: 'Your images go.' }; });
+    const merged = shortcut('merge');
+    await page.waitForSelector('dialog[open] .ui-dialog-title');
+    eq(await page.textContent('dialog[open] .ui-dialog-title'), 'Discard these images?', "the editor's own question");
+    await page.click('dialog[open] button:has-text("Discard")');
+    await merged;
+    await onScreen(page, 'tool', 'merge');
+    await page.goBack();
+    await onScreen(page, 'home');
+
+    // Home's Read and annotate: one file of the reader's kinds, then the reader; another kind stays Home.
+    const readerRow = '.home-sections [data-tool-card="reader"] .ui-list-main';
+    const [wrong] = await Promise.all([page.waitForEvent('filechooser'), page.click(readerRow)]);
+    eq(wrong.isMultiple(), false, 'one file');
+    const accept = await wrong.element().getAttribute('accept');
+    for (const a of ['application/pdf', '.pdf', '.docx', '.pptx', '.xlsx', '.epub']) assert(accept.includes(a), `the picker offers ${a}: ${accept}`);
+    await wrong.setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }]);
+    await snack(reader.reader_cant_open.replace('{1}', 'notes.txt'));
+    eq(['', '#/'].includes(await hashOf(page)), true, 'another kind: Home stays');
+    await noSnacks();
+    const [right] = await Promise.all([page.waitForEvent('filechooser'), page.click(readerRow)]);
+    await right.setFiles([{ name: 'Report.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf1) }]);
+    await onScreen(page, 'tool', 'reader');
+    eq(await toolNow(), ['reader', ['Report.pdf'], '#/tool/reader'], 'the file picked, in the reader');
+    await page.goBack();
+    await onScreen(page, 'home');
+    eq(await page.evaluate(() => document.activeElement?.closest('[data-tool-card]')?.dataset.toolCard), 'reader', 'back on its row');
+    // A PDF of Home's Recent files: the reader, and back on its row.
+    await addRecent(page, 'Saved.pdf', 40);
+    await page.waitForSelector('.home-recent .recent-row');
+    await page.click('.home-recent .recent-row:has-text("Saved.pdf") .recent-open');
+    await onScreen(page, 'tool', 'reader');
+    eq(await page.evaluate(() => [window.__tool.files, window.__tool.from]), [['Saved.pdf'], null], 'a recent PDF in the reader, from Home');
+    await page.goBack();
+    await onScreen(page, 'home');
+    eq(await page.evaluate(() => document.activeElement?.closest('.recent-row')?.querySelector('.recent-name')?.textContent), 'Saved.pdf', 'back on its recent row');
   }, { browser: BROWSER });
 });
 

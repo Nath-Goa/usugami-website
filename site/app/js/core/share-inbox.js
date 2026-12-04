@@ -3,7 +3,9 @@
 // it (MainActivity, MainViewModel.share, SharedFiles.kt): images open Images to PDF; Word,
 // PowerPoint, Excel and EPUB files Documents to PDF; PDFs Choose a tool. Files of several kinds:
 // the kind most of them are (PDFs first on a tie), naming the files left out and those that
-// can't be opened.
+// can't be opened. A file opened with the installed app opens in the reader, as the app's Open
+// with does. And the launcher shortcuts (the manifest's shortcuts, the app's AppShortcuts.kt and
+// ShortcutRules.kt): Scan, Images, Merge and Compress.
 import { t, tp } from './i18n.js';
 import { listOfNames } from './names.js';
 import { navigate, currentRoute, currentHandle, onRouteChange } from './router.js';
@@ -135,8 +137,17 @@ let sharedPdfs = [];
  * stayOnPdf), or the first launch's language choice. Null when none wait.
  */
 let waiting = null;
-/** Files shared while the question about unsaved work is open ({ item, kind }[]), else null. */
+/** A file opened with the installed app that waits for the language choice (FileItem), else null. */
+let waitingOpened = null;
+/** A launcher shortcut used at the first launch, which waits for the language choice (its id), else null. */
+let waitingShortcut = null;
+/**
+ * Files shared while the question about unsaved work is open, or while a job of the screen showing
+ * is under way ({ item, kind }[]), else null: they join the files it is about.
+ */
 let asked = null;
+/** Set while a launcher shortcut's question about unsaved work is open. */
+let shortcutAsking = false;
 let unwatchRoute = null;
 
 /** The PDFs on Choose a tool (FileItems), in the order they came. */
@@ -144,7 +155,7 @@ export function getSharedPdfs() {
   return sharedPdfs.slice();
 }
 
-/** Replaces the PDFs on Choose a tool (after one is removed, say). */
+/** Replaces the PDFs on Choose a tool (after one is removed, say, or the reader's Tools). */
 export function setSharedPdfs(items) {
   sharedPdfs = items.slice();
 }
@@ -167,13 +178,76 @@ function say(ui, message) {
   }
 }
 
+/** The kinds the reader opens (OpenedFiles.READABLE): a PDF as it is, the others made into one. */
+export const READABLE_KINDS = ['pdf', 'docx', 'pptx', 'epub', 'xlsx'];
+
+/** The reader's address. */
+const READER = '/tool/reader';
+
+/**
+ * Whether files of `kinds` opened with the installed app open in the reader: one file of a kind it
+ * opens, as the app's Open with hands it one. Several files, or an image (which the app is never
+ * offered to open, only to share), are taken as a share.
+ * @param {string[]} kinds
+ */
+export function opensInReader(kinds) {
+  return kinds.length === 1 && READABLE_KINDS.includes(kinds[0]);
+}
+
+/**
+ * Whether a job of the screen showing is under way (its progress dialog shows): files shared or
+ * opened then wait for it to end, as the app's do while a PDF is being made.
+ */
+function jobUnderWay() {
+  return !!document.querySelector('dialog.ui-dialog--progress[open]:not(.is-closing)');
+}
+
+/** Resolves once no job's progress shows any more. */
+function jobOver() {
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      if (jobUnderWay()) return;
+      clearInterval(timer);
+      resolve();
+    }, 250);
+  });
+}
+
+/**
+ * Whether the result showing holds only files that aren't PDFs (images, a text file, their ZIP
+ * file): the questions then speak of "what you just made" (the app's notPdf).
+ */
+function resultNotPdf() {
+  const icons = Array.from(document.querySelectorAll('#app .ui-result .ui-result-icon [data-icon]'), (e) => e.dataset.icon);
+  return icons.length > 0 && !icons.includes('picture_as_pdf');
+}
+
+/**
+ * The question asked before files shared (`kind`), or a file opened (`opened`), take the place of
+ * the screen showing with unsaved work, in the app's words: over changes to a tool's PDF, over a
+ * PDF made, or over other files made.
+ */
+function discardWords(kind, opened) {
+  const atResult = currentRoute()?.step === 'result';
+  const notPdf = atResult && resultNotPdf();
+  const pick = (changes, pdf, files) => (!atResult ? changes : notPdf ? files : pdf);
+  const title = pick('tool_discard_title', 'pdf_discard_title', 'files_discard_title');
+  let message;
+  if (opened) message = pick('reader_open_discard_changes', 'reader_open_discard_body', 'reader_open_discard_files');
+  else if (kind === 'image') message = pick('pdf_discard_shared_changes', 'pdf_discard_shared_body', 'files_discard_shared_body');
+  else message = pick('share_discard_changes', 'share_discard_body', 'share_discard_body_files');
+  return { title: t(title), message: t(message) };
+}
+
 /**
  * Opens files shared to or opened with the app, as the Android app does. `files` are File
- * objects or FileItems; `unreadable` counts files that couldn't be read at all.
+ * objects or FileItems; `unreadable` counts files that couldn't be read at all. `opened`: the
+ * installed app was asked to open them (launchQueue): one PDF, Word, PowerPoint, Excel or EPUB file
+ * then opens in the reader, as the app's Open with does.
  * @param {(File|{name:string,type:string,size:number,lastModified:number,bytes:Uint8Array})[]} files
- * @param {{ unreadable?: number }} [options]
+ * @param {{ unreadable?: number, opened?: boolean }} [options]
  */
-export async function receiveFiles(files, { unreadable = 0 } = {}) {
+export async function receiveFiles(files, { unreadable = 0, opened = false } = {}) {
   const { ui, files: fileKit } = await kit();
   let items = [];
   let failed = unreadable;
@@ -200,10 +274,18 @@ export async function receiveFiles(files, { unreadable = 0 } = {}) {
   items.forEach((item, i) => {
     if (!item.name) item.name = fallbackName(kinds[i]);
   });
-  const joining = waiting ?? asked;
+  if (opened && failed === 0 && opensInReader(kinds)) {
+    // Another file, not more for those shared: the shares waiting go (MainViewModel.open).
+    waiting = null;
+    await open('opened', READER, items, ui);
+    return;
+  }
+  // (Shares that come while a file opened waits for the language choice wait with it.)
+  const joining = waiting ?? asked ?? (waitingOpened ? (waiting = []) : null);
   if (joining) {
-    // Files wait already (the user kept the tool's work, is being asked about it, or chooses a
-    // language first): these join them, with no question, and all are sorted together.
+    // Files wait already (the user kept the tool's work, is being asked about it, a job is under
+    // way, or the language is chosen first): these join them, with no question, and all are
+    // sorted together.
     const sorted = sortShared(items, kinds, (item) => item.name);
     if (sorted.unsupported.length) say(ui, tp('share_unsupported', sorted.unsupported.length, sorted.unsupported.length, listOfNames(sorted.unsupported)));
     if (failed > 0) say(ui, tp('msg_share_unreadable', failed, failed));
@@ -228,21 +310,41 @@ function sortWaited(entries, ui) {
 }
 
 /**
- * Keeps files ({ item, kind }[]) until the screen showing is left, then opens what waits: the
- * kind most of them are, the others named (as the app sorts its shared files once it can open
- * them).
+ * Opens what waits once the screen showing is left: a file opened (in the reader), else the files
+ * shared (the kind most of them are, the others named, as the app sorts its shared files once it
+ * can open them), and a shortcut used at the first launch.
  */
-function wait(entries, ui) {
-  waiting = entries.slice();
+function watchRoute(ui) {
   unwatchRoute ??= onRouteChange(() => {
     const w = waiting;
+    const o = waitingOpened;
+    const s = waitingShortcut;
     waiting = null;
+    waitingOpened = null;
+    waitingShortcut = null;
     unwatchRoute?.();
     unwatchRoute = null;
-    if (!w?.length) return;
-    const sorted = sortWaited(w, ui);
-    if (sorted.target) setTimeout(() => open(sorted.kind, sorted.target, sorted.taken, ui), 0);
+    setTimeout(async () => {
+      if (o) {
+        // The file opened goes first; the files shared wait for the reader to be left.
+        await open('opened', READER, [o], ui);
+        if (w?.length) wait(w, ui);
+        return;
+      }
+      if (w?.length) {
+        const sorted = sortWaited(w, ui);
+        if (sorted.target) await open(sorted.kind, sorted.target, sorted.taken, ui);
+        return;
+      }
+      if (s) runShortcut(s);
+    }, 0);
   });
+}
+
+/** Keeps files ({ item, kind }[]) until the screen showing is left, then opens what waits. */
+function wait(entries, ui) {
+  waiting = entries.slice();
+  watchRoute(ui);
 }
 
 /**
@@ -255,21 +357,60 @@ const SAME_SCREEN = {
 };
 
 /**
+ * Keeps `entries` in `asked` (files shared meanwhile join them) until `promise` settles, and gives
+ * its value.
+ */
+async function holding(entries, promise) {
+  asked = entries;
+  try {
+    return await promise;
+  } finally {
+    asked = null;
+  }
+}
+
+/**
  * Opens `target` with the files, in place of the screen showing (as the app's openForShare: Back
- * then leads Home, not to it), asking first when that screen has unsaved work.
+ * then leads Home, not to it): once a job under way has ended (saying so), and asking first when
+ * that screen has unsaved work. `kind` 'opened': a file opened with the app, for the reader (the
+ * reader showing gives way to it: it is another file, not more for the one showing).
  */
 async function open(kind, target, files, ui) {
+  const opened = kind === 'opened';
   const route = currentRoute();
   const handle = currentHandle();
   // The first launch asks for the language first: the files wait for the choice.
   if (route?.name === 'language') {
-    wait(files.map((item) => ({ item, kind })), ui);
+    if (opened) {
+      waitingOpened = files[0];
+      watchRoute(ui);
+    } else wait(files.map((item) => ({ item, kind })), ui);
     return;
   }
-  const here = !!route && (SAME_SCREEN[target] ?? [target]).includes(route.path);
+  const here = !opened && !!route && (SAME_SCREEN[target] ?? [target]).includes(route.path);
   // The tool showing takes more files itself (Images to PDF adds shared images to its list).
   if (here && typeof handle?.receiveFiles === 'function') {
     await handle.receiveFiles(files);
+    return;
+  }
+  // Files shared meanwhile join these. A file opened leaves them to wait for the reader to be left.
+  const all = opened ? [] : files.map((item) => ({ item, kind }));
+  /** After waiting: these files, with those shared meanwhile; false when nothing is left to open. */
+  const regroup = () => {
+    if (opened || all.length <= files.length) return true;
+    const sorted = sortWaited(all, ui);
+    if (!sorted.target) return false;
+    ({ kind, target } = sorted);
+    files = sorted.taken;
+    return true;
+  };
+  if (jobUnderWay()) {
+    // A PDF is being made: the files open once it is done (said once).
+    say(ui, t(opened ? 'reader_open_waits' : 'share_waits'));
+    await holding(all, jobOver());
+    if (!regroup()) return;
+    await open(kind, target, files, ui);
+    if (opened && all.length) wait(all, ui);
     return;
   }
   let unsaved = false;
@@ -279,38 +420,25 @@ async function open(kind, target, files, ui) {
     unsaved = false;
   }
   if (unsaved) {
-    // A PDF made and not saved yet is asked about as the app does, rather than changes to it.
-    const atResult = route?.step === 'result';
+    const { title, message } = discardWords(kind, opened);
     // Files shared while it is asked join these (the app asks once).
-    const all = files.map((item) => ({ item, kind }));
-    asked = all;
-    let discard = false;
-    try {
-      discard = await ui.alertDialog({
-        title: t(atResult ? 'pdf_discard_title' : 'tool_discard_title'),
-        message: t(kind === 'image'
-          ? (atResult ? 'pdf_discard_shared_body' : 'pdf_discard_shared_changes')
-          : (atResult ? 'share_discard_body' : 'share_discard_changes')),
-        confirm: t('discard'),
-        dismiss: t('keep'),
-        destructive: true,
-      });
-    } finally {
-      asked = null;
-    }
+    const discard = await holding(all, ui.alertDialog({ title, message, confirm: t('discard'), dismiss: t('keep'), destructive: true }));
     if (!discard) {
       // The files wait until the user leaves this screen.
-      wait(all, ui);
+      if (opened) {
+        waitingOpened = files[0];
+        watchRoute(ui);
+        if (all.length) waiting = [...(waiting ?? []), ...all];
+      } else wait(all, ui);
       return;
     }
-    if (all.length > files.length) {
-      const sorted = sortWaited(all, ui);
-      if (!sorted.target) return;
-      ({ kind, target } = sorted);
-      files = sorted.taken;
-    }
+    if (!regroup()) return;
   }
-  if (kind === 'pdf') {
+  if (opened) {
+    await navigate(READER, { files, force: true, replaceScreen: true });
+    // Files shared while it was asked about wait for the reader to be left.
+    if (all.length) wait(all, ui);
+  } else if (kind === 'pdf') {
     // PDFs shared while Choose a tool shows join those listed there (the app's addShared).
     sharedPdfs = route?.path === '/choose' ? [...sharedPdfs, ...files] : files.slice();
     navigate('/choose', { force: true, replaceScreen: true });
@@ -318,6 +446,132 @@ async function open(kind, target, files, ui) {
     navigate(target, { files, force: true, replaceScreen: true });
   }
 }
+
+// ---- Launcher shortcuts ----
+
+/**
+ * The shortcuts a long press on the installed app's icon shows (the manifest's shortcuts, as the
+ * app's AppShortcuts.kt: Scan, Images, Merge, Compress, in that order), each the address of the
+ * screen it opens. A shortcut opens the app at ./?shortcut=<id>, or, with the app open already,
+ * hands that address to the launch queue.
+ */
+export const SHORTCUTS = {
+  scan: '/tool/scan',
+  images: '/tool/images',
+  merge: '/tool/merge',
+  compress: '/tool/compress',
+};
+
+/**
+ * What a shortcut to `target` does where `scene` says the app is (ShortcutRules.step): 'open' its
+ * screen, 'ask' first over unsaved work, 'add-photo' to the images in the editor, 'stay' (only
+ * come to the front), or 'busy' (say that a job is under way).
+ * @param {'scan'|'images'|'merge'|'compress'} target
+ * @param {{ place: 'home'|'choose-tool'|'editor'|'tool', working: boolean, waiting: boolean, unsaved: boolean, editorIdle: boolean }} scene
+ *   place: Home (also Recent files, Settings and About), Choose a tool, Scan document or Images to
+ *   PDF, or another tool (the reader among them); working: a job is under way; waiting: files wait,
+ *   or a question already shows; unsaved: a tool's work would be lost; editorIdle: the editor's
+ *   plain list shows (no inner screen of it)
+ * @returns {'open'|'ask'|'add-photo'|'stay'|'busy'}
+ */
+export function shortcutStep(target, scene) {
+  // Not remembered: it would ask "Discard?" minutes later, when the job ends.
+  if (scene.working) return 'busy';
+  if (scene.waiting) return 'stay';
+  if (scene.place === 'tool') return scene.unsaved ? 'ask' : 'open';
+  if (scene.place === 'editor') {
+    if (target === 'images') return 'stay';
+    if (target === 'scan') return scene.editorIdle ? 'add-photo' : 'stay';
+    // The tool opens over the editor, whose images wait for Back, as PDFs shared do.
+    return 'open';
+  }
+  return 'open';
+}
+
+/** Where the app is for a shortcut used now (UsugamiApp's shortcutScene). */
+function shortcutScene() {
+  const route = currentRoute();
+  const handle = currentHandle();
+  const tool = route?.name === 'tool' ? route.id : null;
+  const place = tool === 'images' || tool === 'scan' ? 'editor' : tool ? 'tool' : route?.name === 'choose' ? 'choose-tool' : 'home';
+  let unsaved = false;
+  try {
+    unsaved = !!handle?.hasUnsavedWork?.();
+  } catch {
+    unsaved = false;
+  }
+  return {
+    place,
+    working: jobUnderWay(),
+    // Files waiting, or a question (any dialog) showing: those come first.
+    waiting: !!(waiting?.length || waitingOpened || asked || shortcutAsking || document.querySelector('dialog[open]:not(.is-closing)')),
+    unsaved,
+    editorIdle: place === 'editor' && route.step == null,
+  };
+}
+
+/**
+ * The question a shortcut asks over unsaved work: the screen's own (handle.discardQuestion(), the
+ * editor's "Discard these images?"), else the app's words over changes, a PDF made or other files made.
+ */
+function shortcutQuestion() {
+  try {
+    const own = currentHandle()?.discardQuestion?.();
+    if (own && typeof own === 'object' && own.title) return { title: own.title, message: own.message, confirm: own.confirm ?? t('discard'), dismiss: own.dismiss ?? t('keep'), destructive: true };
+  } catch {
+    // The usual words, then.
+  }
+  const atResult = currentRoute()?.step === 'result';
+  const notPdf = atResult && resultNotPdf();
+  return {
+    title: t(!atResult ? 'tool_discard_title' : notPdf ? 'files_discard_title' : 'pdf_discard_title'),
+    message: t(!atResult ? 'shortcut_discard_changes' : notPdf ? 'shortcut_discard_files' : 'shortcut_discard_body'),
+    confirm: t('discard'),
+    dismiss: t('keep'),
+    destructive: true,
+  };
+}
+
+/**
+ * Acts on the launcher shortcut `id` ('scan', 'images', 'merge' or 'compress'; anything else is
+ * none): opens its screen in place of the one showing, as its Home row would (Back then leads
+ * Home), asking first over unsaved work. At the first launch it waits for the language choice.
+ * The web can't open the camera without a tap: where the app would add a photo to the editor's
+ * images, the app only comes to the front. And the editor's images aren't kept once it is left, so
+ * Merge and Compress ask first over them, as over a tool's work.
+ * @param {string} id
+ */
+export async function runShortcut(id) {
+  if (!Object.prototype.hasOwnProperty.call(SHORTCUTS, id)) return;
+  const { ui } = await kit();
+  if (currentRoute()?.name === 'language') {
+    waitingShortcut = id;
+    watchRoute(ui);
+    return;
+  }
+  const scene = shortcutScene();
+  let step = shortcutStep(id, scene);
+  if (step === 'add-photo') step = 'stay';
+  if (step === 'open' && scene.place === 'editor' && scene.unsaved) step = 'ask';
+  if (step === 'busy') {
+    say(ui, t('shortcut_busy'));
+    return;
+  }
+  if (step === 'stay') return;
+  if (step === 'ask') {
+    shortcutAsking = true;
+    let discard = false;
+    try {
+      discard = await ui.alertDialog(shortcutQuestion());
+    } finally {
+      shortcutAsking = false;
+    }
+    if (!discard) return;
+  }
+  await navigate(SHORTCUTS[id], { force: true, replaceScreen: true });
+}
+
+// ---- Picking up ----
 
 /** Where sw.js keeps a share's files: site/app/share/<id>/<n>. */
 const shareBase = new URL('../../share/', import.meta.url);
@@ -361,25 +615,47 @@ async function takeFromServiceWorker(id) {
 }
 
 /**
- * Picks up a share the service worker received (the page was opened with ?share=<id>) and files
- * opened with the installed app (launchQueue). Call once the router has started.
+ * Picks up a share the service worker received (the page was opened with ?share=<id>), a launcher
+ * shortcut (?shortcut=<id>), and files opened with the installed app and shortcuts used while it is
+ * open (launchQueue). Call once the router has started.
  */
 export async function initShareInbox() {
   const url = new URL(location.href);
   const id = url.searchParams.get('share');
-  if (id) {
+  const shortcut = url.searchParams.get('shortcut');
+  // The launch queue may hand over the launch that opened the page too: a shortcut is used once.
+  let launchedAt = shortcut != null ? location.href : null;
+  if (id != null || shortcut != null) {
     // The address goes back to the app's own, so a reload doesn't look for the share again.
     url.searchParams.delete('share');
+    url.searchParams.delete('shortcut');
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    if (/^[\w-]+$/.test(id) && typeof caches !== 'undefined') {
-      const { files, unreadable } = await takeFromServiceWorker(id);
-      if (files.length || unreadable) await receiveFiles(files, { unreadable });
-    }
   }
+  if (id && /^[\w-]+$/.test(id) && typeof caches !== 'undefined') {
+    const { files, unreadable } = await takeFromServiceWorker(id);
+    if (files.length || unreadable) await receiveFiles(files, { unreadable });
+  }
+  if (shortcut != null) runShortcut(shortcut).catch((e) => console.warn(e));
   if ('launchQueue' in window && typeof window.launchQueue?.setConsumer === 'function') {
     window.launchQueue.setConsumer(async (params) => {
       const handles = params?.files ?? [];
-      if (!handles.length) return;
+      if (!handles.length) {
+        // A shortcut used while the app is open: the app comes to the front with its address.
+        let used = null;
+        try {
+          used = params?.targetURL ? new URL(params.targetURL).searchParams.get('shortcut') : null;
+        } catch {
+          used = null;
+        }
+        if (used == null) return;
+        if (launchedAt != null && params.targetURL === launchedAt) {
+          launchedAt = null;
+          return;
+        }
+        launchedAt = null;
+        await runShortcut(used);
+        return;
+      }
       const files = [];
       let unreadable = 0;
       for (const handle of handles) {
@@ -389,7 +665,9 @@ export async function initShareInbox() {
           unreadable++;
         }
       }
-      await receiveFiles(files, { unreadable });
+      await receiveFiles(files, { unreadable, opened: true });
     });
+    // The launch that opened the page is handed over at once, if at all.
+    setTimeout(() => { launchedAt = null; }, 1000);
   }
 }
