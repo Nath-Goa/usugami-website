@@ -1,11 +1,15 @@
 // The screen Add page numbers and Add watermark share (the batch-tool parts of PdfToolScreen.kt
 // and PdfToolsViewModel.kt): pick one or several PDFs, the tool's choices, the name each new PDF
 // gets, the main button, "PDF 2 of 5" while they are made, then the result screen. Each tool gives
-// its own choices and how to run it. Its classes start with "stamps-", after the engine both use.
-import { h, ensureCss, isWide, onWideChange } from '../../core/dom.js';
+// its own choices and how to run it. Laid out as the app's tool host: one 560 px column at every
+// width, the one PDF's sheet with its "Add PDFs" foot, or the choices for all, a line saying so, a
+// sheet for each PDF and the paper "Add PDFs". Its classes start with "stamps-", after the engine
+// both use.
+import { h, ensureCss } from '../../core/dom.js';
 import { t, tp, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, bottomBar, emptyState, fileCard, textField, linearProgress, dropZone, snackbar,
+  listItem, divider, note, sheet,
 } from '../../core/ui.js';
 import { pickFiles } from '../../core/files.js';
 import { openPdf, reportFileProblems, preloadPdfJs } from '../../core/pdfdoc.js';
@@ -74,14 +78,16 @@ export async function mountStampTool(ctx, spec) {
   // ---- The editing screen's parts, made once and moved about as the PDFs come and go ----
 
   const bar = topBar({ title: t(ctx.tool.title), onBack: () => ctx.back() });
-  const progress = linearProgress({ value: null, label: t('web_opening_pdfs') });
-  progress.classList.add('stamps-progress');
+  // The bar while PDFs are being opened, 16 px above the rest, opening and closing as a section
+  // (`hidden` is its state; stamp-screen.css folds it away).
+  const progress = h('div', { class: 'stamps-progress' },
+    h('div', { class: 'stamps-progress-inner' }, linearProgress({ value: null, label: t('web_opening_pdfs') })));
+  progress.hidden = true;
   const content = h('div', { class: 'stamps-content' });
   // The screen's main landmark, which the skip link goes to.
   const page = h('main', { class: 'page stamps-page', 'data-main': '' }, progress, content);
   const runButton = button({ label: t(spec.action), onClick: () => run() });
   const bottom = bottomBar(runButton);
-  bottom.classList.add('stamps-bottombar');
 
   const empty = emptyState({
     icon: 'add',
@@ -91,12 +97,16 @@ export async function mountStampTool(ctx, spec) {
     onFiles: (items) => add(items),
     accept: 'pdf',
   });
+  // "Add PDFs": the foot of the one PDF's sheet (a row under a hairline), and the paper button after
+  // the list of several. The focus goes from one to the other when the PDFs change between the two.
   const addButton = button({ label: t('add_pdfs'), variant: 'outlined', cls: 'stamps-add', onClick: () => pick() });
-  const hint = h('p', { class: 'stamps-hint' }, t(spec.forAllHint));
+  // A line under the choices made for several PDFs, saying they go for all of them (ForAllHint).
+  const hint = note(t(spec.forAllHint));
+  hint.classList.add('stamps-hint');
 
-  // One PDF: its card (Remove starts over) and the name its PDF gets, made for each PDF anew.
+  // One PDF: its sheet (Remove starts over) and the name its PDF gets, made for each PDF anew.
   let single = null;
-  // Several: the app's BatchList, each card with its name field, and Add PDFs after them.
+  // Several: the app's BatchList, each sheet with its name field, and Add PDFs after them.
   let list = null;
   /** The PDFs the list shows, in its order, so a card can be told by its place. */
   let listOrder = [];
@@ -108,15 +118,26 @@ export async function mountStampTool(ctx, spec) {
     const card = fileCard({
       name: entry.src.name,
       detail: details(entry.src),
-      thumbnail: entry.src.thumbnail(0, 58).catch(() => null),
+      thumbnail: entry.src.thumbnail(0, 44, { maxCssHeight: 58 }).catch(() => null),
+      pages: entry.src.pageCount,
       onRemove: () => startOver(),
     });
+    card.classList.add('stamps-card');
+    // The sheet's foot picks more, to work on all of them at once (FileSheet's add row).
+    const addRow = listItem({ icon: 'add', title: t('add_pdfs'), onClick: () => pick(), action: 'primary' });
+    const footAdd = addRow.querySelector('.ui-list-main');
+    footAdd.classList.add('stamps-add');
+    card.append(h('div', { class: 'stamps-foot' }, divider(), addRow));
+    card.footAdd = footAdd;
     const name = textField({
       label: t('file_name'),
       value: nameOf(entry.id),
       suffix: '.pdf',
+      autocomplete: 'off',
+      spellcheck: false,
       onInput: (v) => { choices = choices.withName(entry.id, v); },
     });
+    name.classList.add('stamps-name');
     single = { id: entry.id, card, name };
     return single;
   };
@@ -124,7 +145,13 @@ export async function mountStampTool(ctx, spec) {
   const itemFor = (entry) => {
     let item = listItems.get(entry.id);
     if (!item) {
-      item = { id: entry.id, name: entry.src.name, detail: details(entry.src), thumbnail: entry.src.thumbnail(0, 44).catch(() => null) };
+      item = {
+        id: entry.id,
+        name: entry.src.name,
+        detail: details(entry.src),
+        pages: entry.src.pageCount,
+        thumbnail: entry.src.thumbnail(0, 44, { maxCssHeight: 58 }).catch(() => null),
+      };
       listItems.set(entry.id, item);
     }
     return item;
@@ -136,14 +163,9 @@ export async function mountStampTool(ctx, spec) {
       nameOf,
       onRename: (id, v) => { choices = choices.withName(id, v); },
       onRemove: (id) => remove(id),
-      onAdd: () => pick(),
-      addLabel: t('add_pdfs'),
     });
     return list;
   };
-
-  const filesPane = h('div', { class: 'stamps-pane' });
-  const optionsPane = h('div', { class: 'stamps-pane' });
 
   /**
    * Makes `children` the children of `parent`, moving nothing that is in place already: a node
@@ -186,28 +208,19 @@ export async function mountStampTool(ctx, spec) {
     // button just pressed, and a cancelled password dialog would have nowhere to give it back.
     setOff(empty, !!importing);
     setOff(addButton, !!importing);
-    setOff(list?.querySelector('.ui-batch-add'), !!importing);
-    const wide = isWide();
     const count = sources.length;
     options.setSource?.(sources[0]?.src ?? null);
     content.classList.toggle('stamps-content--empty', !count);
-    // The main button lines up with the column above it (the kit's --ui-column).
-    bottom.classList.toggle('stamps-bottombar--empty', !count);
-    content.classList.toggle('stamps-content--panes', !!count && wide);
     if (!count) {
       place(content, [empty]);
     } else if (count === 1) {
       const one = singleFor(sources[0]);
+      setOff(one.card.footAdd, !!importing);
       // The name the PDF will get, which may have been changed in the list meanwhile.
       if (document.activeElement !== one.name.input) one.name.setValue(nameOf(one.id));
-      if (wide) {
-        // The PDF and its name on one side, the choices on the other.
-        place(filesPane, [one.card, addButton, one.name]);
-        place(optionsPane, [options.el]);
-        place(content, [filesPane, optionsPane]);
-      } else {
-        place(content, [one.card, addButton, options.el, one.name]);
-      }
+      place(content, [one.card, options.el, one.name]);
+      // Back to one PDF, the list holds none.
+      list?.setItems([]);
     } else {
       // What goes for all of them comes first, then each with the name its PDF gets.
       ensureList().setItems(sources.map(itemFor));
@@ -215,13 +228,10 @@ export async function mountStampTool(ctx, spec) {
       // The names the PDFs will get (one may have been typed in the one-PDF field); the field being
       // typed in is left alone.
       list.refreshNames();
-      if (wide) {
-        place(filesPane, [list]);
-        place(optionsPane, [options.el, hint]);
-        place(content, [filesPane, optionsPane]);
-      } else {
-        place(content, [options.el, hint, list]);
-      }
+      place(content, [options.el, hint, list, addButton]);
+      // Back to one PDF, its sheet and name are made afresh, with the name it may have been given in
+      // the list meanwhile (the app composes OutputNameField anew).
+      single = null;
     }
     // Files dropped or pasted on the screen are added too (the empty state takes its own).
     if (count && !detachDrop) detachDrop = dropZone(page, { accept: 'pdf', multiple: true, onFiles: (items) => add(items) });
@@ -239,9 +249,12 @@ export async function mountStampTool(ctx, spec) {
         input.focus({ preventScroll: true });
         input.setSelectionRange?.(input.value.length, input.value.length);
       } else if (!content.contains(document.activeElement)) {
-        // A control removed with the focus in it (Choose PDFs once PDFs came): Add PDFs, or the
-        // empty card. Never a Remove button, which the next Space would press.
-        const next = count ? content.querySelector('.stamps-add, .ui-batch-add') : empty;
+        // A control removed with the focus in it (Choose PDFs once PDFs came, or the Add PDFs of the
+        // sheet's foot when the list took its place): the other Add PDFs, or the empty sheet. Never
+        // a Remove button, which the next Space would press.
+        const wasAdd = active.classList?.contains('stamps-add');
+        const otherAdd = wasAdd ? [addButton, single?.card.footAdd].find((b) => b && b !== active && b.isConnected) : null;
+        const next = otherAdd ?? (count ? content.querySelector('.stamps-add') : empty);
         next?.focus({ preventScroll: true });
       }
     }
@@ -258,6 +271,7 @@ export async function mountStampTool(ctx, spec) {
   // kit's snackbar measures the bar itself.
   const showEditing = () => {
     if (closed) return;
+    const fromResult = !!resultEl;
     if (resultEl) {
       resultEl.destroy();
       resultEl = null;
@@ -267,6 +281,17 @@ export async function mountStampTool(ctx, spec) {
     if (single) single.name.setValue(nameOf(single.id));
     list?.refreshNames();
     arrange();
+    // The result's own control that held the focus (Back, Start over, or the browser's Back) is gone:
+    // the focus goes to the screen's title, where a screen reader starts reading, as after each step
+    // of the other tools.
+    if (fromResult) focusTitle();
+  };
+
+  const focusTitle = () => {
+    const title = bar.querySelector('h1');
+    if (!title) return;
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
   };
 
   // ---- Files ----
@@ -399,10 +424,6 @@ export async function mountStampTool(ctx, spec) {
     if (pushed) ctx.popStep?.();
   };
 
-  const unwide = onWideChange(() => {
-    if (resultEl || closed) return;
-    arrange();
-  });
   showEditing();
   // Opened on the result's step (a reload there): the result is gone, so its history step goes too.
   if (ctx.step) ctx.popStep?.();
@@ -412,7 +433,6 @@ export async function mountStampTool(ctx, spec) {
     unmount() {
       closed = true;
       leaving.abort();
-      unwide();
       detachDrop?.();
       empty.detachDrop?.();
       resultEl?.destroy();
@@ -456,7 +476,28 @@ function either(a, b) {
   return both.signal;
 }
 
-/** A title over a group of choices ("Position", "Color"), named so the group can say it. */
+/**
+ * A title in a sheet over a group of choices ("Position", "Color"), in titleSmall; named by `id`,
+ * so the group can say it.
+ */
 export function optionHeading(text, id) {
-  return h('h2', { class: 'stamps-heading', id }, text);
+  return h('h2', { class: 'stamps-title', id }, text);
+}
+
+/**
+ * A part of a choices sheet: its title, then what is chosen, 16 px inside and 12 px apart. Parts
+ * are told apart by a hairline (`divider()`) between them.
+ */
+export function sheetPart(...children) {
+  return h('div', { class: 'stamps-part' }, ...children);
+}
+
+/** The choices' sheet: its parts one over the other, a hairline between them. */
+export function choicesSheet(...parts) {
+  const nodes = [];
+  parts.forEach((part, i) => {
+    if (i) nodes.push(divider());
+    nodes.push(part);
+  });
+  return sheet({ content: nodes, cls: 'stamps-sheet' });
 }

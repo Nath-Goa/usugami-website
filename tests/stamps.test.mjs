@@ -5,7 +5,8 @@
 // the pages before (the pixels that changed are the number or the watermark).
 //   node tests/stamps.test.mjs            everything
 //   node tests/stamps.test.mjs --quick    Chromium only, no screenshots
-import { readFile } from 'node:fs/promises';
+//   node tests/stamps.test.mjs --only=text  only the tests whose names have that text (while working)
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withPage, assert, saveOutput, root } from './harness.mjs';
 import {
@@ -24,10 +25,12 @@ const pageNumberStrings = { ...common, ...pageNumberOwn };
 const watermarkStrings = { ...common, ...watermarkOwn };
 
 const quick = process.argv.includes('--quick');
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? '';
 const log = (s) => console.log('  ' + s);
 let failures = 0;
 
 async function test(name, fn) {
+  if (only && !name.includes(only)) return;
   const started = Date.now();
   try {
     await fn();
@@ -202,6 +205,33 @@ await test('strings: the app\'s keys and English texts', async () => {
       const items = Object.fromEntries([...m[1].matchAll(/<item quantity="(\w+)">([\s\S]*?)<\/item>/g)].map((x) => [x[1], android(x[2])]));
       eq(value, items, `${key} as in strings.xml`);
     }
+  }
+});
+
+await test("the screens' styles: tokens only, no old names, no --ui-column, no hover layer, no shadow", async () => {
+  const dirs = ['page-numbers', 'watermark'].map((d) => join(root, 'site', 'app', 'js', 'tools', d));
+  const files = [];
+  for (const dir of dirs) {
+    for (const name of await readdir(dir)) if (/\.(css|js)$/.test(name)) files.push(join(dir, name));
+  }
+  assert(files.length >= 6, "the screens' files are found");
+  // Colours that are data, drawn on the white page or on a swatch: the app's own values.
+  const data = new Set(['#dad4e6', '#777190', '#000', '#ffffff']);
+  const old = [
+    '--primary', '--on-primary', '--surface', '--on-surface', '--outline', '--radius-', '--shadow', '--space-',
+    '--background', '--brand', '--error', '--paper', '--touch', '--content-max', '--gutter', '--ui-column',
+    '--ui-short', '--ui-medium', '--ui-ease',
+  ];
+  for (const file of files) {
+    // Without comments, where the old names may be spoken of.
+    const text = (await readFile(file, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const where = file.slice(root.length + 1);
+    for (const name of old) assert(!text.includes(name), `${where} doesn't use ${name}`);
+    for (const m of text.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) assert(data.has(m[0].toLowerCase()), `${where}: a raw colour ${m[0]} that isn't data`);
+    assert(!/(^|[^-\w])(rgb|rgba|hsl|oklch)\(/.test(text), `${where}: no raw colour functions`);
+    assert(!/:hover/.test(text), `${where}: no hover layer`);
+    // The only box-shadow is the page's edge, just outside real paper.
+    for (const m of text.matchAll(/box-shadow:([^;]*);/g)) assert(m[1].trim() === '0 0 0 1px var(--u-page-edge)', `${where}: a shadow that isn't the page's edge: ${m[1]}`);
   }
 });
 
@@ -734,6 +764,34 @@ async function press(page) {
 
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
+/** The keyboard focus is on the screen's title: where it goes after a step, as in Sign. */
+const onTitle = (page) => page.evaluate(() => document.activeElement === document.querySelector('#app h1'));
+
+/**
+ * The blocks `selectors` name lie one under another in one column (the same left edge, nothing
+ * wider than the app's 560 px), in that order.
+ */
+async function oneColumn(page, selectors, what) {
+  const boxes = await page.evaluate((list) => list.map((sel) => {
+    const e = document.querySelector(sel);
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, width: r.width };
+  }), selectors);
+  boxes.forEach((b, i) => assert(b, `${what}: ${selectors[i]} is there`));
+  boxes.forEach((b, i) => {
+    assert(b.width <= 560.5, `${what}: ${selectors[i]} is at most 560 px wide (${b.width})`);
+    near(b.left, boxes[0].left, 0.5, `${what}: ${selectors[i]} starts where the first does`);
+    if (i) assert(b.top >= boxes[i - 1].bottom - 0.5, `${what}: ${selectors[i]} lies under ${selectors[i - 1]}`);
+  });
+}
+
+/** The computed style `props` of the first element `selector` names. */
+const styleOf = (page, selector, props) => page.$eval(selector, (e, list) => {
+  const c = getComputedStyle(e);
+  return Object.fromEntries(list.map((k) => [k, c[k]]));
+}, props);
+
 /** Saves the result's PDFs with Save to Downloads and gives their names and bytes. */
 async function saveAll(page, count) {
   // WebKit on Linux reports a download's name with underscores for its spaces (its own choice: the
@@ -822,6 +880,7 @@ async function screenTests(browser, label, viewport) {
       // Back to editing keeps the choices.
       await page.getByRole('button', { name: common.back_to_editing }).click();
       await page.waitForSelector('.page-numbers-picker');
+      eq(await onTitle(page), true, 'Back to editing: the focus is on the title');
       eq(await radio(pageNumberStrings.position_top_left).getAttribute('aria-checked'), 'true', 'kept');
       eq(await skip.inputValue(), '1', 'skip kept');
       // The browser's Forward shows the result again, and its Back returns to editing.
@@ -831,6 +890,7 @@ async function screenTests(browser, label, viewport) {
       await page.goBack();
       await page.waitForSelector('.page-numbers-picker');
       eq(await page.evaluate(() => location.hash), '#/tool/page-numbers', 'Back: still in the tool');
+      eq(await onTitle(page), true, "the browser's Back: the focus is on the title");
       eq(await skip.inputValue(), '1', 'skip kept after Back');
     }, { browser, viewport });
   });
@@ -846,11 +906,9 @@ async function screenTests(browser, label, viewport) {
       assert(await page.isVisible('.stamps-hint'), 'the choices go for all');
       eq(await page.textContent('.stamps-hint'), pageNumberStrings.page_numbers_for_all_hint, 'hint');
       assert(await noSideScroll(page), 'no sideways scroll');
-      if (wide) {
-        // The PDFs on one side, the choices on the other.
-        const [a, b] = await page.$$eval('.stamps-pane', (els) => els.map((e) => e.getBoundingClientRect().left));
-        assert(b > a + 300, 'side by side');
-      }
+      // One column at every width, as the app's: what goes for all, the line saying so, a sheet for
+      // each PDF, then the paper Add PDFs, in a column of 560 px at most.
+      await oneColumn(page, ['.page-numbers-options', '.stamps-hint', '.ui-batch', '.stamps-add'], 'page numbers, several');
       const names = await page.$$eval('.ui-batch-item input', (els) => els.map((e) => e.value));
       eq(names, ['alpha_numbered', 'beta_numbered', 'cover_numbered'], 'each named after itself');
       await page.locator('.ui-batch-item input').nth(1).fill('Beta, numbered');
@@ -971,6 +1029,7 @@ async function screenTests(browser, label, viewport) {
       // Start over asks nothing once saved, and empties the tool.
       await page.getByRole('button', { name: common.start_over }).click();
       await page.waitForSelector('.ui-empty');
+      eq(await onTitle(page), true, 'Start over: the focus is on the title');
     }, { browser, viewport });
   });
 
@@ -1007,6 +1066,7 @@ async function screenTests(browser, label, viewport) {
       eq(await page.evaluate(async () => (await import('./js/core/router.js')).currentHandle().hasUnsavedWork()), true, 'unsaved');
       await page.goBack();
       await page.waitForSelector('.watermark-options');
+      eq(await onTitle(page), true, "the browser's Back: the focus is on the title");
       eq(await page.evaluate(async () => (await import('./js/core/router.js')).currentHandle().hasUnsavedWork()), false, 'choices alone aren\'t work');
       eq(await page.inputValue('.watermark-options input'), 'गोपनीय प्रति', 'text kept');
     }, { browser, viewport });
@@ -1065,8 +1125,426 @@ await test('chromium: a reload on the result step comes back to the tool, its st
   });
 });
 
+
+// ---- The look, as the app lays it out (pictures 70 and 71): measured in Chromium, light ----
+
+async function lookTests(label, viewport) {
+  const column = Math.min(560, viewport.width - 32);
+
+  await test(`chromium-${label}: Add page numbers is laid out as the app's`, async () => {
+    await withPage(async (page, url) => {
+      await openTool(page, url, 'page-numbers');
+      // Nothing picked: the dashed blank sheet, 168 px tall at least, in the 560 px column.
+      const blank = await page.$eval('.ui-empty', (e) => { const r = e.getBoundingClientRect(); return { width: r.width, height: r.height }; });
+      near(blank.width, column, 1, 'the blank sheet fills the column');
+      assert(blank.height >= 168, 'at least 168 px tall');
+
+      await pick(page, '.ui-empty', [file('alpha.pdf', alphaPdf)]);
+      await page.waitForSelector('.ui-file-card');
+      await page.waitForSelector('.page-numbers-page');
+      // The file sheet: the first page on its fanned pages (two under-sheets for three pages), the
+      // sheet's foot a hairline and "Add PDFs" in a row 52 px tall at least.
+      eq(await page.getAttribute('.ui-file-card .ui-file-thumb', 'data-sheets'), '2', 'three pages fan as two sheets');
+      const foot = await page.$eval('.stamps-foot', (e) => {
+        const row = e.querySelector('.ui-list-item').getBoundingClientRect();
+        const card = e.closest('.ui-file-card').getBoundingClientRect();
+        return { height: row.height, width: row.width, card: card.width, text: e.textContent.trim(), line: e.querySelector('.ui-divider')?.getBoundingClientRect().width };
+      });
+      assert(foot.height >= 52, `the foot's row is 52 px tall at least (${foot.height})`);
+      near(foot.line, foot.card - 2, 1.5, 'its hairline crosses the whole sheet');
+      eq(foot.text, common.add_pdfs, 'Add PDFs');
+      eq(await page.getByRole('button', { name: common.add_pdfs, exact: true }).count(), 1, 'one Add PDFs, a button');
+      near(foot.card, column, 1, `the file sheet is the column's width (${column})`);
+
+      // One column, in the app's order: the PDF, the sheet of Position and Size, the field, the name.
+      await oneColumn(page, ['.ui-file-card', '.stamps-sheet', '.page-numbers-skip', '.stamps-name'], 'page numbers');
+      const gaps = await page.evaluate(() => {
+        const top = (s) => document.querySelector(s).getBoundingClientRect().top;
+        const bottom = (s) => document.querySelector(s).getBoundingClientRect().bottom;
+        return [top('.stamps-sheet') - bottom('.ui-file-card'), top('.page-numbers-skip') - bottom('.stamps-sheet'), top('.stamps-name') - bottom('.page-numbers-skip')];
+      });
+      gaps.forEach((g, i) => near(g, 16, 1, `blocks are 16 px apart (${i})`));
+
+      // One sheet with two parts under a hairline: Position and its page, Size and its track.
+      eq(await page.locator('.stamps-sheet').count(), 1, 'one sheet');
+      eq(await page.locator('.stamps-sheet > .ui-divider').count(), 1, 'a hairline between the parts');
+      eq(await page.locator('.stamps-sheet .stamps-part').count(), 2, 'two parts');
+      eq(await page.$$eval('.stamps-sheet .stamps-title', (els) => els.map((e) => e.textContent)), [pageNumberStrings.page_numbers_position, pageNumberStrings.page_numbers_size], 'their titles');
+      const title = await styleOf(page, '.stamps-title', ['fontSize', 'fontWeight', 'lineHeight']);
+      eq([title.fontSize, title.fontWeight, title.lineHeight], ['15px', '500', '20px'], 'titleSmall');
+      const part = await styleOf(page, '.stamps-part', ['paddingTop', 'paddingLeft', 'rowGap']);
+      eq([part.paddingTop, part.paddingLeft, part.rowGap], ['16px', '16px', '12px'], 'a part: 16 px inside, 12 px apart');
+
+      // The page miniature: real paper 156 × 200, five text bars, six 52 px spots, the chosen place in words 20 px away.
+      const mini = await page.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
+        const pageEl = document.querySelector('.page-numbers-page');
+        const pr = box(pageEl);
+        const cs = getComputedStyle(pageEl);
+        return {
+          page: pr,
+          paper: { bg: cs.backgroundColor, radius: cs.borderRadius, edge: cs.boxShadow },
+          bars: [...pageEl.querySelectorAll('.page-numbers-line')].map((e) => ({ ...box(e), bg: getComputedStyle(e).backgroundColor, radius: getComputedStyle(e).borderRadius })),
+          spots: [...pageEl.querySelectorAll('.page-numbers-spot')].map((e) => ({ pos: e.dataset.position, ...box(e) })),
+          words: box(document.querySelector('.page-numbers-chosen')),
+        };
+      });
+      near(mini.page.width, 156, 0.5, 'page width');
+      near(mini.page.height, 200, 0.5, 'page height');
+      eq(mini.paper.bg, 'rgb(255, 255, 255)', 'white');
+      eq(mini.paper.radius, '2px', 'radius 2');
+      assert(/rgba\(0, 0, 0, 0\.1[23]\d*\) 0px 0px 0px 1px/.test(mini.paper.edge), `its edge just outside: ${mini.paper.edge}`);
+      eq(mini.bars.length, 5, 'five bars');
+      eq(mini.bars.map((b) => Math.round(b.width)), [100, 100, 85, 100, 60], 'their widths (100, 100, 85, 100 and 60 % of 100)');
+      for (const b of mini.bars) {
+        near(b.height, 6, 0.1, 'bar height');
+        eq(b.bg, 'rgb(218, 212, 230)', 'bar colour #DAD4E6');
+        eq(b.radius, '3px', 'bar radius');
+      }
+      near(mini.bars[0].left - mini.page.left, 28, 0.6, 'bars 28 px in');
+      near(mini.bars[1].top - mini.bars[0].top, 14, 0.6, 'bars 8 px apart');
+      near((mini.bars[0].top + mini.bars[4].bottom) / 2, mini.page.top + 100, 1, 'bars centred');
+      eq(mini.spots.map((x) => x.pos), ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'], 'six spots');
+      for (const x of mini.spots) {
+        near(x.width, 52, 0.1, `${x.pos} is 52 px wide`);
+        near(x.height, 52, 0.1, `${x.pos} is 52 px tall`);
+        const left = x.pos.endsWith('left') ? 0 : x.pos.endsWith('center') ? 52 : 104;
+        const top = x.pos.startsWith('top') ? 0 : 148;
+        near(x.left - mini.page.left, left, 1, `${x.pos} left`);
+        near(x.top - mini.page.top, top, 1, `${x.pos} top`);
+      }
+      near(mini.words.left - mini.page.right, 20, 1, 'words 20 px after the page');
+      // The dots: 10 px #777190 at rest; the chosen one 26 px in paperInk with a white 1 (150 ms).
+      await page.waitForFunction(() => document.querySelector('.page-numbers-spot.is-selected .page-numbers-dot').getBoundingClientRect().width === 26);
+      const dots = await page.$$eval('.page-numbers-spot', (els) => els.map((e) => {
+        const d = e.querySelector('.page-numbers-dot');
+        const r = d.getBoundingClientRect();
+        const digit = getComputedStyle(e.querySelector('.page-numbers-digit'));
+        return { on: e.classList.contains('is-selected'), size: r.width, bg: getComputedStyle(d).backgroundColor, digit: digit.color, shown: digit.opacity, font: digit.fontSize + '/' + digit.fontWeight };
+      }));
+      for (const d of dots) {
+        if (d.on) {
+          eq([d.size, d.bg, d.digit, d.shown, d.font], [26, 'rgb(74, 63, 107)', 'rgb(255, 255, 255)', '1', '12px/500'], 'the chosen spot');
+        } else {
+          eq([d.size, d.bg, d.shown], [10, 'rgb(119, 113, 144)', '0'], 'a resting spot');
+        }
+      }
+      // A spot pressed from the keyboard takes the focus ring of ink inside its box.
+      await page.getByRole('radio', { name: pageNumberStrings.position_bottom_center, exact: true }).focus();
+      await page.keyboard.press('ArrowLeft');
+      const ring = await page.evaluate(() => { const c = getComputedStyle(document.activeElement); return [c.outlineStyle, c.outlineWidth, c.outlineColor]; });
+      eq(ring, ['solid', '2px', 'rgb(74, 63, 107)'], 'the focus ring');
+
+      // A press tints the spot with a disc of ink: at a pointer's press (:active), and wherever the kit
+      // puts .is-pressed on it (a key: today ui.js PRESSABLE doesn't list the spots, so Enter shows none;
+      // Needed in the kit, see docs/api/stamps.md). The tint is off at rest and shows at once.
+      const tint = (selector) => page.evaluate((sel) => {
+        const c = getComputedStyle(document.querySelector(sel), '::after');
+        return [c.opacity, c.borderRadius, c.content];
+      }, selector);
+      const topLeft = '.page-numbers-spot--top-left';
+      eq((await tint(topLeft))[0], '0', 'no tint at rest');
+      const where = await page.locator(topLeft).boundingBox();
+      await page.mouse.move(where.x + where.width / 2, where.y + where.height / 2);
+      await page.mouse.down();
+      eq(await tint(topLeft), ['1', '50%', '""'], 'a pointer\'s press shows the disc');
+      await page.mouse.up();
+      // Let go: the disc fades out (--u-dur-release), so what follows is not read mid-fade.
+      await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel), '::after').opacity === '0', topLeft);
+      await page.evaluate((sel) => document.querySelector(sel).classList.add('is-pressed'), topLeft);
+      eq((await tint(topLeft))[0], '1', '.is-pressed shows the disc');
+      await page.evaluate((sel) => document.querySelector(sel).classList.remove('is-pressed'), topLeft);
+      // The pointer's click chose the top left; put the choice back to the bottom left for what follows.
+      await page.getByRole('radio', { name: pageNumberStrings.position_bottom_left, exact: true }).click();
+
+      // Size: a track of three under its title; Pages to skip a well with its two lines under it.
+      eq(await page.locator('.stamps-sheet [role="radiogroup"]').count(), 2, 'the page and the sizes');
+      const skip = await page.evaluate(() => {
+        const field = document.querySelector('.page-numbers-skip');
+        const note = field.querySelector('.page-numbers-note');
+        const hint = [...field.querySelectorAll('*')].find((e) => e.textContent === 'Optional. For example: 1 or 1-2,5' && !e.children.length);
+        const nr = note.getBoundingClientRect();
+        const hr = hint.getBoundingClientRect();
+        const c = getComputedStyle(note);
+        return { size: c.fontSize, color: c.color, gap: nr.top - hr.bottom, inset: nr.left - hr.left };
+      });
+      eq(skip.size, '13px', 'the note is bodySmall');
+      assert(skip.gap >= 3 && skip.gap <= 6, `the note is about 4 px under the hint (${skip.gap})`);
+      near(skip.inset, 0, 1, 'lined up with the hint');
+      assert(await noSideScroll(page), 'no sideways scroll');
+    }, { viewport });
+  });
+
+  await test(`chromium-${label}: Add watermark is laid out as the app's`, async () => {
+    await withPage(async (page, url) => {
+      await openTool(page, url, 'watermark');
+      await pick(page, '.ui-empty', [file('alpha.pdf', alphaPdf)]);
+      await page.waitForSelector('.watermark-options');
+      // The field, the sheet, the heading, the preview: one column, 16 px apart (the heading 8 more above).
+      await oneColumn(page, ['.watermark-options > :nth-child(1)', '.watermark-options > :nth-child(2)', '.watermark-options > :nth-child(3)', '.watermark-options > :nth-child(4)'], 'watermark');
+      const lay = await page.evaluate(() => {
+        const kids = [...document.querySelector('.watermark-options').children].map((e) => e.getBoundingClientRect());
+        const sheetEl = document.querySelector('.stamps-sheet');
+        return { gaps: [kids[1].top - kids[0].bottom, kids[2].top - kids[1].bottom, kids[3].top - kids[2].bottom], heading: document.querySelector('.watermark-options > h2').textContent, headingTag: document.querySelector('.watermark-options > h2').className, parts: sheetEl.querySelectorAll('.stamps-part').length, lines: sheetEl.querySelectorAll(':scope > .ui-divider').length };
+      });
+      near(lay.gaps[0], 16, 1, 'field to sheet');
+      near(lay.gaps[1], 16 + 8, 1, 'sheet to the heading: 16 and 8');
+      near(lay.gaps[2], 16, 1, 'heading to the page');
+      eq(lay.heading, watermarkStrings.watermark_preview, 'Preview');
+      eq([lay.parts, lay.lines], [2, 1], 'Color and Opacity on one sheet under a hairline');
+      eq(await page.$$eval('.stamps-sheet .stamps-title', (els) => els.map((e) => e.textContent)), [watermarkStrings.watermark_color, watermarkStrings.watermark_opacity], 'their titles');
+
+      // Five swatches 52 px across, 4 px apart: the kit's, in the app's colours, the chosen one ringed in primary.
+      const sw = await page.$$eval('.ui-swatches .ui-swatch', (els) => els.map((e) => {
+        const r = e.getBoundingClientRect();
+        const disc = e.querySelector('.ui-swatch-disc').getBoundingClientRect();
+        const ring = getComputedStyle(e, '::before').boxShadow;
+        return { label: e.getAttribute('aria-label'), width: r.width, height: r.height, left: r.left, disc: disc.width, color: getComputedStyle(e).getPropertyValue('--ui-swatch').trim().toLowerCase(), checked: e.getAttribute('aria-checked'), ring };
+      }));
+      eq(sw.map((x) => x.label), ['Gray', 'Black', 'Red', 'Blue', 'Green'], 'five colours in order');
+      eq(sw.map((x) => x.color), ['#757575', '#000000', '#d32f2f', '#1565c0', '#2e7d32'], 'their colours');
+      for (const x of sw) {
+        near(x.width, 52, 0.1, `${x.label} is 52 px`);
+        near(x.height, 52, 0.1, `${x.label} is 52 px tall`);
+        near(x.disc, 38, 0.1, `${x.label}'s disc`);
+      }
+      sw.slice(1).forEach((x, i) => near(x.left - sw[i].left, 56, 0.6, 'swatches are 4 px apart'));
+      eq(sw.map((x) => x.checked), ['true', 'false', 'false', 'false', 'false'], 'gray is chosen first');
+      await page.waitForFunction(() => /rgb\(74, 63, 107\)/.test(getComputedStyle(document.querySelector('.ui-swatch[aria-checked="true"]'), '::before').boxShadow));
+      assert(!/rgb\(74, 63, 107\)/.test(sw[1].ring), 'only the chosen one has the ring');
+
+      // The preview: a tall page is 220 px high, a wide one 280 px wide; white, its edge just outside; centred.
+      await page.waitForFunction(() => document.querySelector('.watermark-preview').getBoundingClientRect().height === 220);
+      const tall = await page.$eval('.watermark-preview', (e) => {
+        const r = e.getBoundingClientRect();
+        const wrap = e.parentElement.getBoundingClientRect();
+        const c = getComputedStyle(e);
+        return { width: r.width, height: r.height, bg: c.backgroundColor, edge: c.boxShadow, radius: c.borderRadius, centre: (r.left + r.right) / 2 - (wrap.left + wrap.right) / 2 };
+      });
+      near(tall.height, 220, 0.1, 'a tall page is 220 px high');
+      near(tall.width, 220 * 595 / 842, 1, 'in its own proportions');
+      eq(tall.bg, 'rgb(255, 255, 255)', 'white');
+      assert(/rgba\(0, 0, 0, 0\.1[23]\d*\) 0px 0px 0px 1px/.test(tall.edge), `edge outside: ${tall.edge}`);
+      eq(tall.radius, '0px', 'square, as the app\'s preview');
+      near(tall.centre, 0, 1, 'centred');
+      await page.getByLabel(watermarkStrings.watermark_text).fill('Draft');
+      // The mark fades to a new colour over 150 ms (an animation on the layer), and its opacity too.
+      await page.getByRole('radio', { name: watermarkStrings.color_blue, exact: true }).click();
+      await page.getByRole('radio', { name: watermarkStrings.opacity_semi, exact: true }).click();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.watermark-preview-mark')).opacity === '0.6');
+      assert(await noSideScroll(page), 'no sideways scroll');
+    }, { viewport });
+  });
+
+  // Several PDFs (PdfToolScreen.kt's many branch, ForAllHint, PdfBatchList) and the bar while PDFs
+  // open (AnimatedVisibility(importing) with 16 dp under the bar): in both tools, in the app's numbers.
+  await test(`chromium-${label}: Add page numbers and Add watermark with several PDFs, and while PDFs open, are laid out as the app's`, async () => {
+    await withPage(async (page, url) => {
+      // The bar over the first block while a PDF waits for its password: opened, 12 px under the top
+      // bar and 16 px over the block; folded again, it leaves no gap behind.
+      const barOver = async (firstSelector, what) => {
+        await page.waitForSelector('dialog[open] input[type="password"]');
+        await settled(page, firstSelector);
+        const r = await page.evaluate((sel) => {
+          const progress = document.querySelector('.stamps-progress');
+          const bar = progress.querySelector('.ui-progress').getBoundingClientRect();
+          const main = document.querySelector('.stamps-page').getBoundingClientRect();
+          return { hidden: progress.hidden, top: bar.top - main.top, height: bar.height, gap: document.querySelector(sel).getBoundingClientRect().top - bar.bottom };
+        }, firstSelector);
+        eq(r.hidden, false, `${what}: the bar shows while the PDF opens`);
+        assert(r.height >= 4, `${what}: the bar has its height (${r.height})`);
+        near(r.top, 12, 0.5, `${what}: the bar is 12 px under the top bar`);
+        near(r.gap, 16, 0.5, `${what}: the bar is 16 px over the block under it`);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('dialog[open]', { state: 'detached' });
+        await page.waitForSelector('.stamps-progress[hidden]', { state: 'attached' });
+        await settled(page, firstSelector);
+        const after = await page.evaluate((sel) => document.querySelector(sel).getBoundingClientRect().top - document.querySelector('.stamps-page').getBoundingClientRect().top, firstSelector);
+        near(after, 12, 0.5, `${what}: with the bar folded away the block is 12 px under the top bar`);
+      };
+
+      for (const tool of ['page-numbers', 'watermark']) {
+        const options = tool === 'page-numbers' ? '.page-numbers-options' : '.watermark-options';
+        await openTool(page, url, tool);
+        await pick(page, '.ui-empty', [file('alpha.pdf', alphaPdf)]);
+        await page.waitForSelector('.ui-file-card');
+        await pick(page, '.stamps-add', [file('statement.pdf', lockedPdf)]);
+        await barOver('.ui-file-card', `${tool}, one PDF`);
+
+        await pick(page, '.stamps-add', [file('beta.pdf', betaPdf), file('cover.pdf', coverPdf)]);
+        await page.waitForSelector('.ui-batch-list');
+        await page.waitForSelector(options);
+        await settled(page, '.stamps-add');
+        const m = await page.evaluate((optionsSelector) => {
+          const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+          const hint = document.querySelector('.stamps-hint');
+          const hc = getComputedStyle(hint);
+          const add = document.querySelector('.stamps-add');
+          const ac = getComputedStyle(add);
+          return {
+            options: box(document.querySelector(optionsSelector)),
+            hint: box(hint),
+            list: box(document.querySelector('.ui-batch')),
+            cards: [...document.querySelectorAll('.ui-batch-item')].map(box),
+            add: box(add),
+            label: box(add.querySelector('.ui-btn-label')),
+            hintStyle: [hc.fontSize, hc.lineHeight, hc.paddingLeft, hc.paddingRight, hc.marginTop, hc.marginBottom],
+            addPadding: parseFloat(ac.paddingLeft) + parseFloat(ac.paddingRight) + parseFloat(ac.borderLeftWidth) + parseFloat(ac.borderRightWidth),
+          };
+        }, options);
+        const what = `${tool}, several`;
+        // What goes for all, the line saying so (bodySmall, 8 px in at each side), the sheets, the paper button.
+        await oneColumn(page, [options, '.stamps-hint', '.ui-batch', '.stamps-add'], what);
+        eq(m.hintStyle, ['13px', '18px', '8px', '8px', '0px', '0px'], `${what}: the line saying the choices go for all is bodySmall, 8 px in`);
+        near(m.hint.top - m.options.bottom, 16, 0.5, `${what}: the line is 16 px under the choices`);
+        near(m.list.top - m.hint.bottom, 16, 0.5, `${what}: the sheets are 16 px under the line`);
+        eq(m.cards.length, 3, `${what}: a sheet for each PDF`);
+        near(m.cards[1].top - m.cards[0].bottom, 12, 0.5, `${what}: sheets are 12 px apart`);
+        near(m.add.top - m.list.bottom, 16, 0.5, `${what}: Add PDFs is 16 px under the sheets`);
+        // Add PDFs is as wide as its words, at the start of the column, not stretched across it.
+        near(m.add.width, m.label.width + m.addPadding, 1, `${what}: Add PDFs is as wide as its words (${m.add.width})`);
+        near(m.add.left, m.list.left, 0.5, `${what}: Add PDFs is at the column's start`);
+        assert(m.add.height >= 52, `${what}: Add PDFs is 52 px tall at least (${m.add.height})`);
+        assert(m.add.width < m.list.width / 2, `${what}: Add PDFs is not stretched (${m.add.width} of ${m.list.width})`);
+
+        await pick(page, '.stamps-add', [file('statement.pdf', lockedPdf)]);
+        await barOver(options, what);
+      }
+    }, { viewport });
+  });
+}
+
+/** Waits until the box of `selector` has stopped moving for some frames (a section opening or folding). */
+async function settled(page, selector) {
+  await page.waitForFunction((sel) => {
+    const e = document.querySelector(sel);
+    if (!e) return false;
+    const r = e.getBoundingClientRect();
+    const key = `${r.top.toFixed(2)}:${r.height.toFixed(2)}`;
+    const now = window.__settled?.sel === sel && window.__settled.key === key ? window.__settled.frames + 1 : 0;
+    window.__settled = { sel, key, frames: now };
+    return now >= 8;
+  }, selector, { polling: 'raf', timeout: 10000 });
+}
+
 await screenTests('chromium', 'phone', PHONE);
 await screenTests('chromium', 'desktop', DESKTOP);
+await lookTests('phone', PHONE);
+await lookTests('desktop', DESKTOP);
+
+// Forced colours: the chosen place's 1 is drawn on its dot, not as a bar. (The browser lays the page's
+// Canvas colour behind text; a digit that took that colour left a plain bar on the dot.)
+await test('chromium forced colours: the chosen place keeps its 1 on its dot, dark and light', async () => {
+  await withPage(async (page, url, context) => {
+    await openTool(page, url, 'page-numbers');
+    await pick(page, '.ui-empty', [file('alpha.pdf', alphaPdf)]);
+    await page.waitForSelector('.page-numbers-page');
+    // A blank page of the same browser reads the pixels of the screenshots.
+    const reader = await context.newPage();
+    for (const scheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme: scheme, forcedColors: 'active' });
+      await page.waitForFunction(() => matchMedia('(forced-colors: active)').matches);
+      await page.waitForFunction(() => document.querySelector('.page-numbers-spot.is-selected .page-numbers-dot').getBoundingClientRect().width === 26 && document.getAnimations().length === 0);
+      const dot = await page.locator('.page-numbers-spot.is-selected .page-numbers-dot').boundingBox();
+      // The middle of the dot, where the 1 is (inside its circle at every corner).
+      const png = await page.screenshot({ clip: { x: dot.x + 6, y: dot.y + 6, width: dot.width - 12, height: dot.height - 12 } });
+      const ink = await reader.evaluate(async (data) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const g = canvas.getContext('2d');
+        g.drawImage(bitmap, 0, 0);
+        const { data: px, width, height } = g.getImageData(0, 0, bitmap.width, bitmap.height);
+        // The dot's colour is the one most pixels have; the digit is what differs from it.
+        const counts = new Map();
+        for (let i = 0; i < px.length; i += 4) {
+          const key = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        const [ground] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+        const [gr, gg, gb] = [ground >> 16, (ground >> 8) & 255, ground & 255];
+        let n = 0; let x0 = width; let y0 = height; let x1 = -1; let y1 = -1;
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const i = (y * width + x) * 4;
+            if (Math.abs(px[i] - gr) + Math.abs(px[i + 1] - gg) + Math.abs(px[i + 2] - gb) <= 150) continue;
+            n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+          }
+        }
+        return { n, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+      }, png.toString('base64'));
+      assert(ink.n >= 8, `${scheme}: something is drawn on the dot (${ink.n} pixels)`);
+      assert(ink.height >= 7 && ink.width >= 3, `${scheme}: it is the size of a digit (${ink.width} × ${ink.height})`);
+      // A 1 is thin strokes in its box; a plain bar (the backplate) fills all of it.
+      const fill = ink.n / (ink.width * ink.height);
+      assert(fill < 0.75, `${scheme}: a 1, not a bar (it fills ${(fill * 100).toFixed(0)} % of its box)`);
+      // Its text colour is the one the system made for text on the highlight.
+      eq(await page.$eval('.page-numbers-spot.is-selected .page-numbers-digit', (e) => getComputedStyle(e).color), await page.evaluate(() => {
+        const probe = document.createElement('i');
+        probe.style.color = 'HighlightText';
+        document.body.append(probe);
+        const c = getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+      }), `${scheme}: the 1 is HighlightText`);
+    }
+    await reader.close();
+  }, { viewport: PHONE });
+});
+
+// 206 px is a phone of 412 at 200 % zoom: the 156 px page can't narrow, and the chosen place in words,
+// which sat beside it, goes under it where there is no room, instead of off the sheet.
+await test('chromium 206 px and 320 px: the page miniature and the chosen place stay in the sheet', async () => {
+  await withPage(async (page, url) => {
+    await openTool(page, url, 'page-numbers');
+    await pick(page, '.ui-empty', [file('alpha.pdf', alphaPdf)]);
+    await page.waitForSelector('.page-numbers-page');
+    let several = false;
+    for (const [width, what] of [[320, 'one PDF'], [280, 'one PDF'], [206, 'one PDF'], [206, 'several'], [320, 'several']]) {
+      if (what === 'several' && !several) {
+        await drop(page, '.stamps-page', [file('beta.pdf', betaPdf)]);
+        await page.waitForSelector('.ui-batch-list');
+        several = true;
+      }
+      await page.setViewportSize({ width, height: 700 });
+      await page.waitForFunction((w) => innerWidth === w, width);
+      await settled(page, '.page-numbers-chosen');
+      const r = await page.evaluate(() => {
+        const box = (e) => { const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; };
+        const words = document.querySelector('.page-numbers-chosen');
+        return {
+          view: innerWidth,
+          scroll: document.documentElement.scrollWidth,
+          sheet: box(document.querySelector('.stamps-sheet')),
+          page: box(document.querySelector('.page-numbers-page')),
+          words: box(words),
+          // The words are whole when they fit their box and run to two lines at most (the page's
+          // wording is two words), not letter under letter in a sliver.
+          wordsFit: words.scrollWidth <= words.clientWidth + 1 && words.getBoundingClientRect().height <= 2 * parseFloat(getComputedStyle(words).lineHeight) + 1,
+          spots: [...document.querySelectorAll('.page-numbers-spot')].map(box),
+        };
+      });
+      const where = `${width} px, ${what}`;
+      assert(r.scroll <= r.view, `${where}: no sideways scroll (${r.scroll} in ${r.view})`);
+      // Nothing of the picker lies past its sheet, at either side.
+      for (const [name, b] of [['the page', r.page], ['the words', r.words], ...r.spots.map((s, i) => [`spot ${i}`, s])]) {
+        assert(b.left >= r.sheet.left - 0.5 && b.right <= r.sheet.right + 0.5, `${where}: ${name} is in the sheet (${b.left}–${b.right} in ${r.sheet.left}–${r.sheet.right})`);
+        assert(b.right <= r.view + 0.5, `${where}: ${name} is on the screen`);
+      }
+      for (const s of r.spots) assert(s.width >= 48 && s.height >= 48, `${where}: a spot stays 48 px at least (${s.width} × ${s.height})`);
+      // Whole: beside the page they have room for their words (not squeezed to a sliver), or they
+      // have a line of their own.
+      assert(r.words.width > 0 && r.words.height > 0 && r.wordsFit, `${where}: the chosen place's words are there and whole (${r.words.width} px wide)`);
+      if (width === 320) {
+        // Room for both: the words beside the page, 20 px from it, level with it.
+        near(r.words.left - r.page.right, 20, 1, `${where}: the words are beside the page`);
+        assert(r.words.top >= r.page.top && r.words.bottom <= r.page.bottom, `${where}: level with the page`);
+      } else if (width === 206) {
+        assert(r.words.top >= r.page.bottom, `${where}: the words go under the page`);
+      }
+    }
+  }, { viewport: { width: 320, height: 700 } });
+});
+
 if (!quick) {
   await screenTests('firefox', 'phone', PHONE);
   await screenTests('webkit', 'phone', PHONE);
@@ -1192,7 +1670,7 @@ await test('chromium: the screens load pdf-lib and the text engine only once a P
 });
 
 await test('chromium: the watermark preview of a landscape page stays in its column', async () => {
-  for (const [w, size] of [[840, null], [900, null], [412, [280, 198]], [1366, [420, 297]]]) {
+  for (const [w, size] of [[840, [280, 198]], [900, [280, 198]], [412, [280, 198]], [1366, [280, 198]]]) {
     await withPage(async (page, url) => {
       await openTool(page, url, 'watermark');
       await drop(page, '.ui-empty', [file('beta.pdf', betaPdf)]);

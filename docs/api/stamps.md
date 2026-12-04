@@ -246,7 +246,10 @@ Names typed for PDFs made together, made safe and told apart ignoring case (the 
 
 `js/tools/page-numbers/index.js` and `js/tools/watermark/index.js` export `mount(ctx)`. Both are
 built on `js/tools/page-numbers/stamp-screen.js` (`mountStampTool(ctx, spec)`, the flow both
-batch tools share; its CSS classes start with `stamps-`):
+batch tools share; its CSS classes start with `stamps-`), laid out as the app's tool host
+(PdfToolScreen.kt) on the kit's parts and the `--u-*` tokens, with no style of its own beyond the
+choices' sheet (`stamp-screen.css`), the position picker (`page-numbers.css`) and the preview
+(`watermark.css`):
 
 - The screens load only `stamps-layout.js`: the engines (`engine/stamps.js`, with pdf-lib, fontkit
   and the text engine) load once a PDF is added, or the watermark preview has text to draw
@@ -254,10 +257,20 @@ batch tools share; its CSS classes start with `stamps-`):
   main button is pressed. If they can't be fetched: `web_tool_load_failed`.
 - The content is the screen's `<main data-main>` landmark, which the skip link goes to.
 - No PDF: the "Choose PDFs" card ("You can choose several at once."), a drop zone too.
-- One PDF: its card (Remove starts over), Add PDFs, the tool's choices, and "File name" (`.pdf`).
-- Several: the choices first, the line saying they go for all, then each PDF's card with its own
-  name field (the kit's `batchList`), Add PDFs. On screens 840 px and wider, the PDFs on one side
-  and the choices on the other; PDFs dropped or pasted anywhere on the screen are added.
+- One column of 560 px at most, centred, at every width (the form 12 px under the bar, its blocks 16
+  px apart); there are no two panes on wide screens, as the app has none.
+- While PDFs are being opened a 4 px bar shows first, 16 px above the rest, opening and closing as
+  a section (`.stamps-progress`, its `hidden` is its state).
+- One PDF: its file sheet (the kit's `fileCard`: the first page as real paper with the other pages
+  fanned under it, `pages`), its foot a hairline across the sheet and the row "Add PDFs" (a + in
+  primary, 52 px tall at least: `.stamps-foot`, its button `.stamps-add`); then the tool's choices;
+  then "File name" (`.pdf`) last.
+- Several: the choices first, the line saying they go for all (`.stamps-hint`), then one sheet per
+  PDF 12 px apart with its own "File name" (the kit's `batchList`, its thumbnails fanned too), then
+  the paper button "Add PDFs" (`.stamps-add`) as wide as its words, at the start, 16 px under the
+  list. PDFs dropped or pasted anywhere on the screen are added.
+- The one-PDF sheet's foot and the paper button are the same control in two places: when the PDFs
+  change between one and several, the focus goes from the one that goes to the other.
 - The main button: "Add page numbers" / "Add page numbers to 3 PDFs" (and the watermark's), off
   until there is a PDF (and, for the watermark, text). Checks first (pages to skip against the
   longest PDF; text no font can draw), then `runBatch` ("PDF 2 of 5"), then the result screen
@@ -265,7 +278,9 @@ batch tools share; its CSS classes start with `stamps-`):
   the choices kept; the browser's Back (Android's Back) does the same (a history step `'result'`,
   `onStep(null)`). The browser's Forward then shows that result again (`onStep('result')`); after
   Start over there is none, and its step goes back. Opened on the result step (a reload there),
-  the tool starts empty and the step goes.
+  the tool starts empty and the step goes. Coming back to editing from the result (Back, Start
+  over or the browser's Back) puts the keyboard focus on the screen's title (`h1`, `tabindex -1`),
+  as Sign does, since the control that held it has gone with the result.
 - `ctx.files` (shared PDFs, Choose a tool) are opened at mount, with `item.password` when given
   (the kit's `openPdf` tries it first). Leaving the tool while a password is asked for takes the
   question away with it (`openPdf`'s `signal`).
@@ -277,7 +292,7 @@ batch tools share; its CSS classes start with `stamps-`):
 - The focus stays where it is while PDFs come and go, as in the app: a name being typed keeps it
   (a card that stays is never taken out of the page); when the one-PDF "File name" becomes the
   list (or the list goes back to one PDF) the same PDF's name field takes it. A control removed
-  with the focus in it hands it to Add PDFs, or to the empty card; never to a Remove button.
+  with the focus in it hands it to Add PDFs, or to the empty sheet; never to a Remove button.
 - Each name field shows the name its PDF will get: going from several PDFs to one, or back, the
   field shows the name typed in the other layout.
 - One PDF picked that can't be opened is told about without its name ("Couldn't open that PDF…"),
@@ -285,14 +300,45 @@ batch tools share; its CSS classes start with `stamps-`):
 - Snackbars show above the bottom bar while it is there: the kit's snackbar measures the bar
   (the screen sets no `--snackbar-offset`).
 
-Add page numbers: Position (a small page with a radio-button spot for each of the six places; the
-arrow keys move between them as they sit on the page, Home/End to the first/last; the chosen place
-in words beside it), Size (segmented), Pages to skip with its hint and the note under it.
-Add watermark: Watermark text (at most 80 characters), Color (round swatches, a radio group),
-Opacity (segmented), and Preview: page 1 of the first PDF with the watermark drawn on it by
-`paintWatermark`, 280 × 220 px at most on phones (420 × 330 from 840 px), an A4 blank until page 1
-is drawn, the layer faded to the opacity chosen. The preview is never wider than its column (two narrow
-panes just past 840 px): it is laid out again when the column changes width.
+**The choices' sheet** (`choicesSheet(...parts)`, `sheetPart(...children)`, `optionHeading(text, id)`,
+exported by stamp-screen.js): a kit `sheet` of parts, each 16 px inside with 12 px between its
+children, a hairline (`divider()`) between the parts; a part opens with its title in titleSmall
+(`h2.stamps-title`, which names the group that follows it through `aria-labelledby`).
+
+**Add page numbers** (PageNumberOptions): one sheet, "Position" over the page miniature and
+"Size" over its segmented track; then the "Pages to skip" well field with its hint, and under that,
+16 px in and 4 px down, the note in bodySmall. The miniature is real paper (the kit's `ui-paper`,
+white in both themes), 156 × 200 px, always in the page's own left and right (`direction: ltr`);
+five text bars #DAD4E6, 6 px tall, 8 px apart, 28 px in, 100, 100, 85, 100 and 60 % wide, centred;
+six 52 px spots (`.page-numbers-spot`, `role=radio` named after the place, one in each corner and
+in the middle of the top and bottom edges), each a dot, 10 px #777190 at rest; the chosen spot's
+dot grows to 26 px in paperInk and shows a white "1" in labelMedium (150 ms). 20 px to the right,
+the chosen place in words (bodyLarge, `aria-hidden`: the spots say it); where there is no room for
+both (below about 300 px: a 412 px phone at 200 % zoom is 206) the words go under the page, on a
+line of their own, instead of off the sheet (`flex-wrap`, the words' basis 4rem). The page itself
+stays 156 px: at 206 px it reaches into the sheet's side padding, not past the sheet. In forced
+colours the dots are CanvasText and the chosen one Highlight; its "1" is left to its own colour
+(`forced-color-adjust: none`, HighlightText), since the browser's text backplate would be the
+colour the digit takes and leave a plain bar. The arrow keys move between
+the places as they sit on the page, Home and End to the first and last. A press tints the spot with
+a disc of ink at 6 % (the light theme's tint on white, in both themes) and the focus ring is 2 px of
+paperInk inside the spot's box.
+
+**Add watermark** (WatermarkOptions): the "Watermark text" well field (at most 80 characters,
+sentence capitalisation, its supporting text under it); one sheet, "Color" over five swatches and
+"Opacity" over its segmented track; the heading "Preview" (8 px more above it, none below) and
+page 1 of the first PDF with the watermark drawn on it by `paintWatermark`. The swatches are the
+kit's `ui-swatches` (52 px, 4 px apart, wrapping; the chosen one ringed 2 px in primary, a check
+that fades and grows in), each a `role=radio` named after its colour, in the app's colours (Gray
+#757575 first, Black, Red #D32F2F, Blue #1565C0, Green #2E7D32); the arrow keys go round them. The
+preview is the app's: a tall page is 220 px high and a wide one 280 px wide at every window width
+(the column is 560 px at most), an A4-shaped blank until page 1 is drawn, white with its 1 px edge
+just outside and square corners (`paperEdge()` without a radius), centred; it is never wider than
+its column (it is laid out again when the column changes). The mark is a layer of its own faded to
+the opacity chosen over 150 ms, and a new colour fades in over the old one in 150 ms (the canvas
+above the page is copied to `.watermark-preview-old`, which fades out while the mark fades in);
+neither plays under reduced motion (`--u-dur-short` is 0). The picture is named "Page 1 with the
+watermark".
 
 ## Strings
 
@@ -326,6 +372,12 @@ left out: {2}."
 
 ## Differences from the app
 
+- The screens are a web page: Choose PDFs also takes files dropped on it, and every spot, swatch and
+  segment is a real radio button that the arrow keys move between. The swatches are pressed as the
+  kit presses them (a pointer, Space or Enter); the position picker's spots are not in the kit's list
+  of pressable parts (`ui.js` `PRESSABLE`), so their tint shows at a pointer's press and a Space but
+  not at an Enter (the choice is still made). Adding `.page-numbers-spot` to `PRESSABLE` is all it
+  takes: `page-numbers.css` already draws the tint for `.is-pressed`.
 - Numbers are drawn in the bundled Noto Sans (embedded, only the digits used); the app writes them
   in Helvetica, a standard font viewers supply. Digits are placed by Noto Sans's cap height (0.714)
   where the app uses Helvetica's (0.718).

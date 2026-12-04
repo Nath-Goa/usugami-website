@@ -1,83 +1,20 @@
-/* Add watermark: the colour swatches (PdfEditOptions.kt's ColorSwatches) and the preview of page 1
-   (WatermarkPreview). The swatches' colours are the watermark's own, set on each one. */
-
-.watermark-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-/* 52 dp: a 2 dp ring when chosen, 6 dp inside it, then the colour. */
-.watermark-swatch {
-  position: relative;
-  display: flex;
-  width: 52px;
-  height: 52px;
-  margin: 0;
-  padding: 6px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: inset 0 0 0 2px transparent;
-  color: #fff;
-  cursor: pointer;
-  transition: box-shadow var(--ui-short, 150ms) cubic-bezier(0.4, 0, 0.2, 1);
-  -webkit-tap-highlight-color: transparent;
-}
-
-.watermark-swatch.is-light {
-  color: #000;
-}
-
-.watermark-swatch.is-selected {
-  box-shadow: inset 0 0 0 2px var(--primary);
-}
-
-.watermark-swatch:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.watermark-swatch-fill {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--watermark-swatch);
-  /* So black shows on the dark theme. */
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-}
-
-.watermark-swatch-fill .icon {
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity var(--ui-short, 150ms) cubic-bezier(0.4, 0, 0.2, 1),
-    transform var(--ui-short, 150ms) cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.watermark-swatch.is-selected .watermark-swatch-fill .icon {
-  opacity: 1;
-  transform: none;
-}
-
-@media (hover: hover) {
-  .watermark-swatch:hover:not(.is-selected) {
-    box-shadow: inset 0 0 0 2px var(--outline-variant);
-  }
-}
+/* Add watermark: the preview of page 1 (WatermarkPreview). The colour swatches are the kit's
+   (ui-swatches in components.css); their colours are the watermark's own, set on each one. */
 
 .watermark-preview-wrap {
   display: flex;
   justify-content: center;
 }
 
-/* The page is paper white in both themes, with a 2 dp shadow. */
+/* Real paper, white in both themes, its 1 px edge just outside (an edge, not a shadow), square as
+   the app's preview (paperEdge with no radius), what is drawn kept to the page. */
 .watermark-preview {
   position: relative;
   flex: none;
-  background: #fff;
-  box-shadow: var(--shadow);
+  overflow: hidden;
+  overflow: clip;
+  background: var(--u-page);
+  box-shadow: 0 0 0 1px var(--u-page-edge);
 }
 
 .watermark-preview canvas {
@@ -88,16 +25,17 @@
   height: 100%;
 }
 
+.watermark-preview canvas[hidden] {
+  display: none;
+}
+
+/* The mark is a layer faded as a whole; its opacity changes over 150 ms. */
 .watermark-preview-mark {
-  transition: opacity var(--ui-short, 150ms) cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity var(--u-dur-short) var(--u-ease-standard);
 }
 
 @media (forced-colors: active) {
-  .watermark-swatch.is-selected {
-    outline: 3px solid Highlight;
-  }
-
-  .watermark-swatch-fill {
-    forced-color-adjust: none;
+  .watermark-preview {
+    outline: 1px solid CanvasText;
   }
 }

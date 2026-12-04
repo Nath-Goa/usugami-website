@@ -1,115 +1,103 @@
-/* The screen Add page numbers and Add watermark share (stamp-screen.js): one column on phones, as
-   the app's; on wide screens the PDFs on one side and the choices on the other. */
+/* The screen Add page numbers and Add watermark share (stamp-screen.js), as the app's PdfToolScreen:
+   the form 12 px under the bar, its blocks 16 px apart in the page's 560 px column at every width;
+   the one PDF's sheet with its "Add PDFs" foot; the choices on a sheet of parts under a hairline;
+   several PDFs a sheet each, 12 px apart, under what goes for all of them. Colours from the --u-*
+   tokens only. */
 
 .stamps-page {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  padding-block-start: 12px;
 }
 
+/* The bar while PDFs are being opened: 16 px above the rest, opening and closing as a section (its
+   height and opacity on the ui spring). `hidden` is its state; folded, it takes no room and is out
+   of the accessibility tree. */
 .stamps-progress {
-  margin-bottom: var(--space-4);
+  display: grid;
+  flex: none;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--u-dur-ui) var(--u-spring),
+    opacity var(--u-dur-ui) linear;
 }
 
 .stamps-progress[hidden] {
-  display: none;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--u-dur-ui) var(--u-spring),
+    opacity var(--u-dur-ui) linear,
+    visibility 0s linear var(--u-dur-ui);
+}
+
+.stamps-progress-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stamps-progress-inner > .ui-progress {
+  margin-block-end: var(--u-space-gap-wide);
 }
 
 .stamps-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-}
-
-.stamps-content--empty {
-  width: 100%;
-  max-width: 560px;
-  margin-inline: auto;
-}
-
-.stamps-pane {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--u-space-gap-wide);
   min-width: 0;
 }
 
-.stamps-add {
+/* The one PDF's sheet: its foot is a hairline across the whole sheet, then the "Add PDFs" row
+   (FileSheet's SheetRow, 52 px tall), 16 px under the file's row. */
+.stamps-foot {
+  margin-block: 8px calc(-1 * var(--u-space-sheet));
+  margin-inline: calc(-1 * var(--u-space-sheet));
+  overflow: hidden;
+  overflow: clip;
+  border-end-start-radius: calc(var(--u-radius-sheet) - 1px);
+  border-end-end-radius: calc(var(--u-radius-sheet) - 1px);
+}
+
+/* The paper "Add PDFs" after several: as wide as its words, at the start. */
+.stamps-add.ui-btn {
   align-self: flex-start;
 }
 
-/* The tool's choices: a column spaced as the app's (16 dp). */
+/* The tool's choices, a column spaced as the app's (16 px). */
 .stamps-options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--u-space-gap-wide);
   min-width: 0;
 }
 
-/* titleMedium */
-.stamps-heading {
+/* The choices' sheet: its parts one over the other under a hairline, each 16 px inside with its
+   title and what is chosen 12 px apart. */
+.stamps-sheet {
+  min-width: 0;
+}
+
+.stamps-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u-space-gap);
+  min-width: 0;
+  padding: var(--u-space-sheet);
+}
+
+/* titleSmall: "Position", "Color". */
+.stamps-title {
   margin: 0;
-  color: var(--on-surface);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
-  letter-spacing: 0.009375em;
+  color: var(--u-on-surface);
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
 }
 
-/* bodySmall, under the choices made for several PDFs. */
-.stamps-hint {
-  margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.025em;
-}
-
-@media (min-width: 840px) {
-  .stamps-content--panes {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--space-6);
-    align-items: start;
-  }
-
-  /* The batch list keeps to one column inside its pane. */
-  .stamps-content--panes .ui-batch-list {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-
-/* Off while PDFs open, but still in the focus order (a password dialog gives it back there): looks
-   as off as disabled. */
-.stamps-content .ui-btn[aria-disabled="true"],
-.stamps-content .ui-empty[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.stamps-content .ui-btn--outlined[aria-disabled="true"] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, transparent);
-}
-
-.stamps-content .ui-empty[aria-disabled="true"] .ui-empty-icon,
-.stamps-content .ui-empty[aria-disabled="true"] .ui-empty-detail,
-.stamps-content .ui-empty[aria-disabled="true"] .ui-empty-drop {
-  color: inherit;
-}
-
-.stamps-content .ui-btn[aria-disabled="true"]::before,
-.stamps-content .ui-empty[aria-disabled="true"]::before {
-  display: none;
-}
-
-/* The main button ends where the column above it ends (the kit reads --ui-column on wide screens):
-   the page's whole content with PDFs, the empty card's 560 px without. */
-.stamps-bottombar {
-  --ui-column: calc(var(--content-max) - 2 * var(--space-6));
-}
-
-.stamps-bottombar--empty {
-  --ui-column: 560px;
+/* A heading on the ground: 8 px above it and none below on a tool's form, as SectionHeading(top =
+   8.dp, bottom = 0.dp), besides the column's 16. */
+.stamps-content .ui-section-heading {
+  margin-block: 8px 0;
 }

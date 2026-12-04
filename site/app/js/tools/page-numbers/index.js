@@ -1,7 +1,7 @@
 // Add page numbers (PdfToolScreen.kt and PdfEditOptions.kt's PageNumberOptions, PdfToolsViewModel's
 // runPageNumbers and runPageNumbersAll): where the numbers go on a small page with a spot for each
 // place, their size, and the pages to skip, for one PDF or several numbered the same way.
-import { h, ensureCss } from '../../core/dom.js';
+import { h, ensureCss, liveProperty } from '../../core/dom.js';
 import { t, loadStrings } from '../../core/i18n.js';
 import { segmented, textField, snackbar, uid } from '../../core/ui.js';
 import { UserError } from '../../core/errors.js';
@@ -9,7 +9,9 @@ import { UserError } from '../../core/errors.js';
 import {
   numberedPages, numberedEach, PAGE_NUMBER_POSITIONS, DEFAULT_POSITION, DEFAULT_SIZE,
 } from '../../engine/stamps-layout.js';
-import { mountStampTool, optionHeading, loadStampsEngine } from './stamp-screen.js';
+import {
+  mountStampTool, optionHeading, sheetPart, choicesSheet, loadStampsEngine,
+} from './stamp-screen.js';
 
 const POSITIONS = Object.keys(PAGE_NUMBER_POSITIONS);
 const POSITION_LABELS = {
@@ -62,7 +64,10 @@ export async function mount(ctx) {
   });
 }
 
-/** The choices: Position, Size and Pages to skip, with the note under it. */
+/**
+ * The choices (PageNumberOptions): one sheet with Position and its page, a hairline, then Size and
+ * its track; then the Pages to skip field with the note under it.
+ */
 function pageNumberOptions(state) {
   const positionId = uid('pn-position');
   const sizeId = uid('pn-size');
@@ -91,24 +96,27 @@ function pageNumberOptions(state) {
   });
   const note = h('p', { class: 'page-numbers-note' }, t('page_numbers_note'));
   const el = h('div', { class: 'stamps-options page-numbers-options' },
-    optionHeading(t('page_numbers_position'), positionId), picker,
-    optionHeading(t('page_numbers_size'), sizeId), sizes,
+    choicesSheet(
+      sheetPart(optionHeading(t('page_numbers_position'), positionId), picker),
+      sheetPart(optionHeading(t('page_numbers_size'), sizeId), sizes),
+    ),
     h('div', { class: 'page-numbers-skip' }, skip, note));
   return { el, ready: () => true };
 }
 
 /**
- * A small page with a spot in each of the six places a number can go (PositionPicker): the chosen
- * spot shows a number; each spot is a radio button named after its place. The arrow keys move
- * between the places as they sit on the page.
+ * A small page, 156 × 200, with a spot in each of the six places a number can go (PositionPicker):
+ * the chosen spot shows a number; each spot is a radio button named after its place. The arrow keys
+ * move between the places as they sit on the page.
  */
 function positionPicker({ value, onChange, labelledBy }) {
   let current = value;
-  const sheet = h('div', { class: 'page-numbers-sheet', role: 'radiogroup', 'aria-labelledby': labelledBy });
+  // Real paper, white in both themes (the kit's ui-paper); what lies on it keeps colours of its own.
+  const page = h('div', { class: 'page-numbers-page ui-paper', role: 'radiogroup', 'aria-labelledby': labelledBy });
   // Grey bars stand for the page's text.
   const lines = h('div', { class: 'page-numbers-lines', 'aria-hidden': 'true' },
     ...[1, 1, 0.85, 1, 0.6].map((w) => h('span', { class: 'page-numbers-line', style: { width: `${w * 100}%` } })));
-  sheet.append(lines);
+  page.append(lines);
   const spots = POSITIONS.map((position) => {
     const spot = h('button', {
       type: 'button',
@@ -119,7 +127,7 @@ function positionPicker({ value, onChange, labelledBy }) {
     }, h('span', { class: 'page-numbers-dot', 'aria-hidden': 'true' }, h('span', { class: 'page-numbers-digit' }, '1')));
     spot.addEventListener('click', () => choose(position, false));
     spot.addEventListener('keydown', (e) => onKey(e, position));
-    sheet.append(spot);
+    page.append(spot);
     return spot;
   });
   // The chosen place in words; the spots already tell a screen reader.
@@ -163,8 +171,8 @@ function positionPicker({ value, onChange, labelledBy }) {
     choose(next, true);
   };
   render();
-  const el = h('div', { class: 'page-numbers-picker' }, sheet, words);
+  const el = h('div', { class: 'page-numbers-picker' }, page, words);
   el.setValue = (v) => { current = v; render(); };
-  Object.defineProperty(el, 'value', { get: () => current });
+  liveProperty(el, 'value', () => current);
   return el;
 }
