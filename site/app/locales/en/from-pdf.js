@@ -1,5 +1,46 @@
-// PDF to images or text (engine/from-pdf.js; its screen, tools/from-pdf/, loads these). Keys and
-// English texts are the Android app's (strings.xml); those the app doesn't have start with web_.
+// PDF to images or text (tools/from-pdf/ and engine/from-pdf.js). Keys and English texts are the
+// Android app's (strings.xml); those the app doesn't have start with web_. The text recognition
+// strings the screen also shows (Text language and its languages, the download lines, the
+// problems) are images.js's, which the screen loads too.
 export default {
+  pdf_to_images_or_text_action: 'Convert',
+  export_kind_title: 'Convert to',
+  export_kind_images: 'Images',
+  export_kind_text: 'Text',
+  export_pages: 'Pages',
+  export_pages_hint: 'Leave empty for all pages. Or type some, such as 1,3,5-8, or tap the previews.',
+  export_pages_all: 'To convert: all pages',
+  export_pages_count: 'To convert: {1} of {2}',
+  export_format: 'Format',
+  export_format_jpg: 'JPG',
+  export_format_png: 'PNG',
+  export_format_jpg_summary: 'Smaller files. Best for photos and scans.',
+  export_format_png_summary: 'Sharpest text and drawings. Larger files.',
+  export_size: 'Image size',
+  export_size_small: 'Small',
+  export_size_medium: 'Medium',
+  export_size_large: 'Large',
+  export_size_small_summary: 'Fine on a screen, smallest files (100 dpi)',
+  export_size_medium_summary: 'Sharp on a screen and in print (200 dpi)',
+  export_size_large_summary: 'Best for printing and zooming in, largest files (300 dpi)',
+  export_images_name_hint: 'Each image adds its page number: {1}',
+  export_images_action: 'Convert to images',
+  export_text_note: 'You get the text of the pages, in reading order, to copy or to save as a .txt file.',
+  export_text_read_scans: 'Read pages without text',
+  export_text_read_scans_detail: 'Scanned pages are read with text recognition.',
+  export_text_action: 'Convert to text',
+  export_progress_image: 'Image {1} of {2}',
+  export_progress_text: 'Getting the text: page {1} of {2}',
+  export_progress_scans: 'Reading pages without text: {1} of {2}',
   export_page_failed: "Couldn't draw page {1}. Leave it out and try again.",
+  export_none_off: 'These pages have no text that can be copied. Turn on "Read pages without text" to read them.',
+  export_none_found: 'No text was found on these pages.',
+  export_none_failed: "Text recognition failed, so these pages couldn't be read. Please try again.",
+  export_text_ocr_retry: 'To get only the text that can be copied, turn off "Read pages without text" and try again.',
+  export_no_text_off: { one: 'Page {2} has no text that can be copied, so it was left out.', other: '{1} pages have no text that can be copied, so they were left out: {2}.' },
+  export_no_text_found: { one: 'No text was found on page {2}.', other: 'No text was found on {1} pages: {2}.' },
+  export_ocr_failed_pages: { one: 'Text recognition failed on page {2}, so it was left out.', other: 'Text recognition failed on {1} pages, so they were left out: {2}.' },
+  export_scans_read: { one: 'Page {2} was read with text recognition, which can make mistakes.', other: '{1} pages were read with text recognition, which can make mistakes: {2}.' },
+  export_forms_left_out: "Text in form fields and comments isn't included. To include what the pages show of it, use Flatten PDF first.",
+  export_images_reduced: { one: 'Page {2} is very large, so its image has fewer pixels than this size gives.', other: '{1} pages are very large, so their images have fewer pixels than this size gives: {2}.' },
 };

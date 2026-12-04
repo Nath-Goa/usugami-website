@@ -1,0 +1,124 @@
+/* PDF to images or text (index.js), as the app's FromPdfOptions: "Convert to" over a sheet holding
+   the Images | Text track; the Pages field, its count line and the row of pages; then Images'
+   Format and Image size, or Text's note and the sheet with "Read pages without text"; then the
+   tool's own File name field and, for images, the example under it. Each block carries the gap
+   above it, so the sections that come and go take their gap with them. */
+
+.from-pdf-options {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Convert to: the sheet 16 px under its heading, the track 16 px inside it. */
+.from-pdf-kind-sheet {
+  margin-block-start: 16px;
+}
+
+/* The pages (PagesChoice): the field 16 px down, the count 8 px under it in titleSmall, 8 px in,
+   the row of pages 12 px under that. */
+.from-pdf-pages-block > .from-pdf-pages {
+  margin-block-start: 16px;
+}
+
+.from-pdf-count {
+  margin: 8px 0 0;
+  padding-inline: var(--u-space-ground);
+  color: var(--u-on-surface);
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
+}
+
+.from-pdf-picker {
+  margin-block-start: 12px;
+}
+
+/* The row of pages, as Split's (PageRowPicker): one row that scrolls sideways at every width, 8 px
+   apart, each tile 105 px wide with its page 118 px tall, its number in labelMedium. */
+.from-pdf-picker .ui-pagegrid {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 105px;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.from-pdf-picker .ui-page-picture {
+  height: 118px;
+  aspect-ratio: auto;
+}
+
+.from-pdf-picker .ui-page-label {
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .from-pdf-picker .ui-pagegrid {
+    scrollbar-width: none;
+  }
+
+  .from-pdf-picker .ui-pagegrid::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Images and Text open 16 px under what is above them. */
+.from-pdf-images,
+.from-pdf-text {
+  padding-block-start: 16px;
+}
+
+/* Format's and Image size's tracks lie on the ground, 16 px under their headings; what the choice
+   means 6 px under the track. Image size's heading 24 px above. */
+.from-pdf-images .ui-segmented {
+  margin-block-start: 16px;
+}
+
+.from-pdf-images .ui-note,
+.from-pdf-name-hint .ui-note {
+  padding-block-start: 6px;
+}
+
+.onepdf-body .from-pdf-images .from-pdf-size-heading {
+  margin-block-start: 24px;
+}
+
+/* Text: the note in bodyMedium, 8 px in; the sheet of the switch 16 px under it. */
+.from-pdf-text-note {
+  margin: 0;
+  padding-inline: var(--u-space-ground);
+  color: var(--u-on-surface);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+.from-pdf-scans-sheet {
+  margin-block-start: 16px;
+}
+
+/* The language chip under the switch, 16 px at its sides and 8 below. */
+.from-pdf-language {
+  padding: 0 16px 8px;
+}
+
+/* The tool's own File name field, 16 px down. */
+.from-pdf-name {
+  margin-block-start: 16px;
+}
+
+/* The working dialog's lines while text recognition downloads are three: each on its own line
+   (the kit's step line is one line of text). */
+.ui-dialog--progress .ui-progress-step {
+  white-space: pre-line;
+}
+
+/* The problem dialog's two paragraphs, 12 px apart. */
+.from-pdf-ocr-problem p {
+  margin: 0;
+}
+
+.from-pdf-ocr-problem p + p {
+  margin-block-start: 12px;
+}
