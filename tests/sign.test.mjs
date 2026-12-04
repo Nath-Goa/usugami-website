@@ -9,6 +9,7 @@
 //   node tests/sign.test.mjs --quick    Chromium only, no screenshots
 //   node tests/sign.test.mjs --other    Firefox and WebKit only
 //   node tests/sign.test.mjs --back     only the result step and leaving while a password is asked for
+//   node tests/sign.test.mjs --geometry only the form's measures at 412 px and the pad's size
 import {
   PDFDocument, PDFName, PDFArray, PDFDict, PDFRawStream, PDFString, StandardFonts, rgb, degrees, decodePDFRawStream,
 } from '@cantoo/pdf-lib';
@@ -633,8 +634,13 @@ async function padBox(page) {
   return page.locator('.sign-pad-canvas').boundingBox();
 }
 
-/** Scrolls the preview to the middle of the screen, clear of the bars, to touch it. */
+/**
+ * Scrolls the preview to the middle of the screen, clear of the bars, to touch it. The page and the
+ * place open as a section (on the ui spring, 240 ms), the page growing as they do: it is scrolled
+ * once they have settled.
+ */
 async function centrePreview(page) {
+  await page.waitForFunction(() => document.querySelector('.sign-placement')?.classList.contains('is-settled'));
   await page.evaluate(() => document.querySelector('.sign-preview').scrollIntoView({ block: 'center', inline: 'center' }));
   await page.waitForTimeout(150);
 }
@@ -865,6 +871,18 @@ async function desktopTests() {
     await page.click('.sign-card--draw');
     let box = await padBox(page);
     check((await page.textContent('.sign-pad-hint')).includes('mouse'), 'A computer signs with a mouse too');
+    // The pad is the whole screen on a computer too, on the ground; its column is the tool's.
+    const surface = await page.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      return { surface: r('.sign-pad-surface'), canvas: r('.sign-pad-canvas'), done: r('.sign-pad-done'), width: innerWidth, height: innerHeight };
+    });
+    near(surface.surface.width, surface.width, 0.5, 'The pad is as wide as the screen on a computer');
+    near(surface.surface.height, surface.height, 0.5, 'and as tall');
+    near(surface.surface.left + surface.surface.top, 0, 0.5, 'from its corner');
+    near(surface.canvas.width, 560, 1, 'The pad to sign on is 560 px wide, the tool\'s column');
+    near(surface.canvas.width / surface.canvas.height, 2, 0.02, 'and twice as wide as it is tall');
+    near(surface.canvas.left, surface.width - surface.canvas.right, 1, 'and centred');
+    near(surface.done.width, 480, 1, 'Done is 480 px wide, as the action bar\'s button');
     await mouseStroke(page, box, wavePoints());
     // Clear while a stroke is being drawn: the rest of it isn't drawn either (EditorsMultiClickDeviceTest).
     await mouseStroke(page, box, [[0.55, 0.5], [0.6, 0.52], [0.65, 0.5]], { up: false });
@@ -893,13 +911,21 @@ async function desktopTests() {
     check(kept.strokes.length === 2 && kept.ink === 'black', `Done mid-stroke keeps both strokes: ${kept.strokes.length}`);
     await page.waitForSelector('.sign-preview-page canvas');
     await noSideScroll(page, 'Desktop editor');
-    // Side by side: the preview beside the options.
+    // One column, as the app's form: at most 560 px wide and centred, the page under the options.
     const layout = await page.evaluate(() => {
-      const a = document.querySelector('.sign-signature').getBoundingClientRect();
-      const b = document.querySelector('.sign-preview').getBoundingClientRect();
-      return { optionsRight: a.right, previewLeft: b.left, previewTop: b.top, optionsTop: a.top };
+      const form = document.querySelector('.sign-body').getBoundingClientRect();
+      const options = document.querySelector('.sign-card').getBoundingClientRect();
+      const preview = document.querySelector('.sign-preview').getBoundingClientRect();
+      return {
+        width: form.width, left: form.left, right: innerWidth - form.right, optionsBottom: options.bottom, previewTop: preview.top,
+        previewMiddle: (preview.left + preview.right) / 2, formMiddle: (form.left + form.right) / 2, previewHeight: preview.height,
+      };
     });
-    check(layout.previewLeft > layout.optionsRight, 'The preview is beside the options on a wide screen');
+    near(layout.width, 560, 1, 'The form is 560 px wide on a wide screen');
+    near(layout.left, layout.right, 1, 'and centred');
+    check(layout.previewTop > layout.optionsBottom, 'The page is under the signature, in the same column');
+    near(layout.previewMiddle, layout.formMiddle, 1, 'and centred in it');
+    check(layout.previewHeight <= 440 + 0.5, `The page is at most 440 px tall (${layout.previewHeight})`);
     await shot(page, 'desktop-editor');
 
     // Page 1, dragged with the mouse, then moved with the arrow keys.
@@ -911,11 +937,12 @@ async function desktopTests() {
     const pv = await page.locator('.sign-preview').boundingBox();
     await page.mouse.move(mark.x + mark.width / 2, mark.y + mark.height / 2);
     await page.mouse.down();
-    for (let i = 1; i <= 10; i++) await page.mouse.move(mark.x + mark.width / 2 - 20 * i, mark.y + mark.height / 2 - 25 * i);
+    // A third of the page left and up (the page is 440 px tall at most, so by shares, not pixels).
+    for (let i = 1; i <= 10; i++) await page.mouse.move(mark.x + mark.width / 2 - 0.03 * pv.width * i, mark.y + mark.height / 2 - 0.03 * pv.height * i);
     await page.mouse.up();
     const dragged = await previewPlace(page);
-    near(dragged.centerX - start.centerX, -200 / pv.width, 0.005, 'Dragged left with the mouse');
-    near(dragged.centerY - start.centerY, -250 / pv.height, 0.005, 'Dragged up with the mouse');
+    near(dragged.centerX - start.centerX, -0.3, 0.005, 'Dragged left with the mouse');
+    near(dragged.centerY - start.centerY, -0.3, 0.005, 'Dragged up with the mouse');
     check(await page.evaluate(() => document.activeElement?.classList.contains('sign-mark')), 'The signature has the focus after a drag');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
@@ -992,6 +1019,272 @@ async function lookTests() {
       }, { viewport });
     }
   }
+}
+
+/**
+ * The form's measures at 412 px, as SignOptions.kt lays them out (1 dp is 1 px here): the host's
+ * blocks 16 px apart, "Signature" 16 px above its sheet, the sheet of "Draw your signature" 56 px
+ * tall and the one with a signature 12 px round its 72 px panel, the note 8 px under it, then the
+ * section of the page and the place: 16 px under the note, its items 16 px apart, tiles of 72 px
+ * 8 px apart, the hint 8 px under the page. The pad takes the whole screen.
+ */
+async function geometryTests() {
+  const source = await mixedPages();
+  await withPage(async (page, url) => {
+    await openTool(page, url);
+    await pickPdf(page, 'Measure.pdf', source);
+    const rects = (list) => page.evaluate((sels) => Object.fromEntries(Object.entries(sels).map(([key, s]) => {
+      const b = document.querySelector(s)?.getBoundingClientRect();
+      return [key, b && { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height }];
+    })), list);
+    const parts = {
+      file: '.ui-file-card', section: '.sign-signature', title: '.sign-title', card: '.sign-card', row: '.sign-card-row', note: '.sign-note',
+      name: '.sign-name', body: '.sign-body', placement: '.sign-placement', ink: '.sign-card-ink', pagesHeading: '.sign-pages .ui-section-heading',
+      tile: '.sign-strip-page', placeHeading: '.sign-place .ui-section-heading', preview: '.sign-preview', hint: '.sign-hint',
+    };
+
+    // "Draw your signature".
+    let r = await rects(parts);
+    near(r.body.width, 380, 0.5, 'The form is 412 px less 16 px at each side');
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('.sign-body')).rowGap) === '16px', 'The form\'s blocks are 16 px apart');
+    near(r.section.top - r.file.bottom, 16, 0.5, 'The Signature block is 16 px under the file sheet');
+    near(r.title.top - r.file.bottom, 24, 0.5, 'its heading 8 px further down');
+    near(r.card.top - r.title.bottom, 16, 0.5, 'The heading is 16 px above its sheet');
+    near(r.row.height, 56, 0.5, 'Draw your signature is a row 56 px tall');
+    near(r.note.top - r.card.bottom, 8, 0.5, 'The note is 8 px under the sheet');
+    near(r.name.top - r.section.bottom, 16, 0.5, 'The File name field is 16 px under the block');
+    check(r.placement.height === 0, `Nothing of the page and the place before a signature (${r.placement.height} px)`);
+
+    // The pad: the whole screen on the ground, at phone size too.
+    await page.click('.sign-card--draw');
+    const box = await padBox(page);
+    const pad = await page.evaluate(() => {
+      const q = (s) => document.querySelector(s).getBoundingClientRect();
+      return { surface: q('.sign-pad-surface'), canvas: q('.sign-pad-canvas'), done: q('.sign-pad-done'), width: innerWidth, height: innerHeight };
+    });
+    near(pad.surface.width, pad.width, 0.5, 'The pad is as wide as the screen');
+    near(pad.surface.height, pad.height, 0.5, 'and as tall');
+    near(pad.canvas.left, 16, 0.5, 'The pad to sign on is 16 px from the side');
+    near(pad.canvas.width, 380, 0.5, 'as wide as the screen\'s column');
+    near(pad.canvas.width / pad.canvas.height, 2, 0.02, 'and twice as wide as it is tall');
+    near(pad.done.width, 380, 0.5, 'Done fills the width of the column');
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('.sign-pad-ink-label')).fontSize) === '15px', 'Ink is in titleSmall, 15 px');
+
+    // "Sign above the line": the guide line is drawn on the canvas 72 % of the way down, from 6 % to
+    // 94 % of its width. Read back before anything is drawn over it, in the column at 10 %.
+    const guide = await page.evaluate(() => {
+      const c = document.querySelector('.sign-pad-canvas');
+      const { width, height } = c;
+      const ctx = c.getContext('2d');
+      const column = ctx.getImageData(Math.round(width * 0.1), 0, 1, height).data;
+      let weight = 0;
+      let sum = 0;
+      let rows = 0;
+      let strongest = 0;
+      for (let y = 0; y < height; y++) {
+        const a = column[y * 4 + 3];
+        if (!a) continue;
+        rows++;
+        weight += a;
+        sum += (y + 0.5) * a;
+        if (a > column[strongest * 4 + 3]) strongest = y;
+      }
+      const row = ctx.getImageData(0, strongest, width, 1).data;
+      let first = -1;
+      let last = -1;
+      for (let x = 0; x < width; x++) if (row[x * 4 + 3]) { if (first < 0) first = x; last = x; }
+      return { width, height, rows, at: weight ? sum / weight / height : null, left: first / width, right: (last + 1) / width };
+    });
+    check(guide.rows >= 1 && guide.rows <= 3, `There is one guide line, a pixel or two thick (${guide.rows} rows)`);
+    near(guide.at, 0.72, 0.006, 'The guide line is 72 % of the way down the pad');
+    near(guide.left, 0.06, 0.012, 'and starts 6 % in');
+    near(guide.right, 0.94, 0.012, 'and ends 6 % short of the other side');
+
+    // The Ink row: "Ink", 8 px, the kit's swatches of 52 px 4 px apart, the chosen one ringed in
+    // primary (2 px along its edge), space, Clear at the end of the column.
+    const primary = await tokenColour(page, '--u-primary', 'color');
+    const inkRow = await page.evaluate(() => {
+      const q = (e) => { const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; };
+      const swatches = [...document.querySelectorAll('.sign-swatch')];
+      return {
+        label: q(document.querySelector('.sign-pad-ink-label')),
+        swatches: swatches.map(q),
+        clear: q(document.querySelector('.sign-pad-clear')),
+        row: q(document.querySelector('.sign-pad-row')),
+        rings: swatches.map((e) => getComputedStyle(e, '::before').boxShadow),
+        checked: swatches.map((e) => e.getAttribute('aria-checked')),
+      };
+    });
+    check(inkRow.swatches.length === 2, `Two ink swatches (${inkRow.swatches.length})`);
+    for (const [i, s] of inkRow.swatches.entries()) {
+      near(s.width, 52, 0.5, `Ink swatch ${i + 1} is 52 px wide`);
+      near(s.height, 52, 0.5, `and 52 px tall`);
+    }
+    near(inkRow.swatches[0].left - inkRow.label.right, 8, 0.5, 'The first swatch is 8 px after "Ink"');
+    near(inkRow.swatches[1].left - inkRow.swatches[0].right, 4, 0.5, 'the swatches 4 px apart');
+    near(inkRow.clear.right, pad.canvas.left + pad.canvas.width, 0.5, 'and Clear is at the end of the column');
+    near(inkRow.swatches[0].top - inkRow.row.top, 0, 0.5, 'The row is as tall as its swatches');
+    check(inkRow.checked[0] === 'true' && inkRow.checked[1] === 'false', `Black is the ink chosen (${inkRow.checked})`);
+    check(inkRow.rings[0] === `${primary} 0px 0px 0px 2px inset`, `The chosen swatch has a 2 px ring in primary (${inkRow.rings[0]})`);
+    check(!inkRow.rings[1].includes(primary), `and the other has none (${inkRow.rings[1]})`);
+
+    await mouseStroke(page, box, wavePoints());
+    await page.click('.sign-pad-done');
+
+    // With a signature: the sheet changes, and the page and the place open under the note.
+    await page.waitForFunction(() => document.querySelector('.sign-placement')?.classList.contains('is-settled'));
+    await page.waitForSelector('.sign-preview-page canvas');
+    await page.waitForTimeout(300);
+    r = await rects(parts);
+    near(r.card.top - r.title.bottom, 16, 0.5, 'The heading is still 16 px above its sheet');
+    near(r.ink.height, 72, 0.5, 'The signature is on a panel 72 px tall');
+    near(r.ink.top - r.row.top, 12, 0.5, 'and 12 px from the top of its sheet');
+    near(r.row.height, 96, 0.5, 'so the sheet is 12 px round it');
+    near(r.note.top - r.card.bottom, 8, 0.5, 'The note is 8 px under the sheet');
+    near(r.pagesHeading.top - r.note.bottom, 24, 0.5, 'Page to sign is 16 px (and its 8) under the note');
+    near(r.tile.top - r.pagesHeading.bottom, 16, 0.5, 'its tiles 16 px under it');
+    near(r.placeHeading.top - r.tile.bottom, 24, 0.5, 'Place your signature 16 px (and its 8) under the tiles');
+    near(r.preview.top - r.placeHeading.bottom, 16, 0.5, 'the page 16 px under it');
+    near(r.hint.top - r.preview.bottom, 8, 0.5, 'and its hint 8 px under the page');
+    near(r.preview.height, 440, 0.5, 'The page is 440 px tall at most');
+    near(r.name.top - r.section.bottom, 16, 0.5, 'The File name field is 16 px under the block');
+    const tiles = await page.evaluate(() => [...document.querySelectorAll('.sign-strip-page')].map((e) => e.getBoundingClientRect()));
+    check(tiles.length === 4 && tiles.every((b) => Math.abs(b.width - 72) <= 0.5), `Four tiles, each 72 px wide: ${tiles.map((b) => b.width)}`);
+    near(tiles[1].left - tiles[0].right, 8, 0.5, 'and 8 px apart');
+
+    // The chosen tile (the last page: a signature usually goes at the end) is lilac with a 2 px edge
+    // in primary and its number in primary; the others are the sheet's colour with the tile's 1 px
+    // hairline edge.
+    const lilac = await tokenColour(page, '--u-lilac', 'backgroundColor');
+    const hairline = await tokenColour(page, '--u-hairline', 'color');
+    const tileLook = await page.evaluate(() => [...document.querySelectorAll('.sign-strip-page')].map((e) => ({
+      chosen: e.getAttribute('aria-checked') === 'true',
+      background: getComputedStyle(e).backgroundColor,
+      edge: getComputedStyle(e, '::after').boxShadow,
+      number: getComputedStyle(e.querySelector('.sign-strip-number')).color,
+    })));
+    const last = tileLook.length - 1;
+    check(tileLook.filter((t) => t.chosen).length === 1 && tileLook[last].chosen, 'The last page is the one tile chosen');
+    check(tileLook[last].background === lilac, `The chosen tile is lilac (${tileLook[last].background}, not ${lilac})`);
+    check(tileLook[last].edge === `${primary} 0px 0px 0px 2px inset`, `with a 2 px edge in primary (${tileLook[last].edge})`);
+    check(tileLook[last].number === primary, `and its number in primary (${tileLook[last].number})`);
+    for (const [i, t] of tileLook.entries()) {
+      if (i === last) continue;
+      check(t.background !== lilac, `Tile ${i + 1} is not lilac (${t.background})`);
+      check(t.edge === `${hairline} 0px 0px 0px 1px inset`, `and has the 1 px hairline edge (${t.edge})`);
+      check(t.number !== primary, `and its number is not in primary (${t.number})`);
+    }
+
+    // The Size and arrows sheet, 16 px under the page's hint (the column's gap): "Size" beside its
+    // slider in 16 x 4 px, a hairline across, and the four arrows centred, 4 px above and below.
+    const sheetRects = await rects({
+      controls: '.sign-controls', size: '.sign-size', label: '.sign-size .ui-slider-label', control: '.sign-size .ui-slider-control',
+      divider: '.sign-controls .ui-divider', nudges: '.sign-nudges',
+    });
+    for (const [name, rect] of Object.entries(sheetRects)) check(rect && rect.width > 0 && rect.height > 0, `The sheet has its ${name}`);
+    const { controls, size: sizeBox, label, control, divider: line, nudges } = sheetRects;
+    near(controls.top - r.hint.bottom, 16, 0.5, 'The Size and arrows sheet is 16 px under the hint');
+    near(controls.width, 380, 0.5, 'and as wide as the column');
+    near(sizeBox.left - controls.left, 17, 0.5, '"Size" is 16 px in from the sheet (and its 1 px edge)');
+    near(controls.right - sizeBox.right, 17, 0.5, 'and the slider 16 px short of the other side');
+    near(sizeBox.top - controls.top, 5, 0.5, 'The row is 4 px under the sheet\'s top (and its 1 px edge)');
+    near(line.top - sizeBox.bottom, 4, 0.5, 'and 4 px above the hairline');
+    near(sizeBox.height, 48, 0.5, 'the slider is 48 px tall');
+    near(control.left - label.right, 16, 0.5, 'The slider is 16 px after "Size"');
+    near(line.height, 1, 0.01, 'The hairline is 1 px thick');
+    near(line.left - controls.left, 1, 0.5, 'and goes from edge to edge of the sheet');
+    near(controls.right - line.right, 1, 0.5, 'to the other side');
+    const lineColour = await page.evaluate(() => getComputedStyle(document.querySelector('.sign-controls .ui-divider')).backgroundColor);
+    check(lineColour === hairline, `in the hairline colour (${lineColour}, not ${hairline})`);
+    const arrows = await page.evaluate(() => [...document.querySelectorAll('.sign-nudges button')].map((e) => {
+      const b = e.getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+    }));
+    check(arrows.length === 4 && arrows.every((b) => Math.abs(b.width - 48) <= 0.5 && Math.abs(b.height - 48) <= 0.5), `Four arrows, 48 px each: ${arrows.map((b) => `${b.width}x${b.height}`)}`);
+    near(nudges.top - line.bottom, 0, 0.5, 'The arrows are under the hairline');
+    near(arrows[0].top - nudges.top, 4, 0.5, 'and 4 px under it');
+    near(nudges.bottom - arrows[0].bottom, 4, 0.5, 'and 4 px above the sheet\'s foot');
+    near(controls.bottom - nudges.bottom, 1, 0.5, '(the sheet\'s 1 px edge)');
+    near((arrows[0].left + arrows[3].right) / 2, (nudges.left + nudges.right) / 2, 0.5, 'The four arrows are centred');
+    for (let i = 1; i < 4; i++) near(arrows[i].left - arrows[i - 1].right, 0, 0.5, `and arrow ${i + 1} touches the one before`);
+
+    // The dashed frame round the signature: 4 px out of its ink, 1.5 px in the paper ink, dashes of
+    // 6 and gaps of 4. Its figures, then its pixels along the top edge (a column dark where the
+    // darkest of the three rows round the edge is).
+    await centrePreview(page);
+    const frame = await page.evaluate(() => {
+      const q = (s) => document.querySelector(s);
+      const b = (e) => { const x = e.getBoundingClientRect(); return { left: x.left, right: x.right, top: x.top, bottom: x.bottom, width: x.width, height: x.height }; };
+      const svgEl = q('.sign-mark-frame');
+      const rect = svgEl.querySelector('rect');
+      const st = getComputedStyle(rect);
+      const sv = getComputedStyle(svgEl);
+      return {
+        frame: b(svgEl), ink: b(q('.sign-mark-ink')), mark: b(q('.sign-mark')),
+        dash: st.strokeDasharray, width: st.strokeWidth, stroke: st.stroke, fill: st.fill,
+        shown: sv.display !== 'none' && sv.visibility === 'visible' && sv.opacity === '1',
+        rectWidth: parseFloat(rect.getAttribute('width')), rectHeight: parseFloat(rect.getAttribute('height')),
+      };
+    });
+    const paperInk = await tokenColour(page, '--u-paper-ink', 'color');
+    check(frame.shown && frame.frame.width > 0, 'The dashed frame is there');
+    near(frame.ink.left - frame.frame.left, 4, 0.5, 'The frame is 4 px out of the signature\'s ink on the left');
+    near(frame.frame.right - frame.ink.right, 4, 0.5, 'on the right');
+    near(frame.ink.top - frame.frame.top, 4, 0.5, 'above');
+    near(frame.frame.bottom - frame.ink.bottom, 4, 0.5, 'and below');
+    near(frame.rectWidth + 1.5, frame.frame.width, 0.5, 'its line is drawn right round that box (wide)');
+    near(frame.rectHeight + 1.5, frame.frame.height, 0.5, 'and (tall)');
+    check(frame.dash === '6px, 4px', `Its dashes are 6 and its gaps 4 (${frame.dash})`);
+    check(frame.width === '1.5px', `its line 1.5 px thick (${frame.width})`);
+    check(frame.stroke === paperInk && frame.fill === 'none', `in the paper ink, unfilled (${frame.stroke}, ${frame.fill})`);
+    const top = Math.floor(frame.frame.top);
+    const png = await page.screenshot({ clip: { x: Math.floor(frame.frame.left), y: top - 1, width: Math.ceil(frame.frame.width) + 1, height: 3 } });
+    const dark = await page.evaluate(async (data) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const columns = [];
+      for (let x = 0; x < canvas.width; x++) {
+        let least = 255;
+        for (let y = 0; y < canvas.height; y++) {
+          const i = (y * canvas.width + x) * 4;
+          least = Math.min(least, 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+        }
+        columns.push(least < 140);
+      }
+      return columns;
+    }, png.toString('base64'));
+    // Along the straight part of the edge, without the corners: runs of dark and of light.
+    const edge = dark.slice(3, dark.length - 4);
+    const runs = [];
+    for (const on of edge) {
+      if (runs.length && runs[runs.length - 1].on === on) runs[runs.length - 1].length++;
+      else runs.push({ on, length: 1 });
+    }
+    const whole = runs.slice(1, -1);
+    const mean = (list) => list.reduce((s, x) => s + x.length, 0) / Math.max(1, list.length);
+    const dashes = whole.filter((x) => x.on);
+    const gaps = whole.filter((x) => !x.on);
+    check(dashes.length >= Math.floor(edge.length / 10) - 2 && dashes.length <= Math.ceil(edge.length / 10) + 1, `The top edge is dashed: ${dashes.length} dashes along ${edge.length} px`);
+    check(dashes.length > 0 && mean(dashes) >= 4.5 && mean(dashes) <= 6.5, `each about 6 px long (${mean(dashes).toFixed(1)})`);
+    check(gaps.length > 0 && mean(gaps) >= 3.5 && mean(gaps) <= 5.5, `with gaps of about 4 px (${mean(gaps).toFixed(1)})`);
+  }, { viewport: { width: 412, height: 915 }, mobile: false });
+}
+
+/** The colour a token comes to, as the browser writes it: `property` is a style property such as 'color' or 'backgroundColor'. */
+function tokenColour(page, token, property) {
+  return page.evaluate(([name, prop]) => {
+    const probe = document.createElement('i');
+    probe.style[prop] = `var(${name})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe)[prop];
+    probe.remove();
+    return value;
+  }, [token, property]);
 }
 
 /** The browser's Back and Forward over the result step; leaving while a password is asked for. */
@@ -1203,6 +1496,12 @@ async function reviewTests() {
   }, { viewport: { width: 412, height: 915 }, mobile: false });
 }
 
+if (process.argv.includes('--geometry')) {
+  await geometryTests();
+  console.log(`geometry: all ${checks} checks passed`);
+  process.exit(0);
+}
+
 if (process.argv.includes('--review')) {
   await reviewTests();
   console.log(`review: all ${checks} checks passed`);
@@ -1231,6 +1530,8 @@ await phoneTests();
 console.log(`phone: ${checks} checks`);
 await desktopTests();
 console.log(`desktop: ${checks} checks`);
+await geometryTests();
+console.log(`geometry: ${checks} checks`);
 await backTests();
 console.log(`Back: ${checks} checks`);
 await lookTests();

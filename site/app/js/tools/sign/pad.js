@@ -1,11 +1,12 @@
-// The pad to sign on (SignaturePad.kt's SignaturePadDialog): white like paper, with a line to sign
-// above, black or blue ink, Clear and Done. Full screen on phones, a dialog in the middle on wide
-// screens. A finger, a pen or a mouse signs; strokes are kept in pad units, so a drawing keeps its
-// place when the pad changes size (turning the phone, resizing the window).
+// The pad to sign on (SignaturePad.kt's SignaturePadDialog): a full-screen dialog on the ground,
+// its bar titled "Draw your signature" with a close button, then the pad, white like paper, with a
+// line to sign above, black or blue ink, Clear and Done. On a wide screen its content keeps to the
+// tool's column. A finger, a pen or a mouse signs; strokes are kept in pad units, so a drawing keeps
+// its place when the pad changes size (turning the phone, resizing the window).
 import { h } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { icon } from '../../core/icons.js';
-import { button, iconButton, uid } from '../../core/ui.js';
+import { button, topBar, uid } from '../../core/ui.js';
 import {
   Signature, PAD_WIDTH, PAD_HEIGHT, MIN_STEP, MAX_POINTS, drawSignature, inkColor,
 } from '../../engine/signature.js';
@@ -43,17 +44,22 @@ export function openSignaturePad({ initial } = {}) {
 
   const id = uid('sign-pad');
   const fine = matchMedia('(pointer: fine)').matches;
-  const titleEl = h('h2', { class: 'sign-pad-title', id: id + '-title' }, t('sign_draw'));
+  // The bar has no hairline, and its back button is the close (×) that says "Cancel".
+  const bar = topBar({ title: t('sign_draw'), onBack: () => finish(null), backLabel: t('cancel'), line: 'never' });
+  bar.back.replaceChildren(icon('close', { size: 24 }));
+  bar.querySelector('.ui-topbar-title').id = id + '-title';
   const hint = h('p', { class: 'sign-pad-hint', id: id + '-hint' }, t(fine ? 'web_sign_pad_hint' : 'sign_pad_hint'));
   const canvas = h('canvas', { class: 'sign-pad-canvas' });
-  const pad = h('div', { class: 'sign-pad', role: 'img', 'aria-label': t('sign_pad'), 'aria-describedby': id + '-hint' }, canvas);
+  // Real paper: white, its edge just outside, 12 px corners.
+  const pad = h('div', { class: 'sign-pad ui-paper', role: 'img', 'aria-label': t('sign_pad'), 'aria-describedby': id + '-hint' }, canvas);
   const area = h('div', { class: 'sign-pad-area' }, pad);
   const inkLabel = h('span', { class: 'sign-pad-ink-label', id: id + '-ink' }, t('sign_ink'));
   const swatches = INK_ORDER.map((ink) => {
+    // The kit's swatches: 52 px boxes, the chosen one ringed in primary, the tick fading in.
     const b = h('button', {
-      type: 'button', role: 'radio', class: 'sign-swatch', 'aria-label': t('color_' + ink), title: t('color_' + ink),
-      style: { '--sign-swatch': inkColor(ink) }, dataset: { ink },
-    }, h('span', { class: 'sign-swatch-dot', 'aria-hidden': 'true' }, icon('check', { size: 24 })));
+      type: 'button', role: 'radio', class: 'ui-swatch sign-swatch', 'aria-label': t('color_' + ink), title: t('color_' + ink),
+      style: { '--ui-swatch': inkColor(ink) }, dataset: { ink },
+    }, h('span', { class: 'ui-swatch-disc', 'aria-hidden': 'true' }, icon('check', { size: 24 })));
     b.addEventListener('click', () => setInk(ink));
     b.addEventListener('keydown', (e) => {
       const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -66,12 +72,13 @@ export function openSignaturePad({ initial } = {}) {
     });
     return b;
   });
-  const swatchGroup = h('div', { class: 'sign-swatches', role: 'radiogroup', 'aria-labelledby': id + '-ink' }, ...swatches);
-  const clearBtn = button({ label: t('sign_clear'), variant: 'outlined', onClick: clearDrawing, cls: 'sign-pad-clear' });
+  const swatchGroup = h('div', { class: 'ui-swatches sign-swatches', role: 'radiogroup', 'aria-labelledby': id + '-ink' }, ...swatches);
+  // Clear is the quiet button, off while the pad is empty; Done the primary one, off likewise.
+  const clearBtn = button({ label: t('sign_clear'), variant: 'text', onClick: clearDrawing, cls: 'sign-pad-clear' });
   const doneBtn = button({ label: t('sign_done'), onClick: done, cls: 'sign-pad-done' });
-  const closeBtn = iconButton({ icon: 'close', label: t('cancel'), onClick: () => finish(null) });
+  const closeBtn = bar.back;
   const surface = h('div', { class: 'sign-pad-surface' },
-    h('header', { class: 'sign-pad-bar' }, closeBtn, titleEl),
+    bar,
     h('div', { class: 'sign-pad-body' },
       hint,
       area,
@@ -186,23 +193,17 @@ export function openSignaturePad({ initial } = {}) {
   // A long press of a finger mustn't bring up the page's menu over the pad.
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // As wide as the screen; when the screen is low (a phone turned sideways), as tall as the room
-  // left. In the dialog of a large screen, at most 340 px tall.
+  // As wide as the column; when the screen is low (a phone turned sideways), as tall as the room
+  // left, still 2 : 1.
   const body = surface.querySelector('.sign-pad-body');
   const row = surface.querySelector('.sign-pad-row');
-  const centred = matchMedia('(min-width: 840px) and (min-height: 600px)');
   const fitPad = () => {
     const width = area.clientWidth;
     if (!width) return;
-    let room;
-    if (centred.matches) {
-      room = Math.max(160, Math.min(340, window.innerHeight - 330));
-    } else {
-      const style = getComputedStyle(body);
-      const gap = parseFloat(style.rowGap) || 0;
-      const inner = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      room = Math.max(100, inner - hint.offsetHeight - row.offsetHeight - 2 * gap);
-    }
+    const style = getComputedStyle(body);
+    const gap = parseFloat(style.rowGap) || 0;
+    const inner = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const room = Math.max(100, inner - hint.offsetHeight - row.offsetHeight - 2 * gap);
     pad.style.width = `${Math.floor(Math.min(width, room * (PAD_WIDTH / PAD_HEIGHT)))}px`;
   };
 

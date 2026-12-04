@@ -139,10 +139,27 @@ Constants: `PAD_WIDTH` 1000, `PAD_HEIGHT` 500, `PEN_WIDTH` 9, `MIN_SIDE_POINTS` 
 
 | File | What it is |
 |---|---|
-| `index.js` | `mount(ctx)`; `keptSignature()` → the visit's signature as `{ strokes, ink }` or null (tests use it) |
+| `index.js` | `mount(ctx)`; `keptSignature()` → the visit's signature as `{ strokes, ink }` or null (tests use it). The form is the one-PDF host's look (`collapsible` from `../split/frame.js` for the sections that open and close) |
 | `pad.js` | `openSignaturePad({ initial })` → `Promise<Signature|null>`; `closeSignaturePad()` |
-| `placer.js` | `pageStrip({ src, selected, onSelect, label })`, `signaturePlacer({ src, signature, page, placement, onPlacement })` → `{ el, controls, setPage, setSignature, placed, destroy }`, `signatureSvg(signature, { fit, cls })`, `NUDGE` (0.02) |
-| `sign.css` | the tool's styles, classes prefixed `sign-` |
+| `placer.js` | `pageStrip({ src, selected, onSelect, label })` (the kit's page tiles), `signaturePlacer({ src, signature, page, placement, onPlacement })` → `{ el, controls, setPage, setSignature, placed, destroy }`, `signatureSvg(signature, { fit, cls })`, `NUDGE` (0.02) |
+| `sign.css` | the tool's styles, classes prefixed `sign-`; colours only from `--u-*` tokens |
+
+The form, as `SignOptions.kt` lays it out (px at 1x are the app's dp), in one column at most 560 px
+wide and centred, at every width: the host's blocks 16 px apart (the file sheet, the Signature
+block, the File name field). Inside the Signature block "Signature" is 16 px above its sheet
+(`.sign-signature > .ui-section-heading`: the heading and the sheet share one `<section>` here, a
+child of the column each in the app), the sheet of "Draw your signature" is a row at least 56 px
+tall, the one with a signature a 72 px white panel with 12 px round it, and the note is 8 px under
+the sheet. Once there is a signature a section opens 16 px under the note (on the ui spring), its
+items 16 px apart: "Page to sign" (tiles 72 px wide, 8 px apart, the page 64 × 84 on a tile),
+"Place your signature" (the page at most `min(440, max(240, window height − 180))` px tall, the hint
+8 px under it), and the Size and arrows sheet (16 px under the hint: "Size" and its slider in
+16 × 4 px, a hairline, the four arrows 48 px each, centred, 4 px above and below). The chosen tile
+(the last page at first) is lilac with a 2 px edge in primary; the page's signature has a dashed
+frame (6 and 4, 1.5 px in the paper ink) 4 px out of its ink. The pad's guide line is drawn 72 % of
+the way down its canvas, from 6 % to 94 % of the width, and its Ink swatches are the kit's 52 px,
+4 px apart, 8 px after "Ink". `tests/sign.test.mjs` measures all of this at 412 px (`--geometry`),
+the frame's dashes and the guide line by their pixels.
 
 Flow, as the app's: Choose PDF (also drop or paste; a PDF dropped on the loaded screen replaces
 it; `ctx.files[0]` opens at once, with `item.password` if Choose a tool asked for it) → the PDF's
@@ -165,12 +182,15 @@ it). While a PDF opens, Choose PDF is off with `aria-disabled`, keeping the focu
 password dialog gives it back there. The page is the screen's `<main data-main>` landmark, and the
 empty card's drop zone goes with it, so the screen isn't kept in memory once left.
 
-The pad: full screen on phones (sized to leave room for the ink row on a phone turned sideways),
-a dialog in the middle from 840 × 600 px. One finger, pen or mouse signs at a time; coalesced
-pointer events give smoother curves; points closer than 2 pad units are dropped and at most 5000
-are kept; Clear mid-stroke drops the rest of that stroke; Done mid-stroke keeps it; closing (×,
-Escape) keeps the signature there was. On wide screens the size and nudge buttons sit beside the
-preview, under the options.
+The pad: a full-screen dialog on the ground at every width (`SignaturePad.kt`'s dialog), titled
+"Draw your signature" with a close button; its content keeps to the tool's column (the pad 2 : 1
+and white, 12 px corners, at most 560 px wide, and low enough on a phone turned sideways to leave
+room for the Ink row), then the Ink row (the two swatches, Clear) and Done, 480 px wide at most.
+One finger, pen or mouse signs at a time; coalesced pointer events give smoother curves; points
+closer than 2 pad units are dropped and at most 5000 are kept; Clear mid-stroke drops the rest of
+that stroke; Done mid-stroke keeps it; closing (×, Escape) keeps the signature there was. The size
+and nudge buttons sit on the Size and arrows sheet under the page, in the same column, on a wide
+screen as on a phone (the old side-by-side layout is gone).
 
 `hasUnsavedWork()` is true while signing and while an unsaved result shows.
 
@@ -191,4 +211,5 @@ the size slider). Also used, from `common.js` / `kit.js`: `tool_sign`, `pick_pdf
 
 `node tests/sign.test.mjs` (`--quick`: Chromium only, no screenshots; `--other`: Firefox and
 WebKit only; `--back`: only the browser's Back and Forward over the result step and leaving while a
-password is asked for, in the three browsers).
+password is asked for, in the three browsers; `--geometry`: only the form's measures at 412 px, the pad's size and
+what is drawn on it, a few seconds).

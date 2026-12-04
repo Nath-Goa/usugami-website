@@ -1,11 +1,14 @@
 // Sign PDF (PdfToolScreen.kt with SignOptions.kt and SignaturePad.kt): choose a PDF, draw a
 // signature, pick the page, drag the signature into place on a preview of it and choose its size,
 // then Sign PDF. The signature stays for the whole visit, so another PDF can be signed without
-// drawing it again; it lives only in this module's memory, never in any storage.
+// drawing it again; it lives only in this module's memory, never in any storage. The form is the
+// tool host's (docs/api/organize-ui-a.md, "The one-PDF host"): the dashed blank sheet, the PDF's
+// file sheet, the tool's blocks 16 px apart, the File name field last, the action bar.
 import { h, ensureCss } from '../../core/dom.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, bottomBar, emptyState, fileCard, textField, snackbar, progressDialog, dropZone, linearProgress,
+  sheet, note, sectionHeading,
 } from '../../core/ui.js';
 import { icon } from '../../core/icons.js';
 import { pickFiles } from '../../core/files.js';
@@ -15,6 +18,8 @@ import { baseName, withSuffix } from '../../core/names.js';
 import { UserError, CancelledError } from '../../core/errors.js';
 import { openSignaturePad, closeSignaturePad } from './pad.js';
 import { pageStrip, signaturePlacer, signatureSvg } from './placer.js';
+// The host's sections that open and close (the file adding bar, the page and the place).
+import { collapsible } from '../split/frame.js';
 
 /** The engine that signs (with pdf-lib), loaded on its own: only Sign PDF needs it. */
 let engine = null;
@@ -48,7 +53,11 @@ export function keptSignature() {
 export async function mount(ctx) {
   // pdf.js (about 460 kB) loads while a PDF is being chosen; pdfdoc.js imports it only on demand.
   preloadPdfJs();
-  await Promise.all([loadStrings('sign'), ensureCss(new URL('./sign.css', import.meta.url))]);
+  await Promise.all([
+    loadStrings('sign'),
+    ensureCss(new URL('../split/frame.css', import.meta.url)),
+    ensureCss(new URL('./sign.css', import.meta.url)),
+  ]);
 
   const state = {
     src: null,
@@ -66,6 +75,11 @@ export async function mount(ctx) {
   let unmounted = false;
   /** Aborted when the screen goes: a password dialog still open closes with it. */
   const life = new AbortController();
+  // The screen's frame (top bar, form, action bar), made again after the result has been shown.
+  let framed = false;
+  let page = null;
+  let body = null;
+  let loading = null;
   let runBtn = null;
   let detachDrop = null;
   let empty = null;
@@ -78,6 +92,16 @@ export async function mount(ctx) {
 
   const ready = () => !!state.src && !!sessionSignature && !state.opening && !state.processing;
   const updateButton = () => { if (runBtn) runBtn.disabled = !ready(); };
+
+  /** What a PDF being opened changes: the bar over the form, Choose PDF at half strength, the button. */
+  function syncBusy() {
+    loading?.setShown(state.opening);
+    page?.toggleAttribute('aria-busy', state.opening);
+    // Off but kept in the focus order (`disabled` would throw the focus out, and a cancelled
+    // password dialog would then have nowhere to give it back).
+    if (empty) setOff(empty, state.opening);
+    updateButton();
+  }
 
   function dropEditor() {
     detachDrop?.();
@@ -97,7 +121,7 @@ export async function mount(ctx) {
   async function openItem(item) {
     if (!item || state.opening) return;
     state.opening = true;
-    render();
+    syncBusy();
     let src = null;
     try {
       src = await openPdf(item, { password: item.password, signal: life.signal });
@@ -116,8 +140,10 @@ export async function mount(ctx) {
       state.page = Math.max(0, src.pageCount - 1);
       state.placement = null;
       state.fileName = withSuffix(baseName(src.name), '_signed', 'Usugami');
+      render();
+    } else {
+      syncBusy();
     }
-    render();
     // The card picked from has gone: the focus goes on to the signature, what comes next. Nothing
     // opened (the password dialog cancelled, say): it stays on Choose PDF.
     const active = document.activeElement;
@@ -154,123 +180,139 @@ export async function mount(ctx) {
     const signature = await openSignaturePad({ initial: sessionSignature });
     if (unmounted || !signature || signature.isEmpty) return;
     sessionSignature = signature;
-    updateSignatureParts();
+    updateSignatureParts({ animate: true });
     updateButton();
     parts?.signatureCard.focus({ preventScroll: true });
   }
 
+  /**
+   * The signature's sheet, one button: "Draw your signature" in a row of its own, or, once there is
+   * a signature, the signature itself on a white panel and a pencil ("Change signature").
+   */
   function signatureCard() {
     if (!sessionSignature) {
-      return h('button', { type: 'button', class: 'sign-card sign-card--draw', onClick: drawSignature },
-        h('span', { class: 'sign-card-icon', 'aria-hidden': 'true' }, icon('draw', { size: 32 })),
-        h('span', { class: 'sign-card-label' }, t('sign_draw')));
+      return sheet({
+        onClick: drawSignature,
+        cls: 'sign-card sign-card--draw',
+        content: h('span', { class: 'sign-card-row' },
+          h('span', { class: 'sign-card-icon', 'aria-hidden': 'true' }, icon('draw', { size: 24 })),
+          h('span', { class: 'sign-card-label' }, t('sign_draw'))),
+      });
     }
-    // On white, like the pad, so black ink shows in the dark theme too.
-    return h('button', { type: 'button', class: 'sign-card sign-card--change', 'aria-label': t('sign_change'), onClick: drawSignature },
-      h('span', { class: 'sign-card-ink' }, signatureSvg(sessionSignature, { fit: 'meet', cls: 'sign-card-svg' })),
-      h('span', { class: 'sign-card-edit', 'aria-hidden': 'true' }, icon('edit', { size: 24 })));
+    // On real paper, like the pad, so black ink shows in the dark theme too.
+    const card = sheet({
+      onClick: drawSignature,
+      cls: 'sign-card sign-card--change',
+      content: h('span', { class: 'sign-card-row' },
+        h('span', { class: 'sign-card-ink ui-paper' }, signatureSvg(sessionSignature, { fit: 'meet', cls: 'sign-card-svg' })),
+        h('span', { class: 'sign-card-edit', 'aria-hidden': 'true' }, icon('edit', { size: 24 }))),
+    });
+    card.setAttribute('aria-label', t('sign_change'));
+    return card;
   }
 
-  /** The signature's card, and choosing the page and the place once there is a signature to place. */
-  function updateSignatureParts() {
+  /**
+   * The signature's sheet, and choosing the page and the place once there is a signature to place:
+   * that section opens under the note (`animate`: as a section, on the ui spring, when the signature
+   * has just been drawn; not when the screen is drawn again).
+   */
+  function updateSignatureParts({ animate = false } = {}) {
     if (!parts) return;
     const card = signatureCard();
     parts.signatureCard.replaceWith(card);
     parts.signatureCard = card;
     const src = state.src;
     const has = !!sessionSignature;
-    parts.layout.classList.toggle('has-place', has);
-    // The main button lines up with the column above it: the page's width once the preview shows.
-    ctx.root.querySelector('.sign-bottombar')?.classList.toggle('sign-bottombar--wide', has);
-    if (has && src.pageCount > 1 && !strip) {
-      strip = pageStrip({
-        src, selected: state.page, label: t('sign_page'),
-        onSelect: (i) => {
-          state.page = i;
-          placer?.setPage(i);
-        },
-      });
-      parts.pages.replaceChildren(h('h2', { class: 'sign-title' }, t('sign_page')), strip);
-      parts.pages.hidden = false;
-      parts.pages.classList.add('sign-enter');
-    }
     if (has && !placer) {
+      const items = [];
+      if (src.pageCount > 1) {
+        strip = pageStrip({
+          src, selected: state.page, label: t('sign_page'),
+          onSelect: (i) => {
+            state.page = i;
+            placer?.setPage(i);
+          },
+        });
+        const heading = sectionHeading(t('sign_page'));
+        heading.classList.add('sign-title');
+        items.push(h('div', { class: 'sign-pages' }, heading, strip));
+      }
       placer = signaturePlacer({
         src, signature: sessionSignature, page: state.page, placement: state.placement,
         onPlacement: (p) => { state.placement = p; },
       });
-      parts.place.replaceChildren(placer.el);
-      parts.controls.replaceChildren(placer.controls);
-      for (const box of [parts.place, parts.controls]) {
-        box.hidden = false;
-        box.classList.add('sign-enter');
-      }
+      items.push(placer.el, placer.controls);
+      parts.stack.replaceChildren(...items);
     } else if (placer) {
       placer.setSignature(sessionSignature);
     }
+    parts.placement.setShown(has, { animate });
   }
 
   // ---- Screens
 
+  /** The top bar, the form and the action bar, made when the screen shows and again after a result. */
+  function buildFrame() {
+    const bar = topBar({ title: t('tool_sign'), onBack: () => ctx.back() });
+    // The bar that shows while a PDF is being added, over the rest of the form.
+    loading = collapsible(linearProgress({ value: null, label: t('web_opening_pdf') }), { shown: state.opening, cls: 'sign-loading' });
+    body = h('div', { class: 'sign-body' });
+    // The screen's main landmark, which the skip link goes to.
+    page = h('main', { class: 'page sign-page', 'data-main': '' }, loading, body);
+    runBtn = button({ label: t('pdf_sign_action'), onClick: run, cls: 'sign-run' });
+    ctx.root.replaceChildren(bar, page, bottomBar(runBtn));
+    framed = true;
+    page.toggleAttribute('aria-busy', state.opening);
+  }
+
   function render() {
-    // Choose PDF made again (a PDF starting or ending to open) keeps the focus it had.
+    // Choose PDF made again keeps the focus it had.
     const hadEmpty = !!empty && empty.contains(document.activeElement);
     dropEditor();
     state.view = 'edit';
-    const bar = topBar({ title: t('tool_sign'), onBack: () => ctx.back() });
-    // The screen's main landmark, which the skip link goes to.
-    const page = h('main', { class: 'page sign-page', 'data-main': '' });
-    runBtn = button({ label: t('pdf_sign_action'), onClick: run, cls: 'sign-run' });
-    const bottom = bottomBar(runBtn);
-    bottom.classList.add('sign-bottombar');
-    ctx.root.replaceChildren(bar, page, bottom);
+    if (!framed) buildFrame();
     updateButton();
-    if (state.opening) page.append(linearProgress({ value: null, label: t('pdf_working') }));
     if (!state.src) {
       empty = emptyState({
         icon: 'add', title: t('pick_pdf'), onClick: () => { if (!state.opening) pick(); },
         onFiles: (items) => openItem(items[0]), accept: 'pdf', multiple: false,
       });
-      // Off while a PDF opens, but kept in the focus order (`disabled` would throw the focus out,
-      // and a cancelled password dialog would then have nowhere to give it back).
       setOff(empty, state.opening);
-      page.append(h('div', { class: 'sign-empty' }, empty));
+      body.replaceChildren(empty);
       if (hadEmpty) empty.focus({ preventScroll: true });
       return;
     }
     const src = state.src;
+    // The file sheet: the first page as real paper, its other pages fanned under it.
     const pdfCard = fileCard({
       name: src.name,
       detail: t('result_details', tp('page_count', src.pageCount), formatSize(src.size)),
-      thumbnail: src.thumbnail(0, 58).catch(() => null),
+      thumbnail: src.thumbnail(0, 44, { maxCssHeight: 58 }).catch(() => null),
+      pages: src.pageCount,
       onRemove: removePdf,
     });
+    pdfCard.classList.add('sign-file');
     const nameField = textField({
-      label: t('file_name'), value: state.fileName, suffix: '.pdf',
+      label: t('file_name'), value: state.fileName, suffix: '.pdf', autocomplete: 'off', spellcheck: false,
       onInput: (v) => { state.fileName = v; },
     });
+    nameField.classList.add('sign-name');
     const signatureCardEl = signatureCard();
-    const signatureSection = h('section', { class: 'sign-signature' },
-      h('h2', { class: 'sign-title' }, t('sign_signature')),
-      signatureCardEl,
-      h('p', { class: 'sign-note' }, t('sign_note')));
-    const pages = h('section', { class: 'sign-pages', hidden: true });
-    const place = h('div', { class: 'sign-place-box', hidden: true });
-    const controls = h('div', { class: 'sign-controls-box', hidden: true });
-    const layout = h('div', { class: 'sign-layout' },
-      h('div', { class: 'sign-file' }, pdfCard),
-      signatureSection,
-      pages,
-      place,
-      controls,
-      h('div', { class: 'sign-name' }, nameField));
-    page.append(layout);
-    parts = { layout, signatureCard: signatureCardEl, pages, place, controls };
+    // Once there is a signature, the page and the place are 16 px under the note, in a section of
+    // their own that opens (the app's AnimatedVisibility).
+    const stack = h('div', { class: 'sign-placement-inner' });
+    const placement = collapsible(stack, { shown: !!sessionSignature, cls: 'sign-placement' });
+    const heading = sectionHeading(t('sign_signature'));
+    heading.classList.add('sign-title');
+    const noteEl = note(t('sign_note'));
+    noteEl.classList.add('sign-note');
+    const signatureSection = h('section', { class: 'sign-signature' }, heading, signatureCardEl, noteEl, placement);
+    body.replaceChildren(pdfCard, signatureSection, nameField);
+    parts = { signatureCard: signatureCardEl, placement, stack };
     updateSignatureParts();
-    // Pages and the place don't animate in when the editor is drawn again.
-    for (const box of [pages, place, controls]) box.classList.remove('sign-enter');
     // On a computer, another PDF dropped (or pasted) here takes this one's place.
     detachDrop = dropZone(page, { accept: 'pdf', multiple: false, onFiles: (items) => openItem(items[0]) });
+    syncBusy();
   }
 
   async function run() {
@@ -315,6 +357,11 @@ export async function mount(ctx) {
 
   function showResultView(out) {
     dropEditor();
+    // The result takes the screen's place: the frame is built again when editing comes back.
+    framed = false;
+    page = null;
+    body = null;
+    loading = null;
     runBtn = null;
     state.view = 'result';
     state.lastOutput = out;

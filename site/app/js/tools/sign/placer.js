@@ -1,10 +1,12 @@
 // Choosing where the signature goes (SignOptions.kt): the pages in a row to pick from, then the
-// chosen page with the signature on it, drawn as the PDF will have it, to drag into place, a size
-// slider, and buttons that move it a step at a time (for those who can't drag). On computers the
-// signature can also be moved with the arrow keys.
-import { h, svg, isWide } from '../../core/dom.js';
+// chosen page with the signature on it, drawn as the PDF will have it, to drag into place, and a
+// sheet with a size slider and buttons that move it a step at a time (for those who can't drag).
+// On computers the signature can also be moved with the arrow keys.
+import { h, svg } from '../../core/dom.js';
 import { t, formatNumber } from '../../core/i18n.js';
-import { iconButton, slider, uid } from '../../core/ui.js';
+import {
+  iconButton, slider, uid, fadeEdges, sheet, divider, note, sectionHeading,
+} from '../../core/ui.js';
 import {
   PEN_WIDTH, clampPlacement, defaultPlacement, widthRange, signaturePathData, inkColor,
 } from '../../engine/signature.js';
@@ -41,9 +43,10 @@ export function signatureSvg(signature, { fit = 'none', cls = '' } = {}) {
 }
 
 /**
- * The pages in a row, each a radio button named "Page 3" showing its preview and number (the
- * app's PageStrip). Previews are drawn only near the visible part of the row. Arrow keys, Home and
- * End choose; a mouse wheel scrolls the row.
+ * The pages in a row, each a radio button named "Page 3": a tile 72 px wide (the kit's page tile,
+ * lilac with a primary edge when chosen) with the page as real paper, 64 x 84, and its number (the
+ * app's PageStrip). Previews are drawn only near the visible part of the row, which fades at a side
+ * where more lies beyond. Arrow keys, Home and End choose; a mouse wheel scrolls the row.
  * @returns {HTMLElement} with setSelected(i), destroy()
  */
 export function pageStrip({ src, selected, onSelect, label }) {
@@ -57,7 +60,7 @@ export function pageStrip({ src, selected, onSelect, label }) {
     const controller = new AbortController();
     shown.set(i, controller);
     const holder = items[i].firstChild;
-    src.thumbnail(i, 72, { maxCssHeight: 92, signal: controller.signal }).then((canvas) => {
+    src.thumbnail(i, 64, { maxCssHeight: 84, signal: controller.signal }).then((canvas) => {
       if (shown.get(i) !== controller) return;
       canvas.classList.add('ui-fade-in');
       holder.replaceChildren(canvas);
@@ -95,7 +98,7 @@ export function pageStrip({ src, selected, onSelect, label }) {
     const r = item.getBoundingClientRect();
     const l = list.getBoundingClientRect();
     const rtl = getComputedStyle(list).direction === 'rtl';
-    const pad = 4;
+    const pad = 0;
     let dx = 0;
     if (start) dx = rtl ? r.right - l.right + pad : r.left - l.left - pad;
     else if (r.left < l.left) dx = r.left - l.left - pad;
@@ -117,14 +120,15 @@ export function pageStrip({ src, selected, onSelect, label }) {
 
   for (let i = 0; i < src.pageCount; i++) {
     const b = h('button', {
-      type: 'button', role: 'radio', class: 'sign-strip-page', 'aria-label': t('pdf_page_number', i + 1), dataset: { index: i },
+      type: 'button', role: 'radio', class: 'ui-page sign-strip-page', 'aria-label': t('pdf_page_number', i + 1), dataset: { index: i },
     },
-    h('span', { class: 'sign-strip-thumb', 'aria-hidden': 'true' }),
+    h('span', { class: 'sign-strip-thumb ui-paper', 'aria-hidden': 'true' }),
     h('span', { class: 'sign-strip-number', 'aria-hidden': 'true' }, formatNumber(i + 1)));
     b.addEventListener('click', () => choose(i, false));
     items.push(b);
   }
   list.append(...items);
+  const stopFade = fadeEdges(list);
   list.addEventListener('keydown', (e) => {
     const rtl = getComputedStyle(list).direction === 'rtl';
     let next = null;
@@ -155,6 +159,7 @@ export function pageStrip({ src, selected, onSelect, label }) {
 
   list.setSelected = (i) => { current = i; render(); };
   list.destroy = () => {
+    stopFade();
     observer?.disconnect();
     for (const c of shown.values()) c.abort();
     shown.clear();
@@ -191,9 +196,11 @@ export function signaturePlacer({ src, signature, page, placement, onPlacement }
   const frameSvg = svg('svg', { class: 'sign-mark-frame', 'aria-hidden': 'true', focusable: 'false' }, frameRect);
   const keysHint = h('span', { class: 'visually-hidden', id: id + '-keys' }, t('web_sign_keys_hint'));
   const mark = h('div', { class: 'sign-mark', tabindex: '0', role: 'img', 'aria-describedby': id + '-keys' }, frameSvg, inkHolder);
-  const preview = h('div', { class: 'sign-preview' }, pageHolder, mark, keysHint);
+  // Real paper: white, its edge just outside; a full-size page is square.
+  const preview = h('div', { class: 'sign-preview ui-paper' }, pageHolder, mark, keysHint);
   const wrap = h('div', { class: 'sign-preview-wrap' }, preview);
-  const hint = h('p', { class: 'sign-hint' }, t(fine ? 'web_sign_place_hint' : 'sign_place_hint'));
+  const hint = note(t(fine ? 'web_sign_place_hint' : 'sign_place_hint'));
+  hint.classList.add('sign-hint');
 
   const sizeSlider = slider({
     label: t('sign_size'), min: 0, max: SIZE_STEPS, step: 1, value: 0,
@@ -228,10 +235,14 @@ export function signaturePlacer({ src, signature, page, placement, onPlacement }
   const nudges = h('div', { class: 'sign-nudges' }, ...moves.map((m) => m.button));
 
   const headingId = id + '-title';
-  const heading = h('h2', { class: 'sign-title', id: headingId }, t('sign_place'));
-  const el = h('section', { class: 'sign-place', 'aria-labelledby': headingId }, heading, wrap, hint);
-  // The size and the nudge buttons: under the preview on phones, beside it on wide screens.
-  const controls = h('div', { class: 'sign-controls', role: 'group', 'aria-labelledby': headingId }, sizeSlider, nudges);
+  const heading = sectionHeading(t('sign_place'));
+  heading.classList.add('sign-title');
+  heading.id = headingId;
+  const el = h('section', { class: 'sign-place', 'aria-labelledby': headingId }, heading, h('div', { class: 'sign-preview-block' }, wrap, hint));
+  // The sheet under the page: "Size" and its slider, a hairline, the four arrows.
+  const controls = sheet({ content: [h('div', { class: 'sign-size-row' }, sizeSlider), divider(), nudges], cls: 'sign-controls' });
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-labelledby', headingId);
 
   const fit = (p) => clampPlacement(p, size.width, size.height, sig.aspect);
   const placed = () => fit(wanted ?? defaultPlacement(size.width, size.height, sig.aspect));
@@ -277,8 +288,9 @@ export function signaturePlacer({ src, signature, page, placement, onPlacement }
   function layout() {
     const room = wrap.clientWidth;
     if (!room) return;
+    // A tall page is at most 440 px high, and less in a low window, so the whole page shows.
     const vh = window.innerHeight || 800;
-    const tallest = isWide() ? Math.min(760, Math.max(240, vh - 200)) : Math.min(440, Math.max(240, vh - 180));
+    const tallest = Math.min(440, Math.max(240, vh - 180));
     const aspect = size.width / size.height;
     previewW = Math.min(room, tallest * aspect);
     previewH = previewW / aspect;

@@ -1,126 +1,101 @@
-/* Sign PDF (js/tools/sign/): the signature card, the page strip, the preview to place the
-   signature on, and the pad to sign on. Material 3 as the app draws it (SignOptions.kt,
-   SignaturePad.kt), from the tokens in assets/css/tokens.css. The pad and the preview are white
-   like paper in both themes, so black ink always shows. */
+/* Sign PDF (js/tools/sign/): the signature sheet, the page strip, the page to place the signature
+   on, the Size and arrows sheet, and the pad to sign on. As the app draws them (SignOptions.kt,
+   SignaturePad.kt), in the tokens of assets/css/tokens.css and the kit's parts: the form is the
+   tool host's (the one-PDF host's look: 16 px at the sides, 12 above and 16 below, at most 560 px
+   wide, its blocks 16 px apart). The pad, the page and the signature's panel are real paper, white
+   in both themes, so black ink always shows. */
 
-.sign-page,
-.sign-pad-dialog {
-  /* Paper, and the check mark on an ink swatch: the same in light and dark. */
-  --sign-paper: #ffffff;
-  --sign-on-ink: #ffffff;
-  --sign-gap: 4px;
-}
+/* ---- The form ---- */
 
 .sign-page {
-  display: flex;
   flex: 1;
+  box-sizing: border-box;
+  padding-block: 12px 16px;
+}
+
+/* The column's 16 px between its blocks (Arrangement.spacedBy(16.dp)). */
+.sign-body {
+  display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
 }
 
-.sign-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+/* While the PDF is being added: the 4 px bar first, 16 px above the rest. */
+.sign-loading .ui-progress {
+  margin-block-end: 16px;
 }
 
-.sign-title {
-  margin: 0 0 var(--space-2);
-  color: var(--on-surface);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5rem;
+/* The file sheet takes the focus once its PDF opens, as a whole; the ring inside its corners. */
+.sign-file:focus {
+  outline: none;
 }
 
-.sign-note,
-.sign-hint {
-  margin: var(--space-2) 0 0;
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
-  line-height: 1rem;
+.sign-file:focus-visible {
+  outline: 2px solid var(--u-focus);
+  outline-offset: -2px;
 }
 
-.sign-enter {
-  animation: sign-enter var(--ui-medium, 250ms) var(--ui-ease-enter, ease-out);
+/* A heading on the ground: 8 px above it and none below on a tool's form, as
+   SectionHeading(top = 8.dp, bottom = 0.dp), besides the column's 16. */
+.sign-page .ui-section-heading {
+  margin-block: 8px 0;
 }
 
-@keyframes sign-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
+/* "Signature" is a child of the form's column in the app, 16 px above its sheet; here the heading
+   and the sheet share a section, so the 16 px are the heading's. */
+.sign-signature > .ui-section-heading {
+  margin-block-end: 16px;
 }
 
-/* ---- The signature's card: "Draw your signature", or the signature to change ---- */
+/* Files dragged over the screen while a PDF is open take its place: the column is marked. */
+.sign-page.is-dragover {
+  border-radius: var(--u-radius-sheet);
+}
 
-.sign-card {
-  position: relative;
+/* ---- The signature's sheet: "Draw your signature", or the signature to change ---- */
+
+/* The sheet is the button; its row is what it holds. */
+.sign-card-row {
   display: flex;
   align-items: center;
-  width: 100%;
-  min-height: 48px;
-  margin: 0;
-  padding: var(--space-3);
-  border: 0;
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  color: var(--on-surface);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
 }
 
-.sign-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: currentColor;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--ui-short, 150ms) linear;
-}
-
-@media (hover: hover) {
-  .sign-card:hover::before {
-    opacity: 0.08;
-  }
-}
-
-.sign-card:focus-visible::before,
-.sign-card:active::before {
-  opacity: 0.1;
-}
-
-.sign-card--draw {
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-5);
-  text-align: center;
+/* Without a signature: at least 56 px tall, 16 x 12 inside, a 24 px pen in primary, 16 px, the words
+   in bodyLarge. */
+.sign-card--draw .sign-card-row {
+  gap: 16px;
+  min-height: 56px;
+  padding: 12px 16px;
 }
 
 .sign-card-icon,
 .sign-card-edit {
   display: flex;
-  color: var(--primary);
+  flex: none;
+  color: var(--u-primary);
 }
 
 .sign-card-label {
-  font-size: 1rem;
-  line-height: 1.5rem;
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
 }
 
-.sign-card-ink {
+/* With one: 12 px inside, the signature as big as fits on a white panel 72 px tall (4 px corners,
+   12 x 8 inside), 12 px, a 24 px pencil in primary. */
+.sign-card--change .sign-card-row {
+  gap: 12px;
+  padding: 12px;
+}
+
+.sign-card-ink.ui-paper {
   display: flex;
   flex: 1;
+  box-sizing: border-box;
   min-width: 0;
   height: 72px;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-s);
-  background: var(--sign-paper);
+  padding: 8px 12px;
+  border-radius: 4px;
 }
 
 .sign-card-svg {
@@ -129,80 +104,53 @@
   height: 100%;
 }
 
-.sign-card-edit {
-  flex: none;
-  margin-inline-start: var(--space-3);
+/* "Your signature is added to the page as a picture…": 8 px under the sheet. */
+.sign-note {
+  margin-block-start: 8px;
 }
 
-/* ---- The pages in a row ---- */
+/* ---- Choosing the page and the place, once there is a signature ---- */
 
-.sign-strip {
-  position: relative;
+/* 16 px below the note, its items 16 px apart. */
+.sign-placement-inner {
   display: flex;
-  gap: var(--space-2);
-  margin: calc(-1 * var(--space-1));
-  padding: var(--space-1);
+  flex-direction: column;
+  gap: 16px;
+  padding-block-start: 16px;
+}
+
+.sign-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* The pages in a row (LazyRow, 8 px apart): the row fades at a side where more lies beyond. */
+.sign-strip {
+  display: flex;
+  gap: 8px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
-.sign-strip-page {
-  position: relative;
-  display: flex;
+.sign-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* A tile 72 px wide (the kit's page tile): the page as real paper in 4 px, 64 x 84, and its number
+   in labelMedium, tabular, 4 px round it. The chosen one is lilac with a 2 px primary edge. */
+.sign-strip .sign-strip-page {
   flex: none;
-  flex-direction: column;
   width: 72px;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  color: var(--on-surface);
-  font: inherit;
-  cursor: pointer;
-  transition: box-shadow var(--ui-short, 150ms) linear;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.sign-strip-page.is-selected {
-  box-shadow: inset 0 0 0 2px var(--primary);
-}
-
-.sign-strip-page::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: currentColor;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--ui-short, 150ms) linear;
-}
-
-@media (hover: hover) {
-  .sign-strip-page:hover::after {
-    opacity: 0.08;
-  }
-}
-
-.sign-strip-page:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
 }
 
 .sign-strip-thumb {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 92px;
-  margin: 2px 2px 0;
+  display: grid;
+  place-items: center;
+  margin: 4px;
+  height: 84px;
   overflow: hidden;
-  border-radius: calc(var(--radius-m) - 2px) calc(var(--radius-m) - 2px) 0 0;
-  /* White in both themes around a page of another shape, as the app's PdfThumbnail. */
-  background: var(--paper, #ffffff);
 }
 
 .sign-strip-thumb canvas {
@@ -212,28 +160,31 @@
 }
 
 .sign-strip-number {
-  padding: var(--space-1);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  text-align: center;
+  padding: 4px;
+  font: var(--u-type-label-medium);
+  letter-spacing: var(--u-track-label-medium);
   font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: color var(--u-dur-appear) var(--u-ease-standard);
+}
+
+.sign-strip-page.is-selected {
+  background: var(--u-lilac);
+}
+
+.sign-strip-page.is-selected::after {
+  box-shadow: inset 0 0 0 2px var(--u-primary);
 }
 
 .sign-strip-page.is-selected .sign-strip-number {
-  color: var(--primary);
+  color: var(--u-primary);
 }
 
-/* ---- Placing the signature ---- */
-
+/* "Place your signature", the page, and the hint under it. */
 .sign-place {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-}
-
-.sign-place .sign-title {
-  margin-bottom: calc(var(--space-2) - var(--space-4));
+  gap: 16px;
 }
 
 .sign-preview-wrap {
@@ -242,13 +193,14 @@
   width: 100%;
 }
 
-.sign-preview {
+/* The page, real paper: white, its edge just outside; a full-size page is square. Its size is set
+   by placer.js: at most min(440, max(240, window height - 180)) px tall. */
+.sign-preview.ui-paper {
   position: relative;
   flex: none;
   width: 100%;
   aspect-ratio: 595 / 842;
-  background: var(--sign-paper);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 6px 2px rgb(0 0 0 / 0.15);
+  border-radius: 0;
   cursor: pointer;
   /* A swipe that starts off the signature scrolls the screen. */
   touch-action: manipulation;
@@ -266,12 +218,12 @@
   height: 100%;
 }
 
+/* The signature and its dashed frame (1.5 px in paperInk, dashes of 6 and gaps of 4, 4 px out). */
 .sign-mark {
   position: absolute;
   top: 0;
   left: 0;
-  color: var(--primary);
-  border-radius: 3px;
+  color: var(--u-paper-ink);
   cursor: grab;
   touch-action: none;
   will-change: transform;
@@ -293,9 +245,9 @@
   cursor: grabbing;
 }
 
-/* A tap or a nudge glides it to its new place; a drag follows the pointer exactly. */
+/* A tap or a nudge glides it to its new place (150 ms); a drag follows the pointer exactly. */
 .sign-mark.is-gliding {
-  transition: transform var(--ui-short, 150ms) cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--u-dur-short) var(--u-ease-standard);
 }
 
 .sign-mark:focus {
@@ -303,7 +255,7 @@
 }
 
 .sign-mark:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--u-focus);
   outline-offset: 3px;
 }
 
@@ -318,7 +270,7 @@
 
 .sign-mark-ink {
   position: absolute;
-  inset: var(--sign-gap);
+  inset: 4px;
   pointer-events: none;
 }
 
@@ -329,94 +281,56 @@
   overflow: visible;
 }
 
+/* Under the page, 8 px down and 8 px in, centred. */
 .sign-place .sign-hint {
-  margin-top: calc(var(--space-2) - var(--space-4));
+  margin-block-start: 8px;
   text-align: center;
 }
 
-.sign-controls {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+/* ---- The Size and arrows sheet: "Size" and its slider, a hairline, the four arrows ---- */
+
+/* "Size" beside its slider, 16 px apart, in 16 x 4 px; the value is read out, not shown. */
+.sign-size-row {
+  padding: 4px 16px;
 }
 
-/* "Size" beside its slider, as the app's row; the value is read out, not shown. */
 .sign-size.ui-slider {
   flex-direction: row;
   align-items: center;
-  gap: var(--space-4);
+  gap: 16px;
 }
 
 .sign-size .ui-slider-head {
   flex: none;
+  padding-top: 0;
 }
 
 .sign-size .ui-slider-label {
-  font-size: 1rem;
-  font-weight: 400;
-  line-height: 1.5rem;
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
 }
 
 .sign-size .ui-slider-value {
   display: none;
 }
 
-.sign-size .ui-slider-input {
-  flex: 1;
+.sign-size .ui-slider-control {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
+/* The four arrows, centred, 4 px above and below. */
 .sign-nudges {
   display: flex;
   justify-content: center;
-  margin-top: calc(-1 * var(--space-3));
+  padding-block: 4px;
 }
 
-/* Side by side on wide screens: the PDF, signature, page and name beside the preview. */
-@media (min-width: 840px) {
-  .sign-layout {
-    width: 100%;
-    max-width: 640px;
-    margin-inline: auto;
-  }
-
-  .sign-layout.has-place {
-    max-width: none;
-    grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
-    grid-template-rows: auto auto auto auto auto 1fr;
-    grid-template-areas:
-      "file place"
-      "signature place"
-      "pages place"
-      "controls place"
-      "name place"
-      ". place";
-    column-gap: var(--space-6);
-    align-items: start;
-  }
-
-  .sign-layout.has-place .sign-file { grid-area: file; }
-  .sign-layout.has-place .sign-signature { grid-area: signature; }
-  .sign-layout.has-place .sign-pages { grid-area: pages; }
-  .sign-layout.has-place .sign-name { grid-area: name; }
-  .sign-layout.has-place .sign-controls-box { grid-area: controls; }
-
-  .sign-nudges {
-    justify-content: flex-start;
-    margin-top: calc(-1 * var(--space-2));
-    margin-inline-start: -12px;
-  }
-
-  .sign-layout.has-place .sign-place-box {
-    grid-area: place;
-    position: sticky;
-    top: 72px;
-  }
-}
-
-/* ---- The pad: full screen on phones ---- */
+/* ---- The pad: a full-screen dialog over everything, on the ground ---- */
 
 .sign-pad-dialog.ui-dialog {
+  align-items: stretch;
+  justify-content: stretch;
   padding: 0;
 }
 
@@ -426,87 +340,64 @@
   width: 100%;
   height: 100%;
   min-width: 0;
-  background: var(--surface);
-  color: var(--on-surface);
-  animation: sign-pad-in var(--ui-medium, 250ms) var(--ui-ease-enter, ease-out);
+  background: var(--u-ground);
+  color: var(--u-on-surface);
+  animation: sign-pad-in var(--u-dur-short) var(--u-ease-enter);
 }
 
 @keyframes sign-pad-in {
   from {
     opacity: 0;
-    transform: translateY(24px);
   }
 }
 
 .sign-pad-dialog.is-closing .sign-pad-surface {
   opacity: 0;
-  transform: translateY(16px);
-  transition: opacity 150ms var(--ui-ease-exit, ease-in), transform 150ms var(--ui-ease-exit, ease-in);
+  transition: opacity var(--u-dur-short) var(--u-ease-exit);
 }
 
-.sign-pad-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 64px;
-  padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) max(var(--space-1), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-1), env(safe-area-inset-left, 0px));
-}
-
-.sign-pad-title {
-  min-width: 0;
-  margin: 0;
-  padding-inline-start: var(--space-1);
-  overflow: hidden;
-  font-size: 1.375rem;
-  font-weight: 400;
-  line-height: 1.75rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
+/* 16 x 8 px inside, its items 16 px apart, at most as wide as the tool's column. */
 .sign-pad-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
   min-height: 0;
-  padding: var(--space-2) max(20px, env(safe-area-inset-right, 0px)) var(--space-2) max(20px, env(safe-area-inset-left, 0px));
+  max-width: calc(var(--u-content) + 2 * var(--u-space-screen));
+  margin-inline: auto;
+  padding-block: 8px;
+  padding-inline: max(var(--u-space-screen), env(safe-area-inset-left, 0px)) max(var(--u-space-screen), env(safe-area-inset-right, 0px));
+  overflow-y: auto;
 }
 
+/* "Sign above the line with your finger.": bodyMedium, 8 px in. */
 .sign-pad-hint {
   flex: none;
   margin: 0;
-  color: var(--on-surface-variant);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  padding-inline: var(--u-space-ground);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
 }
 
-/* As wide as the screen; pad.js keeps it short enough for the room left. */
+/* As wide as the screen's column; pad.js keeps it short enough for the room left. */
 .sign-pad-area {
   display: flex;
   flex: none;
   justify-content: center;
 }
 
-.sign-pad {
+/* White, 12 px corners, its edge just outside, 2 : 1. */
+.sign-pad.ui-paper {
   position: relative;
   width: 100%;
   max-width: 100%;
   aspect-ratio: 2 / 1;
   overflow: hidden;
-  border-radius: var(--radius-m);
-  background: var(--sign-paper);
+  border-radius: var(--u-radius-tile);
   touch-action: none;
-}
-
-.sign-pad::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--outline);
-  border-radius: inherit;
-  pointer-events: none;
 }
 
 .sign-pad-canvas {
@@ -520,179 +411,51 @@
   -webkit-touch-callout: none;
 }
 
+/* "Ink" (titleSmall), 8 px, the two swatches, space, Clear. */
 .sign-pad-row {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
 }
 
 .sign-pad-ink-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  font: var(--u-type-title-small);
+  letter-spacing: var(--u-track-title-small);
 }
 
 .sign-pad-spacer {
   flex: 1;
 }
 
-.sign-swatches {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.sign-swatch {
-  display: flex;
-  width: 52px;
-  height: 52px;
-  margin: 0;
-  padding: 4px;
-  border: 2px solid transparent;
-  border-radius: var(--radius-full);
-  background: none;
-  cursor: pointer;
-  transition: border-color var(--ui-short, 150ms) linear;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.sign-swatch.is-selected {
-  border-color: var(--primary);
-}
-
-.sign-swatch:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.sign-swatch-dot {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-full);
-  background: var(--sign-swatch);
-  /* So black shows on the dark theme. */
-  box-shadow: 0 0 0 1px var(--outline-variant);
-  color: var(--sign-on-ink);
-}
-
-.sign-swatch-dot .icon {
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity var(--ui-short, 150ms) linear, transform var(--ui-short, 150ms) var(--ui-ease-enter, ease-out);
-}
-
-.sign-swatch.is-selected .sign-swatch-dot .icon {
-  opacity: 1;
-  transform: none;
-}
-
+/* Done: the full width of the column, 16 x 12 px round it (the action bar's width on a wide screen). */
 .sign-pad-actions {
   display: flex;
   flex: none;
-  padding: 10px max(20px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--u-content-narrow) + 2 * var(--u-space-screen));
+  margin-inline: auto;
+  padding-block: 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding-inline: max(var(--u-space-screen), env(safe-area-inset-left, 0px)) max(var(--u-space-screen), env(safe-area-inset-right, 0px));
 }
 
 .sign-pad-done {
   flex: 1;
 }
 
-/* A phone turned sideways: less around the pad, so the pad has more room. */
-@media (max-height: 480px) {
-  .sign-pad-bar {
-    min-height: 48px;
-    padding-top: calc(var(--space-1) + env(safe-area-inset-top, 0px));
-    padding-bottom: 0;
+/* ---- Windows contrast themes: the paper stays white (and what lies on it as drawn), so the ink
+   shows on it ---- */
+
+@media (forced-colors: active) {
+  .sign-pad.ui-paper,
+  .sign-preview.ui-paper,
+  .sign-card-ink.ui-paper {
+    forced-color-adjust: none;
+    background: var(--u-page);
   }
 
-  .sign-pad-body {
-    gap: var(--space-2);
-    padding-top: 0;
-    padding-bottom: 0;
+  .sign-strip-page.is-selected {
+    border: 3px solid Highlight;
   }
-
-  .sign-pad-actions {
-    padding-top: var(--space-2);
-    padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
-  }
-}
-
-/* A dialog in the middle of a large screen. */
-@media (min-width: 840px) and (min-height: 600px) {
-  .sign-pad-dialog.ui-dialog {
-    padding: var(--space-6) var(--space-4);
-  }
-
-  .sign-pad-surface {
-    width: min(760px, 100%);
-    height: auto;
-    max-height: 100%;
-    border-radius: var(--radius-xl);
-    background: var(--surface-high);
-    box-shadow: var(--shadow-high);
-    animation-name: sign-pad-pop;
-  }
-
-  @keyframes sign-pad-pop {
-    from {
-      opacity: 0;
-      transform: scale(0.9);
-    }
-  }
-
-  .sign-pad-bar {
-    padding: var(--space-3) var(--space-3) 0;
-  }
-
-  .sign-pad-body {
-    padding: var(--space-2) var(--space-5);
-  }
-
-  .sign-pad-actions {
-    justify-content: flex-end;
-    padding: var(--space-3) var(--space-5) var(--space-5);
-  }
-
-  .sign-pad-done {
-    flex: none;
-    min-width: 160px;
-  }
-}
-
-/* While a PDF opens, Choose PDF is off but keeps the focus (a password dialog gives it back there). */
-.sign-empty .ui-empty[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.sign-empty .ui-empty[aria-disabled="true"] .ui-empty-icon,
-.sign-empty .ui-empty[aria-disabled="true"] .ui-empty-detail,
-.sign-empty .ui-empty[aria-disabled="true"] .ui-empty-drop {
-  color: inherit;
-}
-
-.sign-empty .ui-empty[aria-disabled="true"]::before {
-  display: none;
-}
-
-/* Against an edge of the page: looks off, as disabled, but keeps the keyboard focus it has. */
-.sign-nudges .ui-icon-btn[aria-disabled="true"] {
-  cursor: default;
-  color: color-mix(in srgb, var(--on-surface) 38%, transparent);
-}
-
-.sign-nudges .ui-icon-btn[aria-disabled="true"]::before {
-  display: none;
-}
-
-/* The main button ends where the column above it ends (the kit reads --ui-column on wide screens):
-   640 px until the preview shows, then the page's whole content. */
-.sign-bottombar {
-  --ui-column: 640px;
-}
-
-.sign-bottombar--wide {
-  --ui-column: calc(var(--content-max) - 2 * var(--space-6));
 }
