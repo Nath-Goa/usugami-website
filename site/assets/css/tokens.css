@@ -6,7 +6,7 @@
    The theme follows the device; <html data-theme="light"> or "dark" overrides it (the web app's
    Settings, Appearance). Light values are in :root; the dark ones are written twice, below, with
    the same values: for a dark device without a choice, and for Dark chosen. Only --u-* tokens
-   change with the theme; the older names at the end of :root follow them. */
+   change with the theme. */
 
 /* Roboto, the font the app's every screen is drawn in on stock Android (it uses the phone's own),
    carried by the site: Latin only, in the three weights the look uses (400 and 500 for every text
@@ -208,64 +208,6 @@
   --coffee: #ffdd00;
   --on-coffee: #000000;
   --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", "Roboto Mono", Menlo, Consolas, monospace;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
-  --touch: var(--u-touch);
-  --gutter: 16px;
-  --content-max: 1120px;
-
-  /* ---- The names the web app's kit and the website's pages were written with, kept until they
-     are rewritten in the new look, each standing for its nearest new token (docs/website.md,
-     "Styles", lists them). New work uses the --u-* tokens. ---- */
-  --primary: var(--u-primary);
-  --on-primary: var(--u-on-primary);
-  --primary-container: var(--u-primary-container);
-  --on-primary-container: var(--u-on-primary-container);
-  --secondary-container: var(--u-secondary-container);
-  --on-secondary-container: var(--u-on-secondary-container);
-  --background: var(--u-ground);
-  --on-background: var(--u-on-background);
-  --surface: var(--u-sheet);
-  --on-surface: var(--u-on-surface);
-  --surface-variant: var(--u-surface-variant);
-  --on-surface-variant: var(--u-on-surface-variant);
-  --outline: var(--u-outline);
-  --outline-variant: var(--u-outline-variant);
-  --surface-lowest: var(--u-surface-container-lowest);
-  --surface-low: var(--u-sheet-top);
-  --surface-container: var(--u-sheet-top);
-  --surface-high: var(--u-sheet-top);
-  --surface-highest: var(--u-surface-container-highest);
-  --error: var(--u-error);
-  --scrim: var(--u-dialog-dim);
-  --brand: var(--u-lilac);
-  --brand-ink: var(--u-primary);
-  /* Behind page pictures (thumbnails, page strips, previews): white in both themes. */
-  --paper: var(--u-page);
-  --font: var(--u-font);
-  --radius-xs: 4px;
-  --radius-s: var(--u-radius-thumb);
-  --radius-m: var(--u-radius-tile);
-  --radius-l: var(--u-radius-sheet);
-  --radius-xl: var(--u-radius-bottom-sheet);
-  --radius-full: var(--u-radius-pill);
-  --ease: var(--u-ease-standard);
-  --duration: var(--u-dur-ui);
-  /* No shadow, as a layer that draws nothing (so a list of shadows that names it stays valid):
-     none of the places that use it has one in the new look. */
-  --shadow: 0 0 0 0 transparent;
-  /* The menu's shadow: of the places that use it, menus, message bars and a dragged page keep a
-     shadow in the new look; dialogs, the floating button and the rest lose it with the new kit. */
-  --shadow-high: var(--u-shadow-menu);
-}
-
-@media (min-width: 720px) {
-  :root { --gutter: 24px; }
 }
 
 /* Hindi keeps every size and weight, with no letter spacing and taller lines for the marks above

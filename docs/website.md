@@ -23,6 +23,7 @@ page.
 | `tools/build-tool-pages.mjs`, `tools/tool-pages.mjs` | The script that writes the tool pages and the sitemap, and the tool pages' words |
 | `tools/check-site.mjs` | Checks the whole site for the rules in `ARCHITECTURE.md` (see below) |
 | `tests/site.test.mjs` | Opens every page in Chromium, Firefox and WebKit and checks it (see below) |
+| `tests/site-look.test.mjs` | Checks `site.css` against the look's rules, in the file and in the browser (see "Styles") |
 
 The content comes from the Android app's repository: `README.md` (features, editions, install,
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
@@ -32,7 +33,7 @@ the latest version and its date on Download (4.0.3, 1 December 2026, the day its
 was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of December 2026"), and the policies' effective dates (the
-Android app's 4 December 2026, the web part's 9 November 2026). With the app's repository next
+Android app's 4 December 2026, the web part's 4 December 2026). With the app's repository next
 to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
 languages and the whole policy with it, so it fails on the maintainer's PC until the pages follow
 a change there.
@@ -66,7 +67,11 @@ recognition, about 5 to 8 MB per language with the engine, `docs/api/ocr.md`; fo
 When any of that changes, change the page; the tests fail if the app's code starts using a kind of
 browser storage the page doesn't describe, or if the Settings item names a tool choice the app
 doesn't save with `setSetting` (or leaves out one it saves). Other facts about the web app that
-the page states: Open shows a file in a new browser tab (`core/output.js` `openFile`); files reach
+the page states: Open shows a PDF in the web app's own preview or reader (`core/output.js`
+`openResultFile`, `tools/reader/preview.js`), and another file, or Open with another app, in a new
+browser tab (`openFile`); Print draws the pages in the page and hands them to the browser's print
+(`core/print.js`); Copy writes the clipboard only when asked; the tests also fail if the code starts
+using the clipboard, the print screen, a new tab or Share without the page saying so; files reach
 the app by picking, dropping, pasting, sharing, or opening them with the installed app
 (`manifest.webmanifest` `share_target` and `file_handlers`); only the tools used once work offline
 (`sw.js`); and a share reaches the app only through its service worker.
@@ -130,7 +135,7 @@ under its last line, so nothing ends up under the button at the end of a page; `
 `scroll-padding` that keeps a link reached with Tab clear of it; it isn't printed. It sits in the
 `<footer>` so it is inside a landmark and last in the Tab order; the footer must not get a
 `transform`, `filter` or `contain` (the button would then be placed inside the footer instead of
-the window, as it would be in the header, which has a `backdrop-filter`). In a translated copy,
+the window). In a translated copy,
 translate its words. The web app draws the same button on its own screens (`docs/api/shell.md`,
 core/coffee.js) and explains both ways to donate in Settings → Donate.
 
@@ -141,39 +146,82 @@ focusable="false"><path d="..."/></svg>`. To add one, copy the inner part of
 
 ### Styles
 
-`site.css` uses only the variables from `tokens.css`, plus a few page-level ones defined at its top
-(`--page-card`, `--page-band`, `--page-hero-glow`, `--page-code`, `--page-header`, `--page-bezel`)
-with their dark values in the same three blocks as the tokens (system dark, `data-theme="dark"`).
-Until the pages are redrawn in the Android app 3.0.0's look, it uses the older names `tokens.css`
-keeps for them (`--primary`, `--surface`, `--surface-container`, `--outline-variant`, `--brand`,
-`--radius-l`, `--shadow` and the rest), each standing for its nearest `--u-*` token
-(`docs/ARCHITECTURE.md`, CSS); the text is Roboto, through `--font`.
-It is phone first: the base styles are for 320 px and up, and `min-width` media queries add
-columns at 600, 720, 840, 960 and 1080 px. It uses logical properties (`margin-inline-start`,
+The pages are drawn in the Android app 3.0.0's look, as the web app's kit draws it
+(`site/app/css/components.css`, `app.css`, `docs/api/kit.md`), whose numbers `site.css` copies; the
+pages don't load the kit's style sheets and run no script. Thin paper on a desk: one ground from top
+to bottom (no tinted bands, no gradient), sheets (`.card`: `--u-sheet`, 16 px corners, a 1 px
+`--u-hairline` edge, no shadow), wells for code and notes (`--u-well`, 12 px corners), pill buttons
+and chips, and lilac for Scan document's card and the Android app's card on Home. The only shadow is
+the phone menu's (`--u-shadow-menu`). Nothing fills on hover (a link may underline); a press is
+`:active`: a button scales to 0.97 under its own text colour at 10 %, a chip or a row takes
+`--u-press-tint`. The keyboard focus is 2 px of `--u-focus`, solid: 1 px out from a button's pill,
+inside a chip's pill, a circle in the menu button's 48 px box, 2 px out elsewhere.
+
+`site.css` reads only the `--u-*` tokens of `tokens.css`, its own `--page-*` values (defined at its
+top, as `--u-*` tokens or plain lengths: the spaces from 4 to 48 px, the gutter of 16 px, 24 from
+720 px, the content's 1120 px, the sections' 48 px, 80 from 840 px), `--coffee`, `--on-coffee` and
+`--font-mono`. It writes no colour of its own: only Windows' contrast themes use the system's colours.
+Type is the app's: `h1` display, `h2` headline, `h3` titleLarge, `h4` titleMedium, a group's
+heading the section style, buttons and chips labelLarge, notes bodySmall, in Roboto at 400 and 500
+(700 for the few bold words, `strong`); body text is bodyLarge's 16 px with lines of 1.5, as pages are
+read rather than operated. The eyebrow over a heading and the footer's labels are in sentence case,
+in `--u-on-surface-variant`. `tests/site-look.test.mjs` checks these rules in the file, and in the
+pages the tokens' colours, the focus ring, the font, every text's contrast, the under-sheets, the
+badges and the contrast themes.
+
+It is phone first: the base styles are for 320 px and up, and `min-width` media queries add columns at
+600, 720, 840, 960 and 1080 px. It uses logical properties (`margin-inline-start`,
 `inset-block-start`) so a right-to-left language could come later. No text lives in the CSS.
 
-Main components: `.btn` (`.btn-filled`, `.btn-tonal`, `.btn-outlined`, `.btn-large`), `.card`,
-`.icon-badge`, `.section` (`.section-band` for a tinted band), `.section-head` with `.eyebrow`,
-`.pills`, `.shots` (the screenshots: a swipeable row with scroll snapping on phones, four columns
-from 840 px), `.feature-grid` and `.feature` (`.compact` for the Everywhere group), `.points`
-(Home's privacy highlights and its Translate PDF part), `.editions` (`.compare` on Download: on
-wide screens the rows of the three cards line up with CSS subgrid, eleven rows: the name, the file,
-eight compared facts and the button, so a fact more needs `site.css` changed with it), `.source-grid`
-(from 960 px its four cards sit two by two: Google Play and GitHub, then Obtainium and F-Droid), `.source-pair` (two cards side by side from 840 px), `.link-list`,
-`.steps` (numbered install steps), `.disclosure` (`<details>` blocks), `.note`, `.kv`, `.toc`,
-`.prose`, `.doc-toc` (the policy's sticky section list from 1080 px, in windows at least 660 px
-high, 740 px with a touch screen, so its last entries never lie under the Buy me a coffee button;
-those heights hold its eleven entries, and an entry more needs them raised),
-`.nowrap` (a file name kept
-on one line), `.link-note` (a note inside a `.link-list` link, after its text, such as "(the main
-edition)": not underlined and kept whole, so on phones it moves under the link's text),
-`.source-action` (a button in a card's text, such as "Add to F-Droid"), the footer's
-`.footer-nav`, `.footer-group` and `.footer-label`, `.tm` (the trademark sign after the name
-in the header) and `.coffee-float` (the "Buy me a coffee" button, above).
+Main components: `.btn` (`.btn-filled` the primary, `.btn-tonal`, `.btn-outlined` the paper button;
+pills at least 52 px tall; `.btn-large` is the same; on the lilac Android card a `.btn-tonal` is drawn
+as the paper button, since the tonal fill can hardly be told from the lilac), `.card`, `.icon-badge` (a row's 24 px glyph in
+primary, no square behind it), `.section` (`.section-band` is kept in the markup and drawn as any
+section), `.section-head` with `.eyebrow`, `.pills` (chips that say a thing), `.shots` (the
+screenshots: a swipeable row with scroll snapping on phones, four columns from 840 px, a thin edge),
+`.feature-grid` and `.feature` (`.compact` for the Everywhere group; `.feature-lead` holds Scan
+document's card, `.feature-scan`, and draws its two under-sheets; `.feature-android` and its
+`.feature-note` for a tool only the Android app has), `.points` (Home's privacy highlights and its
+Translate PDF part), `.editions` (`.compare` on Download: on wide screens the rows of the three cards
+line up with CSS subgrid, eleven rows: the name, the file, eight compared facts and the button, so a
+fact more needs `site.css` changed with it; `.tag` is a small lilac chip), `.source-grid` (from 960 px
+its four cards sit two by two: Google Play and GitHub, then Obtainium and F-Droid), `.source-pair` (two
+cards side by side from 840 px), `.link-list`, `.steps` (numbered steps, each number on a lilac disc),
+`.disclosure` (`<details>` blocks: a sheet whose first row opens it; inside a sheet, its edge alone),
+`.note` (a well), `.kv`, `.toc` (the page's sections as chips: 40 px pills in 48 px boxes), `.prose`,
+`.doc-toc` (the policy's sticky section list from 1080 px, in windows at least 660 px high, 740 px with
+a touch screen, so its last entries never lie under the Buy me a coffee button; those heights hold its
+eleven entries, and an entry more needs them raised), `.nowrap` (a file name kept on one line),
+`.link-note` (a note inside a `.link-list` link, after its text, such as "(the main edition)": not
+underlined and kept whole, so on phones it moves under the link's text), `.source-action` (a button in
+a card's text, such as "Add to F-Droid"), the footer's `.footer-nav`, `.footer-group`, `.footer-label`
+and `.footer-promise` (chips), `.tm` (the trademark sign after the name in the header) and
+`.coffee-float` (the "Buy me a coffee" button, above: the web app's, without a shadow).
+
+The header is the app's top bar: 60 px of the ground with a hairline along its foot, and no blur. On
+phones its menu button (`<details>`, no script) opens a menu: the top sheet with 12 px corners and the
+menu's shadow, 48 px rows, the current page lilac, as it is among the wide screens' links.
+
+Scan document's card lies on two under-sheets (`--u-fan-1`, then the farther `--u-fan-2`), as on the
+app's Home and as the kit's `.ui-stack` draws them: copies of the card's box turned about its
+bottom-start corner so their far top corners rise 8 and 16 px, the angle worked out from the width
+(`.feature-lead` is the size container, and isolates them so they lie under the card's fill). The
+card holds more than the app's Scan block and is taller, so the under-sheets are at most 216 px tall,
+lying under its top: on a 320 px phone the side they show at its start stays inside the margin. No
+other part of the pages is a fanned stack; the hero shows the app's Home upright on a lilac disc.
 
 Everything people tap is at least 48 px tall at every width (a tablet held sideways is wide but
 touched), except the policy's section list, which is 40 px with a mouse and 48 px under
-`(pointer: coarse)`.
+`(pointer: coarse)`, and Download's three badges, which keep their sizes and are 35 px tall at
+320 px (47 px at 412).
+
+A tool page's list of every tool (`.tool-index`) runs its groups down columns, two from 600 px and
+four from 1080 px, each group kept whole, so Create PDF's long list leaves no hole under the short
+groups beside it; the reading order stays the markup's.
+
+Printed, a page is white in the ink drawn on paper (`--u-paper-ink`) in both themes: every text
+takes the ink and no fill lies under it, and the header, the menu, the hero's picture, the
+under-sheets and the coffee button are left out.
 
 Home's feature groups (View 1 card, Create PDF 2, Organize 4, Edit and sign 3, Optimize and
 protect 4, Convert from PDF 2, Everywhere 12; Scan document's card, `.feature-scan`, lies above them
@@ -181,18 +229,22 @@ in `.feature-lead`) never leave a row part filled, whatever their number of card
 phones; two from 720 px, where a last card on its own takes the whole row (with its list beside
 its name); three from 1080 px, on a six-column grid, where the cards after the last full row of
 three come two to a row instead (3n + 2 cards end with one row of two, 3n + 1 cards with two
-rows of two). The rules use only `:nth-child` and `:nth-last-child`, so adding or removing a card
-needs no change; the tests check that every row reaches both edges at 720 to 1440 px. Not yet for
-a group of one card (View) from 1080 px, which still takes a third of its row: the tests print
-that one case instead of failing until `site.css` gives a lone card the whole row.
+rows of two), and a group of one card takes the whole row, its list beside its name. The rules use
+only `:nth-child`, `:nth-last-child` and `:only-child`, so adding or removing a card needs no change;
+the tests check that every row reaches both edges at 720 to 1440 px.
+
+Windows' contrast themes drop fills: a block for `forced-colors: active` gives buttons, sheets, wells
+and chips real edges, draws the under-sheets and the dots as edges and marks, and marks the current
+page in `Highlight`. Under `prefers-reduced-motion: reduce` the tokens' durations are 0, so a press
+and a disclosure's arrow move at once, and the page doesn't scroll smoothly to an anchor.
 
 Code blocks on Download: the lines to paste into AppVerifier (`pre.select-all`) wrap instead of
 scrolling; the command blocks keep their lines and scroll sideways on phones, so each has
 `tabindex="0"`, `role="region"` and an `aria-label` (Safari doesn't let the keyboard reach a
 scroller by itself).
 
-`tokens.css` also has `--paper` (`--u-page`, `#FFFFFF` in both themes): the web app puts it behind page
-pictures (thumbnails, page strips), as the Android app's `PdfThumbnail` fills its box with white.
+`--u-page` (`#FFFFFF` in both themes) is behind the user's pages and page pictures (thumbnails, page
+strips), as the Android app's `PdfThumbnail` fills its box with white.
 
 ### The theme script
 
@@ -383,7 +435,9 @@ a description outside 110 to 160 characters. It also refuses two pages with one 
 card, a page with both `card` and `variantOf` or neither, and a `variantOf` that doesn't name a
 tool page with a card. On Home it refuses a card whose name links to no page or to another page
 than its own, a card that is neither linked nor `feature-android`, a `feature-android` card whose
-name is a link, and a card it can't read.
+name is a link, and a card it can't read. `tests/site.test.mjs` also checks that every bold word
+in a tool page's steps, features and questions that names a control is a text of the web app
+(`site/app/locales/en/`, `checkToolPageLabels`).
 
 ## Search engines
 
@@ -476,6 +530,7 @@ template literals and regular expressions kept, line breaks kept so line numbers
 
 ```sh
 node tests/site.test.mjs
+node tests/site-look.test.mjs   # the look's rules in site.css (see "Styles")
 ```
 
 It runs `checkSite` on the website pages, tool pages included (no problems allowed, and each page
@@ -542,12 +597,12 @@ round without its words under 600 px wide or 480 px high and with them in larger
 last line clear of it; in the dark theme too; and in short windows, round, with no entry of the Privacy page's section list
 under it); the phone menu, the skip link and the swipeable screenshots; the wide navigation and the
 lined-up edition rows; Home's feature rows each filling the width (also at 720, 900, 1079, 1080
-and 1440 px; a group of one card from 1080 px is only printed until `site.css` has its rule) and its screenshots shown as WebP, with under 166 KiB of images loaded on a phone;
+and 1440 px) and its screenshots shown as WebP, with under 166 KiB of images loaded on a phone;
 Download's code blocks (those that scroll sideways can be focused, in WebKit too) and the
 Obtainium "(the main edition)" note kept whole; no `Referer` sent when the footer's source link is
 followed (Chromium, Firefox and WebKit, with github.com stubbed); the 404 page's links leading to
 the root, and, through a proxy, its root at usugami.com, www.usugami.com and github.io addresses;
 and the theme following the web app's `appearance` setting (and ignoring bad values), with
-`--paper` staying white in dark mode. Full-page screenshots go to
+`--u-page` staying white in dark mode. Full-page screenshots go to
 `tests/output/site-<page>-<browser>-<width>.png`, with dark ones (`-dark.png`) at 320, 412 and
 1280 px: look at them after changing the pages.

@@ -27,7 +27,7 @@ const SECONDS = {
   'organize-ui-a.test.mjs': 105, 'organize-ui-b.test.mjs': 180, 'organize.test.mjs': 15,
   'page-layout-ui.test.mjs': 25, 'pdf-common.test.mjs': 5, 'pptx.test.mjs': 33, 'reader-ui.test.mjs': 50,
   'reader.test.mjs': 1, 'redact-ui.test.mjs': 70, 'redact.test.mjs': 75, 'shell.test.mjs': 125, 'sign.test.mjs': 62,
-  'site.test.mjs': 80, 'stamps.test.mjs': 300, 'strings.test.mjs': 2, 'text.test.mjs': 43, 'vendor.test.mjs': 12,
+  'site-look.test.mjs': 8, 'site.test.mjs': 70, 'stamps.test.mjs': 300, 'strings.test.mjs': 2, 'text.test.mjs': 43, 'vendor.test.mjs': 12,
   'xlsx-numbers.test.mjs': 16, 'xlsx.test.mjs': 132,
 };
 const DEFAULT_SECONDS = 60;

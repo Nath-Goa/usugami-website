@@ -24,11 +24,12 @@ site/                   the website as it is served
   index.html            Home
   download/             Download
   privacy/              Privacy
-  merge-pdf/ ...        one page per tool (17; word-to-pdf/, powerpoint-to-pdf/,
-                        excel-to-pdf/ and epub-to-pdf/ open Documents to PDF, which took over
-                        the four converters), three for kinds of image (jpg-to-pdf/,
-                        png-to-pdf/, heic-to-pdf/) and two for jobs of Reorganize PDF
-                        (rotate-pdf/, delete-pdf-pages/), written by tools/build-tool-pages.mjs
+  merge-pdf/ ...        one page per tool of the web app (pdf-reader/, documents-to-pdf/,
+                        crop-pdf/, pdf-metadata/, pdf-to-images/ and the rest), and pages
+                        kept for kinds and jobs of them (edit-pdf/ opens Annotate in the
+                        reader; word-, powerpoint-, excel- and epub-to-pdf/ Documents to PDF;
+                        jpg-, png-, heic-to-pdf/ and ocr-pdf/ Images to PDF; rotate-pdf/ and
+                        delete-pdf-pages/ Reorganize PDF), written by tools/build-tool-pages.mjs
   404.html              page for addresses that don't exist
   robots.txt, sitemap.xml   for search engines (the sitemap is written with the tool pages)
   assets/               the pages' CSS (tokens.css: colours, light and dark) and images

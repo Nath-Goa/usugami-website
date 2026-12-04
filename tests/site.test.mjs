@@ -92,6 +92,7 @@ checkContent();
 // ---------- The tool pages' rules ----------
 
 checkToolPageRules();
+await checkToolPageLabels();
 
 // ---------- The pages in browsers ----------
 
@@ -177,13 +178,6 @@ async function checkFeatureRows(page, where) {
   check(groups.length === 7, `${where}: ${groups.length} feature groups, expected 7`);
   for (const g of groups) {
     const gaps = g.rows.filter((r) => r.start > 1 || r.end > 1);
-    // TEMPORARY: site.css has no rule yet for a group of one card (View) from 1080 px, where it
-    // takes a third of the row. Until the new style sheet gives it the whole row, that one case is
-    // printed, not failed. Delete this when site.css has the rule.
-    if (gaps.length && g.rows.length === 1 && g.rows[0].cards === 1) {
-      console.log(`${where}: ${g.name}, a lone card, doesn't fill its row yet (waits for site.css)`);
-      continue;
-    }
     check(!gaps.length, `${where}: ${g.name} has rows that don't fill the width (cards per row ${g.rows.map((r) => r.cards).join('+')}; gaps ${gaps.map((r) => `${r.start.toFixed(0)}/${r.end.toFixed(0)}px`).join(', ')})`);
   }
 }
@@ -550,9 +544,9 @@ async function checkTheme(page, url, label) {
   check((await bg())[1] === 'rgb(241, 236, 250)', `${where}: light background is ${(await bg())[1]}`);
   await page.emulateMedia({ colorScheme: 'dark' });
   check((await bg())[1] === 'rgb(20, 19, 24)', `${where}: dark background is ${(await bg())[1]}`);
-  // tokens.css's --paper (behind page pictures, as the app's white PdfThumbnail box) stays white.
-  const paper = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim().toLowerCase());
-  check(await paper() === '#ffffff', `${where}: --paper is ${await paper()} in dark mode, expected #ffffff`);
+  // tokens.css's --u-page (the user's pages and page pictures, as the app's white PdfThumbnail box) stays white.
+  const paper = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--u-page').trim().toLowerCase());
+  check(await paper() === '#ffffff', `${where}: --u-page is ${await paper()} in dark mode, expected #ffffff`);
 
   await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ appearance: 'light', language: 'en' })));
   await page.reload({ waitUntil: 'load' });
@@ -564,7 +558,7 @@ async function checkTheme(page, url, label) {
   await page.goto(url + 'privacy/', { waitUntil: 'load' });
   [theme, color, meta] = await bg();
   check(theme === 'dark' && color === 'rgb(20, 19, 24)' && meta === '#141318', `${where}: Dark in the app's settings gave ${theme} ${color} ${meta}`);
-  check(await paper() === '#ffffff', `${where}: --paper is ${await paper()} with Dark chosen, expected #ffffff`);
+  check(await paper() === '#ffffff', `${where}: --u-page is ${await paper()} with Dark chosen, expected #ffffff`);
   await page.screenshot({ path: await outPath(`site-privacy-chromium-${page.viewportSize().width}-dark-setting.png`), caret: 'initial' });
 
   for (const bad of ['not json', 'null', '{"appearance":"blue"}', '{"appearance":"system"}']) {
@@ -834,8 +828,15 @@ function checkContent() {
       'Usugami watermark switch with its size and opacity', 'IndexedDB', 'Recent files', 'service worker', 'Shared files', 'clear this site’s data',
       // Files opened with the installed app (manifest file_handlers, launchQueue) reach it too.
       'share to it or open with it',
-      // Open shows a file in a browser tab (core/output.js openFile); only Share hands it to an app.
-      'When you open a file, your browser shows it in a new tab',
+      // Open shows a PDF in the app's own preview or reader (core/output.js openResultFile, tools/reader/preview.js, screens/recent.js);
+      // a browser tab only for another file, for "Open with another app" and where the preview can't load (openFile); a ZIP file is
+      // saved; only Share hands a file to an app. Print draws the pages in the page (core/print.js); Copy writes the clipboard only when asked.
+      'shows in the web app’s own preview or reader', 'opens the PDF in a new tab of your browser', 'A ZIP file is saved instead',
+      'draws its pages in the page, on your device, and hands them to your browser’s print screen', 'puts text on your device’s clipboard, only when you use it',
+      // The reader keeps its open file while the app is open (tools/reader/index.js `kept`); what Annotate adds goes with the reader.
+      'Read and annotate is the exception', 'Annotate: the text, drawings',
+      // PDF to images or text reads pages without text, its switch on at first (tools/from-pdf/index.js).
+      'when “Read pages without text” is on while you make a text file in PDF to images or text',
       // Only tools used once work offline (sw.js).
       'each tool you have used',
       // A share reaches the app only through its service worker (manifest share_target, sw.js).
@@ -843,13 +844,40 @@ function checkContent() {
       check(text.includes(words), `privacy: the web app's part doesn't say "${words}"`);
     }
     check(!text.includes('When you share or open a file, it goes to the app you pick'), 'privacy: Open shows the file in a browser tab, not in an app the visitor picks');
-    // Every kind of browser storage the web app's own code uses (vendor/ aside) is described there.
+    // The tools are named as the web app names them now, and no tool the web app has moved into another is (Edit PDF is Annotate, Word to PDF is Documents to PDF).
+    for (const id of ['documents', 'page-numbers', 'watermark', 'reader', 'from-pdf', 'sign']) {
+      check(text.includes(common[TOOLS[id].title]), `privacy: the web app's part doesn't name "${common[TOOLS[id].title]}", as the web app does`);
+    }
+    check(text.includes(`${common.appearance_system}, ${common.appearance_light} or ${common.appearance_dark}`), 'privacy: the Settings item should name the appearance choices as Settings does');
+    for (const gone of Object.keys(MOVED_TOOLS).map((id) => common[`tool_${id.replace(/-/g, '_')}`]).filter(Boolean)) {
+      check(!text.includes(gone), `privacy: the web app's part names "${gone}", which is a tool of its own no more (MOVED_TOOLS)`);
+    }
+    // Every button or switch the page names, in bold or between quotes, is one of the web app's own English strings (locales/en).
+    {
+      const strings = new Set();
+      const dir = join(root, 'site', 'app', 'locales', 'en');
+      for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) {
+        for (const v of Object.values(new Function(`return ${readFileSync(join(dir, f), 'utf8').replace(/^[\s\S]*?export default/, '')}`)())) if (typeof v === 'string') strings.add(v);
+      }
+      const names = [...text.matchAll(/“([^”]+)”/g)].map((m) => m[1]);
+      const bold = [...part(pages.privacy, /<h3 id="web-app"[\s\S]*?<h3 id="questions"/).matchAll(/<strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
+      check(bold.length >= 6 && names.length >= 3, `privacy: found ${bold.length} bold names and ${names.length} quoted names in the web app's part (is the scan broken?)`);
+      for (const name of [...names.filter((n) => n !== 'Buy me a coffee'), ...bold]) {
+        check(strings.has(name), `privacy: the web app's part names "${name}", which no string of the web app (locales/en) says`);
+      }
+    }
+    // Every kind of browser storage the web app's own code uses (vendor/ aside) is described there, and every way it
+    // hands a file or text on: the clipboard, the print screen, a new tab, Share.
     const kinds = [
       { re: /\blocalStorage\b/, words: 'local storage' },
       { re: /\bsessionStorage\b/, words: 'session storage' },
       { re: /\bindexedDB\b/, words: 'IndexedDB' },
       { re: /\bcaches\s*\.\s*(open|match|keys)\b/, words: 'service worker' },
       { re: /\bstorage\s*\.\s*getDirectory\b/, words: 'origin private file system' },
+      { re: /\bnavigator\s*\.\s*clipboard\b/, words: 'clipboard' },
+      { re: /\bwindow\s*\.\s*print\s*\(/, words: 'print screen' },
+      { re: /\bwindow\s*\.\s*open\s*\(/, words: 'new tab' },
+      { re: /\bnavigator\s*\.\s*share\s*\(/, words: 'the app you pick' },
     ];
     const used = new Map();
     const settingKeys = new Set();
@@ -1208,6 +1236,52 @@ function checkToolPageRules() {
     homeRefuses('a card the script can\'t read', home.replace(tag, `<article class="feature card" aria-labelledby="f-${first.card}">`), /couldn't read every card/);
   }
   console.log('tool pages: a variant follows its tool, and the script refuses 15 kinds of mistake');
+}
+
+/**
+ * The tool pages name the web app's controls in <strong>: every bold word in their leads, steps,
+ * features and questions (and the questions every page shares) must be a text the web app shows,
+ * one of site/app/locales/en/*.js (a {1} in it stands for a number, as in "Convert 3 files to PDF"),
+ * so a button renamed on a screen fails here until its pages follow. NOT_LABELS lists the bold
+ * words that name no control (none today).
+ */
+async function checkToolPageLabels() {
+  const NOT_LABELS = new Set([]);
+  const { SHARED } = await import('../tools/tool-pages.mjs');
+  const dir = new URL('../site/app/locales/en/', import.meta.url);
+  const texts = [];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.js'))) {
+    for (const value of Object.values((await import(new URL(file, dir).href)).default)) {
+      texts.push(...(typeof value === 'string' ? [value] : Object.values(value ?? {}).filter((v) => typeof v === 'string')));
+    }
+  }
+  const plain = (s) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // A text with no letters of its own ("{1}") names nothing.
+  const labels = texts.filter((s) => /\p{L}/u.test(s.replace(/\{\d\}/g, ''))).map((s) => new RegExp(`^${plain(s).split(/\{\d\}/).map(escape).join('\\d[\\d,.]*')}$`));
+  const isLabel = (words) => NOT_LABELS.has(words) || labels.some((re) => re.test(words));
+  check(labels.length > 500 && isLabel('Convert 3 files to PDF') && isLabel('Save as…') && !isLabel('Convert files to PDF') && !isLabel('3'),
+    `tool pages: the labels from site/app/locales/en can't be read as expected (${labels.length} texts)`);
+  const unknown = new Map();
+  const read = (where, html) => {
+    for (const [, inner] of String(html ?? '').matchAll(/<strong>([\s\S]*?)<\/strong>/g)) {
+      const words = plain(inner);
+      if (!isLabel(words)) unknown.set(words, [...(unknown.get(words) ?? []), where]);
+    }
+  };
+  let pages = 0;
+  for (const t of Object.values(TOOL_PAGES)) {
+    pages++;
+    read(`${t.slug} lead`, t.lead);
+    t.steps.forEach((s, i) => read(`${t.slug} step ${i + 2}`, s.html));
+    t.features.forEach((f, i) => read(`${t.slug} feature ${i + 1}`, f));
+    t.faq.forEach((f, i) => { read(`${t.slug} question ${i + 1}`, f.q); read(`${t.slug} answer ${i + 1}`, f.a); });
+  }
+  SHARED.faq.forEach((f, i) => read(`shared answer ${i + 1}`, f.a));
+  for (const [words, where] of unknown) {
+    check(false, `tool pages: <strong>${words}</strong> isn't a text of the web app (site/app/locales/en): rename it as the screen shows it, or add it to NOT_LABELS in checkToolPageLabels if it names no control (${where.join(', ')})`);
+  }
+  console.log(`tool pages: the bold words of ${pages} pages are the web app's labels`);
 }
 
 
