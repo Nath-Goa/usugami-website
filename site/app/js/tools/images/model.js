@@ -33,6 +33,42 @@ export function scanName(date = new Date()) {
     `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.jpg`;
 }
 
+/** "ID_card_20261109_134512": the name the app gives an ID card's side, taken or chosen (cardSideName). */
+export function cardName(date = new Date()) {
+  return `ID_card_${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_` +
+    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+/**
+ * The ID card's engine (engine/images/id-card.js: cardPages, withAddedImage, idCardLayout). It
+ * brings the PDF writer with it, so it is loaded when a card's flow starts, not with the tool; a
+ * card's side is added only once it has come, so wherever an image has a card it is there.
+ */
+let cardEngine = null;
+let cardEngineLoading = null;
+export function loadCardEngine() {
+  cardEngineLoading ??= import('../../engine/images/id-card.js').then((m) => {
+    cardEngine = m;
+    return m;
+  }, (e) => {
+    cardEngineLoading = null;
+    throw e;
+  });
+  return cardEngineLoading;
+}
+
+/** The ID card's engine once loaded (see loadCardEngine), else null. */
+export const loadedCardEngine = () => cardEngine;
+
+/**
+ * The pages `items` make (PageGroups.pages): one image each, but for an ID card's sides, which
+ * share one, the front first.
+ */
+export function pagesOf(items) {
+  if (!cardEngine || !items.some((i) => i.card)) return items.map((i) => [i]);
+  return cardEngine.cardPages(items);
+}
+
 /** What a page is cropped from: the image as added, with the page's corners on it (ImageItem.source). */
 export function sourceOf(item) {
   return item.original ?? { image: item.image, corners: WHOLE };
@@ -85,11 +121,13 @@ export const scanTotal = (scan) => scan.pages.length + scan.coming;
 export const shownPage = (scan) => (scan.pages.includes(scan.selected) ? scan.selected : scan.pages[0] ?? null);
 
 /**
- * The state of the images screens. A page (an "item") is
- * `{ id, name, image, rotation, look, brightness, contrast, original }`: `image` is what goes in the
- * PDF (the image as added, or the page cropped from it: `{ bytes, type, format, width, height, name }`,
+ * The state of the images screens. An image (an "item") is
+ * `{ id, name, image, rotation, look, brightness, contrast, original, card }`: `image` is what goes in
+ * the PDF (the image as added, or the page cropped from it: `{ bytes, type, format, width, height, name }`,
  * upright), `original` null or `{ image, corners }`, the image as added and where the page was
- * cropped on it. Items are never changed in place: a changed page is a new object.
+ * cropped on it, `card` the number of the ID card it is a side of (0: a page of its own). Each image
+ * is a page, but an ID card's sides share one (see pagesOf). Items are never changed in place: a
+ * changed image is a new object.
  */
 export class ImagesModel {
   /**
@@ -107,6 +145,8 @@ export class ImagesModel {
     this.compression = compression in COMPRESSION ? compression : 'recommended';
     /** Images being added, and pages being cropped: a PDF waits for them. */
     this.pending = 0;
+    /** Of those, the ID card's sides still being added (cardImage), which an ended flow drops. */
+    this.cardSidesComing = 0;
     /** The crop screen, while it shows (CropSession). */
     this.crop = null;
     /** The ids of the pages whose crop is being made. */
@@ -117,6 +157,12 @@ export class ImagesModel {
     this.openingCrop = false;
     /** The scan going on, from its photos to its pages' looks (see newScan), or null. */
     this.scan = null;
+    /**
+     * The ID card being scanned, while its flow goes on (CardScan): `{ card, side, look }`, its number
+     * (the items' `card`), the side its prompt asks for ('front', or 'back' once the card has an
+     * image) and the look that side's crop screen starts with; null when no card's flow goes on.
+     */
+    this.card = null;
     /** The camera app is open for a photo (a picker with capture is waiting). */
     this.cameraOpen = false;
     /**
@@ -164,7 +210,17 @@ export class ImagesModel {
   }
 
   newItem(image) {
-    return { id: this.nextId++, name: image.name, image, rotation: 0, look: 'original', brightness: 0, contrast: 0, original: null };
+    return { id: this.nextId++, name: image.name, image, rotation: 0, look: 'original', brightness: 0, contrast: 0, original: null, card: 0 };
+  }
+
+  /** The pages the images make, in order: one image each, an ID card's sides one (see pagesOf). */
+  pages() {
+    return pagesOf(this.items);
+  }
+
+  /** The page that holds image `id`, or null. */
+  pageOf(id) {
+    return this.pages().find((page) => page.some((i) => i.id === id)) ?? null;
   }
 
   // ---- Picking images ----
@@ -210,14 +266,19 @@ export class ImagesModel {
   /**
    * Adds `files` after any still being added (one batch at a time, in the order they came);
    * `each(item | null)` hears of each in turn. Says how many were skipped or couldn't be read.
+   * With `card` (an ID card's side, see cardImage), each is named `name` and goes right after its
+   * card's other side (withAddedImage), once the card's engine has come; one whose card's flow has
+   * ended meanwhile (Cancel, No back side) isn't added.
    */
-  importImages(files, each = () => {}) {
+  importImages(files, each = () => {}, { card = 0, name = null } = {}) {
     if (!files?.length) return null;
     const batch = ++this.importBatches;
     this.hooks.onImagesComing();
     this.pending += files.length;
+    if (card) this.cardSidesComing += files.length;
     this.changed();
     const generation = this.generation;
+    const ready = card ? loadCardEngine() : null;
     const run = this.importChain.then(async () => {
       let unsupported = 0;
       let failed = 0;
@@ -227,6 +288,7 @@ export class ImagesModel {
           if (generation !== this.generation) return;
           let r;
           try {
+            if (ready) await ready;
             r = await importImage(file);
           } catch {
             r = { status: 'failed' };
@@ -234,15 +296,23 @@ export class ImagesModel {
           // Discarded while it was being read.
           if (generation !== this.generation) return;
           let added = null;
-          if (r.status === 'added') {
+          if (r.status === 'added' && card && this.card?.card !== card) {
+            // Its card's flow has ended meanwhile: nothing to add, nothing to say.
+          } else if (r.status === 'added') {
             added = this.withAllPagesChoice(this.newItem(r.image), batch);
-            this.setItems([...this.items, added]);
+            if (card) {
+              added = { ...added, card, name: name ?? added.name };
+              this.setItems(loadedCardEngine().withAddedImage(this.items, added));
+            } else {
+              this.setItems([...this.items, added]);
+            }
           } else if (r.status === 'unsupported') {
             unsupported++;
           } else {
             failed++;
           }
           this.pending--;
+          if (card) this.cardSidesComing--;
           this.changed();
           each(added);
           await yieldToUI();
@@ -275,7 +345,7 @@ export class ImagesModel {
    */
   startScan() {
     if (this.scan) return this.scan.stage === 'photos' && this.scan.camera;
-    if (this.crop || this.openingCrop || this.converting) return false;
+    if (this.crop || this.openingCrop || this.converting || this.card) return false;
     this.scans++;
     this.setScan(newScan({ stage: 'photos', camera: true }));
     return true;
@@ -337,6 +407,66 @@ export class ImagesModel {
     return run;
   }
 
+  // ---- The ID card ----
+
+  /**
+   * Whether an ID card's flow can't start now: a PDF is being made, a page's crop screen shows or
+   * opens, a scan goes on (at any stage), or another card's flow does.
+   */
+  cardBlocked() {
+    return this.converting || this.crop != null || this.openingCrop || this.scan != null || this.card != null;
+  }
+
+  /**
+   * Starts Home's ID card flow for a new card, asking for its front: its number comes from the same
+   * count as the images' ids, so a card never takes another's. Returns whether it started.
+   */
+  startCard() {
+    if (this.cardBlocked()) return false;
+    this.card = { card: this.nextId++, side: 'front', look: 'original' };
+    // The sides wait for it (see importImages); it comes while the prompt shows.
+    loadCardEngine().catch(() => {});
+    this.changed();
+    return true;
+  }
+
+  /**
+   * Add back side on a card with its front alone: asks for its back, which starts with the front's
+   * look. As startCard, not while something else is under way. Returns whether it asked.
+   */
+  addCardBack(card) {
+    if (!card || this.cardBlocked()) return false;
+    const sides = this.items.filter((i) => i.card === card);
+    if (sides.length !== 1) return false;
+    this.card = { card, side: 'back', look: sides[0].look };
+    this.changed();
+    return true;
+  }
+
+  /**
+   * Ends the ID card flow: Cancel on the front's prompt (nothing was added), No back side or Back on
+   * the back's (the card keeps its front alone). A side still on its way is then not added.
+   */
+  endCard() {
+    if (!this.card) return;
+    this.card = null;
+    this.changed();
+  }
+
+  /**
+   * Adds `file`, taken or chosen on the ID card flow's prompt, as the side it asks for, named as the
+   * app names a card's sides, and opens its crop screen. One whose flow has ended meanwhile isn't kept.
+   */
+  cardImage(file) {
+    const flow = this.card;
+    if (!flow || !file) return null;
+    return this.importImages([file], (added) => {
+      if (!added) return;
+      if (this.card?.card === flow.card) this.openCropFor(added, { fromCamera: false });
+      else this.remove(added.id);
+    }, { card: flow.card, name: cardName(new Date()) });
+  }
+
   // ---- Editing ----
 
   rotate(id, degrees) {
@@ -350,13 +480,24 @@ export class ImagesModel {
     this.forget(item);
   }
 
-  /** Removes every image, including those still being added, and ends a scan going on. */
+  /** Removes the page that holds image `id`: that image, or both sides of an ID card. */
+  removePage(id) {
+    const page = this.pageOf(id);
+    if (!page) return;
+    const ids = new Set(page.map((i) => i.id));
+    this.setItems(this.items.filter((i) => !ids.has(i.id)));
+    page.forEach((i) => this.forget(i));
+  }
+
+  /** Removes every image, including those still being added, and ends a scan or card flow going on. */
   clearAll() {
     this.generation++;
     this.pending = 0;
+    this.cardSidesComing = 0;
     this.pendingPhotos.clear();
     this.scan = null;
     this.crop = null;
+    this.card = null;
     const all = this.items;
     this.setItems([]);
     all.forEach((i) => this.forget(i));
@@ -367,29 +508,30 @@ export class ImagesModel {
     if (item.original) this.hooks.onForget(item.original.image);
   }
 
-  /** Moves the page at `from` to `to` (places in the list). */
+  /** Moves the page at `from` to `to` (places among the pages: an ID card's sides move together). */
   move(from, to) {
-    const list = this.items.slice();
-    if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return false;
-    list.splice(to, 0, ...list.splice(from, 1));
-    this.setItems(list);
+    const pages = this.pages();
+    if (from === to || from < 0 || to < 0 || from >= pages.length || to >= pages.length) return false;
+    pages.splice(to, 0, ...pages.splice(from, 1));
+    this.setItems(pages.flat());
     return true;
   }
 
-  /** Moves page `id` one place earlier (-1) or later (+1). */
+  /** Moves the page that holds image `id` one place earlier (-1) or later (+1). */
   moveBy(id, offset) {
-    const from = this.items.findIndex((i) => i.id === id);
+    const from = this.pages().findIndex((page) => page.some((i) => i.id === id));
     if (from < 0) return false;
     return this.move(from, from + offset);
   }
 
+  /** Sorts the pages, each by its first image's name; an ID card's front stays above its back. */
   sort(mode) {
-    const list = this.items.slice();
-    const byName = () => list.sort((a, b) => naturalCompare(a.name, b.name));
+    const pages = this.pages();
+    const byName = () => pages.sort((a, b) => naturalCompare(a[0].name, b[0].name));
     if (mode === 'name_asc') byName();
     else if (mode === 'name_desc') byName().reverse();
-    else list.reverse();
-    this.setItems(list);
+    else pages.reverse();
+    this.setItems(pages.flat());
   }
 
   setLayout(layout) {
@@ -413,6 +555,14 @@ export class ImagesModel {
   setItems(list) {
     this.items = list;
     if (!list.length) this.lastChoices = null;
+    // The ID card being scanned wants its back once it has a side, its front again once that has
+    // gone. Before the crop screen of an image that has gone is closed below, so that the prompt
+    // then showing is the right side's.
+    const flow = this.card;
+    if (flow) {
+      const side = list.some((i) => i.card === flow.card) ? 'back' : 'front';
+      if (side !== flow.side) this.card = { ...flow, side };
+    }
     // A scan's images that have gone are left out of it at once, so that it counts its images and
     // finishes on its last as it is now. A scan left with none is over.
     const scan = this.scan;
@@ -468,6 +618,9 @@ export class ImagesModel {
     this.openingCrop = true;
     this.changed();
     const generation = this.generation;
+    // A side the ID card flow is adding. Asked now, not once the page has been looked for: Cancel
+    // and No back side can be pressed meanwhile.
+    const cardScan = !!item.card && this.card?.card === item.card;
     // The scan's next image, as long as it still is: Back may go to the image before meanwhile.
     const next = () => !staged || (this.scan?.stage === 'crop' && this.scan.waiting[0] === item.id);
     (async () => {
@@ -493,6 +646,14 @@ export class ImagesModel {
         // back, or on, while its page was looked for.
         const current = this.item(item.id);
         if (!current || sourceOf(current).image !== source.image || this.converting || !next()) return;
+        // A side of the ID card flow, which was ended while its page was looked for: nothing was added.
+        const flow = this.card;
+        if (cardScan && flow?.card !== item.card) {
+          this.remove(item.id);
+          return;
+        }
+        // Which side of its card the image is, by its place on the card's page.
+        const side = !current.card ? null : this.pageOf(item.id)?.[0].id === item.id ? 'front' : 'back';
         const { corners: reset, foundPage } = startingCorners(outline);
         const scan = staged ? this.scan : null;
         this.crop = {
@@ -504,9 +665,13 @@ export class ImagesModel {
           found: reset,
           foundPage,
           opened: ++this.openings,
-          look: current.look,
+          // A side the ID card flow adds starts with the flow's look: the front on Original, the
+          // back on the front's.
+          look: cardScan && flow ? flow.look : current.look,
           adjustments: { brightness: current.brightness, contrast: current.contrast },
           staged,
+          side,
+          cardScan,
         };
       } finally {
         this.openingCrop = false;
@@ -725,10 +890,17 @@ export class ImagesModel {
     const quad = uprightQuad(corners, turn);
     const whole = isWhole(quad);
     if (!whole && !isUsable(quad, source.image.width, source.image.height)) return false;
-    this.crop = null;
     // The look first, so the page cropped in the background keeps it.
     const chosen = look ?? picked.look;
     const adjusted = adjustments ?? { brightness: picked.brightness, contrast: picked.contrast };
+    // A side the ID card flow added: the card's back starts with this look, or, once the card has
+    // both sides, the flow is over. Before the screen closes, so that the back's prompt never shows
+    // for a moment after the back.
+    if (session.cardScan && this.card?.card === picked.card) {
+      if (session.side === 'back' || this.items.filter((i) => i.card === picked.card).length >= 2) this.card = null;
+      else this.card = { ...this.card, side: 'back', look: chosen };
+    }
+    this.crop = null;
     if (allPages) {
       this.setItems(this.items.map((i) => ({ ...i, look: chosen, brightness: adjusted.brightness, contrast: adjusted.contrast })));
       // And the images still being added, such as those shared meanwhile, as each comes.
@@ -782,23 +954,31 @@ export class ImagesModel {
   }
 
   /**
-   * Leaves the crop screen without cropping: a page cropped again stays as it was. A scan's image
-   * has ways of its own (scanBack, discardScanPhoto, stopScanCropping).
+   * Leaves the crop screen without cropping: a side the ID card flow added is discarded, and its
+   * prompt shows again; a page cropped again stays as it was. A scan's image has ways of its own
+   * (scanBack, discardScanPhoto, stopScanCropping).
    */
   closeCrop() {
     const session = this.crop;
     if (!session || session.staged) return;
+    if (session.cardScan) {
+      // Removed first: that closes the screen (see setItems) with the flow's side already right.
+      this.remove(session.itemId);
+      if (this.crop === session) this.crop = null;
+      this.changed();
+      return;
+    }
     this.crop = null;
     this.changed();
   }
 
   /**
    * Whether a scan's page is still to reach the editor: the camera app is open, a scan goes on (at
-   * any stage), or the crop screen shows or is being opened. A page cropped again in the background
-   * is in the editor already.
+   * any stage), the crop screen shows or is being opened, or the ID card flow goes on. A page
+   * cropped again in the background is in the editor already.
    */
   scanUnderWay() {
-    return this.cameraOpen || this.openingCrop || this.crop != null || this.scan != null;
+    return this.cameraOpen || this.openingCrop || this.crop != null || this.scan != null || this.card != null;
   }
 
   /** Makes `item`'s page from `source`, straightened inside `quad`, and puts it in place. */
@@ -850,19 +1030,22 @@ export class ImagesModel {
     return this.lastChoices ?? { fileName: this.defaultFileName(), ocrLanguage: null };
   }
 
-  /** The name suggested for a merged PDF: the image's own for one image, else a time stamp. */
+  /**
+   * The name suggested for a merged PDF: the image's own for one page (an ID card's: its front's),
+   * else a time stamp.
+   */
   defaultFileName() {
-    if (this.items.length === 1) return sanitizeName(baseName(this.items[0].name), DEFAULT_NAME);
+    if (this.items.length && this.pages().length === 1) return sanitizeName(baseName(this.items[0].name), DEFAULT_NAME);
     return defaultPdfName();
   }
 
   /**
    * Whether a PDF can be made now: pages, nothing still being added, no crop screen showing or
-   * opening, and no scan going on, whose photos are in the list before they are cropped and given
-   * their looks.
+   * opening, no scan going on, whose photos are in the list before they are cropped and given their
+   * looks, and no ID card's flow, whose card isn't finished.
    */
   canConvert() {
-    return this.items.length > 0 && !this.converting && this.pending === 0 && !this.crop && !this.openingCrop && !this.scan;
+    return this.items.length > 0 && !this.converting && this.pending === 0 && !this.crop && !this.openingCrop && !this.scan && !this.card;
   }
 
   setConverting(on) {

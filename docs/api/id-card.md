@@ -5,8 +5,9 @@ and back (or its front alone, after **No back side**) on one page of the PDF, at
 size. A port of the app's `IdCardLayout.kt`, `PageGroups.kt`, `Compressor.scaleFor` (with its
 detail), `PdfExporter.writeCard` and `ImagePdfBuilder.addPage(drawings)`. No UI, no strings of its
 own. Tests: `node tests/id-card.test.mjs` (about 13 s: everything in Chromium, the main PDF tests
-in Firefox and WebKit too; its "Images to PDF" tests say `skip` until build-pdf.js puts a card's
-sides on one page, see "In `buildImagesPdf`").
+in Firefox and WebKit too, among them a card's page in `buildImagesPdf`, see "In `buildImagesPdf`").
+The screens (Scan document's ID card flow and the card's tile) are in `docs/api/images-ui.md`, "The
+ID card scan".
 
 ```js
 import {
@@ -139,10 +140,11 @@ images, as the app's does: `0/2`, then `2/2` once the page is made.
 Both keys are in `locales/en/common.js`. As for Images to PDF, the screen shows them inside
 `msg_convert_failed` ("Couldn't create the PDF: {1}").
 
-## For the screens (a later stage)
+## For the screens
 
 The ID card flow, as the app has it (the 3.0.0 brief, Part E "The ID card flow"; the app's
-`IdCardScreen.kt`, `IdCardTile.kt`, `MainViewModel` "ID card", `CropScreen.kt`):
+`IdCardScreen.kt`, `IdCardTile.kt`, `MainViewModel` "ID card", `CropScreen.kt`), as
+`js/tools/images/` does it (`docs/api/images-ui.md`, "The ID card scan"):
 
 1. **Start** (Home's `scan_id_card`): a new card number from the same count as the pages' ids, so a
    card never takes another's number. The prompt (title `card_title`; its pane named
@@ -165,10 +167,11 @@ The ID card flow, as the app has it (the 3.0.0 brief, Part E "The ID card flow";
 5. **Create PDF** groups the pages with `cardPages`, counts pages (not images) for "one PDF" and
    the suggested name, and makes the card's page with `addCardPage` (see below).
 
-Strings the screens need that the web app doesn't have yet (all in the app's strings.xml):
-`scan_id_card`, `card_title`, `card_front`, `card_back`, `card_crop_front`, `card_crop_back`,
-`card_front_hint`, `card_note`, `card_back_hint`, `card_choose_image`, `card_no_back`,
-`card_adding`, `card_crop_found`, `card_crop_not_found`, `card_crop_not_a_card`, `card_add_back`.
+The strings, copied from the app's strings.xml: `scan_id_card` (in `locales/en/common.js`, Home's
+button) and, in `locales/en/images.js`, `card_title`, `card_front`, `card_back`,
+`card_crop_front`, `card_crop_back`, `card_front_hint`, `card_note`, `card_back_hint`,
+`card_choose_image`, `card_no_back`, `card_adding`, `card_crop_found`, `card_crop_not_found`,
+`card_crop_not_a_card`, `card_add_back`.
 
 ### In `buildImagesPdf` (build-pdf.js)
 
@@ -181,8 +184,7 @@ a card's PDF after its front, one page makes one PDF named as typed, and each `i
 (the images tool's `addTextLayers`) then writes each image's text on `pages[image.page]` and
 counts a card's page once.
 
-`tests/id-card.test.mjs` checks this as the app's `IdCardDeviceTest` does, from the moment
-build-pdf.js imports `id-card.js` (before that, its two "Images to PDF" tests say `skip`): an
+build-pdf.js does this. `tests/id-card.test.mjs` checks it as the app's `IdCardDeviceTest` does: an
 ordinary page then a card in one PDF (two pages, `images[].page` `0,1,1`, progress `0,1,3`, one
 image then two, the sides at the card's size) and one PDF per page (`Page.pdf`,
 `ID_card_….pdf`, the card's original size); a card alone (one PDF named as typed, the same bytes

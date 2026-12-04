@@ -5,6 +5,8 @@
 // through the crop screen one after another. Either way the scan then has one Filters screen for all
 // its pages, and Save puts them in the editor. Without files, or as Images to PDF, the editor shows,
 // taking images picked, dropped, pasted or shared; its own Take photo starts the same kind of scan.
+// ctx.params.card (Home's "ID card: both sides on one page") starts the ID card flow: a prompt for
+// each side (card-prompt.js), each side's Crop page and Filters, then the card as one tile.
 //
 // The inner screens are history steps, so the browser's Back (a phone's Back) goes back as the
 // app's does: from the result to the editor; from a page's Filters to its Crop page, and from there
@@ -22,11 +24,12 @@ import { createEditor } from './editor.js';
 import { createCropScreen, createScanWaiting } from './crop-screen.js';
 import { createScanPhotos } from './scan-photos.js';
 import { createScanLooks } from './scan-looks.js';
+import { createCardPrompt } from './card-prompt.js';
 import { openConvertSheet, convert, preloadConvert } from './convert.js';
 import { forgetPreviews, clearPreviews } from './preview.js';
 
 /** How deep each inner screen is in the browser's history above the tool (sheet: Create PDF's). */
-const STEP_DEPTH = { crop: 1, waiting: 1, result: 1, sheet: 1, photos: 1, looks: 1, filters: 2 };
+const STEP_DEPTH = { crop: 1, waiting: 1, result: 1, sheet: 1, photos: 1, looks: 1, card: 1, filters: 2 };
 const depthOf = (step) => (step == null ? 0 : STEP_DEPTH[step] ?? 1);
 
 
@@ -92,6 +95,7 @@ export async function mount(ctx) {
    * while the camera is open. Call from a click.
    */
   const takePhoto = () => {
+    if (model.card) { takeCardPhoto(); return; }
     if (model.cameraOpen || !model.startScan()) return;
     model.cameraOpen = true;
     model.changed();
@@ -99,6 +103,26 @@ export async function mount(ctx) {
       if (!destroyed) model.photoTaken(files[0] ?? null);
     });
   };
+
+  /**
+   * The ID card flow's Take photo: the camera app (a picker on computers) for the side its prompt
+   * asks for, which is cropped once it comes back. Once per tap: not while the camera is open.
+   */
+  const takeCardPhoto = () => {
+    if (model.cameraOpen || !model.card) return;
+    model.cameraOpen = true;
+    model.changed();
+    pickFiles({ accept: 'image', capture: 'environment' }).then((files) => {
+      if (destroyed) return;
+      model.cameraOpen = false;
+      if (files[0]) model.cardImage(files[0]);
+      model.changed();
+    });
+  };
+  /** The ID card flow's Choose image: one image, the side its prompt asks for. */
+  const chooseCardImage = () => pickFiles({ accept: 'image', multiple: false }).then((files) => {
+    if (!destroyed && files[0]) model.cardImage(files[0]);
+  });
 
   // ---- Leaving ----
 
@@ -130,7 +154,7 @@ export async function mount(ctx) {
   function openSheet() {
     // Not while a PDF is being made, nor while a page's crop screen is opening, nor once a scan has
     // started, whose photos are to be cropped first.
-    if (model.converting || model.openingCrop || model.scan || !model.items.length || model.pending > 0) return;
+    if (model.converting || model.openingCrop || model.scan || model.card || !model.items.length || model.pending > 0) return;
     if (sheet?.open) return;
     const opened = openConvertSheet(model, async (choice) => {
       sheet = null;
@@ -159,7 +183,11 @@ export async function mount(ctx) {
 
   const editor = createEditor({
     model,
-    actions: { back: leaveEditor, addPhotos, addFiles, takePhoto, convert: openSheet, files: addPicked },
+    actions: {
+      back: leaveEditor, addPhotos, addFiles, takePhoto, convert: openSheet, files: addPicked,
+      // A card with its front alone: its prompt asks for the back.
+      addCardBack: (card) => model.addCardBack(card),
+    },
   });
 
   // ---- Inner screens ----
@@ -172,6 +200,8 @@ export async function mount(ctx) {
     if (scan?.stage === 'looks') return { kind: 'looks', key: 'looks' };
     // Cropping, the next image awaited (still being added, or its page looked for).
     if (scan) return { kind: 'waiting', key: `waiting:${scanPlace(scan)}` };
+    // The ID card flow's prompt, over the editor, for the side it asks for.
+    if (model.card) return { kind: 'card', key: 'card' };
     return { kind: 'editor', key: 'editor' };
   }
 
@@ -234,6 +264,13 @@ export async function mount(ctx) {
         },
       });
       return { ...w, el: photos.el, update: () => photos.update(), focus: () => photos.focus(), back: () => photos.back(), destroy: () => photos.destroy() };
+    }
+    if (w.kind === 'card') {
+      const prompt = createCardPrompt({
+        model,
+        actions: { takePhoto: () => takePhoto(), chooseImage: () => chooseCardImage(), end: () => model.endCard() },
+      });
+      return { ...w, el: prompt.el, update: () => prompt.update(), focus: () => prompt.focus(), back: () => prompt.back(), destroy: () => prompt.destroy() };
     }
     if (w.kind === 'looks') {
       const looks = createScanLooks({ model, actions: { back: () => model.scanLooksBack(), save: () => model.saveScan() } });
@@ -298,10 +335,11 @@ export async function mount(ctx) {
     // the editor is as it always is; with none, once nothing is still being added, back to Home,
     // straight from the scan's screen rather than by way of the empty editor (the photos discarded,
     // the last photo removed or discarded, cropping stopped before an image came, nothing that
-    // could be read).
+    // could be read). An ID card's flow ended while its side was still on its way (Cancel) leaves
+    // straight away too: that side won't be added (leave waits for it to be dropped).
     if (scanFromHome && !leaving && !model.scanUnderWay()) {
       if (model.items.length) scanFromHome = false;
-      else if (model.pending === 0) { leave(); return; }
+      else if (model.pending === model.cardSidesComing) { leave(); return; }
     }
     if (leaving && screen && screen.kind !== 'editor') return;
     const w = wanted();
@@ -404,7 +442,11 @@ export async function mount(ctx) {
 
   // ---- Starting ----
 
-  if (ctx.params?.start === 'scan' && ctx.files?.length) {
+  if (['1', 'true', true].includes(ctx.params?.card)) {
+    // Home's "ID card: both sides on one page": the prompt for the front, over the editor, which a
+    // flow that adds nothing leaves for Home (see render).
+    scanFromHome = model.startCard();
+  } else if (ctx.params?.start === 'scan' && ctx.files?.length) {
     scanFromHome = true;
     if (fromCamera(ctx.params)) {
       // Home's Take photo: the camera has given its photo, the scan's first.

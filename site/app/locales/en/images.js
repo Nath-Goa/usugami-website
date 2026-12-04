@@ -87,6 +87,23 @@ export default {
   // A switch on a scan's Filters screen: on, the look, brightness and contrast chosen go to every page.
   scan_same_look: 'Same filter for all pages',
 
+  // ---- The ID card scan (Home's "ID card: both sides on one page") ----
+  card_title: 'ID card',
+  card_front: 'Front side',
+  card_back: 'Back side',
+  card_crop_front: 'Crop front side',
+  card_crop_back: 'Crop back side',
+  card_front_hint: 'Put the card on a plain, dark surface. Hold the phone straight above it, close enough for the card to fill most of the photo.',
+  card_note: "Both sides go on one page, at the card's real size.",
+  card_back_hint: 'Turn the card over and do the same. For a card with one side, choose No back side.',
+  card_choose_image: 'Choose image',
+  card_no_back: 'No back side',
+  card_adding: 'Adding the image…',
+  card_crop_found: 'Usugami found the card. Drag the corners or sides to adjust it.',
+  card_crop_not_found: 'Drag the corners or sides onto the edges of the card.',
+  card_crop_not_a_card: "The corners don't make a card: put each one on a corner of the card.",
+  card_add_back: 'Add back side',
+
   option_margin: 'Margin',
   size_fit: 'Fit (same as image)',
   size_fit_short: 'Fit',

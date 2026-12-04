@@ -1074,25 +1074,9 @@ test('PDF: addCardPage puts the card\'s page after the pages a document has', (p
 }));
 
 // ---------------------------------------------------------------------------------------------
-// A card's page among the others in buildImagesPdf (IdCardDeviceTest.bothSidesGoOnOnePageAtTheCardsSize).
-// They run once build-pdf.js puts a card's sides on one page (it then uses id-card.js: see
-// docs/api/id-card.md, "In buildImagesPdf"); until then they say they are skipped.
-
-const SKIPPED = Symbol('skipped');
-
-/** Whether build-pdf.js, as the site serves it, uses id-card.js for a card's page. */
-const buildPdfHasCards = (page, url) => page.evaluate(async (base) => {
-  const source = await (await fetch(new URL('app/js/engine/images/build-pdf.js', base))).text();
-  return /from '\.\/id-card\.js'/.test(source);
-}, url);
-
-const cardsInBuildPdf = (name, fn, options) => test(name, async (page, url) => {
-  if (!(await buildPdfHasCards(page, url))) {
-    console.log('  note: build-pdf.js does not put a card\'s sides on one page yet');
-    return SKIPPED;
-  }
-  return fn(page, url);
-}, options);
+// A card's page among the others in buildImagesPdf (IdCardDeviceTest.bothSidesGoOnOnePageAtTheCardsSize):
+// build-pdf.js groups its pages with cardPages and makes a card's page with addCardPage (see
+// docs/api/id-card.md, "In buildImagesPdf").
 
 /** An ordinary page and a card's two sides (card 7), as the app's IdCardDeviceTest has them. */
 async function pageAndCard() {
@@ -1103,7 +1087,7 @@ async function pageAndCard() {
   return { pageItem, front, back, settings: { pageSize: 'a4', orientation: 'portrait', margin: 'small', compression: 'recommended' } };
 }
 
-cardsInBuildPdf('Images to PDF: a page, then a card\'s front and back: two pages, the card\'s sides on the second (IdCardDeviceTest)', (page) => page.evaluate(async (src) => {
+test('Images to PDF: a page, then a card\'s front and back: two pages, the card\'s sides on the second (IdCardDeviceTest)', (page) => page.evaluate(async (src) => {
   const { build, assert, near, equal, mm, pdfFacts, rectOf } = window.T;
   // eslint-disable-next-line no-eval
   const { pageItem, front, back, settings } = await (0, eval)('(' + src + ')')();
@@ -1150,7 +1134,7 @@ cardsInBuildPdf('Images to PDF: a page, then a card\'s front and back: two pages
   equal(Object.keys(alone.pages[0].images).length, 2, 'the card\'s PDF: two images');
 }, pageAndCard.toString()), ALL);
 
-cardsInBuildPdf('Images to PDF: a card alone, a front alone, sides parted, onPage for each side; without a card, as before', (page) => page.evaluate(async (src) => {
+test('Images to PDF: a card alone, a front alone, sides parted, onPage for each side; without a card, as before', (page) => page.evaluate(async (src) => {
   const { build, card: C, assert, near, equal, mm, pdfFacts, rectOf } = window.T;
   // eslint-disable-next-line no-eval
   const { pageItem, front, back, settings } = await (0, eval)('(' + src + ')')();
@@ -1408,8 +1392,8 @@ for (const browser of browsers) {
     for (const t of chosen) {
       const started = Date.now();
       try {
-        const result = await t.fn(page, url);
-        console.log(`${result === SKIPPED ? 'skip' : 'ok  '} ${browser}: ${t.name} (${Date.now() - started} ms)`);
+        await t.fn(page, url);
+        console.log(`ok   ${browser}: ${t.name} (${Date.now() - started} ms)`);
       } catch (e) {
         failed++;
         console.log(`FAIL ${browser}: ${t.name}\n     ${String(e.message ?? e).split('\n').slice(0, 6).join('\n     ')}`);

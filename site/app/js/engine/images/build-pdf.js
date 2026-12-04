@@ -19,6 +19,7 @@ import {
 } from './jpeg.js';
 import { openPageSource, renderShown, release } from './page-source.js';
 import { context2d, runAsync, pause } from './canvas.js';
+import { cardPages, addCardPage } from './id-card.js';
 
 /** The name a PDF gets when its own is blank (PdfExporter.DEFAULT_NAME). */
 export const DEFAULT_NAME = 'Usugami';
@@ -33,7 +34,9 @@ const MAX_PIXELS = 40_000_000;
 const MAX_HALVINGS = 5;
 
 /**
- * Makes one PDF of all `pages`, or one PDF per image.
+ * Makes one PDF of all `pages`, or one PDF per page. Each image is a page of its own, but for an
+ * ID card's sides (the same `card`), which share one page at the card's real size, front above
+ * back (see docs/api/id-card.md).
  *
  * @param {Array<{
  *   name: string,
@@ -44,24 +47,32 @@ const MAX_HALVINGS = 5;
  *   look?: string,
  *   brightness?: number,
  *   contrast?: number,
+ *   card?: number,
  * }>} pages each image: its file's name and bytes (JPEG, PNG, WebP, GIF, BMP, AVIF, or what else
  *   the browser decodes), or `source`, pixels already decoded (a cropped page, a HEIC photo
  *   decoded elsewhere), or a function giving them, called when the page is made. `exifOrientation`
  *   (1 to 8) is how those pixels are stored: by default read from `bytes`, 1 for a `source`.
  *   `rotation` is the user's clockwise turn (0, 90, 180, 270). `look` is one of LOOKS (default
- *   'original'), `brightness` and `contrast` -100 to 100.
+ *   'original'), `brightness` and `contrast` -100 to 100. `card` (default 0, none) is the number of
+ *   the ID card the image is a side of: a card's front comes first, its back right after it.
  * @param {{ pageSize?: string, orientation?: string, margin?: string, compression?: string,
  *   merge?: boolean, name?: string, created?: Date }} [settings] pageSize 'fit' | 'a4' | 'letter' |
  *   'legal' | 'a3' | 'a5' (default 'a4'); orientation 'auto' | 'portrait' | 'landscape' (default
  *   'portrait'); margin 'none' | 'small' | 'big' (default 'none'); compression 'less' |
- *   'recommended' | 'extreme' (default 'recommended'); merge: one PDF (default) or one per image;
- *   name: the merged PDF's name (default: the image's own for one, else Usugami_date_time).
+ *   'recommended' | 'extreme' (default 'recommended'); merge: one PDF (default) or one per page (an
+ *   ID card's two sides are one page, so one PDF); name: the merged PDF's name (default: the
+ *   image's own for one page, an ID card's its front's, else Usugami_date_time).
  * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal,
  *   onPage?: (pdfDoc: any, page: any, info: object) => (void | Promise<void>) }} [hooks]
- *   onPage is called once each page is drawn, before the PDF is saved, with pdf-lib's document and
- *   page and the page's info (see docs/api/images-looks.md): text recognition adds its layer there.
+ *   onProgress counts images, as the app's does (an ID card's two sides once its page is made).
+ *   onPage is called once for each image, once its page is drawn, before the PDF is saved, with
+ *   pdf-lib's document and page and the image's info (see docs/api/images-looks.md): text
+ *   recognition adds its layer there. An ID card's sides share their page: it is called for the
+ *   front, then the back, with the same page (info.side 0 or 1).
  * @returns {Promise<Array<{ name: string, bytes: Uint8Array, type: 'application/pdf',
- *   pageCount: number, originalSize: number, images: object[] }>>}
+ *   pageCount: number, originalSize: number, images: object[] }>>} `pageCount` counts pages (an ID
+ *   card's: one); `images` has an entry for each image, `{ item, placement, page }`, `page` the
+ *   index of the page in the PDF it is on.
  */
 export async function buildImagesPdf(pages, settings = {}, hooks = {}) {
   if (!Array.isArray(pages) || pages.length === 0) throw new RangeError('No images to make a PDF of');
@@ -80,53 +91,64 @@ export async function buildImagesPdf(pages, settings = {}, hooks = {}) {
     onPage: hooks.onPage,
     created: settings.created ?? new Date(),
   };
+  // The progress counts images, as the app's does.
   const total = pages.length;
   let done = 0;
-  const pageDone = () => hooks.onProgress?.(++done, total);
+  const imagesDone = (count) => hooks.onProgress?.((done += count), total);
   checkCancelled(options.signal);
   hooks.onProgress?.(0, total);
 
-  // One image always makes one PDF, named as the user typed (as the app's Convert sheet does).
-  if (settings.merge !== false || pages.length === 1) {
-    const fallback = pages.length === 1 ? baseName(pages[0].name ?? '') : defaultPdfName();
+  // The pages the images make: one each, but for an ID card's sides, which share one (PageGroups).
+  const groups = cardPages(pages);
+  // One page always makes one PDF, named as the user typed (as the app's Convert sheet does).
+  if (settings.merge !== false || groups.length === 1) {
+    const fallback = groups.length === 1 ? baseName(pages[0].name ?? '') : defaultPdfName();
     const name = sanitizeName(settings.name ?? fallback, DEFAULT_NAME);
-    return [await writePdf(name, pages, options, pageDone)];
+    return [await writePdf(name, groups, options, imagesDone)];
   }
-  const names = uniqueNames(pages.map((p) => baseName(p.name ?? '')), DEFAULT_NAME);
+  // One PDF per page, named after its first image (an ID card's front).
+  const names = uniqueNames(groups.map((g) => baseName(g[0].name ?? '')), DEFAULT_NAME);
   const files = [];
-  for (let i = 0; i < pages.length; i++) {
-    files.push(await writePdf(names[i], [pages[i]], options, pageDone));
+  for (let i = 0; i < groups.length; i++) {
+    files.push(await writePdf(names[i], [groups[i]], options, imagesDone));
   }
   return files;
 }
 
-/** One PDF named `name`, a page for each of `items`. */
-async function writePdf(name, items, options, pageDone) {
+/** One PDF named `name`, a page for each of `groups` (one image, or an ID card's sides). */
+async function writePdf(name, groups, options, imagesDone) {
   const doc = await createPdf();
   const images = [];
   let originalSize = 0;
-  for (let index = 0; index < items.length; index++) {
+  for (let index = 0; index < groups.length; index++) {
     checkCancelled(options.signal);
-    const item = items[index];
-    originalSize += item.bytes?.length ?? 0;
-    const source = await openSource(item, options);
-    try {
-      const image = await pageImage(item, source, options);
-      checkCancelled(options.signal);
-      const { page, placement } = addPage(doc, image, options.layout);
-      images.push({ item, placement });
-      if (options.onPage) {
-        const info = pageInfo(index, item, source, placement, options);
-        try {
-          await options.onPage(doc, page, info);
-        } finally {
-          info.close();
+    const group = groups[index];
+    for (const item of group) originalSize += item.bytes?.length ?? 0;
+    if (group[0].card) {
+      // An ID card's sides (or its front alone) at the card's real size (PdfExporter.writeCard).
+      const { placements } = await addCardPage(doc, group, { ...options.layout, compression: options.compression }, { signal: options.signal, onPage: options.onPage });
+      placements.forEach((placement, side) => images.push({ item: group[side], placement, page: index }));
+    } else {
+      const [item] = group;
+      const source = await openSource(item, options);
+      try {
+        const image = await pageImage(item, source, options);
+        checkCancelled(options.signal);
+        const { page, placement } = addPage(doc, image, options.layout);
+        images.push({ item, placement, page: index });
+        if (options.onPage) {
+          const info = pageInfo(index, item, source, placement, options);
+          try {
+            await options.onPage(doc, page, info);
+          } finally {
+            info.close();
+          }
         }
+      } finally {
+        source.close();
       }
-    } finally {
-      source.close();
     }
-    pageDone();
+    imagesDone(group.length);
     await pause();
   }
   doc.setTitle(name);
@@ -136,7 +158,7 @@ async function writePdf(name, items, options, pageDone) {
   doc.setModificationDate(options.created);
   checkCancelled(options.signal);
   const bytes = await savePdf(doc);
-  return { name: `${name}.pdf`, bytes, type: 'application/pdf', pageCount: items.length, originalSize, images };
+  return { name: `${name}.pdf`, bytes, type: 'application/pdf', pageCount: groups.length, originalSize, images };
 }
 
 /**

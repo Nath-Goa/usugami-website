@@ -3,7 +3,8 @@
 The screens of **Scan document** and **Images to PDF**, ported from the app's `EditorScreen.kt`,
 `ScanPhotosScreen.kt`, `CropScreen.kt`, `FilterScreen.kt`, `ScanLooksScreen.kt`, `ConvertSheet.kt`,
 `PagePreview.kt`, `Options.kt`, the images part of `MainViewModel.kt` and `data/ImageItem.kt` (the
-app's 4.0.0), with 4.0.2's scan editor (`UsugamiApp.kt`'s `editorForScan` and `addPicked`). One module serves both tools (`core/tools.js` routes `scan` and `images` to
+app's 4.0.0), with 4.0.2's scan editor (`UsugamiApp.kt`'s `editorForScan` and `addPicked`) and the
+ID card scan (`IdCardScreen.kt`, `IdCardTile.kt`, `CardScan.kt`, MainViewModel's "ID card"). One module serves both tools (`core/tools.js` routes `scan` and `images` to
 `tools/images/index.js`). Strings: `locales/en/images.js`. Styles: `images.css` (classes prefixed
 `images-`). Tests: `node tests/images-ui.test.mjs` (`--quick`: Chromium only, no dark screenshots;
 `--only <words>`: the tests whose name has them). Besides each screen, they cover a scan through
@@ -24,7 +25,15 @@ after Start over on a scan's PDF, or Remove all, the images picked in Scan docum
 are a scan again, while with pages there they join as they are, and the same for images dropped or
 pasted on the editor; Images to PDF, also after a scan was left for Home and after Start over, adds
 them as they are. A scan's Filters also checks the look's tiles show their whole page 6 px in and the
-sliders' tracks start and end 13 px in (read from a screenshot).
+sliders' tracks start and end 13 px in (read from a screenshot). And the ID card scan (the app's
+IdCardDeviceTest): Cancel and the browser's Back on the front's prompt go Home; a side's crop
+screen's ✕ takes it out and its prompt asks again; the front starts on Original, its Filters end
+with Next, the back starts with the front's look and ends with Done; the card's one tile (its
+sides' looks heard, its crop menu, the back cropped again, the focus back on its crop button); its
+PDF read back (one page, the front drawn above the back, each 85.6 mm wide and centred); No back
+side then Add back side; the card sorted and moved as one page among others; one PDF a page
+("Create 2 PDFs" for three images); removing it takes both sides; with OCR, the back's words on
+the card's page and "of 2 pages"; and in WebKit, the front alone in the middle of an A4 page.
 
 ## Opening the tools
 
@@ -36,7 +45,8 @@ sliders' tracks start and end 13 px in (read from a screenshot).
 | `#/tool/images` with `ctx.files` (shared, dropped on Home) | The editor, the images being added. |
 | `#/tool/scan` (`params.start === 'scan'`) with `ctx.files` | Home's Upload images: a scan of those images. Each goes through Crop page in turn ("Page 2 of 5", **Next** on every one), then the scan's one **Filters** screen, then **Save**. |
 | `#/tool/scan` with `ctx.files` and `params.camera` (`'1'`, `'true'` or `true`) | Home's Take photo: the file is the photo the camera gave, the first of a scan, which opens on its **Photos** screen. Home opens it so: `navigate('/tool/scan', { files, params: { camera: '1' } })`. A photo the browser gives no name worth keeping (`image.jpg`, a number such as `1731150000000.jpg`; `isUnnamedPhoto`) is named as the app names its photos, `Scan_yyyyMMdd_HHmmss.jpg`. |
-| `#/tool/scan` without files (a reload; `params.card`, Home's ID card button, until the ID card flow comes) | The empty editor, a scan's (below). |
+| `#/tool/scan` with `params.card` (`'1'`, `'true'` or `true`) | Home's ID card button (`navigate('/tool/scan', { params: { card: '1' } })`): the ID card flow's prompt for the front, over the empty editor, a scan's (see "The ID card scan"). |
+| `#/tool/scan` without files (a reload) | The empty editor, a scan's (below). |
 
 When a scan from Home ends with no page (nothing readable, the photos discarded, the last photo
 removed or discarded, cropping stopped before an image came), the tool goes back to Home straight
@@ -124,7 +134,60 @@ buttons at the foot and scrolls the photos above them.
 Upload images joins at step 2. Images shared while a scan goes on join the editor's pages, not
 the scan. **Unchanged:** a page cropped again with its crop
 button (Crop page, then Filters with "Look", "Apply to all pages" and **Done**), Add images, and
-everything after Images to PDF. The web app has no ID card flow.
+everything after Images to PDF.
+
+## The ID card scan
+
+Home's **ID card: both sides on one page** (the app's 4.0.0; the 3.0.0 brief, Part E, "The ID card
+flow"). The engine is `engine/images/id-card.js` (`docs/api/id-card.md`): the screens load it when a
+card's flow starts (it brings the PDF writer, which the tool loads only after it shows), and a
+card's side is added only once it has come.
+
+1. **The prompt** (`card-prompt.js`, IdCardScreen): the bar's ✕ and "ID card"; centred, scrolling,
+   32 px in: a dashed blank sheet 112 × 88 with a 32 px glyph in primary (`badge` for the front,
+   `credit_card` for the back), the side in headline style ("Front side" / "Back side"), what to do
+   in bodyMedium, on the front "Both sides go on one page, at the card's real size." in bodySmall,
+   then **Take photo** (primary) and **Choose image** (paper, one image), and on the back **No back
+   side** (paper), each at least 220 px wide; under them a box kept for "Adding the image…" with a
+   20 px ring (a polite live region), shown while the side is on its way (the camera open, the image
+   being added, its page looked for), the two buttons off meanwhile (`aria-disabled`, so the focus
+   stays). The ✕ is **Cancel** on the front's prompt (the flow ends; from Home, with nothing added,
+   back to Home) and **No back side** on the back's (the card keeps its front alone). The browser's
+   Back does what the ✕ does. The pane is named "ID card, Front side" as it comes in.
+2. **The side's Crop page**: "Crop page" with "Front side" / "Back side" under it; the hints speak
+   of the card (`card_crop_found`, `card_crop_not_found`, and `card_crop_not_a_card` while the
+   corners make no page, Next off); the bar's ✕ is **Discard photo**: the side goes and its prompt
+   asks again. A side's name is `ID_card_yyyyMMdd_HHmmss`, taken or chosen.
+3. **Its Filters**: the front starts on **Original**, the back on the front's look; the front's
+   Filters end with **Next** (on to the back's prompt), the back's with **Done** (the editor).
+4. **The editor** shows the card as **one tile** (IdCardTile): its page from `idCardLayout`, the
+   front above the back at the card's size; its name "ID card"; its crop button a menu "Crop front
+   side" / "Crop back side" when it has both (a side being cropped is off in it); no turn buttons
+   (each side turns on its crop screen); the ✕ removes the card, both sides; a card with its front
+   alone has **Add back side** (a quiet button, up to two lines, "Add back side, Page 5" for a
+   screen reader), which asks for the back, starting with the front's look. A screen reader hears
+   each side's turn and look ("Page 1, Front side: Grayscale, Back side: Rotated right"). A side
+   cropped again from the tile has its card's hints and its side under the title, an arrow (not ✕)
+   and Done.
+5. **The pages**: a card's two sides are one page wherever the editor counts, sorts and moves pages
+   (`pagesOf`, the engine's `cardPages`): Sort by each page's first image's name, a card moved or
+   removed whole, the front always above the back; the reorder hint and Sort show from two pages.
+   The bar's line still counts images ("2 images"), as the app's. **Create PDF**: the summary counts
+   images; the Merge switch, the file name and "Create 2 PDFs" count pages; one page suggests its
+   first image's name (a card's front's); build-pdf.js makes the card's page with `addCardPage`.
+   With OCR, each image's text goes on its own page (`images[].page`) and "Reading text…" counts
+   pages.
+
+A flow started on Home that added nothing goes back to Home (Cancel, Back, the front's crop screen
+left and then Cancel), straight from the prompt: Cancel while the front is still on its way goes
+to Home once it has been dropped (the model's `cardSidesComing`), never by way of the empty editor.
+The editor it opened is a scan's (4.0.2: `#/tool/scan`). Add back side's prompt ended without a
+back (No back side, its ✕, Back) puts the focus back on that card's Add back side.
+
+**Differences from the app, on purpose:** Take photo is a file input with `capture`, as Scan
+document's (a picker on computers); the flow isn't kept across a reload (the app keeps it when
+Android stops it); the ✕ is the kit's back button with its glyph swapped (the kit's bar has no
+close glyph); Add back side's label wraps to two lines and doesn't shrink to 11 px as the app's.
 
 ### Differences from the app
 
@@ -179,6 +242,8 @@ phone's Back go back as the app's Back does:
 | Crop page of a scan's image | `crop` | the image before, with its corners; from the first photo, the photos; from the first image picked, on to Filters (Stop cropping) |
 | Waiting for a scan's next image | `waiting` | as on an image |
 | A scan's Filters | `looks` | the last image's Crop page |
+| The ID card flow's prompt | `card` | as its ✕: Cancel on the front's, No back side on the back's |
+| Crop page of a side the ID card flow adds | `crop` | as its ✕ (Discard photo): the side goes, its prompt again |
 | Crop page of a page cropped again | `crop` | closes it, the page as it was |
 | Its Filters | `filters` (above `crop`) | back to Crop page, the corners kept |
 | Result | `result` | back to editing |
@@ -237,10 +302,11 @@ pages too.
 | Module | Exports |
 | --- | --- |
 | `index.js` | `mount(ctx)` |
-| `model.js` | `ImagesModel`, `sourceOf(item)`, `shownSize(item)`, `isStyled(item)`, `scanName(date)`, `scanPlace(scan)`, `scanTotal(scan)`, `shownPage(scan)`, `DEFAULT_NAME`, `SORT_MODES`, `SCAN_STAGES`, `SCAN_LOOK` |
+| `model.js` | `ImagesModel`, `sourceOf(item)`, `shownSize(item)`, `isStyled(item)`, `scanName(date)`, `cardName(date)`, `pagesOf(items)`, `loadCardEngine()`, `loadedCardEngine()`, `scanPlace(scan)`, `scanTotal(scan)`, `shownPage(scan)`, `DEFAULT_NAME`, `SORT_MODES`, `SCAN_STAGES`, `SCAN_LOOK` |
 | `editor.js` | `createEditor({ model, actions })`, `PAGE_SIZE_OPTIONS`, `ORIENTATION_OPTIONS`, `MARGIN_OPTIONS` |
 | `page-list.js` | `pageList(options)` |
-| `preview.js` | `pagePreview()`, `pagePicture(item)`, `forgetPreviews(image)`, `clearPreviews()` |
+| `preview.js` | `pagePreview()`, `cardPreview()`, `pagePicture(item)`, `forgetPreviews(image)`, `clearPreviews()` |
+| `card-prompt.js` | `createCardPrompt({ model, actions: { takePhoto, chooseImage, end } })` → `{ el, update(), focus(), back(), destroy() }` |
 | `scan-photos.js` | `createScanPhotos({ model, actions: { takePhoto, done, remove, discard } })` → `{ el, update(), back(), focus(), destroy() }` |
 | `crop-screen.js` | `createCropScreen(options)` (actions `{ done, close, back, discard, stop }`), `createScanWaiting({ scan, onBack, onStop })`, `stepButtons(main, other)`, `stepLayout(el, hint)`, `isWideStep({ width, height })` |
 | `scan-looks.js` | `createScanLooks({ model, actions: { back, save } })` → `{ el, update(), back(), focus(), destroy() }` |
@@ -252,11 +318,12 @@ These are the tool's own parts; nothing outside it needs them. In brief:
 
 ### `model.js`
 
-A page (item) is `{ id, name, image, rotation, look, brightness, contrast, original }`: `image` is
-what goes in the PDF (`{ bytes, type, format, width, height, name }`, upright: the image as added,
-or the page cropped from it), `original` is `null` or `{ image, corners }`, the image as added and
-the corners the page was cropped at (so it can be cropped again from scratch). Items are never
-changed in place.
+An image (item) is `{ id, name, image, rotation, look, brightness, contrast, original, card }`:
+`image` is what goes in the PDF (`{ bytes, type, format, width, height, name }`, upright: the image
+as added, or the page cropped from it), `original` is `null` or `{ image, corners }`, the image as
+added and the corners the page was cropped at (so it can be cropped again from scratch), `card` the
+number of the ID card it is a side of (0: a page of its own). Each image is a page but a card's
+sides, which share one: `pages()` / `pagesOf(items)`. Items are never changed in place.
 
 `new ImagesModel({ onChange, onMessage, onImagesComing, onForget })`: `onChange()` after changes
 (batched to one call a turn), `onMessage(text)` for snackbars, `onImagesComing()` as images start
@@ -264,9 +331,12 @@ to be added (the result screen goes), `onForget(image)` when an image is no long
 
 State: `items`, `layout` (`{ pageSize, orientation, margin }`), `merge`, `compression`, `pending`
 (images being added and pages being cropped), `crop` (the crop session: `{ itemId, fromCamera,
-rotation, start, found, foundPage, opened, look, adjustments, staged }`; `staged`: an image of a
-scan), `cropping` (ids), `openingCrop`, `scan` (the scan going on, ScanQueue: `{ stage: 'photos' |
-'crop' | 'looks', camera, pages, waiting, whole, coming, selected, sameLook, styled }`),
+rotation, start, found, foundPage, opened, look, adjustments, staged, side, cardScan }`; `staged`: an
+image of a scan; `side`: `'front'`, `'back'` or null, which side of its card the image is, by its
+place; `cardScan`: a side the ID card flow is adding), `cropping` (ids), `openingCrop`, `scan` (the
+scan going on, ScanQueue: `{ stage: 'photos' | 'crop' | 'looks', camera, pages, waiting, whole,
+coming, selected, sameLook, styled }`), `card` (the ID card flow, CardScan: `{ card, side, look }`),
+`cardSidesComing` (of `pending`, the card's sides still being added, which an ended flow drops),
 `photosAdding` (photos taken for a scan still being added), `cameraOpen`, `converting`,
 `lastChoices`.
 
@@ -275,15 +345,18 @@ Actions (MainViewModel's): `addImages(files)`, `scanImages(files)`, `startScan()
 `Scan_yyyyMMdd_HHmmss.jpg`), `cropScan()` (Done), `scanBack()`, `discardScanPhoto()`,
 `stopScanCropping()`, `discardScan()`, `selectScanPage(id)`, `setScanLook(look)`,
 `setScanAdjustments({ brightness, contrast })`, `setScanSameLook(on)`, `scanLooksBack()`,
-`saveScan()`, `rotate(id, degrees)`, `remove(id)`, `clearAll()`, `move(from, to)`, `moveBy(id, ±1)`,
-`sort('name_asc' | 'name_desc' | 'reverse')`, `setLayout(layout)`, `setMerge(b)`,
+`saveScan()`, `startCard()` → boolean, `addCardBack(card)` → boolean, `endCard()`,
+`cardImage(file)`, `cardBlocked()`, `rotate(id, degrees)`, `remove(id)`, `removePage(id)` (the page
+holding image `id`: a card's sides together), `clearAll()` (ends a card's flow too), `pages()`,
+`pageOf(id)`, `move(from, to)` and `moveBy(id, ±1)` (places among the pages), `sort('name_asc' |
+'name_desc' | 'reverse')` (pages, by their first image's name), `setLayout(layout)`, `setMerge(b)`,
 `setCompression(level)`, `openCrop(id)` (not during a scan), `finishCrop({ corners, look, allPages,
 adjustments, rotation })` → boolean (false: the corners make no page; a scan's image takes its
 corners and turn alone, and the scan goes on), `closeCrop()`, `scanUnderWay()`, `initialChoices()`,
-`defaultFileName()`, `canConvert()` (false during a scan), `setConverting(b)`, `dispose()`.
+`defaultFileName()` (one page: its first image's name), `canConvert()` (false during a scan or a card's flow), `setConverting(b)`, `dispose()`.
 
 Settings kept (as the app's SettingsStore): `images.pageSize`, `images.orientation`,
-`images.margin`, `images.merge` (only changed when making a PDF of several images),
+`images.margin`, `images.merge` (only changed when making a PDF of several pages),
 `images.compression`. Nothing of a scan is remembered beyond it: as in the app's 4.0.0, which
 dropped the "look chosen last", every scan's pages start on Enhanced. A scan isn't kept across a
 reload (nor are the images; the app keeps both when Android stops it).
@@ -305,7 +378,7 @@ announced under a modal dialog is never heard, the rest of the page being inert)
 saving messages are the app editor's (`showResult`'s `wording: 'images'`).
 
 `convert` makes the PDFs with `engine/images/build-pdf.js` (pages: `{ name, bytes, rotation, look,
-brightness, contrast }`, `bytes` being the page's stored image: the upright JPEG or PNG
+brightness, contrast, card }`, `bytes` being the page's stored image: the upright JPEG or PNG
 `engine/images/decode.js`'s `importImage` made of it, so a HEIC photo, decoded with libheif where
 the browser can't, is never handed to `createImageBitmap` as HEIC), with the progress dialog
 ("Downloading text recognition…" with "45% downloaded", "Creating and compressing PDF…" with
@@ -326,7 +399,11 @@ Filters screens add the app's `scan_photos_title`, `scan_photos_hint`, `scan_add
 `scan_discard_title`, `scan_discard_body` and `scan_same_look`, and use `crop_take_another`,
 `add_from_camera`, `crop_done`, `remove_page`, `pdf_page_number`, `cropping_page`, `crop_next`,
 `crop_discard`, `crop_stop`, `scan_place`, `scan_pane_title`, `filter_title`, `save`, `discard`
-and `keep`. Web-only strings:
+and `keep`. The ID card scan adds the app's `card_title`, `card_front`, `card_back`,
+`card_crop_front`, `card_crop_back`, `card_front_hint`, `card_note`, `card_back_hint`,
+`card_choose_image`, `card_no_back`, `card_adding`, `card_crop_found`, `card_crop_not_found`,
+`card_crop_not_a_card` and `card_add_back`, and uses `cancel`, `add_from_camera`, `option_value`
+and `scan_id_card` (Home's). Web-only strings:
 
 | Key | English |
 | --- | --- |

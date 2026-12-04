@@ -7,7 +7,9 @@
 // Next on each: Back goes to the image before (from the first, back to the photos, or for images
 // picked, on to Filters with the images whole), and the bar has Discard photo for photos and Stop
 // cropping for images picked. On both steps, Rotate left and Rotate right turn the image, the
-// corners with it.
+// corners with it. An ID card's side says which side it is under the title and speaks of the card;
+// one the ID card flow is adding has a ✕ (Discard photo) that takes it out, and its Filters end with
+// Next for the front (on to the back's prompt), Done for the back.
 import { h, announce } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { icon } from '../../core/icons.js';
@@ -562,8 +564,9 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
   };
 
   const title = () => t(state.step === 'filters' ? 'filter_title' : 'crop_title');
-  // Which of the scan's images this is: its place among them, as it is now.
+  // Which side of an ID card this is, or which of the scan's images: its place among them, as it is now.
   const place = () => {
+    if (session.side) return t(session.side === 'front' ? 'card_front' : 'card_back');
     const s = scan();
     if (!s) return null;
     const at = s.pages.indexOf(session.itemId);
@@ -576,12 +579,14 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
     const scanAction = !session.staged ? []
       : session.fromCamera ? [{ icon: 'delete', label: t('crop_discard'), onClick: () => actions.discard() }]
         : [{ icon: 'close', label: t('crop_stop'), onClick: () => actions.stop() }];
+    // An ID card's side being added goes when left: a ✕, Discard photo.
+    const discards = session.cardScan && !filtersStep;
     const b = topBar({
       title: title(),
       subtitle: place(),
       // A scan's image: the image before.
       onBack: () => (session.staged ? actions.back() : filtersStep ? setStep('crop') : actions.close()),
-      backLabel: t('back'),
+      backLabel: t(discards ? 'crop_discard' : 'back'),
       // Crop page and Filters never show the bar's hairline (CropScreen.kt).
       line: 'never',
       actions: [
@@ -592,6 +597,7 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
     });
     // A turn to the left is to the left whichever way the text runs.
     for (const a of b.actions) a.querySelector('.icon')?.classList.remove('icon-mirrored');
+    if (discards) b.back.querySelector('.icon')?.replaceWith(icon('close', { size: 24 }));
     if (scanAction.length) b.actions[0].classList.add('images-scan-action');
     return b;
   }
@@ -613,9 +619,11 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
       onNudge: nudge,
     });
     photo.then((p) => { if (!destroyed && area) area.setPhoto(p); });
-    // As tall as the longer of its two texts: the image stays put when they change places.
-    const found = t(session.foundPage ? 'crop_found' : 'crop_not_found');
-    const notPage = t('crop_not_a_page');
+    // As tall as the longer of its two texts: the image stays put when they change places. An ID
+    // card's side speaks of the card.
+    const card = !!session.side;
+    const found = t(card ? (session.foundPage ? 'card_crop_found' : 'card_crop_not_found') : session.foundPage ? 'crop_found' : 'crop_not_found');
+    const notPage = t(card ? 'card_crop_not_a_card' : 'crop_not_a_page');
     const shownHint = h('p', { class: 'images-crop-hint-text', 'aria-live': 'polite' });
     const spare = h('p', { class: 'images-crop-hint-text images-crop-hint-spare', 'aria-hidden': 'true' });
     const hint = h('div', { class: 'images-crop-hint' }, spare, shownHint);
@@ -663,7 +671,10 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
 
   /** Filters, for a page cropped again from the editor (a scan's images have their own Filters). */
   function filtersStep() {
-    const buttons = stepButtons({ label: t('crop_done'), icon: 'check', onClick: () => actions.done(choices()) });
+    // An ID card's front being added goes on to the back's prompt: Next, not Done.
+    const buttons = session.cardScan && session.side === 'front'
+      ? stepButtons({ label: t('crop_next'), icon: 'arrow_forward', iconAfter: true, onClick: () => actions.done(choices()) })
+      : stepButtons({ label: t('crop_done'), icon: 'check', onClick: () => actions.done(choices()) });
     filters = createFilterStep({ photo, corners: () => uprightQuad(state.corners, state.rotation), state, pageCount, buttons });
     cleanup.push(stepLayout(filters.el, null), () => filters?.destroy());
     return filters.el;

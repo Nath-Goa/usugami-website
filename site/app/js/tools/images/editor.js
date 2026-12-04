@@ -1,7 +1,8 @@
 // Images to PDF's editor (EditorScreen.kt, Options.kt's OptionsRow): the pages with live previews,
 // the page size, orientation and margin chips over them, Sort and Remove all in the bar, and Add
 // images and Convert to PDF at the bottom; before the first image, a screen with Photos, Files and
-// Take photo. On computers, images can also be dropped on it or pasted.
+// Take photo. On computers, images can also be dropped on it or pasted. An ID card's two sides are
+// one page (one tile), which it counts, sorts and moves as one; the bar's line counts images.
 import { h } from '../../core/dom.js';
 import { t, tp, tWeb } from '../../core/i18n.js';
 import { icon } from '../../core/icons.js';
@@ -36,7 +37,7 @@ const finePointer = () => window.matchMedia?.('(pointer: fine)').matches;
 /**
  * @param {object} o
  * @param {import('./model.js').ImagesModel} o.model
- * @param {{ back(), addPhotos(), addFiles(), takePhoto(), convert(), files(items) }} o.actions
+ * @param {{ back(), addPhotos(), addFiles(), takePhoto(), convert(), files(items), addCardBack(card) }} o.actions
  * @returns {{ el: HTMLElement, update(), attach(), detach(), focusAfterCrop(id), destroy() }}
  */
 export function createEditor({ model, actions }) {
@@ -80,6 +81,7 @@ export function createEditor({ model, actions }) {
     onCrop: (id) => { lastCropped = id; model.openCrop(id); },
     onRotate: (id, degrees) => model.rotate(id, degrees),
     onRemove: (id) => removePage(id),
+    onAddCardBack: (card) => { lastAddBack = card; actions.addCardBack(card); },
     onMove: (from, to) => model.move(from, to),
     onAddMore: (anchor) => addMenu(anchor),
   });
@@ -111,6 +113,8 @@ export function createEditor({ model, actions }) {
   const main = h('main', { class: 'images-main' }, empty, content);
   const el = h('div', { class: 'images-editor' }, bar, progress, main, bottom);
   let lastCropped = null;
+  /** The card whose Add back side was pressed, until the editor shows again. */
+  let lastAddBack = null;
   let detachDrop = null;
   let wasEmpty = null;
 
@@ -136,23 +140,27 @@ export function createEditor({ model, actions }) {
     if (ok) model.clearAll();
   }
 
+  /** Removes the page that holds image id: that image, or both sides of an ID card. */
   function removePage(id) {
-    const index = model.items.findIndex((i) => i.id === id);
-    model.remove(id);
+    const index = model.pages().findIndex((page) => page.some((i) => i.id === id));
+    model.removePage(id);
     // The focus goes on to the next page's Remove, or the one before, as a list does.
     queueMicrotask(() => {
-      const next = model.items[Math.min(index, model.items.length - 1)];
-      if (next) pages.focusPage(next.id, 'remove');
+      const left = model.pages();
+      const next = left[Math.min(index, left.length - 1)];
+      if (next) pages.focusPage(next[0].id, 'remove');
       else if (!content.hidden) pages.focusAddMore();
     });
   }
 
   function update() {
     const items = model.items;
+    // An ID card's two sides are one page: the bar counts images, the rest pages.
+    const pageGroups = model.pages();
     const isEmpty = items.length === 0;
     const importing = model.pending > 0;
     bar.setSubtitle(isEmpty ? null : tp('image_count', items.length));
-    sortButton.hidden = items.length < 2;
+    sortButton.hidden = pageGroups.length < 2;
     clearButton.hidden = isEmpty;
     progress.hidden = !importing;
     empty.hidden = !isEmpty;
@@ -165,14 +173,14 @@ export function createEditor({ model, actions }) {
       else b.removeAttribute('aria-disabled');
     }
     convertButton.disabled = importing;
-    hint.hidden = items.length < 2;
+    hint.hidden = pageGroups.length < 2;
     hint.textContent = finePointer() ? t('web_reorder_hint_mouse') : t('reorder_hint');
     const fit = model.layout.pageSize === 'fit';
     sizeChip.setValue(model.layout.pageSize);
     orientationChip.setValue(model.layout.orientation);
     orientationChip.setDisabled(fit, fit ? t('orientation_fit_note') : null);
     marginChip.setValue(model.layout.margin);
-    pages.update(items, { layout: model.layout, cropping: model.cropping });
+    pages.update(pageGroups, { layout: model.layout, cropping: model.cropping });
     if (wasEmpty === true && !isEmpty && el.isConnected) {
       // The pages start at their top, under the chips, as the app's new grid does (the empty
       // screen may have been scrolled to reach its buttons).
@@ -196,11 +204,19 @@ export function createEditor({ model, actions }) {
       detachDrop?.();
       detachDrop = null;
     },
-    /** Back from the crop screen: the focus returns to the page's crop button, else the heading. */
+    /**
+     * Back from the crop screen: the focus returns to the page's crop button; back from a card's
+     * prompt that added no back (No back side), to that card's Add back side. Else false (the
+     * caller focuses the heading).
+     */
     focusAfterCrop() {
       const id = lastCropped;
+      const card = lastAddBack;
       lastCropped = null;
-      return id != null && pages.focusPage(id, 'crop');
+      lastAddBack = null;
+      if (id != null && pages.focusPage(id, 'crop')) return true;
+      const front = card != null ? model.items.find((i) => i.card === card) : null;
+      return !!front && pages.focusPage(front.id, 'addback');
     },
     destroy() {
       detachDrop?.();

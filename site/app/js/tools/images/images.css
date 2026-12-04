@@ -216,6 +216,107 @@
   letter-spacing: var(--u-track-body-small);
 }
 
+/* ---- The ID card flow's prompt (IdCardScreen) ----
+   Laid out as the empty editor: centred both ways, scrolling, 32 px in. A dashed blank sheet 112 x 88
+   with a 32 px glyph in primary (a badge for the front, a card for the back), 24 px, the side in
+   headline style, 12 px, what to do in bodyMedium, on the front 12 px and the note in bodySmall,
+   32 px, the buttons at least 220 px wide 8 px apart, then a box of at least 56 px (16 of them above)
+   kept for the "Adding the image…" line with its 20 px ring, so the buttons never move. */
+.images-card-prompt {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--u-ground);
+}
+
+.images-card-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.images-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
+  text-align: center;
+}
+
+.images-card-blank {
+  flex: none;
+  width: 112px;
+  height: 88px;
+}
+
+.images-card-heading {
+  margin: 24px 0 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-headline);
+  letter-spacing: var(--u-track-headline);
+}
+
+.images-card-hint {
+  max-width: 34em;
+  margin: 12px 0 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+.images-card-note {
+  max-width: 34em;
+  margin: 12px 0 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+.images-card-note[hidden],
+.images-card-buttons > [hidden] {
+  display: none;
+}
+
+.images-card-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 32px;
+}
+
+.images-card-buttons > .ui-btn {
+  min-width: 220px;
+}
+
+.images-card-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 56px;
+  margin: 0;
+  padding-top: 16px;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+/* 20 px with a 2 px stroke (CircularProgress(strokeWidth = 2.dp)): 4 units of the ring's 40. */
+.images-card-ring {
+  --images-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='18' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-dasharray='81 200'/%3E%3C/svg%3E");
+  flex: none;
+}
+
+.images-card-prompt:not(.is-busy) .images-card-ring {
+  display: none;
+}
+
 /* ---- The pages ---- */
 
 /* As many columns as fit at 150 px, 12 px apart; 16 px at the sides, 4 above, 16 below. */
@@ -413,6 +514,38 @@
   display: flex;
   justify-content: space-between;
   padding: 0 2px;
+}
+
+/* An ID card's tile (IdCardTile): no turn buttons. Add back side, a quiet button, takes the width
+   they would, centred, up to two lines (4 px across and 8 down inside its pill), then the ✕. */
+.images-card-actions--card {
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.images-card-add-back {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.images-card-add-back[hidden] {
+  display: none;
+}
+
+.images-card-add-back > .ui-btn-pill {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 4px;
+}
+
+.images-card-add-back .ui-btn-label {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 /* A page as it will come out (PagePreview): real white paper of the layout's shape, its 1 px edge

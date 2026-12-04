@@ -2,12 +2,14 @@
 // live preview, its number, a crop button on the picture, its name, and Rotate left, Rotate right and
 // Remove under it; then "Add more". Pages move by a long press and drag (touch), a drag (mouse),
 // Ctrl (⌘) and the arrow keys on a focused page, or its Move earlier and Move later buttons, which
-// show when it has the focus and are always there for screen readers.
+// show when it has the focus and are always there for screen readers. An ID card's page is one tile
+// (IdCardTile.kt): both its sides on the page at the card's size, its crop button a menu of the two
+// sides, "ID card" for its name, no turn buttons, and Add back side while it has its front alone.
 import { h, announce } from '../../core/dom.js';
 import { t } from '../../core/i18n.js';
 import { icon } from '../../core/icons.js';
-import { iconButton, uid } from '../../core/ui.js';
-import { pagePreview } from './preview.js';
+import { iconButton, button, menu, uid } from '../../core/ui.js';
+import { pagePreview, cardPreview } from './preview.js';
 import { LOOK_LABELS } from '../../engine/images/looks.js';
 
 /** How long a finger is held on a page before it lifts, to be dragged. */
@@ -22,6 +24,9 @@ const EDGE = 56;
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const TURNED = { 90: 'rotated_right', 180: 'rotated_upside_down', 270: 'rotated_left' };
+
+/** What a screen reader hears of an image beyond its page: its turn and its look ("Rotated right, Grayscale"). */
+const stateOf = (item) => [TURNED[item.rotation] ? t(TURNED[item.rotation]) : null, item.look !== 'original' ? t(LOOK_LABELS[item.look]) : null].filter(Boolean).join(', ');
 
 /** A name cut in its middle when it doesn't fit, as TextOverflow.MiddleEllipsis does. */
 function middleName() {
@@ -41,12 +46,15 @@ function middleName() {
 
 /**
  * @param {object} o
- * @param {(id: number, button: HTMLElement) => void} o.onCrop
+ * @param {(id: number, button: HTMLElement) => void} o.onCrop   image id (a card's side) to crop
  * @param {(id: number, degrees: number) => void} o.onRotate
- * @param {(id: number) => void} o.onRemove
+ * @param {(id: number) => void} o.onRemove   the page holding image id (a card: both sides)
+ * @param {(card: number) => void} o.onAddCardBack   Add back side on a card with its front alone
  * @param {(from: number, to: number) => boolean} o.onMove   a page moved (places); false refuses
  * @param {(anchor: HTMLElement) => void} o.onAddMore
- * @returns {HTMLElement} el.update(items, { layout, cropping }), el.focusPage(id, part?), el.destroy()
+ * @returns {HTMLElement} el.update(pages, { layout, cropping }) (pages: the images of each, see the
+ *   model's pagesOf), el.focusPage(id, part?) (the page holding image id; part 'crop', 'remove',
+ *   'handle' or 'addback'), el.destroy()
  */
 export function pageList(o) {
   const hintId = uid('images-hint');
@@ -71,53 +79,100 @@ export function pageList(o) {
     : null;
 
   class Card {
-    constructor(id) {
+    /** `isCard`: an ID card's page (its sides), else a page of one image. */
+    constructor(id, isCard) {
       this.id = id;
+      this.isCard = isCard;
       this.index = 0;
-      this.preview = pagePreview();
+      /** The page's images: one, or a card's sides, front first. */
+      this.sides = [];
+      this.cropping = new Set();
+      this.preview = isCard ? cardPreview() : pagePreview();
       this.number = h('span', { class: 'images-card-number', 'aria-hidden': 'true' });
       this.handle = h('div', { class: 'images-card-handle', tabindex: '0', role: 'img', 'aria-describedby': hintId }, this.preview);
-      this.crop = iconButton({ icon: 'crop', label: '', variant: 'paper', cls: 'images-card-crop', onClick: () => o.onCrop(this.id, this.crop) });
+      this.crop = iconButton({ icon: 'crop', label: '', variant: 'paper', cls: 'images-card-crop', onClick: () => this.cropPressed() });
       this.spinner = h('div', { class: 'images-spinner images-card-spinner', role: 'progressbar' });
       this.spinner.hidden = true;
       this.name = middleName();
-      this.left = iconButton({ icon: 'rotate_left', label: '', onClick: () => o.onRotate(this.id, -90) });
-      this.right = iconButton({ icon: 'rotate_right', label: '', onClick: () => o.onRotate(this.id, 90) });
       this.remove = iconButton({ icon: 'close', label: '', onClick: () => o.onRemove(this.id) });
-      // A turn to the left is to the left whichever way the text runs (TurnIcon).
-      for (const b of [this.left, this.right]) b.querySelector('.icon')?.classList.remove('icon-mirrored');
+      if (isCard) {
+        // A card has no turn buttons: each side turns on its own crop screen. Add back side, while
+        // it has its front alone, takes the room they would.
+        this.addBack = button({ label: t('card_add_back'), variant: 'text', cls: 'images-card-add-back', onClick: () => o.onAddCardBack(this.sides[0].card) });
+        this.actions = h('div', { class: 'images-card-actions images-card-actions--card' }, this.addBack, this.remove);
+      } else {
+        this.left = iconButton({ icon: 'rotate_left', label: '', onClick: () => o.onRotate(this.id, -90) });
+        this.right = iconButton({ icon: 'rotate_right', label: '', onClick: () => o.onRotate(this.id, 90) });
+        // A turn to the left is to the left whichever way the text runs (TurnIcon).
+        for (const b of [this.left, this.right]) b.querySelector('.icon')?.classList.remove('icon-mirrored');
+        this.actions = h('div', { class: 'images-card-actions' }, this.left, this.right, this.remove);
+      }
       this.earlier = iconButton({ icon: 'arrow_back', label: '', variant: 'paper', cls: 'images-card-move', onClick: () => moveBy(this, -1, 'earlier') });
       this.later = iconButton({ icon: 'arrow_forward', label: '', variant: 'paper', cls: 'images-card-move', onClick: () => moveBy(this, 1, 'later') });
       this.moves = h('div', { class: 'images-card-moves' }, this.earlier, this.later);
       this.picture = h('div', { class: 'images-card-picture' }, this.handle, this.number, this.crop, this.moves, this.spinner);
-      this.actions = h('div', { class: 'images-card-actions' }, this.left, this.right, this.remove);
-      this.el = h('div', { class: 'images-card', role: 'listitem' }, this.picture, this.name, this.actions);
+      this.el = h('div', { class: 'images-card' + (isCard ? ' images-card--id' : ''), role: 'listitem' }, this.picture, this.name, this.actions);
       this.el.card = this;
       observer?.observe(this.el);
       if (!observer) this.preview.show(true);
     }
 
-    update(item, index, total, layout, cropping) {
+    /** The crop button: a page's crop screen, or for a card with both sides a menu of the two. */
+    cropPressed() {
+      const sides = this.sides;
+      if (sides.length < 2) {
+        if (sides[0]) o.onCrop(sides[0].id, this.crop);
+        return;
+      }
+      // A side being cropped can't be cropped again until it is done, as on any page.
+      menu(this.crop, sides.map((side, i) => ({
+        label: t(i === 0 ? 'card_crop_front' : 'card_crop_back'),
+        disabled: this.cropping.has(side.id),
+        onClick: () => o.onCrop(side.id, this.crop),
+      })));
+    }
+
+    update(sides, index, total, layout, cropping) {
       this.index = index;
+      this.sides = sides;
+      this.cropping = cropping;
       const n = index + 1;
+      const item = sides[0];
+      const busy = sides.some((s) => cropping.has(s.id));
       this.number.textContent = String(n);
-      // The page is only drawn turned, and with its look: a screen reader hears both.
-      const state = [TURNED[item.rotation] ? t(TURNED[item.rotation]) : null, item.look !== 'original' ? t(LOOK_LABELS[item.look]) : null].filter(Boolean);
-      this.handle.setAttribute('aria-label', [t('pdf_page_number', n), ...state].join(', '));
+      // The page is only drawn turned, and with its look: a screen reader hears both. A card's are
+      // each side's ("Front side: Grayscale").
+      const state = !this.isCard ? stateOf(item)
+        : sides.map((s, i) => [s, i]).filter(([s]) => stateOf(s)).map(([s, i]) => t('option_value', t(i === 0 ? 'card_front' : 'card_back'), stateOf(s))).join(', ');
+      this.handle.setAttribute('aria-label', [t('pdf_page_number', n), state].filter(Boolean).join(', '));
       this.crop.setLabel(t('crop_page', n));
-      this.crop.disabled = cropping;
-      this.spinner.hidden = !cropping;
+      this.crop.disabled = sides.every((s) => cropping.has(s.id));
+      if (this.isCard && sides.length > 1) {
+        this.crop.setAttribute('aria-haspopup', 'menu');
+        if (!this.crop.hasAttribute('aria-expanded')) this.crop.setAttribute('aria-expanded', 'false');
+      } else {
+        this.crop.removeAttribute('aria-haspopup');
+        this.crop.removeAttribute('aria-expanded');
+      }
+      this.spinner.hidden = !busy;
       this.spinner.setAttribute('aria-label', t('cropping_page', n));
-      this.name.setName(item.name);
-      this.left.setLabel(t('rotate_page_left', n));
-      this.right.setLabel(t('rotate_page_right', n));
+      this.name.setName(this.isCard ? t('card_title') : item.name);
+      if (this.isCard) {
+        this.addBack.hidden = sides.length !== 1;
+        // A screen reader hears its page, as of the crop and remove buttons: "Add back side, Page 5".
+        this.addBack.setAttribute('aria-label', t('scan_pane_title', t('card_add_back'), t('pdf_page_number', n)));
+      } else {
+        this.left.setLabel(t('rotate_page_left', n));
+        this.right.setLabel(t('rotate_page_right', n));
+      }
       this.remove.setLabel(t('remove_page', n));
       this.earlier.setLabel(t('move_page_earlier', n));
       this.later.setLabel(t('move_page_later', n));
       this.earlier.disabled = index === 0;
       this.later.disabled = index === total - 1;
       this.moves.hidden = total < 2;
-      this.preview.update(item, layout);
+      if (this.isCard) this.preview.update(sides, layout);
+      else this.preview.update(item, layout);
     }
 
     destroy() {
@@ -169,18 +224,26 @@ export function pageList(o) {
     if (before) glide(before, dragging?.card);
   };
 
-  list.update = (items, { layout, cropping }) => {
+  list.update = (pages, { layout, cropping }) => {
     const seen = new Set();
     const next = [];
-    count = items.length;
-    items.forEach((item, i) => {
-      let card = cards.get(item.id);
-      if (!card) {
-        card = new Card(item.id);
-        cards.set(item.id, card);
+    count = pages.length;
+    pages.forEach((sides, i) => {
+      // A page's key is its first image's id (an ID card's front).
+      const id = sides[0].id;
+      const isCard = !!sides[0].card;
+      let card = cards.get(id);
+      if (card && card.isCard !== isCard) {
+        card.destroy();
+        card.el.remove();
+        card = null;
       }
-      seen.add(item.id);
-      card.update(item, i, items.length, layout, cropping.has(item.id));
+      if (!card) {
+        card = new Card(id, isCard);
+        cards.set(id, card);
+      }
+      seen.add(id);
+      card.update(sides, i, pages.length, layout, cropping);
       next.push(card);
     });
     for (const [id, card] of cards) {
@@ -396,8 +459,14 @@ export function pageList(o) {
 
   wrap.update = (items, state) => list.update(items, state);
   wrap.focusPage = (id, part = 'crop') => {
-    const card = cards.get(id);
+    const card = cards.get(id) ?? [...cards.values()].find((c) => c.sides.some((s) => s.id === id));
     if (!card) return false;
+    // 'addback': a card's Add back side, while it shows (its front alone); none, no focus.
+    if (part === 'addback') {
+      if (!card.addBack || card.addBack.hidden) return false;
+      card.addBack.focus({ preventScroll: true });
+      return true;
+    }
     const target = part === 'crop' && !card.crop.disabled ? card.crop : part === 'remove' ? card.remove : card.handle;
     target.focus({ preventScroll: true });
     return true;

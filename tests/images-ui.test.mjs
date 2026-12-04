@@ -2142,6 +2142,398 @@ for (const browser of QUICK ? ['chromium'] : ['chromium', 'firefox', 'webkit']) 
 }
 
 // ---------------------------------------------------------------------------------------------
+// The ID card scan (Home's "ID card: both sides on one page", the app's IdCardScreen, IdCardTile
+// and IdCardDeviceTest): a prompt for each side, each side's Crop page and Filters, the card as one
+// tile, and its PDF read back: both sides on one page at the card's size.
+
+/** A photo of a card lying on a dark desk: a light 856 x 540 card (85.6 x 54 mm), a darker band at its top. */
+function cardOnDesk([r, g, b]) {
+  const w = 1200;
+  const hgt = 900;
+  const x0 = (w - 856) / 2;
+  const y0 = (hgt - 540) / 2;
+  const px = new Uint8ClampedArray(w * hgt * 4);
+  for (let y = 0; y < hgt; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = 4 * (y * w + x);
+      const inside = x >= x0 && x < x0 + 856 && y >= y0 && y < y0 + 540;
+      const band = inside && y < y0 + 90;
+      px[i] = inside ? (band ? r / 2 : r) : 38;
+      px[i + 1] = inside ? (band ? g / 2 : g) : 36;
+      px[i + 2] = inside ? (band ? b / 2 : b) : 42;
+      px[i + 3] = 255;
+    }
+  }
+  return png(px, w, hgt);
+}
+const cardFront = cardOnDesk([205, 222, 240]);
+const cardBack = cardOnDesk([236, 228, 210]);
+
+const ID_CARD = 'button:has-text("ID card: both sides on one page")';
+const CHOOSE_IMAGE = '.images-card-buttons .ui-btn:has-text("Choose image")';
+const TAKE_PHOTO = '.images-card-buttons .ui-btn:has-text("Take photo")';
+/** 85.6 mm in points: a card's long side. */
+const CARD_PT = (85.6 / 25.4) * 72;
+
+/** Waits for the ID card prompt asking for `side`, nothing on its way. */
+async function promptReady(page, side) {
+  await page.waitForFunction((s) => document.querySelector('.images-card-prompt .images-card-heading')?.textContent === s &&
+    !document.querySelector('.images-card-prompt.is-busy'), side, { timeout: 30000 });
+  await page.waitForTimeout(250);
+}
+
+/** What the prompt shows: its title, side, ✕'s name, whether the note shows, and its buttons. */
+const promptFacts = (page) => page.$eval('.images-card-prompt', (el) => ({
+  title: el.querySelector('h1').textContent,
+  side: el.querySelector('.images-card-heading').textContent,
+  close: el.querySelector('.ui-topbar-nav').getAttribute('aria-label'),
+  note: !el.querySelector('.images-card-note').hidden,
+  buttons: [...el.querySelectorAll('.images-card-buttons .ui-btn')].filter((b) => !b.hidden).map((b) => b.textContent.trim()),
+}));
+
+const stepButtons = (page) => page.$$eval('.images-step-buttons .ui-btn', (els) => els.map((e) => e.textContent.trim()));
+
+/**
+ * A side chosen on the prompt: its Crop page (named for its side), Next, Filters (starting on
+ * `starts`), `look` chosen there, then the step's one button, `last` ('Next' or 'Done').
+ */
+async function cardSide(page, file, { side, starts, look = null, last }) {
+  await choose(page, CHOOSE_IMAGE, [file]);
+  eq(await cropReady(page), side, `${side}: Crop page says which side`);
+  eq(await hintText(page), 'Usugami found the card. Drag the corners or sides to adjust it.', `${side}: the card found, in a card's words`);
+  await stepButton(page, 'Next').click();
+  await filtersReady(page);
+  eq(await page.$eval('.images-crop .ui-topbar-subtitle', (e) => e.textContent), side, `${side}: Filters says which side`);
+  eq(await chosenLook(page), starts, `${side}: Filters starts on ${starts}`);
+  eq(await stepButtons(page), [last], `${side}: Filters ends with ${last}`);
+  if (look) {
+    await page.locator(`.images-look[data-look="${look}"]`).click();
+    await filtersReady(page);
+  }
+  await stepButton(page, last).click();
+}
+
+/** Each page of a PDF: its box, its images' pixels and where each is drawn (Usugami doesn't compress content streams). */
+async function drawn(bytes) {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  return doc.getPages().map((p) => {
+    const { width, height } = p.getSize();
+    const xobjects = p.node.Resources().lookup(PDFName.of('XObject'));
+    const images = Object.fromEntries(xobjects.entries().map(([k, ref]) => {
+      const dict = doc.context.lookup(ref).dict;
+      return [k.toString().slice(1), [dict.lookup(PDFName.of('Width')).asNumber(), dict.lookup(PDFName.of('Height')).asNumber()]];
+    }));
+    const contents = p.node.Contents();
+    const streams = contents?.asArray ? contents.asArray().map((r) => doc.context.lookup(r)) : [contents];
+    const text = streams.map((s) => new TextDecoder('latin1').decode(s?.contents ?? new Uint8Array())).join('\n');
+    const draws = [...text.matchAll(/q\n([-\d. ]+) cm\n\/(Im\d+) Do\nQ\n/g)].map((d) => {
+      const [a, , , dd, e, f] = d[1].split(' ').map(Number);
+      return { name: d[2], x: e, y: f, w: a, h: dd };
+    });
+    return { width, height, images, draws };
+  });
+}
+
+await test('ID card: Cancel and Back go Home; front and back, each with its crop screen and Filters; one tile; its PDF, one page at the card\'s size', () => withPage(async (page, url) => {
+  await openApp(page, url, '#/');
+  // Cancel on the front's prompt: Home again, not an empty editor.
+  await page.locator(ID_CARD).click();
+  await promptReady(page, 'Front side');
+  eq(await promptFacts(page), { title: 'ID card', side: 'Front side', close: 'Cancel', note: true, buttons: ['Take photo', 'Choose image'] }, 'the front\'s prompt');
+  eq(await page.evaluate(() => location.hash), '#/tool/scan', 'Scan document\'s address');
+  await shots2(page, 'card-front');
+  await noSidewaysScroll(page, 'the front\'s prompt');
+  await page.locator('.images-card-prompt .ui-topbar-nav').click();
+  await page.waitForSelector(ID_CARD);
+  ok(!(await page.$('.images-editor, .images-card-prompt')), 'Cancel leaves for Home');
+  // The browser's Back on it: the same.
+  await page.locator(ID_CARD).click();
+  await promptReady(page, 'Front side');
+  await page.goBack();
+  await page.waitForSelector(ID_CARD);
+  ok(!(await page.$('.images-editor, .images-card-prompt')), 'Back leaves for Home');
+
+  // Take photo: the camera app (a picker here) for one photo. Closed without one, the prompt is as
+  // it was; with one, the front's crop screen, whose ✕ (Discard photo) takes it out, and its
+  // prompt shows again.
+  await page.locator(ID_CARD).click();
+  await promptReady(page, 'Front side');
+  let camera = await openChooser(page, TAKE_PHOTO);
+  ok(!camera.isMultiple(), 'the camera: one photo');
+  await camera.setFiles([]);
+  await promptReady(page, 'Front side');
+  eq(await page.$$eval('.images-card-buttons .ui-btn', (els) => els.filter((b) => !b.hidden).map((b) => b.getAttribute('aria-disabled'))), [null, null], 'no photo: the buttons ready again');
+  camera = await openChooser(page, TAKE_PHOTO);
+  await camera.setFiles([asPng('front.png', cardFront)]);
+  eq(await cropReady(page), 'Front side', 'the front\'s crop screen');
+  eq(await page.$eval('.images-crop .ui-topbar-nav', (e) => e.getAttribute('aria-label')), 'Discard photo', 'its ✕ discards the side');
+  await shots2(page, 'card-crop-front');
+  await page.locator('.images-crop .ui-topbar-nav').click();
+  await promptReady(page, 'Front side');
+  eq((await promptFacts(page)).close, 'Cancel', 'the front asked for again');
+
+  // Each side is named for when it was chosen (ID_card_yyyyMMdd_HHmmss): the front at 10:00:00,
+  // the back half a minute later, so the PDF's name tells which side it was named after.
+  await page.clock.setSystemTime(new Date(2026, 2, 1, 10, 0, 0));
+  await cardSide(page, asPng('front.png', cardFront), { side: 'Front side', starts: 'original', look: 'grayscale', last: 'Next' });
+  await promptReady(page, 'Back side');
+  await page.clock.setSystemTime(new Date(2026, 2, 1, 10, 0, 30));
+  eq(await promptFacts(page), { title: 'ID card', side: 'Back side', close: 'No back side', note: false, buttons: ['Take photo', 'Choose image', 'No back side'] }, 'the back\'s prompt');
+  ok(await page.evaluate(() => document.activeElement === document.querySelector('.images-card-prompt h1')), 'the focus on the back\'s prompt');
+  await shots2(page, 'card-back');
+  await cardSide(page, asPng('back.png', cardBack), { side: 'Back side', starts: 'grayscale', last: 'Done' });
+
+  // The editor: the card is one tile, its page drawn from the card's layout.
+  await page.waitForSelector('.images-editor');
+  await settled(page, 1);
+  ok(await page.evaluate(() => !!document.activeElement?.closest('.images-editor')), 'the focus in the editor');
+  eq(await handleLabels(page), ['Page 1, Front side: Grayscale, Back side: Grayscale'], 'one page, each side\'s look heard');
+  eq(await names(page), ['ID card'], 'named ID card');
+  eq(await page.$eval('.images-editor .ui-topbar-subtitle', (e) => e.textContent), '2 images', 'the bar counts images');
+  eq(await page.$$eval('.images-card .images-card-actions .ui-icon-btn', (els) => els.map((e) => e.getAttribute('aria-label'))), ['Remove page 1'], 'no turn buttons, a ✕');
+  ok(await page.$eval('.images-card-add-back', (e) => e.hidden), 'no Add back side with both sides');
+  ok(await page.$eval('.images-reorder-hint', (e) => e.hidden), 'one page: no reorder hint');
+  await previewsDrawn(page);
+  const boxes = await page.$$eval('.images-card-preview .images-preview-image', (els) => els.map((e) => [parseFloat(e.style.width), parseFloat(e.style.top)]));
+  eq(boxes.length, 2, 'both sides on the tile\'s page');
+  boxes.forEach(([w], i) => ok(Math.abs(w - (CARD_PT / 595.28) * 100) < 0.5, `side ${i} at the card's width on A4 (${w}%)`));
+  ok(boxes[0][1] < boxes[1][1], 'the front above the back');
+  await shots2(page, 'card-tile');
+
+  // Its crop button is a menu of the two sides; the back cropped again is a card's side, left with Back.
+  const cropButton = page.locator('.images-card [aria-label="Crop page 1"]');
+  eq(await cropButton.getAttribute('aria-haspopup'), 'menu', 'a menu');
+  await cropButton.click();
+  eq(await page.$$eval('.ui-menu-item', (els) => els.map((e) => e.textContent.trim())), ['Crop front side', 'Crop back side'], 'the two sides');
+  await page.locator('.ui-menu-item:has-text("Crop back side")').click();
+  eq(await cropReady(page), 'Back side', 'the back again');
+  eq(await page.$eval('.images-crop .ui-topbar-nav', (e) => e.getAttribute('aria-label')), 'Back', 'an arrow: nothing is discarded');
+  await stepButton(page, 'Next').click();
+  await filtersReady(page);
+  eq(await stepButtons(page), ['Done'], 'Done');
+  await page.goBack();
+  await cropReady(page);
+  await page.locator('.images-crop .ui-topbar-nav').click();
+  await page.waitForSelector('.images-editor');
+  await settled(page, 1);
+  eq(await handleLabels(page), ['Page 1, Front side: Grayscale, Back side: Grayscale'], 'both sides kept');
+  ok(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Crop page 1'), 'the focus back on the crop button');
+
+  // One page: one PDF named after the front, both sides on its page at the card's size.
+  await openSheet(page);
+  ok((await page.$eval('dialog[open] .images-sheet-summary', (e) => e.textContent)).startsWith('2 images · A4'), 'the summary counts images');
+  ok(await page.$eval('dialog[open] .images-sheet .ui-switch-row', (e) => e.hidden || !!e.closest('[hidden]')), 'one page: no Merge switch');
+  const suggested = await page.$eval('dialog[open] .images-sheet-name input', (e) => e.value);
+  ok(/^ID_card_20260301_10000\d$/.test(suggested), `named after the front, not the back (${suggested})`);
+  eq(await page.$eval('dialog[open] .images-create-button', (e) => e.textContent), 'Create PDF', 'one PDF');
+  await create(page);
+  const [file] = await saveAll(page, 1);
+  eq(file.name, `${suggested}.pdf`, 'the PDF named so');
+  const [p, ...more] = await drawn(file.bytes);
+  eq(more.length, 0, 'one page');
+  eq([Math.round(p.width), Math.round(p.height)], [595, 842], 'A4');
+  eq(p.draws.map((d) => d.name), ['Im0', 'Im1'], 'the front drawn first, then the back');
+  for (const [i, d] of p.draws.entries()) {
+    ok(Math.abs(d.w - CARD_PT) < 1, `side ${i}: 85.6 mm wide (${d.w} pt)`);
+    ok(Math.abs(d.x + d.w / 2 - p.width / 2) < 1, `side ${i}: centred across`);
+    ok(Math.abs(d.w / d.h - 856 / 540) < 0.08, `side ${i}: the card's shape, cropped (${(d.w / d.h).toFixed(3)})`);
+  }
+  ok(p.draws[0].y > p.draws[1].y + p.draws[1].h, 'the front above the back');
+}, { viewport: PHONE }));
+
+await test('ID card: No back side, then Add back side with the front\'s look; among other pages it moves, sorts and makes its PDF as one page', () => withPage(async (page, url) => {
+  await openApp(page, url, '#/');
+  await page.locator(ID_CARD).click();
+  await promptReady(page, 'Front side');
+  await cardSide(page, asPng('front.png', cardFront), { side: 'Front side', starts: 'original', look: 'enhanced', last: 'Next' });
+  await promptReady(page, 'Back side');
+  await page.locator('.images-card-buttons .ui-btn:has-text("No back side")').click();
+  await page.waitForSelector('.images-editor');
+  await settled(page, 1);
+  eq(await handleLabels(page), ['Page 1, Front side: Enhanced'], 'the front alone');
+  ok(await page.evaluate(() => !!document.activeElement?.closest('.images-editor')), 'the focus in the editor');
+  ok(!(await page.$eval('.images-card-add-back', (e) => e.hidden)), 'Add back side');
+  ok(!(await page.locator('.images-card [aria-label="Crop page 1"]').getAttribute('aria-haspopup')), 'one side: the crop button crops it');
+  await previewsDrawn(page);
+  const [[top, height]] = await page.$$eval('.images-card-preview .images-preview-image', (els) => els.map((e) => [parseFloat(e.style.top), parseFloat(e.style.height)]));
+  ok(Math.abs(top + height / 2 - 50) < 0.5, `the front alone in the middle of its page (${top}% + ${height}%)`);
+  await shots2(page, 'card-no-back');
+
+  // Add back side, then No back side (its ✕), by keyboard: the focus back on Add back side.
+  const addBack = page.locator('[aria-label="Add back side, Page 1"]');
+  await addBack.focus();
+  await page.keyboard.press('Enter');
+  await promptReady(page, 'Back side');
+  await page.locator('.images-card-prompt .ui-topbar-nav').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.images-editor');
+  await settled(page, 1);
+  ok(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Add back side, Page 1'), 'the focus back on Add back side');
+
+  // Add back side: the back's prompt; its crop screen's ✕ takes the back out, and the prompt asks again.
+  await addBack.click();
+  await promptReady(page, 'Back side');
+  await choose(page, CHOOSE_IMAGE, [asPng('back.png', cardBack)]);
+  eq(await cropReady(page), 'Back side', 'the back\'s crop screen');
+  await page.locator('.images-crop .ui-topbar-nav').click();
+  await promptReady(page, 'Back side');
+  // The back given a look of its own, so that a side out of place shows in the tile's name.
+  await cardSide(page, asPng('back.png', cardBack), { side: 'Back side', starts: 'enhanced', look: 'grayscale', last: 'Done' });
+  await page.waitForSelector('.images-editor');
+  await settled(page, 1);
+  const cardLabel = 'Front side: Enhanced, Back side: Grayscale';
+  eq(await handleLabels(page), [`Page 1, ${cardLabel}`], 'the back after the front');
+  ok(await page.$eval('.images-card-add-back', (e) => e.hidden), 'no Add back side now');
+
+  // Images added after it, then sorted each way: the card sorts as one page, by its front's name,
+  // its front above its back.
+  await pickFromMenu(page, '.images-add-button', 'Files', [asPng('A.png', red), asPng('Z.png', red)]);
+  await settled(page, 3);
+  ok(!(await page.$eval('.images-reorder-hint', (e) => e.hidden)), 'pages: the reorder hint');
+  for (const [sort, order] of [['Name (A to Z)', ['A.png', 'ID card', 'Z.png']], ['Name (Z to A)', ['Z.png', 'ID card', 'A.png']], ['Reverse order', ['A.png', 'ID card', 'Z.png']]]) {
+    await page.locator('.images-editor .ui-topbar [aria-label="Sort"]').click();
+    await page.locator(`.ui-menu-item:has-text("${sort}")`).click();
+    await page.waitForTimeout(200);
+    eq(await names(page), order, `${sort}: the card one page`);
+    eq((await handleLabels(page))[1], `Page 2, ${cardLabel}`, `${sort}: its front above its back`);
+  }
+  await page.locator('[aria-label="Remove page 3"]').click();
+  await settled(page, 2);
+  // Its Move earlier (shown with the focus, as for a keyboard).
+  await page.locator('[aria-label="Move page 2 earlier"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  eq(await names(page), ['ID card', 'A.png'], 'moved as one page');
+  eq(await handleLabels(page), [`Page 1, ${cardLabel}`, 'Page 2'], 'its sides in order');
+
+  // One PDF per page: two, the card's named after its front, its sides on its one page.
+  await openSheet(page);
+  ok((await page.$eval('dialog[open] .images-sheet-summary', (e) => e.textContent)).startsWith('3 images'), 'the summary counts images');
+  await page.locator('dialog[open] .ui-switch-row:has-text("Merge all images")').click();
+  eq(await page.$eval('dialog[open] .images-create-button', (e) => e.textContent), 'Create 2 PDFs', 'a PDF a page, not an image');
+  await create(page);
+  const files = await saveAll(page, 2);
+  const cardPdf = files.find((f) => f.name.startsWith('ID_card_'));
+  eq(files.map((f) => (f === cardPdf ? 'card' : f.name)).sort(), ['A.pdf', 'card'], 'A.pdf and the card\'s');
+  const pages = await drawn(cardPdf.bytes);
+  eq(pages.length, 1, 'the card\'s PDF: one page');
+  eq(pages[0].draws.map((d) => d.name), ['Im0', 'Im1'], 'both sides on it');
+  eq((await drawn(files.find((f) => f.name === 'A.pdf').bytes)).map((q) => q.draws.length), [1], 'A.pdf: one page, one image');
+
+  // Removing the card takes both sides.
+  await page.locator('.ui-result .ui-topbar-nav').click();
+  await page.waitForSelector('.images-editor');
+  await settled(page, 2);
+  await page.locator('[aria-label="Remove page 1"]').click();
+  await settled(page, 1);
+  eq(await names(page), ['A.png'], 'the card gone, both sides');
+  eq(await page.$eval('.images-editor .ui-topbar-subtitle', (e) => e.textContent), '1 image', 'one image left');
+}, { viewport: PHONE }));
+
+// IdCardDeviceTest's aSideOnItsWayWhenTheFlowEndsIsNotAdded. The card's engine is held back, so the
+// front stays on its way for as long as the test needs.
+await test('ID card: Cancel while the front is on its way: the buttons wait, Home comes straight from the prompt, and the front is not added', () => withPage(async (page, url) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/engine\/images\/id-card\.js(\?|$)/, async (route) => { await held; await route.continue(); });
+  await openApp(page, url, '#/');
+  await page.evaluate(() => new MutationObserver(() => {
+    if (document.querySelector('.images-editor')) window.__editorSeen = true;
+  }).observe(document.body, { subtree: true, childList: true }));
+  await page.locator(ID_CARD).click();
+  await page.waitForSelector('.images-card-prompt');
+  await choose(page, CHOOSE_IMAGE, [asPng('front.png', cardFront)]);
+  await page.waitForSelector('.images-card-prompt.is-busy');
+  const busy = () => page.$eval('.images-card-prompt', (el) => ({
+    buttons: [...el.querySelectorAll('.images-card-buttons .ui-btn')].filter((b) => !b.hidden).map((b) => [b.textContent.trim(), b.getAttribute('aria-disabled')]),
+    status: el.querySelector('.images-card-status').textContent,
+    close: el.querySelector('.ui-topbar-nav').disabled || el.querySelector('.ui-topbar-nav').getAttribute('aria-disabled') === 'true',
+    focused: document.activeElement?.textContent.trim() ?? null,
+  }));
+  eq(await busy(), { buttons: [['Take photo', 'true'], ['Choose image', 'true']], status: 'Adding the image…', close: false, focused: 'Choose image' }, 'the front on its way: the buttons wait, the line says so, Cancel can be pressed');
+  // Pressed again meanwhile, Choose image opens nothing.
+  let opened = false;
+  page.once('filechooser', () => { opened = true; });
+  // (Playwright waits for a button that is aria-disabled to be enabled: forced, as a tap would.)
+  await page.locator(CHOOSE_IMAGE).click({ force: true });
+  await page.waitForTimeout(300);
+  ok(!opened, 'Choose image waits');
+  await page.locator('.images-card-prompt .ui-topbar-nav').click();
+  await page.waitForTimeout(400);
+  ok(!(await page.evaluate(() => window.__editorSeen)), 'no empty editor while the front is still on its way');
+  release();
+  await page.waitForSelector(ID_CARD, { timeout: 30000 });
+  ok(!(await page.evaluate(() => window.__editorSeen)), 'Home straight from the prompt, never the empty editor');
+  ok(!(await page.$('.images-editor, .images-card-prompt')), 'Home');
+  // A new card: its front asked for, nothing left over from the one cancelled.
+  await page.locator(ID_CARD).click();
+  await promptReady(page, 'Front side');
+  eq(await busy(), { buttons: [['Take photo', null], ['Choose image', null]], status: '', close: false, focused: 'ID card' }, 'a new card\'s front: the buttons ready');
+  await cardSide(page, asPng('front.png', cardFront), { side: 'Front side', starts: 'original', last: 'Next' });
+  await promptReady(page, 'Back side');
+  await page.locator('.images-card-buttons .ui-btn:has-text("No back side")').click();
+  await settled(page, 1);
+  eq(await page.$eval('.images-editor .ui-topbar-subtitle', (e) => e.textContent), '1 image', 'only the new card\'s front');
+}, { viewport: PHONE }));
+
+await test('ID card with OCR: the back\'s words go on the card\'s page, not on the page after it', () => withPage(async (page, url) => {
+  await openApp(page, url, '#/');
+  const text = await textPicture(page);
+  await page.locator(ID_CARD).click();
+  await promptReady(page, 'Front side');
+  await cardSide(page, asPng('front.png', cardFront), { side: 'Front side', starts: 'original', last: 'Next' });
+  await promptReady(page, 'Back side');
+  // The back is the printed sheet, whole.
+  await choose(page, CHOOSE_IMAGE, [{ name: 'back.jpg', mimeType: 'image/jpeg', buffer: text }]);
+  eq(await cropReady(page), 'Back side', 'the back');
+  await page.locator('.images-crop-resets .ui-btn:has-text("Whole image")').click();
+  await stepButton(page, 'Next').click();
+  await filtersReady(page);
+  await stepButton(page, 'Done').click();
+  await page.waitForSelector('.images-editor');
+  await pickFromMenu(page, '.images-add-button', 'Files', [asPng('After.png', red)]);
+  await settled(page, 2);
+  await openSheet(page);
+  await page.locator('dialog[open] .ui-switch-row:has-text("Make text searchable")').click();
+  const progress = [];
+  await page.exposeFunction('__progressSeen', (s) => progress.push(s));
+  await page.evaluate(() => new MutationObserver(() => {
+    const label = document.querySelector('.ui-progress-dialog .ui-progress-label')?.textContent;
+    if (label) window.__progressSeen(label);
+  }).observe(document.body, { subtree: true, childList: true, characterData: true }));
+  await create(page);
+  const [file] = await saveAll(page, 1);
+  const r = await inspect(page, file.bytes);
+  eq(r.pages, 2, 'two pages: the card\'s and the image after it');
+  ok(/48213/.test(r.texts[0]) && /Friday/.test(r.texts[0]), `the words on the card's page (${r.texts[0]})`);
+  eq(r.texts[1], '', 'none on the page after it');
+  ok(progress.some((s) => /of 2 pages/.test(s)) && !progress.some((s) => /of 3 pages/.test(s)), `pages read counted as pages (${[...new Set(progress)].join(' | ')})`);
+}, { viewport: PHONE }));
+
+// WebKit (Playwright's Firefox takes a picker's cancel event for a cancel, see below).
+for (const browser of QUICK ? [] : ['webkit']) {
+  await test(`${browser}: ID card, front alone: its page in the middle of an A4 page`, () => withPage(async (page, url) => {
+    await openApp(page, url, '#/');
+    await page.locator(ID_CARD).click();
+    await promptReady(page, 'Front side');
+    await cardSide(page, asPng('front.png', cardFront), { side: 'Front side', starts: 'original', last: 'Next' });
+    await promptReady(page, 'Back side');
+    await page.locator('.images-card-prompt .ui-topbar-nav').click();
+    await page.waitForSelector('.images-editor');
+    await settled(page, 1);
+    eq(await handleLabels(page), ['Page 1'], 'the front alone, as it was');
+    await openSheet(page);
+    await create(page);
+    const [file] = await saveAll(page, 1);
+    const [p, ...more] = await drawn(file.bytes);
+    eq(more.length, 0, 'one page');
+    eq(p.draws.length, 1, 'one side');
+    ok(Math.abs(p.draws[0].w - CARD_PT) < 1, `85.6 mm wide (${p.draws[0].w} pt)`);
+    ok(Math.abs(p.draws[0].y + p.draws[0].h / 2 - p.height / 2) < 1, 'in the middle of the page');
+  }, { browser, viewport: PHONE }));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Firefox and WebKit: the whole flow, shorter.
 
 for (const [browser, viewport] of QUICK ? [] : [['firefox', DESKTOP], ['webkit', PHONE]]) {

@@ -10,7 +10,7 @@ import { baseName, withSuffix, uniqueName } from '../../core/names.js';
 import { loadImage } from '../../engine/images/decode.js';
 import { defaultOcrLanguage, OCR_LANGUAGES, OCR_LANGUAGE_NAMES } from '../../engine/ocr/languages.js';
 import { ocrScale } from '../../engine/ocr/scale.js';
-import { DEFAULT_NAME, shownSize } from './model.js';
+import { DEFAULT_NAME, shownSize, pagesOf } from './model.js';
 
 /**
  * What making a PDF needs, loaded once a PDF is made (the PDF writer, its fonts and the OCR engine
@@ -124,16 +124,18 @@ export function openConvertSheet(model, onCreate) {
   }
 
   function render() {
+    // The summary counts images; the rest pages, an ID card's two sides making one.
     const count = model.items.length;
-    const oneFile = merge || count === 1;
+    const pages = model.pages().length;
+    const oneFile = merge || pages === 1;
     summaryEl.textContent = summary(count, model.layout);
-    mergeRow.hidden = count < 2;
+    mergeRow.hidden = pages < 2;
     nameBox.hidden = !oneFile;
     levelSummary.textContent = t(`compression_${compression}_summary`);
     ocrBox.hidden = !ocrOn;
     adding.hidden = !importing();
     createButton.disabled = importing();
-    createButton.setLabel(oneFile ? t('create_pdf') : tp('create_pdfs', count));
+    createButton.setLabel(oneFile ? t('create_pdf') : tp('create_pdfs', pages));
   }
 
   function create() {
@@ -184,7 +186,8 @@ async function addTextLayers(files, recognizer, { dialog, signal, say, loadPdf, 
       let fileLines = 0;
       for (let i = 0; i < file.images.length; i++) {
         checkCancelled(signal);
-        const { item, placement } = file.images[i];
+        // An ID card's two sides lie on one page: each image's text goes on its own page.
+        const { item, placement, page = i } = file.images[i];
         const picture = await readingPicture(item.page, signal);
         let recognition;
         try {
@@ -192,7 +195,9 @@ async function addTextLayers(files, recognizer, { dialog, signal, say, loadPdf, 
         } finally {
           picture.close?.();
         }
-        fileLines += await addTextLayer(doc, pages[i], recognition, placement);
+        fileLines += await addTextLayer(doc, pages[page], recognition, placement);
+        // A page is read once its last image is (a card's page has two).
+        if (file.images[i + 1]?.page === page) continue;
         done++;
         // Once every page is read, only writing the text layer is left.
         if (done < total) {
@@ -245,7 +250,9 @@ export async function convert(model, choice, { say: sayNow, signal: gone }) {
   const snapshot = model.items;
   if (!model.canConvert() || gone?.aborted) return null;
   const { merge, fileName, compression, ocrLanguage } = choice;
-  if (snapshot.length > 1) model.setMerge(merge);
+  // The setting and the sheet count pages: an ID card's sides make one.
+  const single = pagesOf(snapshot).length === 1;
+  if (!single) model.setMerge(merge);
   model.setCompression(compression);
   model.lastChoices = { fileName, ocrLanguage };
   model.setConverting(true);
@@ -278,12 +285,12 @@ export async function convert(model, choice, { say: sayNow, signal: gone }) {
       dialog.update(0, tp('progress_images', count, 0, count), null);
     }
     const pages = snapshot.map((p) => ({
-      name: p.name, bytes: p.image.bytes, rotation: p.rotation, look: p.look, brightness: p.brightness, contrast: p.contrast, page: p,
+      name: p.name, bytes: p.image.bytes, rotation: p.rotation, look: p.look, brightness: p.brightness, contrast: p.contrast, card: p.card ?? 0, page: p,
     }));
     let files = await buildImagesPdf(pages, {
       ...model.layout,
       compression,
-      merge: merge || count === 1,
+      merge: merge || single,
       name: fileName,
     }, {
       signal,

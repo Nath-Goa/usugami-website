@@ -60,20 +60,26 @@ const files = await buildImagesPdf(pages, settings, { onProgress, signal, onPage
 | `rotation` | the user's clockwise turn: 0, 90, 180, 270 |
 | `look` | one of `LOOKS`, default `'original'` |
 | `brightness`, `contrast` | −100 to 100, default 0 |
+| `card` | the number of the ID card the image is a side of (default 0, none); a card's sides, front first, share one page at the card's real size (see `docs/api/id-card.md`) |
 
 **settings** — `{ pageSize, orientation, margin, compression, merge, name, created }` as in the
 table above; `name` is the merged PDF's name as the user typed it (made safe with `sanitizeName`;
-default: the image's own name for one image, else `Usugami_yyyyMMdd_HHmmss`); `created` a `Date`
-for the PDF's dates (default now). One image always makes one PDF named `name`, as the app's
-Convert sheet does. With `merge: false` each PDF is named after its image (base name, made safe,
-unique ignoring case: `Receipt.pdf`, `receipt (2).pdf`, a blank one `Usugami.pdf`).
+default: for one page, that image's own name, or for a card its front's; else
+`Usugami_yyyyMMdd_HHmmss`); `created` a `Date` for the PDF's dates (default now). One page always
+makes one PDF named `name`, as the app's Convert sheet does. With `merge: false` there is one PDF
+per page (a card's two sides are one page), named after its first image, for a card the front
+(base name, made safe, unique ignoring case: `Receipt.pdf`, `receipt (2).pdf`, a blank one
+`Usugami.pdf`). In the files returned, `pageCount` counts pages, and each `images[]` entry is
+`{ item, placement, page }`.
 
 **hooks**
 
-- `onProgress(done, total)`: images done so far (`0` first, then after each page).
+- `onProgress(done, total)`: images done so far (`0` first, then after each page); a card's two
+  sides are counted once its page is made.
 - `signal`: an `AbortSignal`; aborting stops with `CancelledError` (between pages and inside the
   looks).
-- `onPage(pdfDoc, page, info)` (may be async): called once each page is drawn, before the PDF is
+- `onPage(pdfDoc, page, info)` (may be async): called once for each image once its page is drawn
+  (a card's sides share the page, front then back, with `info.side` 0 or 1), before the PDF is
   saved, with pdf-lib's `PDFDocument` and `PDFPage`. Text recognition adds its layer here. `info`:
 
   ```js
