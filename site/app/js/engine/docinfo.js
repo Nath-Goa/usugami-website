@@ -792,6 +792,24 @@ const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const PDF_NS = 'http://ns.adobe.com/pdf/1.3/';
 const XMP = 'http://ns.adobe.com/xap/1.0/';
+const PHOTOSHOP = 'http://ns.adobe.com/photoshop/1.0/';
+const TIFF = 'http://ns.adobe.com/tiff/1.0/';
+
+/**
+ * The other properties a field's text is written in, as namespace + local name: those Adobe's XMP
+ * toolkit reads as the standard one (its aliases). Packets of Acrobat 5's time carry them beside
+ * it (pdf:Author and xap:Author with dc:creator, each with the same name), and image tools write
+ * some (photoshop:Caption, tiff:Artist). A field changed or emptied loses them too (xmpWithTexts),
+ * or the old text would stay in the file under another name, where Adobe's readers show it once
+ * the standard property has gone; and readXmp takes one where the standard property is missing,
+ * so the screen shows what the file holds (XmpPacket.ALIASES in the app's DocumentInfo.kt).
+ */
+const ALIASES = {
+  title: [PDF_NS + 'Title', XMP + 'Title', PHOTOSHOP + 'Title'],
+  author: [PDF_NS + 'Author', XMP + 'Author', XMP + 'Authors', PHOTOSHOP + 'Author', TIFF + 'Artist'],
+  subject: [PDF_NS + 'Subject', XMP + 'Description', PHOTOSHOP + 'Caption', TIFF + 'ImageDescription'],
+  keywords: [XMP + 'Keywords', PHOTOSHOP + 'Keywords'],
+};
 
 /** How far below the root rdf:RDF is looked for. */
 const RDF_DEPTH = 3;
@@ -803,16 +821,17 @@ const PACKET_END = '<?xpacket end="w"?>';
 const XMP_PROPERTIES = new Set([
   DC + 'title', DC + 'creator', DC + 'description', DC + 'subject', PDF_NS + 'Keywords', PDF_NS + 'Producer',
   XMP + 'CreatorTool', XMP + 'CreateDate', XMP + 'ModifyDate',
+  ...Object.values(ALIASES).flat(),
 ]);
 
 const CONTAINERS = new Set(['Alt', 'Seq', 'Bag']);
 
-/** The properties that hold `field`, as namespace + local name. */
+/** The properties that hold `field`, as namespace + local name: the standard ones first, then its other names. */
 const FIELD_PROPERTIES = {
-  title: [DC + 'title'],
-  author: [DC + 'creator'],
-  subject: [DC + 'description'],
-  keywords: [PDF_NS + 'Keywords', DC + 'subject'],
+  title: [DC + 'title', ...ALIASES.title],
+  author: [DC + 'creator', ...ALIASES.author],
+  subject: [DC + 'description', ...ALIASES.subject],
+  keywords: [PDF_NS + 'Keywords', DC + 'subject', ...ALIASES.keywords],
 };
 
 /** `packet`'s first rdf:RDF element (the root or below it, at most three levels down), or null. */
@@ -845,8 +864,9 @@ function valueOf(property) {
  * packet can't be read: over XMP_MAX_BYTES, not UTF-8 or UTF-16, not the strict XML the reader takes
  * (no DOCTYPE, no entity XML doesn't define, prefixes declared, at most 64 deep), or without an
  * rdf:RDF element. Each value is cleaned (cleanInfoText) but not cut; an empty one counts as
- * absent, so a later description's value of the same property is taken instead. The keywords are
- * pdf:Keywords, else dc:subject's items.
+ * absent, so a later description's value of the same property is taken instead. A field is its
+ * standard property's text, else the first of its other names that says something: the keywords
+ * are pdf:Keywords, else dc:subject's items, else xmp:Keywords and photoshop:Keywords.
  * @param {Uint8Array} packet
  */
 export function readXmp(packet) {
@@ -870,11 +890,19 @@ export function readXmp(packet) {
     }
   }
   const at = (key) => found.get(key) ?? null;
+  // A field's standard property, else the first of its other names that says something.
+  const text = (field) => {
+    for (const key of FIELD_PROPERTIES[field]) {
+      const value = found.get(key);
+      if (value != null) return value;
+    }
+    return null;
+  };
   return {
-    title: at(DC + 'title'),
-    author: at(DC + 'creator'),
-    subject: at(DC + 'description'),
-    keywords: at(PDF_NS + 'Keywords') ?? at(DC + 'subject'),
+    title: text('title'),
+    author: text('author'),
+    subject: text('subject'),
+    keywords: text('keywords'),
     creatorTool: at(XMP + 'CreatorTool'),
     producer: at(PDF_NS + 'Producer'),
     created: at(XMP + 'CreateDate'),
@@ -1031,7 +1059,8 @@ function writeXml(root) {
  *
  * Each field's properties go from every description in rdf:RDF, written as attributes or as
  * elements: the title's dc:title, the author's dc:creator, the subject's dc:description, the
- * keywords' pdf:Keywords and dc:subject. The fields whose text isn't empty then come back in one
+ * keywords' pdf:Keywords and dc:subject, and the other names each goes by (ALIASES: pdf:Author,
+ * xmp:Author and so on). The fields whose text isn't empty then come back in one
  * rdf:Description added at the end, which declares its own prefixes and has the rdf:about of the
  * packet's other descriptions (Adobe's reader refuses a packet whose descriptions differ there).
  * Fields not in `texts` are not touched. Characters XML can't carry are left out of the new values.

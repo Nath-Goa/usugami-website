@@ -316,6 +316,65 @@ const count = (text, re) => (text.match(re) ?? []).length;
   const read = readXmp(written);
   eq([read.title, read.author, read.subject], [texts.title, texts.author, 'abc'], 'read back as typed, what XML can\'t carry left out');
 
+  // aFieldChangedOrEmptiedLosesItsOtherNamesToo (afdc6bf4): a packet as Acrobat Distiller 5 wrote
+  // them, each text three times (pdf:, xap: and dc:), with `about` unprefixed, and image tools' names.
+  const distiller = `<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?>
+<x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='XMP toolkit 2.9.1-13, framework 1.6'>
+<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#' xmlns:iX='http://ns.adobe.com/iX/1.0/'>
+<rdf:Description about='' xmlns:pdf='http://ns.adobe.com/pdf/1.3/' pdf:Subject='Layoffs in Q3'>
+<pdf:Producer>Acrobat Distiller 5.0.5 (Windows)</pdf:Producer>
+<pdf:Author>Jane Doe</pdf:Author>
+<pdf:Title>Secret merger plan</pdf:Title>
+</rdf:Description>
+<rdf:Description about='' xmlns:xap='http://ns.adobe.com/xap/1.0/'>
+<xap:CreateDate>2003-05-06T10:11:12Z</xap:CreateDate>
+<xap:Author>Jane Doe</xap:Author>
+<xap:Title><rdf:Alt><rdf:li xml:lang='x-default'>Secret merger plan</rdf:li></rdf:Alt></xap:Title>
+<xap:Description><rdf:Alt><rdf:li xml:lang='x-default'>Layoffs in Q3</rdf:li></rdf:Alt></xap:Description>
+<xap:Keywords><rdf:Bag><rdf:li>merger</rdf:li></rdf:Bag></xap:Keywords>
+</rdf:Description>
+<rdf:Description about='' xmlns:dc='http://purl.org/dc/elements/1.1/'>
+<dc:creator>Jane Doe</dc:creator>
+<dc:title>Secret merger plan</dc:title>
+</rdf:Description>
+<rdf:Description about='' xmlns:photoshop='http://ns.adobe.com/photoshop/1.0/' xmlns:tiff='http://ns.adobe.com/tiff/1.0/' photoshop:Author='Jane Doe' tiff:Artist='Jane Doe'>
+<photoshop:Caption>Layoffs in Q3</photoshop:Caption>
+<photoshop:City>Pune</photoshop:City>
+</rdf:Description>
+</rdf:RDF>
+</x:xmpmeta>
+<?xpacket end='w'?>`;
+  const dist = utf8(distiller);
+  // Read: the standard property, else another name the text goes by (the subject and the keywords here).
+  const distRead = readXmp(dist);
+  eq([distRead.title, distRead.author, distRead.subject, distRead.keywords],
+    ['Secret merger plan', 'Jane Doe', 'Layoffs in Q3', 'merger'], 'other names read where the standard one is missing');
+  // The standard property wins over an alias that comes first in the packet.
+  eq(readXmp(utf8(distiller.replace('<dc:title>Secret merger plan</dc:title>', '<dc:title>Standard title</dc:title>'))).title,
+    'Standard title', 'the standard property first');
+  // Emptied: the text is in the packet under no name at all.
+  const gone = text8(xmpWithTexts(dist, { author: '', title: '', subject: '', keywords: '' }));
+  for (const old of ['Jane Doe', 'Secret merger plan', 'Layoffs in Q3', 'merger', 'Author', 'Artist', 'Title', 'Caption', 'xap:Description', 'Keywords']) {
+    ok(!gone.includes(old), `emptied: ${old} is gone`);
+  }
+  const goneRead = readXmp(utf8(gone));
+  eq([goneRead.title, goneRead.author, goneRead.subject, goneRead.keywords], [null, null, null, null], 'nothing read after emptying');
+  // What isn't one of the fields stays as it was written.
+  for (const kept of [
+    '<pdf:Producer>Acrobat Distiller 5.0.5 (Windows)</pdf:Producer>',
+    '<xap:CreateDate>2003-05-06T10:11:12Z</xap:CreateDate>',
+    '<photoshop:City>Pune</photoshop:City>',
+  ]) ok(gone.includes(kept), `kept: ${kept}`);
+  // Changed: the new text once, in the standard property, and the old one nowhere; the others untouched.
+  const renamed = text8(xmpWithTexts(dist, { author: 'Anonymous' }));
+  ok(!renamed.includes('Jane Doe'), 'the old author is gone');
+  eq(count(renamed, /Anonymous/g), 1, 'the new author once');
+  ok(renamed.includes('<dc:creator><rdf:Seq><rdf:li>Anonymous</rdf:li></rdf:Seq></dc:creator>'), 'in the standard property');
+  ok(renamed.includes('<pdf:Title>Secret merger plan</pdf:Title>'), 'the title kept under its other name');
+  const renamedRead = readXmp(utf8(renamed));
+  eq([renamedRead.title, renamedRead.author, renamedRead.subject, renamedRead.keywords],
+    ['Secret merger plan', 'Anonymous', 'Layoffs in Q3', 'merger'], 'read back');
+
   // otherPrefixesAboutValuesEntitiesAndUtf16AreKept
   const other = `<r:RDF xmlns:r='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>
  <r:Description r:about='uuid:6a1f' xmlns:p='http://ns.adobe.com/pdf/1.3/'

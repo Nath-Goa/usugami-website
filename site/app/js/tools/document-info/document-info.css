@@ -1,0 +1,92 @@
+/* Document info (index.js), as the app's DocumentInfoOptions: a column 16 px apart, holding the
+   note of a signed PDF, the four fields, "About this PDF" and Remove all info. The host's own
+   column (frame.css) puts the file sheet above it and the File name field under it. */
+
+.docinfo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* While the info is read: the bar, then 8 px under it the line, 8 px in at the sides. */
+.docinfo-reading {
+  margin: 0;
+  padding: 8px 8px 0;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+/* The notes in a well (the signed PDF's, the PDF whose info can't be read): bodyMedium on the
+   kit's well. */
+.docinfo-signed,
+.docinfo-failed,
+.docinfo-removing-text {
+  margin: 0;
+}
+
+/* The fields. A text area is one line (56 px with the kit's padding, as the one-line field beside it)
+   until its text takes more; index.js sets its height up to its lines and then lets it scroll. */
+.docinfo-field.ui-field--multiline .ui-field-input {
+  resize: none;
+  scrollbar-width: thin;
+}
+
+/* "About this PDF": a sheet of six rows, hairlines inset 16 between them. Each row is a term and
+   its description, 16 px apart: the label at the start, the value at the end. */
+.docinfo-about {
+  display: block;
+}
+
+.docinfo-row {
+  display: flex;
+  gap: 16px;
+  padding: 12px 16px;
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+}
+
+.docinfo-row-label {
+  flex: none;
+  margin: 0;
+  color: var(--u-on-surface-variant);
+}
+
+.docinfo-row-value {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--u-on-surface);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+/* Remove all info: the paper button at the start of the column, and 4 px under it what it does
+   (bodySmall, 8 px in). */
+.docinfo-remove {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.docinfo-hint {
+  margin: 4px 0 0;
+  padding: 0 8px;
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-small);
+  letter-spacing: var(--u-track-body-small);
+}
+
+/* Once chosen: the well note, 16 px in at the start and above, 8 at the end and 4 below (the Undo
+   button brings its own padding), the quiet Undo at its end. */
+.docinfo-removing {
+  display: flex;
+  flex-direction: column;
+  padding-block: 16px 4px;
+  padding-inline: 16px 8px;
+}
+
+.docinfo-undo {
+  align-self: flex-end;
+}

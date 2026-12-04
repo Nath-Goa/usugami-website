@@ -3,15 +3,21 @@
 A port of the app's Document info: `core/DocumentInfo.kt` (`InfoText`, `PdfDates`, `XmpPacket`),
 `core/XmlTree.kt`, `data/DocumentInfo.kt` (reading and saving), the signature check of
 `data/PageMark.kt` (`signatures`, `fits`), the form's rules of `ui/DocumentInfoState.kt` and
-`infoTyped` and "Made with" of `ui/DocumentInfoOptions.kt`. No UI and no strings of its own: the
-Document info screen owns the strings listed below. Tests: `tests/docinfo.test.mjs`.
+`infoTyped` and "Made with" of `ui/DocumentInfoOptions.kt`, and, as of the app's `afdc6bf4`, the other
+names a field goes by in XMP (`XmpPacket.ALIASES`). No UI and no strings of its own: the Document
+info screen (`docs/api/document-info-ui.md`) owns the strings listed below. Tests:
+`tests/docinfo.test.mjs`.
 
 What it does to a PDF, as the app does:
 
 - **Reading**: each of the title, author, subject, keywords, creator, producer and the two dates is
   the trailer's `/Info` entry when it has one (an empty one counts as none), else the catalog's XMP
   packet's (`dc:title`, `dc:creator`, `dc:description`, `pdf:Keywords` else `dc:subject`,
-  `xmp:CreatorTool`, `pdf:Producer`, `xmp:CreateDate`, `xmp:ModifyDate`). The packet is read only
+  `xmp:CreatorTool`, `pdf:Producer`, `xmp:CreateDate`, `xmp:ModifyDate`; where a field's standard
+  property says nothing, the first of the other names it goes by that does: `pdf:Title`, `xmp:Title`,
+  `photoshop:Title`; `pdf:Author`, `xmp:Author`, `xmp:Authors`, `photoshop:Author`, `tiff:Artist`;
+  `pdf:Subject`, `xmp:Description`, `photoshop:Caption`, `tiff:ImageDescription`; `xmp:Keywords`,
+  `photoshop:Keywords`, as the app's `XmpPacket.ALIASES`). The packet is read only
   when `/Info` lacks something; one that can't be read counts as none.
 - Text is **cleaned** (`cleanInfoText`): language escapes (`ESC en ESC`, also inside UTF-16) and
   U+0000 dropped, every run of line breaks, tabs and other control characters one space, trimmed.
@@ -33,7 +39,10 @@ What it does to a PDF, as the app does:
   is not read as a date: `millis` is null and the screen shows `raw`.
 - **Saving changes only the fields asked for**, in `/Info` and in the XMP packet alike: a text sets
   a field, `""` removes it. In XMP each field's properties go from every description (as elements
-  or attributes) and come back in one new `rdf:Description` at the end (keywords twice: `pdf:Keywords`
+  or attributes, under every name the field goes by, the standard property's and its aliases', so
+  that a text changed or emptied stays nowhere in the packet under another name: Acrobat 5's
+  `pdf:Author` and `xap:Author` beside `dc:creator`, image tools' `photoshop:Caption`) and come back
+  in one new `rdf:Description` at the end (keywords twice: `pdf:Keywords`
   as typed and a `dc:subject` bag of them); everything else in the packet is written back as it was
   read, in UTF-8, not compressed. A PDF without XMP gets none; a packet that can't be read is
   dropped (`droppedXmp`, so the screen says `docinfo_xmp_dropped`). Nothing else changes: not the
@@ -196,7 +205,7 @@ Constants: `INFO_FIELDS` (`['title', 'author', 'subject', 'keywords']`), `MAX_FI
 
 ## Strings the Document info screen uses (from strings.xml)
 
-None of these is in the web app's locales yet but the shared ones marked `common.js`.
+They are in `locales/en/document-info.js`, but the shared ones marked `common.js`.
 
 | Key | English |
 |---|---|
