@@ -16,9 +16,9 @@ export default {
   number_size_medium: 'Moyenne',
   number_size_large: 'Grande',
   page_numbers_skip: 'Pages sans numéro',
-  page_numbers_skip_hint: 'Facultatif. Par exemple : 1 ou 1-2,5',
-  page_numbers_note: 'Chaque page garde son propre numéro : si la page 1 n\'en a pas, la page 2 porte le numéro 2.',
+  page_numbers_skip_hint: 'Facultatif. Par exemple : 1 ou 1-2,5',
+  page_numbers_note: 'Chaque page garde son propre numéro : si la page 1 n\'en a pas, la page 2 porte le numéro 2.',
   page_numbers_all_skipped: 'Laissez au moins une page à numéroter.',
   page_numbers_for_all_hint: 'Chaque PDF est numéroté de la même façon. Les pages sans numéro le restent dans chaque PDF qui les contient.',
-  batch_nothing_to_number: { one: 'Il ne reste aucune page à numéroter dans {2} : ce PDF a été laissé de côté.', many: 'Il ne reste aucune page à numéroter dans {1} PDF, laissés de côté : {2}.', other: 'Il ne reste aucune page à numéroter dans {1} PDF, laissés de côté : {2}.' },
+  batch_nothing_to_number: { one: 'Il ne reste aucune page à numéroter dans {2} : ce PDF a été laissé de côté.', many: 'Il ne reste aucune page à numéroter dans {1} PDF, laissés de côté : {2}.', other: 'Il ne reste aucune page à numéroter dans {1} PDF, laissés de côté : {2}.' },
 };

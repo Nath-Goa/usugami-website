@@ -3,11 +3,11 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   mark_title: 'Filigrane Usugami',
-  mark_detail: 'Ajoute un petit « Usugami » dans le coin de chaque page, pour soutenir l\'application.',
+  mark_detail: 'Ajoute un petit « Usugami » dans le coin de chaque page, pour soutenir l\'application.',
   mark_adjust: 'Taille et opacité du filigrane',
   mark_size: 'Taille',
   mark_opacity: 'Opacité',
-  mark_percent: '{1} %',
+  mark_percent: '{1} %',
   mark_preview_description: 'Page 1 avec le filigrane Usugami',
   mark_working: 'Mise à jour du filigrane…',
   mark_adding: 'Ajout du filigrane Usugami…',

@@ -2,7 +2,7 @@
 // keys come from its values-fr/strings.xml (node tools/import-strings.mjs fr); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  reorganize_pages_hint: 'Par exemple : 2,5-7. Ou touchez les pages ci-dessous.',
+  reorganize_pages_hint: 'Par exemple : 2,5-7. Ou touchez les pages ci-dessous.',
   pdf_reorganize_action: 'Enregistrer le PDF',
   reorganize_add: 'Ajouter des pages',
   reorganize_add_pdf: 'Pages d\'un PDF',
@@ -15,9 +15,10 @@ export default {
   reorganize_pages_field: 'Pages sélectionnées',
   reorganize_pages_clear: 'Effacer la sélection',
   reorganize_tap_pages: 'Touchez les pages pour les sélectionner',
-  reorganize_selected_count: 'Sélection : {1} sur {2}',
+  reorganize_selected_count: 'Sélection : {1} sur {2}',
   reorganize_move_hint: 'Appuyez de manière prolongée sur une page et faites-la glisser pour la déplacer. Les pages que vous ajoutez se placent après la dernière page sélectionnée.',
   rotate_selected_left: 'Faire pivoter les pages sélectionnées vers la gauche',
   rotate_selected_right: 'Faire pivoter les pages sélectionnées vers la droite',
   remove_selected_pages: { one: 'Supprimer {1} page', many: 'Supprimer {1} pages', other: 'Supprimer {1} pages' },
+  web_adding_pages: 'Ajout des pages…',
 };

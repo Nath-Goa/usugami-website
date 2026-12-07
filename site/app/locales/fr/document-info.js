@@ -23,5 +23,5 @@ export default {
   docinfo_remove_all_hint: 'Efface le titre, l\'auteur, le sujet, les mots-clés, les dates et les noms des applications, ainsi que les infos cachées que d\'autres applications gardent dans un PDF. Les pages, les commentaires, les champs de formulaire et les signatures sont conservés.',
   docinfo_removing: 'Toutes les infos seront effacées à l\'enregistrement. Vous pouvez encore saisir un titre, un auteur, un sujet ou des mots-clés.',
   docinfo_signed_note: 'Ce PDF est signé numériquement. L\'enregistrement crée un nouveau PDF, dans lequel la signature ne sera pas valide. Votre fichier d\'origine n\'est pas modifié.',
-  docinfo_xmp_dropped: 'Certaines infos supplémentaires de ce PDF n\'ont pas pu être lues : le nouveau PDF ne les contient donc pas.',
+  docinfo_xmp_dropped: 'Certaines infos supplémentaires de ce PDF n\'ont pas pu être lues : le nouveau PDF ne les contient donc pas.',
 };
