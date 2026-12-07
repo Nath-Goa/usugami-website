@@ -38,4 +38,7 @@ export default {
   reader_copy_too_long: 'Das ist zu viel Text, um ihn auf einmal zu kopieren. Wähle weniger aus oder nutze „PDF in Bilder oder Text“, um den ganzen Text zu erhalten.',
   reader_copy_unread: 'Der Text auf Seite {1} konnte nicht gelesen werden, daher wurde nichts kopiert.',
   reader_no_text: 'Diese Seite enthält keinen Text zum Auswählen. Falls es ein Scan ist, kann ihn „PDF in Bilder oder Text“ lesen.',
+  web_reader_pick: 'Datei auswählen',
+  web_reader_pick_detail: 'PDF, Word, Excel, PowerPoint oder EPUB',
+  web_reader_pages: 'Seiten',
 };

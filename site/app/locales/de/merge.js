@@ -12,4 +12,5 @@ export default {
   merge_page_line: '{1}. {2}, Seite {3}',
   pdf_merge_action: 'PDFs zusammenfügen',
   pdf_need_two: 'Füge mindestens zwei PDFs hinzu, um sie zusammenzufügen.',
+  web_adding_pdfs: 'PDFs werden hinzugefügt…',
 };

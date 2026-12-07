@@ -37,4 +37,10 @@ export default {
   redact_taller: 'Kasten höher machen',
   redact_delete_box: 'Kasten löschen',
   redact_next_box: 'Nächsten Kasten auswählen',
+  web_redact_box: 'Kasten {1} von {2}',
+  web_redact_keys_hint: 'Bei einem ausgewählten Kasten verschieben die Pfeiltasten ihn, Umschalt und Pfeiltasten ändern seine Größe, und Entf löscht ihn.',
+  web_redact_zoom: 'Zoom',
+  web_redact_zoom_in: 'Vergrößern',
+  web_redact_zoom_out: 'Verkleinern',
+  web_redact_zoom_fit: 'Seite einpassen',
 };

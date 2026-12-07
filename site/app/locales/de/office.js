@@ -60,4 +60,12 @@ export default {
   office_too_large: 'Diese Arbeitsmappe ist zu groß, um sie auf einem Smartphone umzuwandeln. Lege in Excel oder einer anderen App einen Druckbereich für den Teil fest, den du brauchst, und versuche es dann noch einmal.',
   office_too_large_many: 'Diese Arbeitsmappen sind zu groß, um sie auf einem Smartphone umzuwandeln. Lege in Excel oder einer anderen App einen Druckbereich für den Teil fest, den du brauchst, und versuche es dann noch einmal.',
   office_convert_failed: 'Die Datei konnte nicht umgewandelt werden. Prüfe die Datei und den freien Speicherplatz.',
+  web_office_note_word: 'Text, Überschriften, Listen, Tabellen und Bilder werden umgewandelt. Statt der Schriftarten des Dokuments werden die eigenen Schriftarten von Usugami verwendet, daher können manche Zeilen anders umbrechen.',
+  web_office_note_powerpoint: 'Jede Folie wird zu einer Seite; ausgeblendete Folien werden weggelassen. Statt der Schriftarten der Präsentation werden die eigenen Schriftarten von Usugami verwendet, und Diagramme erscheinen als graue Flächen.',
+  web_office_note_excel: 'Jedes Blatt beginnt auf einer neuen Seite, wie beim Drucken in Excel; ausgeblendete Blätter werden weggelassen. Statt der Schriftarten der Arbeitsmappe werden die eigenen Schriftarten von Usugami verwendet, und Diagramme werden nicht übernommen.',
+  web_office_note_epub: 'Kapitel, Überschriften, Textformate, Listen, Tabellen und Bilder werden umgewandelt, und aus dem Inhaltsverzeichnis werden Lesezeichen. Es werden die eigenen Schriftarten von Usugami verwendet.',
+  web_office_too_large: 'Diese Arbeitsmappe ist zu groß, um sie auf diesem Gerät umzuwandeln. Lege in Excel oder einer anderen App einen Druckbereich für den Teil fest, den du brauchst, und versuche es dann noch einmal.',
+  web_office_too_large_many: 'Diese Arbeitsmappen sind zu groß, um sie auf diesem Gerät umzuwandeln. Lege in Excel oder einer anderen App einen Druckbereich für den Teil fest, den du brauchst, und versuche es dann noch einmal.',
+  web_opening_files: 'Dateien werden geöffnet…',
+  web_pick_documents: 'Dokumente auswählen',
 };

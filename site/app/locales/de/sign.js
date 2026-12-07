@@ -20,4 +20,8 @@ export default {
   sign_move_up: 'Unterschrift nach oben verschieben',
   sign_move_down: 'Unterschrift nach unten verschieben',
   sign_move_right: 'Unterschrift nach rechts verschieben',
+  web_sign_pad_hint: 'Unterschreibe mit der Maus, einem Stift oder dem Finger über der Linie.',
+  web_sign_place_hint: 'Ziehe die Unterschrift oder klicke auf die Stelle, an der sie stehen soll.',
+  web_sign_keys_hint: 'Die Pfeiltasten verschieben sie.',
+  web_sign_size_value: '{1} %',
 };

@@ -11,7 +11,7 @@ export default {
   layout_crop_box: 'Zuschnittrahmen',
   layout_crop_box_hint: 'Ziehe an den Kanten oder Ecken des Rahmens. Er erfasst auf jeder Seite, die du zuschneidest, denselben Anteil.',
   layout_crop_preview_description: 'Seite {1} mit dem Zuschnittrahmen',
-  layout_crop_preview_state: 'Behält {1} % der Breite und {2} % der Höhe',
+  layout_crop_preview_state: 'Behält {1} % der Breite und {2} % der Höhe',
   layout_crop_left: 'Links',
   layout_crop_top: 'Oben',
   layout_crop_right: 'Rechts',

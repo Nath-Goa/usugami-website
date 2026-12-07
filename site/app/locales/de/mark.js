@@ -7,7 +7,7 @@ export default {
   mark_adjust: 'Größe und Deckkraft des Wasserzeichens',
   mark_size: 'Größe',
   mark_opacity: 'Deckkraft',
-  mark_percent: '{1} %',
+  mark_percent: '{1} %',
   mark_preview_description: 'Seite 1 mit dem Usugami-Wasserzeichen',
   mark_working: 'Wasserzeichen wird aktualisiert…',
   mark_adding: 'Usugami-Wasserzeichen wird hinzugefügt…',

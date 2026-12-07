@@ -20,4 +20,5 @@ export default {
   rotate_selected_left: 'Ausgewählte Seiten nach links drehen',
   rotate_selected_right: 'Ausgewählte Seiten nach rechts drehen',
   remove_selected_pages: { one: '{1} Seite entfernen', other: '{1} Seiten entfernen' },
+  web_adding_pages: 'Seiten werden hinzugefügt…',
 };
