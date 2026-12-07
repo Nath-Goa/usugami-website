@@ -211,6 +211,7 @@ await test('import-strings reads Android strings as the app shows them', async (
     ['\\"quoted\\" \\\\ \\@ \\?', '"quoted" \\ @ ?'],
     ['caf\\u00e9', 'café'],
     ['line\\n  next', 'line\n next'],
+    ['%1$d %%   x', '%1$d %%  x'],
   ];
   for (const [xml, shown] of cases) {
     const got = androidUnescape(xml);

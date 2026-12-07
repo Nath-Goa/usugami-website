@@ -68,7 +68,8 @@ export function androidUnescape(text) {
       } else pieces.push([d, false]);
     } else if (c === '"') {
       quoted = !quoted;
-    } else if (!quoted && /\s/.test(c)) {
+    } else if (!quoted && /[ \t\r\n\f]/.test(c)) {
+      // Only ASCII white space collapses, as in aapt: a no-break space (U+00A0, U+202F) is kept.
       if (!pieces.length || !pieces.at(-1)[1]) pieces.push([' ', true]);
     } else {
       pieces.push([c, false]);
