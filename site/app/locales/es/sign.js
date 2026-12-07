@@ -20,4 +20,8 @@ export default {
   sign_move_up: 'Mover la firma hacia arriba',
   sign_move_down: 'Mover la firma hacia abajo',
   sign_move_right: 'Mover la firma a la derecha',
+  web_sign_pad_hint: 'Firma encima de la línea con el ratón, un lápiz óptico o el dedo.',
+  web_sign_place_hint: 'Arrastra la firma o haz clic donde debe ir.',
+  web_sign_keys_hint: 'Las teclas de flecha la mueven.',
+  web_sign_size_value: '{1} %',
 };

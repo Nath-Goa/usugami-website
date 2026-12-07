@@ -37,4 +37,10 @@ export default {
   redact_taller: 'Hacer el recuadro más alto',
   redact_delete_box: 'Eliminar el recuadro',
   redact_next_box: 'Elegir el siguiente recuadro',
+  web_redact_box: 'Recuadro {1} de {2}',
+  web_redact_keys_hint: 'Con un recuadro elegido, las teclas de flecha lo mueven, Mayús y las teclas de flecha cambian su tamaño, y Supr lo elimina.',
+  web_redact_zoom: 'Zoom',
+  web_redact_zoom_in: 'Acercar',
+  web_redact_zoom_out: 'Alejar',
+  web_redact_zoom_fit: 'Ajustar a la página',
 };

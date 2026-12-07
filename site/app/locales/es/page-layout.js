@@ -11,7 +11,7 @@ export default {
   layout_crop_box: 'Recuadro de recorte',
   layout_crop_box_hint: 'Arrastra los bordes o las esquinas del recuadro. Abarca la misma proporción de cada página que recortes.',
   layout_crop_preview_description: 'Página {1} con el recuadro de recorte',
-  layout_crop_preview_state: 'Conserva el {1} % del ancho y el {2} % del alto',
+  layout_crop_preview_state: 'Conserva el {1} % del ancho y el {2} % del alto',
   layout_crop_left: 'Izquierda',
   layout_crop_top: 'Arriba',
   layout_crop_right: 'Derecha',

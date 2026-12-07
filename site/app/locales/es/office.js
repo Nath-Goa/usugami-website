@@ -60,4 +60,12 @@ export default {
   office_too_large: 'Este libro es demasiado grande para convertirlo en un teléfono. Establece un área de impresión para la parte que necesitas en Excel u otra app y vuelve a intentarlo.',
   office_too_large_many: 'Estos libros son demasiado grandes para convertirlos en un teléfono. Establece un área de impresión para la parte que necesitas en Excel u otra app y vuelve a intentarlo.',
   office_convert_failed: 'No se pudo convertir este archivo. Revisa el archivo y el almacenamiento libre.',
+  web_office_note_word: 'Se convierten el texto, los títulos, las listas, las tablas y las imágenes. Las fuentes propias de Usugami sustituyen a las del documento, así que algunas líneas pueden cortarse en otro sitio.',
+  web_office_note_powerpoint: 'Cada diapositiva se convierte en una página; las diapositivas ocultas se omiten. Las fuentes propias de Usugami sustituyen a las de la presentación, y los gráficos aparecen como recuadros grises.',
+  web_office_note_excel: 'Cada hoja empieza en una página nueva, como al imprimir en Excel; las hojas ocultas se omiten. Las fuentes propias de Usugami sustituyen a las del libro, y los gráficos se omiten.',
+  web_office_note_epub: 'Se convierten los capítulos, los títulos, los estilos de texto, las listas, las tablas y las imágenes, y el índice pasa a ser marcadores. Se usan las fuentes propias de Usugami.',
+  web_office_too_large: 'Este libro es demasiado grande para convertirlo en este dispositivo. Establece un área de impresión para la parte que necesitas en Excel u otra app y vuelve a intentarlo.',
+  web_office_too_large_many: 'Estos libros son demasiado grandes para convertirlos en este dispositivo. Establece un área de impresión para la parte que necesitas en Excel u otra app y vuelve a intentarlo.',
+  web_opening_files: 'Abriendo los archivos…',
+  web_pick_documents: 'Elegir documentos',
 };

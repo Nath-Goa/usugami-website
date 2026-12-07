@@ -7,7 +7,7 @@ export default {
   mark_adjust: 'Tamaño y opacidad de la marca de agua',
   mark_size: 'Tamaño',
   mark_opacity: 'Opacidad',
-  mark_percent: '{1} %',
+  mark_percent: '{1} %',
   mark_preview_description: 'Página 1 con la marca de agua de Usugami',
   mark_working: 'Actualizando la marca de agua…',
   mark_adding: 'Añadiendo la marca de agua de Usugami…',
