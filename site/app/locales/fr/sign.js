@@ -23,5 +23,5 @@ export default {
   web_sign_pad_hint: 'Signez au-dessus de la ligne avec la souris, un stylet ou le doigt.',
   web_sign_place_hint: 'Faites glisser la signature, ou cliquez à l\'endroit où la placer.',
   web_sign_keys_hint: 'Les touches fléchées la déplacent.',
-  web_sign_size_value: '{1} %',
+  web_sign_size_value: '{1} %',
 };

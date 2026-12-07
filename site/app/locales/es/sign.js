@@ -23,5 +23,5 @@ export default {
   web_sign_pad_hint: 'Firma encima de la línea con el ratón, un lápiz óptico o el dedo.',
   web_sign_place_hint: 'Arrastra la firma o haz clic donde debe ir.',
   web_sign_keys_hint: 'Las teclas de flecha la mueven.',
-  web_sign_size_value: '{1} %',
+  web_sign_size_value: '{1} %',
 };
