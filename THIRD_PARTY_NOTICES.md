@@ -191,11 +191,12 @@ text in `licenses/`:
 | [GIFLIB](https://sourceforge.net/projects/giflib/) | Copyright (c) 1997 Eric S. Raymond | MIT | [licenses/giflib.txt](licenses/giflib.txt) |
 | [OpenLibm](https://github.com/JuliaMath/openlibm) (built with the libraries above) | The Julia Project, and the FreeBSD and OpenBSD authors named in the text | MIT, BSD-2-Clause, ISC and public-domain parts | [licenses/openlibm.txt](licenses/openlibm.txt) |
 
-### Language data: English, French, Spanish and Hindi
+### Language data: English, French, Spanish, Hindi, German, Portuguese and Indonesian
 
 `lang/eng.traineddata.gz`, `lang/fra.traineddata.gz`, `lang/spa.traineddata.gz`,
-`lang/hin.traineddata.gz`, from the npm packages @tesseract.js-data/eng, /fra, /spa and /hin
-1.0.0 (folder `4.0.0_best_int`).
+`lang/hin.traineddata.gz`, `lang/deu.traineddata.gz`, `lang/por.traineddata.gz`,
+`lang/ind.traineddata.gz`, from the npm packages @tesseract.js-data/eng, /fra, /spa, /hin, /deu,
+/por and /ind 1.0.0 (folder `4.0.0_best_int`).
 
 - What they are: Tesseract's "best" LSTM models
   ([tessdata_best](https://github.com/tesseract-ocr/tessdata_best)), converted to integers by
@@ -207,7 +208,7 @@ text in `licenses/`:
 - Changed by Usugami: in `lang/hin.traineddata.gz`, `npm run vendor` removes two settings from
   the data's config part, `classify_misfit_junk_penalty 0.125` (with the comment above it) and
   `merge_fragments_in_matrix F`, then compresses the file again. The LSTM-only engine has neither
-  setting and printed a warning for each. Every other part of the data, and the other three
+  setting and printed a warning for each. Every other part of the data, and the other six
   files, are unchanged.
 
 
@@ -274,6 +275,22 @@ and `-700-`: Latin only, in three weights; `site/assets/css/tokens.css` names th
 - Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
 - License: SIL Open Font License, Version 1.1. Text: `site/app/vendor/roboto/LICENSE.txt` (the
   package's own `LICENSE`)
+
+### Noto Sans Devanagari, for the screens in Hindi (@fontsource/noto-sans-devanagari 5.3.0)
+
+The font the web app's screens draw Devanagari letters in when the app is in Hindi, beside Roboto,
+as Android does. `site/app/vendor/noto-sans-devanagari/noto-sans-devanagari-devanagari-400-normal.woff2`,
+`-500-` and `-700-`: the Devanagari letters only, in three weights;
+`site/assets/css/tokens.css` names them in its `@font-face` rules, under a family name of the
+site's own (`Usugami Devanagari`) that only the app in Hindi uses.
+
+- Source: https://github.com/notofonts/devanagari (Noto Sans Devanagari 2.006), as web font files
+  cut to the Devanagari letters by [Fontsource](https://github.com/fontsource/fontsource) (the npm
+  package @fontsource/noto-sans-devanagari 5.3.0, which `npm run vendor` copies them from,
+  unchanged)
+- Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
+- License: SIL Open Font License, Version 1.1. Text:
+  `site/app/vendor/noto-sans-devanagari/LICENSE.txt` (the package's own `LICENSE`)
 
 ### Fonts written into PDFs
 
@@ -392,3 +409,10 @@ point at is there. When a library's major version changes, also check:
   package renames the files, change the `@font-face` rules in `site/assets/css/tokens.css` and the
   three paths in `site/app/sw.js`'s `SHELL` with them (`node tests/vendor.test.mjs` checks the
   rules).
+- Noto Sans Devanagari: the same, with "Version 2.006"; its files are not in `SHELL` (only the app
+  in Hindi uses them) but kept as data by `isData` in `site/app/sw.js`, which names their folder.
+- A text language added: its package in `package.json`, its code in `tools/vendor.mjs` (the list
+  of language data), `OCR_LANGS` in `site/app/js/lib/tesseract.js` and
+  `site/app/js/engine/ocr/languages.js`, its size in `APPROXIMATE_SIZES` in
+  `site/app/js/engine/ocr/loader.js`, then this file's section 5 and the language data's row in
+  `site/app/js/screens/licenses.js`.

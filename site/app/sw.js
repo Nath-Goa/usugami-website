@@ -4,8 +4,9 @@
 // Same-origin GET requests go to the network first, so the app is never stale while online; what
 // comes back is kept, and used when the network can't be reached (or the server fails). The shell
 // is kept when this worker installs. Everything else is kept as it is first used, not before:
-// libraries (site/app/vendor), fonts (site/app/fonts), text recognition's engine and language data
-// (vendor/tesseract, 4.8 to 8.4 MB a language) and tool screens, so a tool, a font or a text
+// libraries (site/app/vendor), fonts (site/app/fonts, and the Devanagari font of the screens in
+// Hindi, vendor/noto-sans-devanagari), text recognition's engine and language data
+// (vendor/tesseract, 4.7 to 8.4 MB a language) and tool screens, so a tool, a font or a text
 // language used once works offline afterwards. Other sites' requests are never answered or kept
 // here, nor are Range requests.
 //
@@ -99,13 +100,15 @@ const scope = () => self.registration.scope;
 
 /**
  * Whether `url` is data the same for every version (fonts, text recognition's languages), kept in
- * RUNTIME_CACHE across versions; anything else of this site is code, kept per version.
+ * RUNTIME_CACHE across versions; anything else of this site is code, kept per version. The
+ * Devanagari font is only for the app in Hindi, so it isn't in SHELL: it is kept when a screen in
+ * Hindi first uses it.
  */
 function isData(url) {
   const base = scope();
   if (!url.startsWith(base)) return false;
   const rest = url.slice(base.length).split(/[?#]/)[0];
-  return rest.startsWith('fonts/') || rest.startsWith('vendor/tesseract/lang/');
+  return rest.startsWith('fonts/') || rest.startsWith('vendor/tesseract/lang/') || rest.startsWith('vendor/noto-sans-devanagari/');
 }
 
 /**

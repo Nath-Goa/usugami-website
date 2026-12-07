@@ -18,6 +18,9 @@ const APPROXIMATE_SIZES = {
   fra: 707_000,
   spa: 2_100_000,
   hin: 1_390_000,
+  deu: 1_333_000,
+  por: 1_392_000,
+  ind: 1_194_000,
   font: 18_500,
 };
 

@@ -1,5 +1,5 @@
-// Text recognition (engine/ocr.js): Tesseract reading drawn pages in English, French, Spanish and
-// Hindi (with English), the invisible text layer it adds over the page image, and the edge cases of
+// Text recognition (engine/ocr.js): Tesseract reading drawn pages in English, French, Spanish,
+// Hindi (with English), German, Portuguese and Indonesian, the invisible text layer it adds over the page image, and the edge cases of
 // the app's own tests (PdfToolsDeviceTest, BuiltInOcrDeviceTest, TextDetectionTest.picturesAreReadBigEnough).
 //
 //   node tests/ocr.test.mjs
@@ -120,7 +120,7 @@ async function modelCharacters(code) {
   return [...chars];
 }
 const characters = {};
-for (const code of ['eng', 'fra', 'spa', 'hin']) characters[code] = await modelCharacters(code);
+for (const code of ['eng', 'fra', 'spa', 'hin', 'deu', 'por', 'ind']) characters[code] = await modelCharacters(code);
 
 // ---------------------------------------------------------------------------------------------
 // In the browser.
@@ -429,7 +429,7 @@ await withPage(async (page, url) => {
     assert(r.control === 'a b c', `control characters become spaces: ${JSON.stringify(r.control)}`);
   });
 
-  await test('every character the four models can read has a glyph in the text layer\'s font', async () => {
+  await test('every character the seven models can read has a glyph in the text layer\'s font', async () => {
     const missing = await page.evaluate(async (characters) => {
       const bytes = new Uint8Array(await (await fetch(new URL('app/fonts/UsugamiOcr-Regular.ttf', T.base))).arrayBuffer());
       const font = T.fontkit.create(bytes);
@@ -566,6 +566,33 @@ await withPage(async (page, url) => {
       // Punctuation alone isn't a word to look for.
       checkWordsLieOverTheirInk(r, { ...setup, label: c.lang });
       assert(r.changed === 0, `${c.lang}: invisible`);
+    }
+  });
+
+  await test('German, Portuguese and Indonesian are read with their own data, letters and all', async () => {
+    const cases = [
+      // (Tesseract's German data reads "Übung" as "Ubung" at some places in a line.)
+      { lang: 'de', code: 'deu', line: 'Die Größe der Tür für Mädchen' },
+      { lang: 'pt', code: 'por', line: 'A ação do coração não é só pão e maçã' },
+      { lang: 'id', code: 'ind', line: 'Saya membaca buku di perpustakaan setiap hari' },
+    ];
+    for (const c of cases) {
+      const fetched = [];
+      const onRequest = (r) => { const m = r.url().match(/\/lang\/(\w+)\.traineddata\.gz$/); if (m) fetched.push(m[1]); };
+      page.on('request', onRequest);
+      const r = await page.evaluate(async ({ lang, line }) => {
+        const { canvas } = T.picture({ width: 1600, height: 200, lines: [{ text: line, x: 60, y: 120, size: 56 }] });
+        const recognizer = await T.ocr.createRecognizer(lang);
+        try {
+          return { language: recognizer.language, text: (await recognizer.recognize(canvas)).text };
+        } finally {
+          recognizer.terminate();
+        }
+      }, c);
+      page.off('request', onRequest);
+      assert(r.language === c.lang, `${c.lang}: recognizer for ${r.language}`);
+      assert(fetched.length && fetched.every((code) => code === c.code), `${c.lang}: reads ${c.code}.traineddata, fetched ${fetched}`);
+      assert(r.text === c.line, `${c.lang}: read ${JSON.stringify(r.text)}`);
     }
   });
 
@@ -808,8 +835,10 @@ await withPage(async (page, url) => {
   });
 
   await test('the default text language follows the app\'s', async () => {
-    const r = await page.evaluate(() => ['en', 'fr', 'es-MX', 'hi', 'de', undefined].map((l) => T.ocr.defaultOcrLanguage(l)));
-    assert(r.join() === 'en,fr,es,hi,en,en', r.join());
+    const r = await page.evaluate(() => ['en', 'fr', 'es-MX', 'hi', 'de', 'pt-BR', 'id', 'it', undefined].map((l) => T.ocr.defaultOcrLanguage(l)));
+    assert(r.join() === 'en,fr,es,hi,de,pt,id,en,en', r.join());
+    // The order the app's OcrLanguage lists them in, for "Text language".
+    assert((await page.evaluate(() => T.ocr.OCR_LANGUAGES.join())) === 'en,fr,es,hi,de,pt,id', 'the app\'s order');
   });
 });
 

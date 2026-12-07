@@ -2,10 +2,13 @@
 // can offer them without loading it. engine/ocr.js exports these too.
 
 /** The languages text recognition offers (the app's OcrLanguage), in its order. */
-export const OCR_LANGUAGES = ['en', 'fr', 'es', 'hi'];
+export const OCR_LANGUAGES = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];
 
 /** The string key naming each language in "Text language" (strings.xml). */
-export const OCR_LANGUAGE_NAMES = { en: 'ocr_english', fr: 'ocr_french', es: 'ocr_spanish', hi: 'ocr_hindi' };
+export const OCR_LANGUAGE_NAMES = {
+  en: 'ocr_english', fr: 'ocr_french', es: 'ocr_spanish', hi: 'ocr_hindi',
+  de: 'ocr_german', pt: 'ocr_portuguese', id: 'ocr_indonesian',
+};
 
 /** Text recognition starts on the app's language (README), English when it has no model for it. */
 export function defaultOcrLanguage(appLanguage) {

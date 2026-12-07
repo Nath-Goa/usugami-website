@@ -353,7 +353,7 @@ them into a folder per language:
    button names are in `pdfer/app/src/main/res/values-fr/strings.xml` (`values-es`, `values-hi`).
    Home's feature texts are translated in the app's `fastlane/metadata/android/fr-FR/`, `es-ES/`
    and `hi-IN/` (`full_description.txt`, `short_description.txt`). For Hindi, `--u-font` falls back to the system's fonts with Devanagari (the site's Roboto has
-   Latin letters only; Noto Sans Devanagari for the text on screen is to come with the languages), and `.eyebrow` drops its
+   Latin letters only; the web app in Hindi carries Noto Sans Devanagari, the pages don't), and `.eyebrow` drops its
    upper case and letter spacing under `:lang(hi)`.
 4. Show the language switcher: in every page's footer, remove `hidden` from
    `<nav class="lang-switch">` and un-comment the links (each page links to the same page in the

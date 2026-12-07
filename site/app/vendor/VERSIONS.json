@@ -9,6 +9,10 @@
   "@tesseract.js-data/fra": "1.0.0",
   "@tesseract.js-data/spa": "1.0.0",
   "@tesseract.js-data/hin": "1.0.0",
+  "@tesseract.js-data/deu": "1.0.0",
+  "@tesseract.js-data/por": "1.0.0",
+  "@tesseract.js-data/ind": "1.0.0",
   "libheif-js": "1.23.5",
-  "@fontsource/roboto": "5.3.0"
+  "@fontsource/roboto": "5.3.0",
+  "@fontsource/noto-sans-devanagari": "5.3.0"
 }

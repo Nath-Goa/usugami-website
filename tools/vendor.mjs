@@ -227,7 +227,9 @@ for (const f of await readdir(join(nm, 'tesseract.js-core'))) {
   }
 }
 await copy(join(nm, 'tesseract.js-core/LICENSE'), join(out, 'tesseract/core/LICENSE'));
-for (const lang of ['eng', 'fra', 'spa', 'hin']) {
+// The app's text languages (OcrLanguage): English, French, Spanish, Hindi, German, Portuguese and
+// Indonesian.
+for (const lang of ['eng', 'fra', 'spa', 'hin', 'deu', 'por', 'ind']) {
   const pkg = `@tesseract.js-data/${lang}`;
   versions[pkg] = version(pkg);
   const from = join(nm, pkg, '4.0.0_best_int', `${lang}.traineddata.gz`);
@@ -258,6 +260,16 @@ for (const weight of [400, 500, 700]) {
   await copy(join(nm, '@fontsource/roboto/files', file), join(out, 'roboto', file));
 }
 await copy(join(nm, '@fontsource/roboto/LICENSE'), join(out, 'roboto/LICENSE'));
+
+// Noto Sans Devanagari: the web app's screens in Hindi (tokens.css names these files under a family
+// name of its own, used only when the app is in Hindi), as Android draws Devanagari. The Devanagari
+// letters only (Roboto has the Latin ones), in the same three weights.
+versions['@fontsource/noto-sans-devanagari'] = version('@fontsource/noto-sans-devanagari');
+for (const weight of [400, 500, 700]) {
+  const file = `noto-sans-devanagari-devanagari-${weight}-normal.woff2`;
+  await copy(join(nm, '@fontsource/noto-sans-devanagari/files', file), join(out, 'noto-sans-devanagari', file));
+}
+await copy(join(nm, '@fontsource/noto-sans-devanagari/LICENSE'), join(out, 'noto-sans-devanagari/LICENSE'));
 
 // Material icons: tools/build-icons.mjs copies the ones the app draws into js/core/icons.js. Their
 // license (Apache-2.0) is served from here, so the site carries a copy of it.

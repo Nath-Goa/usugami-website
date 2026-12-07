@@ -44,8 +44,9 @@ export const THIRD_PARTY = [
     text: 'vendor/tesseract/core/LICENSE.txt', home: 'https://github.com/naptha/tesseract.js-core',
   },
   {
-    name: 'Tesseract trained data (eng, fra, spa, hin)', version: '@tesseract.js-data/eng',
-    packages: ['@tesseract.js-data/eng', '@tesseract.js-data/fra', '@tesseract.js-data/spa', '@tesseract.js-data/hin'],
+    name: 'Tesseract trained data (eng, fra, spa, hin, deu, por, ind)', version: '@tesseract.js-data/eng',
+    packages: ['@tesseract.js-data/eng', '@tesseract.js-data/fra', '@tesseract.js-data/spa', '@tesseract.js-data/hin',
+      '@tesseract.js-data/deu', '@tesseract.js-data/por', '@tesseract.js-data/ind'],
     purpose: 'web_lic_tessdata', license: 'Apache License 2.0',
     copyright: 'Copyright Google and the Tesseract OCR authors (tessdata_best)', text: 'vendor/tesseract/core/LICENSE.txt', home: 'https://github.com/tesseract-ocr/tessdata_best',
   },
@@ -63,6 +64,11 @@ export const THIRD_PARTY = [
     // package only cuts and wraps the files (vendor.test.mjs checks they still say this).
     name: 'Roboto', fixedVersion: '3.015', packages: ['@fontsource/roboto'], purpose: 'web_lic_roboto', license: 'SIL Open Font License 1.1',
     copyright: 'Copyright 2011 The Roboto Project Authors. Web font files by Fontsource.', text: 'vendor/roboto/LICENSE.txt', home: 'https://github.com/googlefonts/roboto-classic',
+  },
+  {
+    // As Roboto: the font's own version (vendor.test.mjs checks the files say it).
+    name: 'Noto Sans Devanagari', fixedVersion: '2.006', packages: ['@fontsource/noto-sans-devanagari'], purpose: 'web_lic_noto_screens', license: 'SIL Open Font License 1.1',
+    copyright: 'Copyright 2022 The Noto Project Authors. Web font files by Fontsource.', text: 'vendor/noto-sans-devanagari/LICENSE.txt', home: 'https://github.com/notofonts/devanagari',
   },
   {
     name: ICON_SET.name, fixedVersion: ICON_SET.version, purpose: 'web_lic_icons', license: 'Apache License 2.0',
@@ -99,7 +105,8 @@ export async function mount(ctx) {
   const own = h('li', { class: 'license license--own' },
     h('h2', null, t('home_title')),
     h('p', null, t('web_license_usugami')),
-    h('p', { class: 'license-meta' }, `GNU General Public License v3.0 or later · ${t('about_copyright')}`),
+    // The licence's full name in English; in other languages the app's own short name for it.
+    h('p', { class: 'license-meta' }, `${getLanguage() === 'en' ? 'GNU General Public License v3.0 or later' : t('about_license_detail')} · ${t('about_copyright')}`),
     h('div', { class: 'license-links' },
       link('https://www.gnu.org/licenses/gpl-3.0.html', t('web_license_text')),
       link(WEBSITE_SOURCE_URL, t('about_source'))));

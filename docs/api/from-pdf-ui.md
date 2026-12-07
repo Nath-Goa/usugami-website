@@ -87,7 +87,7 @@ download lines, `ocr_problem_*`) are `images.js`'s, which the screen loads besid
 ## Differences from the app
 
 - The file sheet has the host's "Choose another PDF" foot (a web extra of the host).
-- The Text language chip offers the four languages the web app reads (`engine/ocr/languages.js`).
+- The Text language chip offers the seven languages the web app reads (`engine/ocr/languages.js`).
 - The problem dialog never shows the app's Google Play help line (`ocr_problem_help`): the web
   app's text recognition comes from this site.
 

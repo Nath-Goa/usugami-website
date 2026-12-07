@@ -38,6 +38,38 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Noto Sans Devanagari, the font Android draws Hindi in beside Roboto, carried by the site for the
+   web app in Hindi: Devanagari letters only, in the same three weights. Its family name is the
+   site's own, named only in --u-font under :root:lang(hi) below, so a page or screen in another
+   language never downloads it (not even for the word हिन्दी on the language screen), and a font
+   of the same name on the device never stands in for it. */
+@font-face {
+  font-family: "Usugami Devanagari";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../app/vendor/noto-sans-devanagari/noto-sans-devanagari-devanagari-400-normal.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
+
+@font-face {
+  font-family: "Usugami Devanagari";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../../app/vendor/noto-sans-devanagari/noto-sans-devanagari-devanagari-500-normal.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
+
+@font-face {
+  font-family: "Usugami Devanagari";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../app/vendor/noto-sans-devanagari/noto-sans-devanagari-devanagari-700-normal.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
+
 :root {
   color-scheme: light;
 
@@ -211,8 +243,10 @@
 }
 
 /* Hindi keeps every size and weight, with no letter spacing and taller lines for the marks above
-   and below Devanagari letters. */
+   and below Devanagari letters. Its letters are drawn in the site's Noto Sans Devanagari (above),
+   Latin ones and digits in Roboto, as on Android. */
 :root:lang(hi) {
+  --u-font: "Roboto", "Usugami Devanagari", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif;
   --u-type-display: 400 1.875rem/2.5rem var(--u-font);
   --u-type-headline: 400 1.5rem/2.125rem var(--u-font);
   --u-type-headline-medium: 500 1.625rem/2.25rem var(--u-font);

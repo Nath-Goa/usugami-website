@@ -2,10 +2,10 @@
 const vendor = new URL('../../vendor/tesseract/', import.meta.url);
 
 /** Tesseract's language codes for the app's text languages. Hindi mode also reads English. */
-export const OCR_LANGS = { en: 'eng', fr: 'fra', es: 'spa', hi: 'hin+eng' };
+export const OCR_LANGS = { en: 'eng', fr: 'fra', es: 'spa', hi: 'hin+eng', de: 'deu', pt: 'por', id: 'ind' };
 
 /**
- * A Tesseract worker for one of the app's text languages ('en', 'fr', 'es', 'hi'). Everything
+ * A Tesseract worker for one of the app's text languages ('en', 'fr', 'es', 'hi', 'de', 'pt', 'id'). Everything
  * it needs (worker, engine, language data) comes from this site. Call worker.terminate() when done.
  *
  * - `logger(message)`: tesseract.js's progress messages.
