@@ -434,7 +434,7 @@
   box-sizing: border-box;
   min-width: 56px;
   margin: 0;
-  padding: 6px 2px;
+  padding: 6px 0;
   border: 0;
   border-radius: var(--u-radius-tile);
   background: none;

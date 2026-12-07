@@ -614,7 +614,7 @@
 }
 
 .images-bottombar > .images-add-button {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
 }
 
