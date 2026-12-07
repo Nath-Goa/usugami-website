@@ -20,4 +20,8 @@ export default {
   sign_move_up: 'हस्ताक्षर ऊपर ले जाएं',
   sign_move_down: 'हस्ताक्षर नीचे ले जाएं',
   sign_move_right: 'हस्ताक्षर दाईं ओर ले जाएं',
+  web_sign_pad_hint: 'माउस, पेन या उंगली से लाइन के ऊपर साइन करें।',
+  web_sign_place_hint: 'हस्ताक्षर को खींचकर ले जाएं, या जहां लगाना हो वहां क्लिक करें।',
+  web_sign_keys_hint: 'ऐरो कीज़ इसे खिसकाती हैं।',
+  web_sign_size_value: '{1}%',
 };

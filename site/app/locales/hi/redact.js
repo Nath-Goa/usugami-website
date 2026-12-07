@@ -37,4 +37,10 @@ export default {
   redact_taller: 'बॉक्स की ऊंचाई बढ़ाएं',
   redact_delete_box: 'बॉक्स हटाएं',
   redact_next_box: 'अगला बॉक्स चुनें',
+  web_redact_box: '{2} में से बॉक्स {1}',
+  web_redact_keys_hint: 'बॉक्स चुना हो, तो ऐरो कीज़ उसे खिसकाती हैं, Shift और ऐरो कीज़ उसका साइज़ बदलती हैं, और Delete उसे हटाता है।',
+  web_redact_zoom: 'ज़ूम',
+  web_redact_zoom_in: 'ज़ूम इन करें',
+  web_redact_zoom_out: 'ज़ूम आउट करें',
+  web_redact_zoom_fit: 'पेज फ़िट करें',
 };

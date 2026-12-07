@@ -20,4 +20,5 @@ export default {
   rotate_selected_left: 'चुने गए पेजों को बाईं ओर घुमाएं',
   rotate_selected_right: 'चुने गए पेजों को दाईं ओर घुमाएं',
   remove_selected_pages: { one: '{1} पेज हटाएं', other: '{1} पेज हटाएं' },
+  web_adding_pages: 'पेज जोड़े जा रहे हैं…',
 };

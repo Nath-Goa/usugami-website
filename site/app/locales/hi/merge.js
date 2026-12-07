@@ -12,4 +12,5 @@ export default {
   merge_page_line: '{1}. {2}, पेज {3}',
   pdf_merge_action: 'PDF मर्ज करें',
   pdf_need_two: 'मर्ज करने के लिए कम से कम दो PDF जोड़ें।',
+  web_adding_pdfs: 'PDF जोड़ी जा रही हैं…',
 };
