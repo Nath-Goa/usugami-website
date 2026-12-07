@@ -37,4 +37,10 @@ export default {
   redact_taller: 'Deixar a caixa mais alta',
   redact_delete_box: 'Excluir caixa',
   redact_next_box: 'Escolher a próxima caixa',
+  web_redact_box: 'Caixa {1} de {2}',
+  web_redact_keys_hint: 'Com uma caixa escolhida, use as teclas de seta para movê-la, Shift e as teclas de seta para mudar o tamanho dela e Delete para removê-la.',
+  web_redact_zoom: 'Zoom',
+  web_redact_zoom_in: 'Aumentar zoom',
+  web_redact_zoom_out: 'Diminuir zoom',
+  web_redact_zoom_fit: 'Ajustar à página',
 };

@@ -127,4 +127,12 @@ export default {
   ocr_problem_retry: 'Para criar o PDF agora, desative o OCR e tente novamente.',
   msg_skipped_unsupported: { one: '{1} arquivo ignorado: apenas imagens JPG, PNG, HEIC, AVIF, WebP, BMP e GIF são compatíveis.', many: '{1} arquivos ignorados: apenas imagens JPG, PNG, HEIC, AVIF, WebP, BMP e GIF são compatíveis.', other: '{1} arquivos ignorados: apenas imagens JPG, PNG, HEIC, AVIF, WebP, BMP e GIF são compatíveis.' },
   msg_failed_import: { one: 'Não foi possível ler {1} imagem.', many: 'Não foi possível ler {1} imagens.', other: 'Não foi possível ler {1} imagens.' },
+  web_empty_body: 'Escolha suas imagens, coloque-as em ordem e converta. Tudo acontece neste dispositivo. Nada é enviado para a internet.',
+  web_empty_share_hint: 'Dica: você também pode soltar ou colar imagens aqui, ou compartilhá-las com o Usugami depois de instalá-lo como app.',
+  web_reorder_hint_mouse: 'Arraste uma página para mudar a ordem ou pressione Ctrl e uma tecla de seta',
+  web_crop_handle_hint: 'Use as teclas de seta para movê-lo, um passo por vez.',
+  web_scan_pages: 'Páginas',
+  web_ocr_note: 'O texto é reconhecido neste dispositivo. Na primeira vez que você usa um idioma, os dados de reconhecimento dele são baixados deste site.',
+  web_ocr_download_note: 'Isso acontece na primeira vez que você usa cada idioma neste navegador e precisa de conexão com a internet. Suas imagens ficam neste dispositivo.',
+  web_skipped_unsupported_no_avif: { one: '{1} arquivo ignorado: apenas imagens JPG, PNG, HEIC, WebP, BMP e GIF são compatíveis neste navegador.', many: '{1} arquivos ignorados: apenas imagens JPG, PNG, HEIC, WebP, BMP e GIF são compatíveis neste navegador.', other: '{1} arquivos ignorados: apenas imagens JPG, PNG, HEIC, WebP, BMP e GIF são compatíveis neste navegador.' },
 };

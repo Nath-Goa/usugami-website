@@ -60,4 +60,12 @@ export default {
   office_too_large: 'Esta planilha é grande demais para ser convertida em um celular. No Excel ou em outro app, defina uma área de impressão com a parte de que você precisa e tente novamente.',
   office_too_large_many: 'Estas planilhas são grandes demais para serem convertidas em um celular. No Excel ou em outro app, defina uma área de impressão com a parte de que você precisa e tente novamente.',
   office_convert_failed: 'Não foi possível converter este arquivo. Verifique o arquivo e o espaço livre.',
+  web_office_note_word: 'Textos, títulos, listas, tabelas e imagens são convertidos. As fontes do próprio Usugami substituem as do documento, então algumas linhas podem quebrar em outro ponto.',
+  web_office_note_powerpoint: 'Cada slide vira uma página; slides ocultos ficam de fora. As fontes do próprio Usugami substituem as da apresentação, e os gráficos aparecem como caixas cinza.',
+  web_office_note_excel: 'Cada aba começa em uma nova página, como o Excel imprime; abas ocultas ficam de fora. As fontes do próprio Usugami substituem as da planilha, e os gráficos não são incluídos.',
+  web_office_note_epub: 'Capítulos, títulos, estilos de texto, listas, tabelas e imagens são convertidos, e o sumário se transforma em marcadores. São usadas as fontes do próprio Usugami.',
+  web_office_too_large: 'Esta planilha é grande demais para ser convertida neste dispositivo. No Excel ou em outro app, defina uma área de impressão com a parte de que você precisa e tente novamente.',
+  web_office_too_large_many: 'Estas planilhas são grandes demais para serem convertidas neste dispositivo. No Excel ou em outro app, defina uma área de impressão com a parte de que você precisa e tente novamente.',
+  web_opening_files: 'Abrindo os arquivos…',
+  web_pick_documents: 'Escolher documentos',
 };

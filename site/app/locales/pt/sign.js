@@ -20,4 +20,8 @@ export default {
   sign_move_up: 'Mover assinatura para cima',
   sign_move_down: 'Mover assinatura para baixo',
   sign_move_right: 'Mover assinatura para a direita',
+  web_sign_pad_hint: 'Assine acima da linha com o mouse, a caneta ou o dedo.',
+  web_sign_place_hint: 'Arraste a assinatura ou clique onde ela deve ficar.',
+  web_sign_keys_hint: 'Use as teclas de seta para movê-la.',
+  web_sign_size_value: '{1}%',
 };

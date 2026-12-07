@@ -20,4 +20,5 @@ export default {
   rotate_selected_left: 'Girar as páginas selecionadas para a esquerda',
   rotate_selected_right: 'Girar as páginas selecionadas para a direita',
   remove_selected_pages: { one: 'Remover {1} página', many: 'Remover {1} páginas', other: 'Remover {1} páginas' },
+  web_adding_pages: 'Adicionando páginas…',
 };
