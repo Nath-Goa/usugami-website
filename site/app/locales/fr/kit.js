@@ -12,7 +12,7 @@ export default {
   gray_color_left: { one: 'La page {2} est encore partiellement en couleur', many: '{1} pages sont encore partiellement en couleur : {2}', other: '{1} pages sont encore partiellement en couleur : {2}' },
   web_drop_hint: 'Ou déposez des fichiers ici',
   web_files_unreadable: { one: 'Impossible de lire {1} fichier.', many: 'Impossible de lire {1} fichiers.', other: 'Impossible de lire {1} fichiers.' },
-  web_page_moved: 'Nouvelle position : {1} sur {2}',
+  web_page_moved: 'Nouvelle position : {1} sur {2}',
   web_reorder_hint: 'Pour changer l\'ordre, appuyez sur Ctrl et une touche fléchée, ou faites glisser.',
   web_file_name_for: 'Nom du fichier pour {1}',
   web_open_blocked: 'Votre navigateur a bloqué le nouvel onglet. Autorisez les fenêtres pop-up pour ce site, ou enregistrez plutôt le fichier.',

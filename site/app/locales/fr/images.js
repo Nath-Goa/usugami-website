@@ -128,11 +128,11 @@ export default {
   msg_skipped_unsupported: { one: '{1} fichier ignoré : seules les images JPG, PNG, HEIC, AVIF, WebP, BMP et GIF sont prises en charge.', many: '{1} fichiers ignorés : seules les images JPG, PNG, HEIC, AVIF, WebP, BMP et GIF sont prises en charge.', other: '{1} fichiers ignorés : seules les images JPG, PNG, HEIC, AVIF, WebP, BMP et GIF sont prises en charge.' },
   msg_failed_import: { one: 'Impossible de lire {1} image.', many: 'Impossible de lire {1} images.', other: 'Impossible de lire {1} images.' },
   web_empty_body: 'Choisissez vos images, mettez-les dans l\'ordre et convertissez-les. Tout se passe sur cet appareil. Rien n\'est envoyé en ligne.',
-  web_empty_share_hint: 'Astuce : vous pouvez aussi déposer ou coller des images ici, ou les partager avec Usugami une fois qu\'il est installé en tant qu\'application.',
+  web_empty_share_hint: 'Astuce : vous pouvez aussi déposer ou coller des images ici, ou les partager avec Usugami une fois qu\'il est installé en tant qu\'application.',
   web_reorder_hint_mouse: 'Faites glisser une page pour changer l\'ordre, ou appuyez sur Ctrl et une touche fléchée',
   web_crop_handle_hint: 'Les touches fléchées le déplacent d\'un pas à la fois.',
   web_scan_pages: 'Pages',
   web_ocr_note: 'Le texte est reconnu sur cet appareil. La première fois que vous utilisez une langue, ses données de reconnaissance sont téléchargées depuis ce site.',
   web_ocr_download_note: 'Cela se produit la première fois que vous utilisez chaque langue dans ce navigateur et nécessite une connexion Internet. Vos images restent sur cet appareil.',
-  web_skipped_unsupported_no_avif: { one: '{1} fichier ignoré : seules les images JPG, PNG, HEIC, WebP, BMP et GIF sont prises en charge dans ce navigateur.', many: '{1} fichiers ignorés : seules les images JPG, PNG, HEIC, WebP, BMP et GIF sont prises en charge dans ce navigateur.', other: '{1} fichiers ignorés : seules les images JPG, PNG, HEIC, WebP, BMP et GIF sont prises en charge dans ce navigateur.' },
+  web_skipped_unsupported_no_avif: { one: '{1} fichier ignoré : seules les images JPG, PNG, HEIC, WebP, BMP et GIF sont prises en charge dans ce navigateur.', many: '{1} fichiers ignorés : seules les images JPG, PNG, HEIC, WebP, BMP et GIF sont prises en charge dans ce navigateur.', other: '{1} fichiers ignorés : seules les images JPG, PNG, HEIC, WebP, BMP et GIF sont prises en charge dans ce navigateur.' },
 };
