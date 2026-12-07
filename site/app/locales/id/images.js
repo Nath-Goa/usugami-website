@@ -127,4 +127,12 @@ export default {
   ocr_problem_retry: 'Untuk membuat PDF sekarang, nonaktifkan OCR, lalu coba lagi.',
   msg_skipped_unsupported: { other: '{1} file dilewati: hanya gambar JPG, PNG, HEIC, AVIF, WebP, BMP, dan GIF yang didukung.' },
   msg_failed_import: { other: 'Tidak dapat membaca {1} gambar.' },
+  web_empty_body: 'Pilih gambar, atur urutannya, lalu konversi. Semuanya diproses di perangkat ini. Tidak ada yang diupload.',
+  web_empty_share_hint: 'Tips: Anda juga dapat menyeret atau menempelkan gambar ke sini, atau membagikannya ke Usugami setelah Usugami dipasang sebagai aplikasi.',
+  web_reorder_hint_mouse: 'Tarik halaman untuk mengubah urutannya, atau tekan Ctrl dan tombol panah',
+  web_crop_handle_hint: 'Tombol panah menggesernya selangkah demi selangkah.',
+  web_scan_pages: 'Halaman',
+  web_ocr_note: 'Teks dikenali di perangkat ini. Saat pertama kali Anda menggunakan suatu bahasa, data pengenalannya didownload dari situs ini.',
+  web_ocr_download_note: 'Ini terjadi saat pertama kali Anda menggunakan tiap bahasa di browser ini dan memerlukan koneksi internet. Gambar Anda tetap di perangkat ini.',
+  web_skipped_unsupported_no_avif: { other: '{1} file dilewati: hanya gambar JPG, PNG, HEIC, WebP, BMP, dan GIF yang didukung di browser ini.' },
 };

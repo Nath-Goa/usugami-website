@@ -12,4 +12,5 @@ export default {
   merge_page_line: '{1}. {2}, halaman {3}',
   pdf_merge_action: 'Gabungkan PDF',
   pdf_need_two: 'Tambahkan minimal dua PDF untuk digabungkan.',
+  web_adding_pdfs: 'Menambahkan PDF…',
 };

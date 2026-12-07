@@ -20,4 +20,5 @@ export default {
   rotate_selected_left: 'Putar halaman yang dipilih ke kiri',
   rotate_selected_right: 'Putar halaman yang dipilih ke kanan',
   remove_selected_pages: { other: 'Hapus {1} halaman' },
+  web_adding_pages: 'Menambahkan halaman…',
 };

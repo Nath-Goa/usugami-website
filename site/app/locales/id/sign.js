@@ -20,4 +20,8 @@ export default {
   sign_move_up: 'Geser tanda tangan ke atas',
   sign_move_down: 'Geser tanda tangan ke bawah',
   sign_move_right: 'Geser tanda tangan ke kanan',
+  web_sign_pad_hint: 'Buat tanda tangan di atas garis dengan mouse, pena, atau jari.',
+  web_sign_place_hint: 'Tarik tanda tangan, atau klik tempat untuk meletakkannya.',
+  web_sign_keys_hint: 'Tombol panah menggesernya.',
+  web_sign_size_value: '{1}%',
 };

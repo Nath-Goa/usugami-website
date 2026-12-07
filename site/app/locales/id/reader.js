@@ -38,4 +38,7 @@ export default {
   reader_copy_too_long: 'Teks terlalu banyak untuk disalin sekaligus. Pilih lebih sedikit teks, atau gunakan alat PDF ke gambar atau teks untuk mendapatkan semuanya.',
   reader_copy_unread: 'Teks pada halaman {1} tidak dapat dibaca, sehingga tidak ada yang disalin.',
   reader_no_text: 'Halaman ini tidak memiliki teks untuk dipilih. Jika ini hasil pindaian, alat PDF ke gambar atau teks dapat membacanya.',
+  web_reader_pick: 'Pilih file',
+  web_reader_pick_detail: 'PDF, Word, Excel, PowerPoint, atau EPUB',
+  web_reader_pages: 'Halaman',
 };

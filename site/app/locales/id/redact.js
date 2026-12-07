@@ -37,4 +37,10 @@ export default {
   redact_taller: 'Tambah tinggi kotak',
   redact_delete_box: 'Hapus kotak',
   redact_next_box: 'Pilih kotak berikutnya',
+  web_redact_box: 'Kotak {1} dari {2}',
+  web_redact_keys_hint: 'Saat kotak dipilih, tombol panah menggesernya, Shift dan tombol panah mengubah ukurannya, dan Delete menghapusnya.',
+  web_redact_zoom: 'Zoom',
+  web_redact_zoom_in: 'Perbesar',
+  web_redact_zoom_out: 'Perkecil',
+  web_redact_zoom_fit: 'Sesuaikan halaman',
 };

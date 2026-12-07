@@ -60,4 +60,12 @@ export default {
   office_too_large: 'Buku kerja ini terlalu besar untuk dikonversi di ponsel. Atur area cetak untuk bagian yang Anda perlukan di Excel atau aplikasi lain, lalu coba lagi.',
   office_too_large_many: 'Buku-buku kerja ini terlalu besar untuk dikonversi di ponsel. Atur area cetak untuk bagian yang Anda perlukan di Excel atau aplikasi lain, lalu coba lagi.',
   office_convert_failed: 'Tidak dapat mengonversi file ini. Periksa file dan ruang penyimpanan kosong.',
+  web_office_note_word: 'Teks, judul, daftar, tabel, dan gambar ikut dikonversi. Font milik Usugami menggantikan font dokumen, jadi pergantian baris di beberapa tempat mungkin berbeda.',
+  web_office_note_powerpoint: 'Setiap slide menjadi satu halaman; slide tersembunyi tidak disertakan. Font milik Usugami menggantikan font presentasi, dan grafik ditampilkan sebagai kotak abu-abu.',
+  web_office_note_excel: 'Setiap sheet dimulai di halaman baru, seperti saat dicetak di Excel; sheet tersembunyi tidak disertakan. Font milik Usugami menggantikan font buku kerja, dan grafik tidak disertakan.',
+  web_office_note_epub: 'Bab, judul, gaya teks, daftar, tabel, dan gambar ikut dikonversi, dan daftar isi menjadi bookmark. Teks memakai font milik Usugami.',
+  web_office_too_large: 'Buku kerja ini terlalu besar untuk dikonversi di perangkat ini. Atur area cetak untuk bagian yang Anda perlukan di Excel atau aplikasi lain, lalu coba lagi.',
+  web_office_too_large_many: 'Buku-buku kerja ini terlalu besar untuk dikonversi di perangkat ini. Atur area cetak untuk bagian yang Anda perlukan di Excel atau aplikasi lain, lalu coba lagi.',
+  web_opening_files: 'Membuka file…',
+  web_pick_documents: 'Pilih dokumen',
 };
