@@ -111,6 +111,14 @@ function changed() {
   }
 }
 
+let lastSavedAt = 0;
+
+/** The time of a save, always later than the one before in this page, so that files saved within the same millisecond keep the order they were saved in. */
+function nextSavedAt() {
+  lastSavedAt = Math.max(Date.now(), lastSavedAt + 1);
+  return lastSavedAt;
+}
+
 function newId() {
   const random = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   return `${Date.now().toString(36)}-${random}`;
@@ -152,7 +160,7 @@ export async function addRecent(outputFile) {
     if (!outputFile?.name || !bytes) return;
     const name = String(outputFile.name);
     const type = outputFile.type || 'application/pdf';
-    const entry = { id: newId(), name, type, size: bytes.length, savedAt: Date.now() };
+    const entry = { id: newId(), name, type, size: bytes.length, savedAt: nextSavedAt() };
     const db = await openDb();
     if (!db) {
       const same = memory.list.find((f) => f.name === name && f.size === bytes.length && sameBytes(memory.bytes.get(f.id), bytes));

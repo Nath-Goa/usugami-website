@@ -1322,6 +1322,24 @@ await test('Recent files: added, listed newest first (at most 50), opened (a PDF
   }, { browser: BROWSER });
 });
 
+await test('Recent files: files saved within the same millisecond are listed in the order they were saved, newest first', async () => {
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    const names = await page.evaluate(async () => {
+      const { addRecent: add, listRecent } = await import('./js/core/recent.js');
+      const real = Date.now;
+      Date.now = () => 1_800_000_000_000;
+      try {
+        for (const n of ['First.pdf', 'Second.pdf', 'Third.pdf', 'Fourth.pdf']) await add({ name: n, type: 'application/pdf', bytes: new Uint8Array(10).fill(n.length) });
+      } finally {
+        Date.now = real;
+      }
+      return (await listRecent()).map((f) => f.name);
+    });
+    eq(names, ['Fourth.pdf', 'Third.pdf', 'Second.pdf', 'First.pdf'], 'newest first, though the clock stood still');
+  }, { browser: BROWSER });
+});
+
 await test('Recent files without storage: kept for the visit, nothing breaks', async () => {
   await withPage(async (page, url) => {
     await page.addInitScript(() => {
