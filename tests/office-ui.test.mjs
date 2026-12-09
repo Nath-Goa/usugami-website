@@ -416,7 +416,7 @@ async function checkExcelOptions(page, at) {
   ok(near(f.sheet.top - Math.max(a.bottom, b.bottom), 16, 1), `${at}: the sheet 12 px under the chips' boxes (${f.sheet.top - Math.max(a.bottom, b.bottom)} from the pills)`);
   ok(f.rows.every((r) => r.height >= 55.5), `${at}: each switch row is 56 px tall at least (${f.rows.map((r) => r.height)})`);
   const [rule] = f.rules;
-  ok(f.rules.length === 1 && near(rule.width, f.sheet.width - 2, 1.5) && rule.height <= 1.5, `${at}: one hairline across the sheet`);
+  ok(f.rules.length === 1 && near(rule.width, f.sheet.width, 1.5) && rule.height <= 1.5, `${at}: one hairline across the sheet`);
   ok(near(rule.top, f.rows[0].bottom, 1) && near(rule.bottom, f.rows[1].top, 1), `${at}: the hairline between the two rows`);
 }
 

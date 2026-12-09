@@ -1185,15 +1185,15 @@ async function geometryTests() {
     const { controls, size: sizeBox, label, control, divider: line, nudges } = sheetRects;
     near(controls.top - r.hint.bottom, 16, 0.5, 'The Size and arrows sheet is 16 px under the hint');
     near(controls.width, 380, 0.5, 'and as wide as the column');
-    near(sizeBox.left - controls.left, 17, 0.5, '"Size" is 16 px in from the sheet (and its 1 px edge)');
-    near(controls.right - sizeBox.right, 17, 0.5, 'and the slider 16 px short of the other side');
-    near(sizeBox.top - controls.top, 5, 0.5, 'The row is 4 px under the sheet\'s top (and its 1 px edge)');
+    near(sizeBox.left - controls.left, 16, 0.5, '"Size" is 16 px in from the sheet (whose edge takes no room)');
+    near(controls.right - sizeBox.right, 16, 0.5, 'and the slider 16 px short of the other side');
+    near(sizeBox.top - controls.top, 4, 0.5, 'The row is 4 px under the sheet\'s top (whose edge takes no room)');
     near(line.top - sizeBox.bottom, 4, 0.5, 'and 4 px above the hairline');
     near(sizeBox.height, 48, 0.5, 'the slider is 48 px tall');
     near(control.left - label.right, 16, 0.5, 'The slider is 16 px after "Size"');
     near(line.height, 1, 0.01, 'The hairline is 1 px thick');
-    near(line.left - controls.left, 1, 0.5, 'and goes from edge to edge of the sheet');
-    near(controls.right - line.right, 1, 0.5, 'to the other side');
+    near(line.left - controls.left, 0, 0.5, 'and goes from edge to edge of the sheet');
+    near(controls.right - line.right, 0, 0.5, 'to the other side');
     const lineColour = await page.evaluate(() => getComputedStyle(document.querySelector('.sign-controls .ui-divider')).backgroundColor);
     check(lineColour === hairline, `in the hairline colour (${lineColour}, not ${hairline})`);
     const arrows = await page.evaluate(() => [...document.querySelectorAll('.sign-nudges button')].map((e) => {
@@ -1204,7 +1204,7 @@ async function geometryTests() {
     near(nudges.top - line.bottom, 0, 0.5, 'The arrows are under the hairline');
     near(arrows[0].top - nudges.top, 4, 0.5, 'and 4 px under it');
     near(nudges.bottom - arrows[0].bottom, 4, 0.5, 'and 4 px above the sheet\'s foot');
-    near(controls.bottom - nudges.bottom, 1, 0.5, '(the sheet\'s 1 px edge)');
+    near(controls.bottom - nudges.bottom, 0, 0.5, '(the sheet\'s edge takes no room)');
     near((arrows[0].left + arrows[3].right) / 2, (nudges.left + nudges.right) / 2, 0.5, 'The four arrows are centred');
     for (let i = 1; i < 4; i++) near(arrows[i].left - arrows[i - 1].right, 0, 0.5, `and arrow ${i + 1} touches the one before`);
 

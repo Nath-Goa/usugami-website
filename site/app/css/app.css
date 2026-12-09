@@ -451,7 +451,9 @@ h2[tabindex="-1"]:focus,
 }
 
 .scan-card {
-  padding: 20px 20px 8px;
+  /* 21 and 9: a sheet's edge takes no room, so the 1 px it once took is padding here: the sheets
+     under the Scan card start where the app's do (the View card at 465.9 dp at 412 px). */
+  padding: 21px 21px 9px;
 }
 
 .scan-card-head {
@@ -635,9 +637,10 @@ h2[tabindex="-1"]:focus,
   font-variant-numeric: tabular-nums;
 }
 
+/* 48 px under the bar, as the app's: the page's own room under the bar is part of it. */
 .recent-empty {
   margin: 0;
-  padding: 48px 16px;
+  padding: calc(48px - var(--u-space-bar)) 16px 48px;
   color: var(--u-on-surface-variant);
   font: var(--u-type-body-large);
   letter-spacing: var(--u-track-body-large);

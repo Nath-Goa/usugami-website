@@ -134,7 +134,9 @@ topBar({ title: t('recent_title'), onBack, actions: [{ label: t('recent_clear'),
 
 **`sheet({ content?, onClick?, href?, variant = 'plain' | 'lilac' | 'lifted', group = false, label?, divided = false, inset?, padded = false, disabled?, cls? })`**
 A sheet (class `ui-surface`): the sheet colour, 16 px corners, a hairline edge, no shadow, its
-content clipped to its shape. A plain sheet is a `<div>` with no role (with `group`, `role=group`
+content clipped to its shape. The edge is drawn inside the sheet over its content and takes no room
+(its `::after`, as the app's `Modifier.border`): a sheet is as tall as its rows, its content and
+dividers measured from its edge. A plain sheet is a `<div>` with no role (with `group`, `role=group`
 named by `label`). With `onClick` (or `href`) the whole sheet is one `<button>` (or `<a>`) with no
 other role, tinted while pressed, its focus ring inside its corners; disabled, at half strength.
 `'lilac'`: the brand level (the Scan block, something chosen; one a screen), no edge, its text
@@ -147,10 +149,10 @@ child after the first, from 56 px (`inset` px), none over a hidden child. `padde
 one sheet, 56 under an icon row's text); `aria-hidden`, never an `<hr>`.
 
 **Slices of one sheet** (a long list: Recent files, the result's files): a `<ul class="ui-slices">`
-of `<li>`s, 0 apart; the first slice round at the top, the last at the bottom, a hairline down
-both sides, a divider over every slice after the first from 56 px (the CSS variable
-`--ui-divider-inset` on the list), stopping at the side hairlines; each slice clipped to its own
-shape. `ui-slices--top` lays them on the top sheet (the result's list).
+of `<li>`s, 0 apart; the first slice round at the top, the last at the bottom, the list's hairline
+edge drawn inside it over the slices, taking no room (the list's `::after`, as a sheet's: the list
+is as tall as its rows), a divider over every slice after the first from 56 px (the CSS variable
+`--ui-divider-inset` on the list); each slice clipped to its own shape. `ui-slices--top` lays them on the top sheet (the result's list).
 
 **`listItem({ icon?, leading?, title, detail?, trailing?, onClick?, href?, action? })`** — a row of
 a sheet (SheetRow): a 24 px icon in primary (or any `leading` node), 16 px, the title (titleMedium)
@@ -184,7 +186,8 @@ The segmented track: a 48 px well the row's width with a white thumb (40 px, 8 p
 `outline` edge) under the chosen option, sliding to the next one chosen on the ui spring; no
 thumb while `value` is none of the options (a batch with mixed levels: it fades away, and comes
 back in place). Segments share the width; their labels (labelLarge, no letter spacing) shrink to
-fit down to 8 px before "…"; no check mark. The segments fill the track: 48 px to tap. A
+fit down to 8 px before "…" (the text's width measured to the fraction of a pixel, as the app's
+text measures itself, and grown back when the segment gets wider); no check mark. The segments fill the track: 48 px to tap. A
 `radiogroup` of `radio` buttons: arrow keys, Home and End choose. `label` names the group for
 screen readers (or `labelledBy`, an element id). `el.setValue(v)` (doesn't call onChange),
 `el.value`, `el.setDisabled(true|false)` or `el.setDisabled(value, true|false)` for one option.
@@ -338,7 +341,9 @@ for a message that is controls (Settings' list of choices): the dialog then has 
 `aria-describedby`, which would read the whole list out as its description. `canConfirm()`: the
 confirm button is off while it says no (asked again on each input in the dialog), and Enter in a
 field of the message confirms when it says yes (the reader's Go to page). `initialFocus`: the
-element the focus starts on, such as that field's input.
+element the focus starts on, such as that field's input. With no `message` (a question alone,
+"Discard your changes?") it is as wide as its title and buttons, 280 px at least, and the buttons
+come right after the title's 16 px, as the app's AlertDialog with no text (`.ui-alert--bare`).
 ```js
 if (await alertDialog({ title: t('tool_discard_title'), message: t('...'), confirm: t('discard'), dismiss: t('cancel'), destructive: true })) leave();
 ```
@@ -380,8 +385,10 @@ finally { dialog.close(); }
 ```
 
 **`menu(anchorEl, items: [{ label, icon?, onClick, disabled?, checked? } | 'divider'], { radio = false })`** → `{ el, close(), dismiss(focusAnchor = false) }`
-A popup menu below (or above) the anchor, kept 48 px from the window's top and bottom: the top
-sheet, 12 px corners, Material's menu shadow, 8 px above and below its items; items 48 px tall in
+A popup menu below (or above) the anchor, kept 48 px from the window's top and bottom; sideways
+as the app's DropdownMenu, its start at the anchor's start or, where that would run past the
+window, its end at the anchor's end (mirrored right to left; 8 px from the edge when neither fits).
+The top sheet, 12 px corners, Material's menu shadow, 8 px above and below its items; items 48 px tall in
 labelLarge, their icons 24 px in `onSurfaceVariant`, the press tint and focus ring of a row. It
 grows from the corner it opens from (from 0.8 on the fast spatial spring, fading in over 110 ms);
 it goes at once (on purpose: see "Where the web differs"), so a menu closed is gone from the page. Arrow keys, Home, End and a letter move through it;
@@ -797,7 +804,11 @@ nothing). Two ways, chosen for each call:
   fields marked for print) into a PNG at 150 dpi (110 for more than 100 pages, 3,000 px at most on
   a side) in `.ui-print-layer`, a layer only print shows; `@page` sizes name each page's own size
   (one sheet a page where the browser takes named pages; elsewhere every sheet is the first page's
-  size and each picture is fitted to it); `html.is-printing` hides everything else in print; the
+  size and each picture is fitted to it, with `max-width: 100vw` and `max-height: 100vh`: those
+  are the first sheet's, so Chromium, whose sheets are each their page's size, prints without them,
+  told apart by `@supports (app-region: drag)`, a property only it has; Firefox takes named pages
+  but prints every sheet the first page's size unless a setting allows mixed sizes, so it keeps
+  them, as WebKit does); `html.is-printing` hides everything else in print; the
   page's title is the file's name meanwhile (the job's name, and what "Save as PDF" suggests).
   "Getting the pages ready to print…" with "3 of 12 pages" and Cancel shows after 400 ms.
   Everything goes on `afterprint` (or at the next print). The pages are pictures: their text
@@ -885,8 +896,7 @@ show_less, result_text_more, msg_text_copied, msg_text_too_long, msg_copy_failed
 
 - **Tokens.** The kit (components.css and mark.css) draws with the `--u-*` tokens of `tokens.css`
   only (colours, type, radii, spaces, motions, the three shadows); none of its rules uses the older
-  names `tokens.css` keeps as aliases. It still defines `--ui-short`, `--ui-medium`,
-  `--ui-ease-enter` and `--ui-ease-exit` for the screens' styles not yet redrawn.
+  names `tokens.css` keeps as aliases.
 - **Classes a screen can use** without a builder: `ui-surface` (a sheet; `--lilac`, `--lifted`,
   `--padded`, `--clickable` on a `<button>` or `<a>`), `ui-divided` (hairlines between its
   children from `--ui-divider-inset`, 56 px by default), `ui-divider` (`--inset`), `ui-slices`

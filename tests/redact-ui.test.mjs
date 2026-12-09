@@ -1375,7 +1375,7 @@ await test('the spaces between the blocks and the colours of the chosen page and
         markHeading: rect('.redact-head').top - rect('.redact-pages').bottom,
         // The strip's first page 16 under its heading.
         tile: tile.top - rect('.redact-pages .ui-section-heading').bottom,
-        // Delete box 8 px under the sheet; the four moves 4 px in from the sheet's edge (1 px) and the hairline.
+        // Delete box 8 px under the sheet; the four moves 4 px in from the sheet's edge (which takes no room) and the hairline.
         del: rect('.redact-controls-body > .ui-btn').top - sheet.bottom,
         movesTop: first.top - sheet.top,
         movesBottom: rect('.redact-controls-body .ui-divider').top - first.bottom,
@@ -1387,7 +1387,7 @@ await test('the spaces between the blocks and the colours of the chosen page and
     near(m.markHeading, 24, 0.6, '16 and 8 above Mark what to hide');
     near(m.tile, 16, 0.6, 'the strip 16 px under Page');
     near(m.del, 8, 0.6, 'Delete box 8 px under the sheet');
-    near(m.movesTop, 1 + 4, 0.6, 'the moves 4 px in from the sheet\'s edge');
+    near(m.movesTop, 4, 0.6, 'the moves 4 px in from the sheet\'s edge');
     near(m.movesBottom, 4, 0.6, 'and 4 px above the hairline');
     eq(m.chosenBg, await token(page, '--u-lilac'), 'the chosen page is lilac');
     assert(m.otherBg !== m.chosenBg, `and the others aren't: ${m.otherBg}`);

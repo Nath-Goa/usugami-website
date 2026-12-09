@@ -16,12 +16,6 @@
   --ui-dur-fast-effects: 110ms;
   /* Material's message bar fading out. */
   --ui-dur-fade-out: 75ms;
-  /* The names the screens' styles not yet redrawn still use (images, merge, reorganize, split);
-     nothing in the kit does. */
-  --ui-ease-enter: var(--u-ease-enter);
-  --ui-ease-exit: var(--u-ease-exit);
-  --ui-short: var(--u-dur-short);
-  --ui-medium: var(--u-dur-medium);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -608,7 +602,10 @@
 
 /* ---- Sheets (Sheet.kt): paper lying on the ground, each holding one group of controls ----
    A plain sheet is no item for a screen reader; a clickable one is one button or link. A sheet
-   never lies on a sheet: inside one, hairlines and wells. */
+   never lies on a sheet: inside one, hairlines and wells. Its hairline edge is drawn inside it,
+   over its content, taking no room (as the app's Modifier.border): a sheet is as tall as its rows,
+   and its content and dividers are measured from its edge. The edge is a layer on ::after (an
+   outline would lie under rows that have a fill of their own). */
 
 .ui-surface {
   position: relative;
@@ -616,10 +613,21 @@
   margin: 0;
   overflow: hidden;
   overflow: clip;
-  border: 1px solid var(--u-hairline);
+  border: 0;
   border-radius: var(--u-radius-sheet);
   background: var(--u-sheet);
   color: var(--u-on-surface);
+}
+
+.ui-surface::after,
+.ui-slices::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-sheet-edge, var(--u-hairline));
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .ui-surface--padded {
@@ -628,14 +636,14 @@
 
 /* The brand level: the Scan block, a chosen thing. At most one on a screen. */
 .ui-surface--lilac {
-  border-color: transparent;
+  --ui-sheet-edge: transparent;
   background: var(--u-lilac);
   color: var(--u-on-lilac);
 }
 
 /* Held to be moved (a row of Merge's list): the top sheet, at once. */
 .ui-surface--lifted {
-  border-color: var(--u-hairline-strong);
+  --ui-sheet-edge: var(--u-hairline-strong);
   background: var(--u-sheet-top);
 }
 
@@ -701,38 +709,37 @@
   pointer-events: none;
 }
 
-/* In slices the divider stops at the side hairlines (it is placed inside the slice's 1 px edge),
-   so the two never overlap. */
-.ui-slices > li:not([hidden]) ~ li::before {
-  inset-inline-start: max(0px, calc(var(--ui-divider-inset, 0px) - 1px));
-}
-
 /* A long list as slices of ONE sheet, 0 apart: the first slice round at the top, the last at the
-   bottom, a hairline down both sides. Each slice is clipped to its own shape. */
+   bottom. Each slice is clipped to its own shape. The sheet's hairline edge is the list's (its
+   ::after, as a sheet's), drawn inside it over the slices, taking no room: the list is as tall as
+   its rows. */
 .ui-slices {
   --ui-divider-inset: var(--u-space-divider-inset);
+  position: relative;
   margin: 0;
   padding: 0;
   list-style: none;
+  border-radius: var(--u-radius-sheet);
+}
+
+.ui-slices:not(:has(> li:not([hidden])))::after {
+  display: none;
 }
 
 .ui-slices > li {
   box-sizing: border-box;
   overflow: hidden;
   overflow: clip;
-  border-inline: 1px solid var(--u-hairline);
   background: var(--ui-slice-fill, var(--u-sheet));
   color: var(--u-on-surface);
 }
 
 .ui-slices > li:first-child {
-  border-top: 1px solid var(--u-hairline);
   border-start-start-radius: var(--u-radius-sheet);
   border-start-end-radius: var(--u-radius-sheet);
 }
 
 .ui-slices > li:last-child {
-  border-bottom: 1px solid var(--u-hairline);
   border-end-start-radius: var(--u-radius-sheet);
   border-end-end-radius: var(--u-radius-sheet);
 }
@@ -2497,6 +2504,18 @@ html.ui-modal-open {
   padding: 24px;
 }
 
+/* A question with no message ("Discard your changes?"): as wide as its title and buttons, 280 px
+   at least, and its buttons right under the title's 16 px (the 24 px above them are a message's). */
+.ui-alert--bare {
+  width: fit-content;
+  min-width: min(280px, 100%);
+  max-width: min(100%, clamp(280px, 100vw - 92px, 560px));
+}
+
+.ui-alert--bare .ui-dialog-actions {
+  margin-top: 0;
+}
+
 .ui-dialog-title {
   margin: 0 0 16px;
   color: var(--u-on-surface);
@@ -3683,6 +3702,21 @@ html.ui-modal-open {
   }
 }
 
+/* Chromium prints each named page on a sheet of its own size, but 100vw and 100vh stay the first
+   sheet's: there the caps above shrank a page of another shape to fit the first sheet (a landscape
+   page after a portrait one printed at 70 %). Firefox takes named pages but prints every sheet the
+   first page's size (mixed sizes are behind a setting), and WebKit's sheets may be too, so the caps
+   stay there. No feature query tells sheets of mixed sizes apart; app-region is a property only
+   Chromium has. */
+@supports (app-region: drag) or (-webkit-app-region: drag) {
+  @media print {
+    .ui-print-layer > img {
+      max-width: none;
+      max-height: none;
+    }
+  }
+}
+
 /* ---- Focus never under the sticky bars ----
    A control reached with Tab is scrolled clear of the top bar (60 px) and the bottom bar (76 px with
    its button), with room for the focus ring (WCAG 2.2 Focus Not Obscured), as the page scrolls under
@@ -3726,11 +3760,23 @@ html:has(.ui-bottombar:not([hidden])) {
     border-color: ButtonText;
   }
 
-  .ui-surface,
   .ui-card,
   .ui-well-note,
-  .ui-slices > li,
   .ui-dialog-surface {
+    border-color: CanvasText;
+  }
+
+  /* A sheet's edge is a real border here, in the text colour, a lilac one's too (its fill is gone):
+     2 px of room in a contrast theme matter less than an edge every check of borders finds. */
+  .ui-surface {
+    border: 1px solid CanvasText;
+  }
+
+  .ui-surface::after {
+    display: none;
+  }
+
+  .ui-slices::after {
     border-color: CanvasText;
   }
 

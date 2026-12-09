@@ -167,6 +167,10 @@ function keepClearOfBars(e) {
 // Weakly, and watched only while in the page: a screen left behind takes its texts with it (a
 // strong list of every title ever made kept every screen, its PDFs and results, in memory).
 const fitting = new WeakMap();
+// The box each text is fitted in (its parent), watched too: a text shrunk to fit is only as wide as
+// its words, so when the room around it grows (a phone turned, a wider window) only the box changes
+// size, and the text grows back.
+const fitRooms = new WeakMap();
 let fitObserver = null;
 // Texts taken off the page, by WeakRef: one put back is watched again once the window changes size.
 const parkedFits = new Set();
@@ -174,30 +178,36 @@ const parkedFits = new Set();
 // Made out here, so it holds no text of its own (the first one fitted would be kept by it).
 function onFitResize(entries) {
   // Refitted after this delivery, so the font change can't loop back into the observer.
-  const due = [];
+  const due = new Set();
   for (const e of entries) {
-    const f = fitting.get(e.target);
-    if (!f) continue;
+    let f = fitting.get(e.target);
+    const key = f ? 'width' : 'room';
+    f ??= fitRooms.get(e.target);
+    if (!f || !f.observed) continue;
     if (!e.target.isConnected) {
       // Taken off the page after being on it (a removed node gets a last, empty size). Not yet put
       // on it: still watched, for when it is.
-      if (f.seen) park(e.target, f);
+      if (f.seen) park(f);
       continue;
     }
     f.seen = true;
     const w = Math.round(e.contentRect.width);
-    if (w !== f.width) {
-      f.width = w;
-      due.push(f.fit);
+    if (w !== f[key]) {
+      f[key] = w;
+      due.add(f.fit);
     }
   }
-  if (due.length) requestAnimationFrame(() => due.forEach((fn) => fn()));
+  if (due.size) requestAnimationFrame(() => due.forEach((fn) => fn()));
 }
 
-function park(node, f) {
+function park(f) {
+  const node = f.node;
   fitObserver.unobserve(node);
+  if (f.parent) fitObserver.unobserve(f.parent);
+  f.parent = null;
   f.observed = false;
   f.width = -1;
+  f.room = -1;
   if (typeof WeakRef === 'undefined') return;
   parkedFits.add(new WeakRef(node));
   if (parkedFits.size === 1) window.addEventListener('resize', unpark);
@@ -214,10 +224,18 @@ function unpark() {
 
 function watchFit(node) {
   const f = fitting.get(node);
-  if (!f || f.observed || typeof ResizeObserver === 'undefined') return;
+  if (!f || typeof ResizeObserver === 'undefined') return;
   fitObserver ??= new ResizeObserver(onFitResize);
-  f.observed = true;
-  fitObserver.observe(node);
+  if (!f.observed) {
+    f.observed = true;
+    fitObserver.observe(node);
+  }
+  const parent = node.parentElement;
+  if (!f.parent && parent && !fitting.has(parent)) {
+    f.parent = parent;
+    fitRooms.set(parent, f);
+    fitObserver.observe(parent);
+  }
 }
 
 function fitText(node, min) {
@@ -228,12 +246,19 @@ function fitText(node, min) {
     node.style.fontSize = '';
     let size = parseFloat(getComputedStyle(node).fontSize) || 14;
     let guard = 40;
-    while (node.scrollWidth > node.clientWidth + 0.5 && size > min && guard-- > 0) {
+    // The text's own width against its box's, in fractions of a pixel (as the app's text measures
+    // itself): scrollWidth and clientWidth are whole numbers, so a text 0.2 px too wide counted as
+    // fitting and its last letters became "…". The fitted texts have no padding.
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const over = () => node.scrollWidth > node.clientWidth
+      || range.getBoundingClientRect().width > node.getBoundingClientRect().width + 0.02;
+    while (over() && size > min && guard-- > 0) {
       size = Math.max(min, size - 0.5);
       node.style.fontSize = size + 'px';
     }
   };
-  fitting.set(node, { fit, width: -1, observed: false, seen: false });
+  fitting.set(node, { node, fit, width: -1, room: -1, parent: null, observed: false, seen: false });
   watchFit(node);
   return fit;
 }
@@ -585,6 +610,7 @@ export function dropdown({ label, options, value, onChange, disabled } = {}) {
  * fade at a side where more of it lies beyond the edge, over min(48 px, 15 % of its width): nothing
  * at rest at its start, or when it all shows. It gets the class ui-fade-edges, which also gives it
  * 16 px of room above and below (taken back with margins), so focus rings and page edges show.
+ * Something in it reached with the keyboard scrolls whole into view, clear of the fades.
  * Returns a function that stops it.
  */
 export function fadeEdges(row) {
@@ -597,6 +623,21 @@ export function fadeEdges(row) {
     row.style.setProperty('--fade-end', room > 1 && done < room - 1 ? '1' : '0');
   };
   row.addEventListener('scroll', update, { passive: true });
+  // Something in it reached with the keyboard comes whole into view, clear of the fades (as the
+  // app brings a focused chip into view): the browser scrolls a focused thing only when none of it
+  // shows, so a chip half under the fade at the end kept its ring cut off there.
+  const reveal = (e) => {
+    const item = e.target;
+    if (item === row || !item.matches?.(':focus-visible') || row.scrollWidth - row.clientWidth <= 1) return;
+    const r = row.getBoundingClientRect();
+    const b = item.getBoundingClientRect();
+    const margin = Math.max(0, Math.min(48, r.width * 0.15, (r.width - b.width) / 2));
+    let by = 0;
+    if (b.left < r.left + margin) by = b.left - (r.left + margin);
+    else if (b.right > r.right - margin) by = b.right - (r.right - margin);
+    if (Math.abs(by) >= 1) row.scrollBy({ left: by, behavior: 'instant' });
+  };
+  row.addEventListener('focusin', reveal);
   const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
   watch?.observe(row);
   for (const child of row.children) watch?.observe(child);
@@ -609,6 +650,7 @@ export function fadeEdges(row) {
   update();
   return () => {
     row.removeEventListener('scroll', update);
+    row.removeEventListener('focusin', reveal);
     watch?.disconnect();
     added?.disconnect();
     row.classList.remove('ui-fade-edges');
@@ -1313,7 +1355,7 @@ export function alertDialog({ title, message, confirm, dismiss, destructive, des
   const id = uid('alert');
   const cancelBtn = dismiss ? button({ label: dismiss, variant: 'text' }) : null;
   const okBtn = button({ label: confirm ?? t('ok'), variant: 'text', tone: destructive ? 'danger' : null });
-  const surface = el('div', { class: 'ui-dialog-surface ui-alert' },
+  const surface = el('div', { class: 'ui-dialog-surface ui-alert' + (message == null ? ' ui-alert--bare' : '') },
     title ? el('h2', { class: 'ui-dialog-title', id: id + '-title' }, title) : null,
     message != null ? el('div', { class: 'ui-dialog-body', id: id + '-body' }, message) : null,
     el('div', { class: 'ui-dialog-actions' }, cancelBtn, okBtn));
@@ -1611,8 +1653,15 @@ export function menu(anchorEl, items, { radio = false } = {}) {
     const mw = list.offsetWidth;
     const mh = Math.min(list.scrollHeight, vh - 2 * edge);
     const rtl = isRtl(anchorEl);
-    let left = rtl ? r.right - mw : r.left;
-    left = Math.max(8, Math.min(left, vw - mw - 8));
+    // As the app's DropdownMenu: its start at the anchor's start, or where that runs past the
+    // window, its end at the anchor's end (mirrored right to left); failing both, 8 px from the edge.
+    const starts = r.left;
+    const ends = r.right - mw;
+    const fits = (x) => x >= 0 && x + mw <= vw;
+    let left = [rtl ? ends : starts, rtl ? starts : ends].find(fits);
+    left ??= Math.max(8, Math.min(rtl ? ends : starts, vw - mw - 8));
+    // It grows from the anchor's corner it lines up with.
+    const side = left === starts ? 'left' : left === ends ? 'right' : rtl ? 'right' : 'left';
     // A chip's 40 px pill lies in its 48 px box, which the menu opens from.
     const box = anchorEl.matches('.ui-chip') ? 4 : 0;
     let top = r.bottom + box;
@@ -1624,7 +1673,7 @@ export function menu(anchorEl, items, { radio = false } = {}) {
     list.style.left = left + 'px';
     list.style.top = top + 'px';
     // It grows from the corner it opens from.
-    list.style.setProperty('--ui-menu-origin', `${below ? 'top' : 'bottom'} ${rtl ? 'right' : 'left'}`);
+    list.style.setProperty('--ui-menu-origin', `${below ? 'top' : 'bottom'} ${side}`);
   };
   const onResize = () => place();
   window.addEventListener('resize', onResize);

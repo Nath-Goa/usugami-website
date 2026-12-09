@@ -289,7 +289,7 @@
 /* Held to be moved: the top sheet with a stronger edge, above the others, under the finger. */
 .merge-page-row.is-dragging {
   z-index: 20;
-  border-color: var(--u-hairline-strong);
+  --ui-sheet-edge: var(--u-hairline-strong);
   background: var(--u-sheet-top);
   transition: none;
   pointer-events: none;

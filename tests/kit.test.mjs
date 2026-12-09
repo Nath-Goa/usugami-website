@@ -40,6 +40,8 @@ async function fixtures() {
     { w: 842, h: 595, color: rgb(0, 0.6, 0), text: 'Two', rotate: 90 },
     { w: 612, h: 792, color: rgb(0, 0, 1), text: 'Three' },
   ]);
+  // A4, then A4 landscape: a page of another shape after the first.
+  const mixed = await makePdf([{ w: 595, h: 842, color: rgb(0.2, 0.3, 0.9) }, { w: 842, h: 595, color: rgb(0.2, 0.6, 0.2) }]);
   const hues = [rgb(0.9, 0.2, 0.2), rgb(0.2, 0.6, 0.2), rgb(0.2, 0.3, 0.9), rgb(0.9, 0.7, 0.1)];
   const many = await makePdf(Array.from({ length: 60 }, (_, i) => ({ w: 300, h: 400, color: hues[i % 4], text: String(i + 1) })));
   const encDoc = await PDFDocument.create();
@@ -73,7 +75,7 @@ async function fixtures() {
     const p = join(appAssets, 'images', n);
     if (await exists(p)) images[n] = new Uint8Array(await readFile(p));
   }
-  return { plain, many, encrypted, protectedPdf, certificate, damaged, docx, pptx, xlsx, epub, bare, onlyTypes, onlyTypesStored, other, images, miscounted: await miscountedPdf(), marked: await markedPdf(), scan: await scanPdf() };
+  return { plain, mixed, many, encrypted, protectedPdf, certificate, damaged, docx, pptx, xlsx, epub, bare, onlyTypes, onlyTypesStored, other, images, miscounted: await miscountedPdf(), marked: await markedPdf(), scan: await scanPdf() };
 }
 
 /** A PNG of `w` x `h` pixels, stripes of colour (a stand-in for a scanned page). */
@@ -433,6 +435,28 @@ async function testControls(page) {
   await page.click('#controls .ui-dropdown');
   await page.mouse.click(5, 770);
   check('a tap outside closes the menu', await page.evaluate(() => !document.querySelector('.ui-menu') && log.slice(-1)[0] === 'drop:letter'));
+  // Where the menu goes sideways, as the app's DropdownMenu: its start at the button's start; near
+  // the window's end, its end at the button's end (not 8 px from the window's edge); mirrored right
+  // to left.
+  m = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const at = (css, dir) => {
+      const b = kit.ui.button({ label: 'Sort', variant: 'text' });
+      b.style.cssText = 'position:fixed;top:100px;' + css;
+      if (dir) b.dir = dir;
+      document.body.append(b);
+      const h = kit.ui.menu(b, [{ label: 'Name, A to Z' }, { label: 'Date taken, newest first' }]);
+      const r = b.getBoundingClientRect();
+      const s = h.el.getBoundingClientRect();
+      const out = { start: Math.round(s.left - r.left), end: Math.round(s.right - r.right), origin: h.el.style.getPropertyValue('--ui-menu-origin') };
+      h.close();
+      b.remove();
+      return out;
+    };
+    return { vw, left: at('left:16px'), right: at('right:52px'), rtlRight: at('right:16px', 'rtl'), rtlLeft: at('left:52px', 'rtl') };
+  });
+  check('a menu lines up with its button\'s start, or near the end with its end', m.left.start === 0 && m.right.end === 0 && m.right.start < 0 && m.rtlRight.end === 0 && m.rtlLeft.start === 0 && m.rtlLeft.end > 0
+    && m.left.origin === 'top left' && m.right.origin === 'top right' && m.rtlRight.origin === 'top right' && m.rtlLeft.origin === 'top left', JSON.stringify(m));
   await page.evaluate(() => drop.setDisabled(true, 'Same as image'));
   check('dropdown off, with its note', await page.evaluate(() => drop.disabled && drop.textContent.trim() === 'Page size: Same as image'));
 
@@ -533,9 +557,24 @@ async function testDialogs(page, { wide }) {
   check('Escape dismisses, focus returns', d.answer === false && d.focus === 'opener' && !d.open, JSON.stringify(d));
   await page.evaluate(() => { window.answer = kit.ui.alertDialog({ title: 'Remove?', message: 'Gone for good.', confirm: 'Remove', dismiss: 'Keep', destructive: true }); });
   check('a destructive dialog starts on the safe button', (await page.evaluate(() => document.activeElement.textContent)) === 'Keep');
+  // Measured once the dialog has grown in (it opens from 0.9).
+  const sized = () => page.waitForTimeout(400).then(() => page.evaluate(() => {
+    const q = (s) => document.querySelector('dialog[open] ' + s).getBoundingClientRect();
+    return { w: Math.round(q('.ui-alert').width), gap: Math.round(q('.ui-dialog-actions').top - q(document.querySelector('dialog[open] .ui-dialog-body') ? '.ui-dialog-body' : '.ui-dialog-title').bottom) };
+  }));
+  const withMessage = await sized();
   await page.click('dialog[open] .ui-btn:has-text("Remove")');
   check('confirm resolves true', await page.evaluate(() => window.answer) === true);
   await page.waitForTimeout(250);
+  // A question with no message (the app's AlertDialog with no text): as wide as its title and
+  // buttons (280 px at least), the buttons the title's 16 px under it; one with a message as before.
+  await page.evaluate(() => { window.answer = kit.ui.alertDialog({ title: 'Discard your changes?', confirm: 'Discard', dismiss: 'Keep', destructive: true }); });
+  const bare = await sized();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.answer);
+  await page.waitForTimeout(250);
+  check('a dialog with no message fits its content, its buttons 16 px under the title', bare.w >= 280 && bare.w < 300 && bare.gap === 16
+    && withMessage.gap === 24 && withMessage.w === (wide ? 560 : 280), JSON.stringify({ bare, withMessage }));
   // A message that is controls (Settings' list of choices) isn't read out whole as the description.
   await page.evaluate(() => {
     const list = document.createElement('div');
@@ -1709,6 +1748,52 @@ async function testPrint(page, fx, { pdfCheck = false } = {}) {
   r = await page.evaluate(() => ({ layer: !!document.querySelector('.ui-print-layer'), on: document.documentElement.classList.contains('is-printing'), title: document.title }));
   check('once the print screen closes, the layer goes and the title comes back', !r.layer && !r.on && r.title === title, JSON.stringify(r));
 
+  if (pdfCheck) {
+    // What is printed on each sheet, not only the sheet's size: a landscape page after a portrait
+    // one fills its own sheet (100vw and 100vh, the first sheet's, printed it at 70 %).
+    await page.evaluate(() => {
+      window.printed = null;
+      kit.output.showResult(document.getElementById('root'), { files: [{ name: 'Mixed.pdf', bytes: fx.mixed, type: 'application/pdf', pageCount: 2 }] });
+    });
+    await page.click('.ui-result-actions .ui-list-main:has-text("Print")');
+    await page.waitForFunction(() => window.printed, null, { timeout: 20000 });
+    await page.emulateMedia({ media: 'print' });
+    const printedPdf = b64(await page.pdf({ preferCSSPageSize: true }));
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    r = await page.evaluate(async (s) => {
+      const { openPdfJs } = await import('./js/lib/pdfjs.js');
+      const doc = await openPdfJs(window.bytesOf(s), {});
+      const out = [];
+      for (let n = 1; n <= doc.numPages; n++) {
+        const pg = await doc.getPage(n);
+        const vp = pg.getViewport({ scale: 0.5 });
+        const c = document.createElement('canvas');
+        c.width = Math.round(vp.width);
+        c.height = Math.round(vp.height);
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: g, viewport: vp }).promise;
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+        for (let y = 0; y < c.height; y++) {
+          for (let x = 0; x < c.width; x++) {
+            const i = (y * c.width + x) * 4;
+            if (d[i] < 240 || d[i + 1] < 240 || d[i + 2] < 240) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+          }
+        }
+        // The coloured box, as fractions of the sheet: 0.1 to 0.9 each way when the page fills it.
+        const sheet = pg.getViewport({ scale: 1 });
+        out.push([Math.round(sheet.width), Math.round(sheet.height), ...[x0 / c.width, y0 / c.height, (x1 + 1) / c.width, (y1 + 1) / c.height].map((v) => Math.round(v * 100) / 100)]);
+      }
+      await doc.loadingTask?.destroy();
+      return out;
+    }, printedPdf);
+    const fills = (p) => Math.abs(p[2] - 0.1) <= 0.02 && Math.abs(p[3] - 0.1) <= 0.02 && Math.abs(p[4] - 0.9) <= 0.02 && Math.abs(p[5] - 0.9) <= 0.02;
+    check('each page fills its own sheet, a landscape one after a portrait one too', r.length === 2 && r[0][0] === 595 && r[1][0] === 842 && r.every(fills), JSON.stringify(r));
+  }
+
   // A PDF that can't be read: the web app's own words (no phone).
   await page.evaluate(() => kit.output.showResult(document.getElementById('root'), {
     files: [{ name: 'Broken.pdf', bytes: fx.damaged, type: 'application/pdf', pageCount: 1 }],
@@ -2637,6 +2722,94 @@ async function testParts(page) {
     return { first, none, back: under(0) && !s.classList.contains('is-empty') };
   });
   check('the segmented thumb', r.first && r.none && r.back, JSON.stringify(r));
+
+  // A chip reached with Tab in a row that fades at its edges comes whole into view, clear of the
+  // fade (the browser scrolls a focused thing only when none of it shows).
+  await page.evaluate(() => {
+    const row = document.createElement('div');
+    row.id = 'fade-row';
+    row.style.cssText = 'display:flex;gap:8px;width:300px;overflow-x:auto';
+    for (let i = 0; i < 5; i++) row.append(kit.ui.button({ label: 'Chip ' + i, variant: 'outlined', cls: 'fade-chip' }));
+    for (const b of row.children) b.style.cssText = 'flex:none;width:120px';
+    document.getElementById('parts').append(row);
+    window.stopFade = kit.ui.fadeEdges(row);
+    row.children[1].focus();
+  });
+  await page.keyboard.press('Tab');
+  r = await page.evaluate(() => {
+    const row = document.getElementById('fade-row');
+    const a = document.activeElement.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const out = { focused: document.activeElement.textContent, scrolled: Math.round(row.scrollLeft), endGap: Math.round(box.right - a.right), startGap: Math.round(a.left - box.left) };
+    window.stopFade();
+    row.remove();
+    return out;
+  });
+  check('a chip reached with Tab comes into view, clear of the fade', r.focused === 'Chip 2' && r.scrolled > 0 && r.endGap >= 44 && r.startGap >= 0, JSON.stringify(r));
+
+  // A sheet's hairline edge, and a list of slices', is drawn inside it and takes no room (the app's
+  // Modifier.border): the sheet is as tall as its rows, and its rows start at its edge.
+  r = await page.evaluate(() => {
+    const row = (h) => { const d = document.createElement('div'); d.style.height = h + 'px'; return d; };
+    const s = kit.ui.sheet({ divided: true, content: [row(78), row(78)] });
+    const list = document.createElement('ul');
+    list.className = 'ui-slices';
+    list.append(...[64, 64, 64].map((h) => { const li = document.createElement('li'); li.append(row(h)); return li; }));
+    document.getElementById('parts').append(s, list);
+    const edge = (n) => getComputedStyle(n, '::after').borderTopWidth;
+    const out = {
+      sheet: s.getBoundingClientRect().height, rowAt: s.firstElementChild.getBoundingClientRect().top - s.getBoundingClientRect().top, sheetEdge: edge(s),
+      list: list.getBoundingClientRect().height, liAt: list.firstElementChild.getBoundingClientRect().left - list.getBoundingClientRect().left, listEdge: edge(list),
+    };
+    s.remove();
+    list.remove();
+    return out;
+  });
+  check('a sheet and a list of slices are as tall as their rows, the hairline drawn inside', r.sheet === 156 && r.rowAt === 0 && r.sheetEdge === '1px'
+    && r.list === 192 && r.liAt === 0 && r.listEdge === '1px', JSON.stringify(r));
+
+  // A label a fraction of a pixel too wide for its segment shrinks; it doesn't end in "…" (the
+  // whole pixels of scrollWidth and clientWidth called 'Halb deckend', 70.19 px in 70, fitting).
+  r = await page.evaluate(async () => {
+    const frame = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const box = document.createElement('div');
+    box.style.width = '600px';
+    const s = kit.ui.segmented({ label: 'Opacity', value: 0, options: [{ value: 0, label: 'Halb deckend' }] });
+    box.append(s);
+    document.getElementById('parts').append(box);
+    const label = s.querySelector('.ui-segment-label');
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    await frame();
+    const text = range.getBoundingClientRect().width;
+    // How much narrower a full label's box is than the track.
+    label.textContent = 'Halb deckend Halb deckend Halb deckend Halb deckend';
+    box.style.width = '200px';
+    await frame();
+    label.style.fontSize = '';
+    const sides = 200 - label.getBoundingClientRect().width;
+    label.textContent = 'Halb deckend';
+    range.selectNodeContents(label);
+    box.style.width = (text + sides - 0.3) + 'px';
+    await frame();
+    await frame();
+    const after = { size: label.style.fontSize, text: range.getBoundingClientRect().width, box: label.getBoundingClientRect().width };
+    // Given room again (a phone turned), it grows back: only its box changed size, not the text.
+    box.style.width = (text + sides + 40) + 'px';
+    await frame();
+    await frame();
+    after.grown = label.style.fontSize;
+    // One that fits keeps its size.
+    const roomy = kit.ui.segmented({ label: 'Opacity', value: 0, options: [{ value: 0, label: 'Halb deckend' }] });
+    box.replaceChildren(roomy);
+    box.style.width = (text + sides + 0.5) + 'px';
+    await frame();
+    await frame();
+    const fits = roomy.querySelector('.ui-segment-label').style.fontSize;
+    box.remove();
+    return { full: text, sides, ...after, fits };
+  });
+  check('a label a fraction too wide shrinks, and grows back with room; one that fits keeps its size', r.size !== '' && parseFloat(r.size) < 14 && r.text <= r.box + 0.02 && r.grown === '' && r.fits === '', JSON.stringify(r));
 }
 
 // ---------------------------------------------------------------------------------------------

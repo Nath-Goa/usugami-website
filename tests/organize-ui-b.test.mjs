@@ -701,6 +701,17 @@ async function checkMergePagesLook(page) {
     equal([r.thumb, r.inset, r.afterThumb], [[55, 72], 8, 8], `page ${i + 1}: the page 55 x 72, 8 px in, 8 px before its line`);
     equal([r.movesAfterText, r.toRotate, r.toRemove, r.end], [0, 0, 0, 8], `page ${i + 1}: Rotate and Remove with no room between, 8 px from the sheet's end`);
   }
+  // A page held to be moved has a stronger edge than a page at rest. A sheet's edge is a layer
+  // over it (::after), not its border, so a rule that changed the border colour would do nothing.
+  const edge = await page.$eval('.merge-pages .merge-page-row', (row) => {
+    const colour = () => getComputedStyle(row, '::after').borderTopColor;
+    const rest = colour();
+    row.classList.add('is-dragging');
+    const held = colour();
+    row.classList.remove('is-dragging');
+    return { rest, held };
+  });
+  check(edge.rest !== edge.held, 'a page held to be moved has a stronger edge than at rest', edge);
 }
 
 /**
