@@ -15,20 +15,21 @@ import { fileURLToPath } from 'node:url';
 const dir = dirname(fileURLToPath(import.meta.url));
 
 /**
- * Roughly how long each file takes, in seconds (a local run in November 2026). Only used to split
+ * Roughly how long each file takes, in seconds (a local run in December 2026, two parts side by side). Only used to split
  * the files into parts of similar length for --shard; a file not listed counts as DEFAULT_SECONDS.
  */
 const SECONDS = {
-  'batch-ui.test.mjs': 150, 'compress.test.mjs': 260, 'docinfo.test.mjs': 10, 'document-info-ui.test.mjs': 40,
-  'docx.test.mjs': 55, 'edit.test.mjs': 75, 'epub.test.mjs': 90, 'flatten.test.mjs': 27, 'from-pdf-ui.test.mjs': 80,
-  'from-pdf.test.mjs': 30, 'harness.test.mjs': 85, 'id-card.test.mjs': 15, 'images-detect.test.mjs': 90,
-  'images-looks.test.mjs': 42, 'images-ui.test.mjs': 270, 'kit.test.mjs': 170, 'layout.test.mjs': 8,
-  'mark.test.mjs': 115, 'ocr.test.mjs': 125, 'office-core.test.mjs': 68, 'office-ui.test.mjs': 135,
-  'organize-ui-a.test.mjs': 105, 'organize-ui-b.test.mjs': 180, 'organize.test.mjs': 15,
-  'page-layout-ui.test.mjs': 25, 'pdf-common.test.mjs': 5, 'pptx.test.mjs': 33, 'reader-ui.test.mjs': 50,
-  'reader.test.mjs': 1, 'redact-ui.test.mjs': 70, 'redact.test.mjs': 75, 'shell.test.mjs': 125, 'sign.test.mjs': 62,
-  'site-look.test.mjs': 8, 'site.test.mjs': 70, 'stamps.test.mjs': 300, 'strings.test.mjs': 2, 'text.test.mjs': 43, 'vendor.test.mjs': 12,
-  'xlsx-numbers.test.mjs': 16, 'xlsx.test.mjs': 132,
+  'batch-ui.test.mjs': 99, 'compress.test.mjs': 92, 'docinfo.test.mjs': 9, 'document-info-ui.test.mjs': 33,
+  'docx.test.mjs': 13, 'edit.test.mjs': 71, 'epub.test.mjs': 37, 'flatten.test.mjs': 5,
+  'from-pdf-ui.test.mjs': 74, 'from-pdf.test.mjs': 30, 'harness.test.mjs': 16, 'id-card.test.mjs': 14,
+  'images-detect.test.mjs': 29, 'images-looks.test.mjs': 22, 'images-ui.test.mjs': 245, 'kit.test.mjs': 171,
+  'layout.test.mjs': 6, 'mark.test.mjs': 60, 'ocr.test.mjs': 29, 'office-core.test.mjs': 14,
+  'office-ui.test.mjs': 120, 'organize-ui-a.test.mjs': 78, 'organize-ui-b.test.mjs': 185,
+  'organize.test.mjs': 19, 'page-layout-ui.test.mjs': 24, 'pdf-common.test.mjs': 3, 'pptx.test.mjs': 17,
+  'reader-ui.test.mjs': 49, 'reader.test.mjs': 1, 'redact-ui.test.mjs': 68, 'redact.test.mjs': 77,
+  'shell.test.mjs': 133, 'sign.test.mjs': 72, 'site-look.test.mjs': 6, 'site.test.mjs': 72,
+  'stamps.test.mjs': 150, 'strings.test.mjs': 1, 'text.test.mjs': 8, 'vendor.test.mjs': 2,
+  'xlsx-numbers.test.mjs': 4, 'xlsx.test.mjs': 15,
 };
 const DEFAULT_SECONDS = 60;
 

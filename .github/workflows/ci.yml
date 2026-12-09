@@ -63,8 +63,8 @@ jobs:
   test:
     name: Test (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-24.04
-    # All the test files take about 48 minutes one after another on a fast PC, so they run in
-    # four parts of about 12 minutes each, side by side (tests/run.mjs --shard splits them by
+    # All the test files take about 36 minutes one after another on a fast PC, so they run in
+    # four parts of about 9 minutes each, side by side (tests/run.mjs --shard splits them by
     # the times listed in it). tests/run.mjs also stops any one file after 20 minutes.
     timeout-minutes: 45
     strategy:

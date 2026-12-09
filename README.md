@@ -96,7 +96,7 @@ npx playwright install
 Then:
 
 ```sh
-npm test                           # every test file (about 50 minutes)
+npm test                           # every test file (about 36 minutes)
 npm test -- organize compress      # only files whose names contain "organize" or "compress"
 npm test -- organize --list        # the files that would run, without running them
 node tests/organize.test.mjs       # one file

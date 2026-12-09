@@ -331,6 +331,7 @@ const toUnicodeMap = (doc, body) => doc.context.register(doc.context.stream(
  * [[text, top]...] or per picture [[[text, top]...]...], fail: [picture...] | 'all', gone: picture,
  * readyFails: key, wait: true (reads until cancelled, aborting the run as it starts to), download:
  * [[bytes, total]...] told as it gets ready }; abortAfterMs: aborts that long after the start;
+ * abortAfterProgressMs: that long after the first progress is told (on a busy PC the start is late);
  * canvasLimit: canvases of more pixels can't be made (for the rest of the page's life).
  */
 async function run(page, url, fn, input, options = {}, spec = {}) {
@@ -373,6 +374,7 @@ async function run(page, url, fn, input, options = {}, spec = {}) {
       signal: controller.signal,
       onProgress: (done, total, stage) => {
         progress.push([stage, done, total]);
+        if (spec.abortAfterProgressMs && progress.length === 1) setTimeout(() => controller.abort(), spec.abortAfterProgressMs);
         if (spec.abortAt && spec.abortAt[0] === stage && spec.abortAt[1] === done) controller.abort();
       },
     };
@@ -1085,7 +1087,7 @@ async function engineChecks(browser, { viewport, realOcr = false } = {}) {
       const { doc } = await newDoc();
       for (let i = 0; i < 3; i++) doc.addPage([5000, 5000]).drawRectangle({ x: 100, y: 100, width: 4800, height: 4800, color: rgb(0.2, 0.5, 0.8) });
       const started = performance.now();
-      const out = await run(page, url, 'pdfToImages', { name: 'huge.pdf', bytes: await doc.save() }, { format: 'png', size: 'large' }, { abortAfterMs: 150 });
+      const out = await run(page, url, 'pdfToImages', { name: 'huge.pdf', bytes: await doc.save() }, { format: 'png', size: 'large' }, { abortAfterProgressMs: 100 });
       eq(out.error?.name, 'CancelledError', 'cancelled');
       eq(out.progress, [['images', 0, 3]], 'during the first page');
       assert(performance.now() - started < 10_000, 'at once');

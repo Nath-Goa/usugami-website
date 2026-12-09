@@ -1135,9 +1135,11 @@ function checkAppFacts(pages, part) {
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];
-    // A release candidate (4.1.0-rc.1) is not a release: Download goes on naming the last release
-    // until the app's versionName is one.
-    if (name && !name.includes('-')) check(name === latest[1], `download: says the latest version is ${latest[1]}; the app's build.gradle.kts has ${name}`);
+    // A release candidate (4.1.0-rc.1) is not a release, and neither is a versionName its
+    // repository hasn't tagged (v4.1.0): Download goes on naming the last release until the app
+    // is released.
+    const tagged = name && (appFile('.git', 'refs', 'tags', `v${name}`) !== null || (appFile('.git', 'packed-refs') ?? '').includes(` refs/tags/v${name}\n`));
+    if (name && !name.includes('-') && tagged) check(name === latest[1], `download: says the latest version is ${latest[1]}; the app's build.gradle.kts has ${name}`);
   }
   const changelog = appFile('CHANGELOG.md');
   if (changelog && latest) {
