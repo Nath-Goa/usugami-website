@@ -135,4 +135,5 @@ export default {
   web_ocr_note: 'O texto é reconhecido neste dispositivo. Na primeira vez que você usa um idioma, os dados de reconhecimento dele são baixados deste site.',
   web_ocr_download_note: 'Isso acontece na primeira vez que você usa cada idioma neste navegador e precisa de conexão com a internet. Suas imagens ficam neste dispositivo.',
   web_skipped_unsupported_no_avif: { one: '{1} arquivo ignorado: apenas imagens JPG, PNG, HEIC, WebP, BMP e GIF são compatíveis neste navegador.', many: '{1} arquivos ignorados: apenas imagens JPG, PNG, HEIC, WebP, BMP e GIF são compatíveis neste navegador.', other: '{1} arquivos ignorados: apenas imagens JPG, PNG, HEIC, WebP, BMP e GIF são compatíveis neste navegador.' },
+  web_heic_load_failed: 'Não foi possível carregar o leitor de HEIC. Verifique sua conexão com a internet e tente novamente.',
 };

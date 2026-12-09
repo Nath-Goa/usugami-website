@@ -135,4 +135,5 @@ export default {
   web_ocr_note: 'Teks dikenali di perangkat ini. Saat pertama kali Anda menggunakan suatu bahasa, data pengenalannya didownload dari situs ini.',
   web_ocr_download_note: 'Ini terjadi saat pertama kali Anda menggunakan tiap bahasa di browser ini dan memerlukan koneksi internet. Gambar Anda tetap di perangkat ini.',
   web_skipped_unsupported_no_avif: { other: '{1} file dilewati: hanya gambar JPG, PNG, HEIC, WebP, BMP, dan GIF yang didukung di browser ini.' },
+  web_heic_load_failed: 'Pembaca HEIC tidak dapat dimuat. Periksa koneksi internet Anda, lalu coba lagi.',
 };

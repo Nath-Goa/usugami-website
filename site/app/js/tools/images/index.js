@@ -138,11 +138,14 @@ export async function mount(ctx) {
     if (!destroyed) ctx.back();
   }
 
-  /** The editor's back arrow: asks first while there are images (discard_title), as the app does. */
+  /**
+   * The editor's back arrow: asks first while there are images (discard_title), as the app does,
+   * whose Discard is a danger button (the error colour; the focus starts on Keep).
+   */
   async function leaveEditor() {
     if (model.converting) return;
     if (!model.items.length && model.pending === 0) { leave(); return; }
-    const ok = await alertDialog({ title: t('discard_title'), message: t('discard_body'), confirm: t('discard'), dismiss: t('keep') });
+    const ok = await alertDialog({ title: t('discard_title'), message: t('discard_body'), confirm: t('discard'), dismiss: t('keep'), destructive: true });
     if (!ok || destroyed) return;
     discarded = true;
     model.clearAll();
@@ -477,13 +480,14 @@ export async function mount(ctx) {
     },
     /**
      * The app's question before the images go (UsugamiApp's confirmDiscard), which the router asks
-     * on the browser's Back too: null once there is nothing to lose. Not `destructive`, as the
-     * app's dialog and the editor's back arrow ask it (for a router that reads it).
+     * on the browser's Back too: null once there is nothing to lose. `destructive`, as the app's
+     * Discard is a danger button (and the editor's back arrow asks it the same way): Discard in the
+     * error colour, the focus starting on Keep.
      */
     discardQuestion() {
       if (discarded || (!model.items.length && model.pending === 0)) return null;
       return {
-        title: t('discard_title'), message: t('discard_body'), confirm: t('discard'), dismiss: t('keep'), destructive: false,
+        title: t('discard_title'), message: t('discard_body'), confirm: t('discard'), dismiss: t('keep'), destructive: true,
       };
     },
     onStep,

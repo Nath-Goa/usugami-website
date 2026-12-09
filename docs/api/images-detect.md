@@ -70,6 +70,13 @@ Takes in one FileItem (`{ name, bytes, lastModified? }`). Never rejects for a ba
 - `{ status: 'unsupported', sourceType }`: not JPG, PNG, HEIC, AVIF, WebP, BMP or GIF by its first
   bytes (a TIFF, a video, text…), or AVIF in a browser without an AVIF decoder.
 - `{ status: 'failed', sourceType }`: damaged, or claiming more than 220 megapixels.
+- `{ status: 'unavailable', sourceType: 'heif' }` (the web's own): a HEIC photo in a browser that
+  can't decode HEIC while libheif can't be loaded (offline before its first use, when the service
+  worker has no copy yet). Nothing is known to be wrong with the photo: it is said with
+  `web_heic_load_failed` ("Couldn't load the HEIC reader. Check your internet connection and try
+  again."), not as unreadable. `heif-decode.js` throws `HeifReaderUnavailable` (a `UserError` of
+  that key, also from its worker) only when libheif's module can't be imported; a photo libheif
+  can't decode is `failed`. A load that failed is tried again with the next HEIC photo.
 
 What happens, as in the app: a JPEG or PNG that is upright and at most 25 megapixels is kept byte
 for byte except its metadata (EXIF with location and camera, XMP, IPTC, comments, PNG text and
@@ -86,7 +93,7 @@ const r = await importImage(fileItem);
 if (r.status === 'added') pages.push({ id: nextId++, image: r.image, rotation: 0 });
 ```
 
-### `importImages(files, { onProgress, onImage, signal }) → Promise<{ images, unsupported, failed, messages }>`
+### `importImages(files, { onProgress, onImage, signal }) → Promise<{ images, unsupported, failed, unavailable, messages }>`
 
 One after another, in order (as `MainViewModel.importImages`). `onImage(image | null, index)` is
 called for each as it is done (so a scan can open the crop screen for the first while the rest

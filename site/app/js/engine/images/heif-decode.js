@@ -1,14 +1,29 @@
 // HEIC photos decoded with libheif (vendor/libheif), for browsers that can't decode them (all but
 // Safari). libheif and its WebAssembly (inside the bundle: nothing is fetched) load only when a
 // HEIC photo is added. The decoding runs in a worker (heif-worker.js) so the page stays responsive;
-// where workers can't load modules, it runs here instead.
+// where workers can't load modules, it runs here instead. The bundle comes from this site the first
+// time (the service worker keeps it after): offline before that, it can't load, which is told apart
+// from a damaged photo (HeifReaderUnavailable).
+import { UserError } from '../../core/errors.js';
+
+/** The string said when libheif couldn't be loaded (offline, say): web_heic_load_failed. */
+export const HEIF_UNAVAILABLE_KEY = 'web_heic_load_failed';
+
+/** libheif couldn't be loaded, so no HEIC photo can be read now; nothing is wrong with the photo. */
+export class HeifReaderUnavailable extends UserError {
+  constructor() {
+    super(HEIF_UNAVAILABLE_KEY);
+    this.name = 'HeifReaderUnavailable';
+  }
+}
 
 let library = null;
 
-/** libheif, loaded once. */
+/** libheif, loaded once; a load that fails is tried again with the next photo. */
 function libheif() {
   if (!library) {
     library = import('../../../vendor/libheif/libheif-bundle.mjs')
+      .catch(() => { throw new HeifReaderUnavailable(); })
       .then(({ default: factory }) => factory({ print() {}, printErr() {} }))
       .then((lib) => (lib.ready ? lib.ready.then(() => lib) : lib));
     library.catch(() => { library = null; });
@@ -67,7 +82,8 @@ function heifWorker() {
       const job = waiting.get(e.data.id);
       if (!job) return;
       waiting.delete(e.data.id);
-      if (e.data.error) job.reject(new Error(e.data.error));
+      if (e.data.unavailable) job.reject(new HeifReaderUnavailable());
+      else if (e.data.error) job.reject(new Error(e.data.error));
       else job.resolve(e.data.result);
       stopLater();
     };

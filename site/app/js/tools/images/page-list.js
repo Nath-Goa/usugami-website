@@ -275,8 +275,11 @@ export function pageList(o) {
       card.handle.focus({ preventScroll: true });
       card.handle.scrollIntoView?.({ block: 'nearest' });
     } else if (focus === 'earlier' || focus === 'later') {
-      const target = focus === 'earlier' && !card.earlier.disabled ? card.earlier
-        : focus === 'later' && !card.later.disabled ? card.later : card.handle;
+      // The button pressed stays focused, unless the page's new place switches it off (the first
+      // or last): then its page. Chosen from `to`, as the model redraws the cards (their buttons'
+      // `disabled`) only after this.
+      const target = focus === 'earlier' && to > 0 ? card.earlier
+        : focus === 'later' && to < count - 1 ? card.later : card.handle;
       target.focus({ preventScroll: true });
     }
     if (say) announce(t('web_page_moved', to + 1, count));

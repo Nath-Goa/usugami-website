@@ -220,9 +220,11 @@ The handle:
 {
   unmount(),            // stops imports, crops and a PDF being made; closes the sheet; frees previews
   hasUnsavedWork(),     // true while there are pages or images being added
-  discardQuestion(),    // { title: discard_title, message: discard_body, confirm: discard, dismiss: keep } while
-                        // there are pages or images being added, else null: the router asks it on the
-                        // browser's Back too ("Discard these images?", as the app's editor)
+  discardQuestion(),    // { title: discard_title, message: discard_body, confirm: discard, dismiss: keep,
+                        // destructive: true } while there are pages or images being added, else
+                        // null: the router asks it on the
+                        // browser's Back too ("Discard these images?", as the app's editor; its Discard is
+                        // a danger button: the error colour, the focus starting on Keep)
   onStep(step),         // the browser's Back and Forward between the inner screens (below)
   receiveFiles(files),  // images shared while Images to PDF or Scan document shows are added after the
                         // pages there (the result goes, as in the app's addImages); no question
@@ -287,10 +289,16 @@ The page size, orientation and margin chips stay under the top bar while the pag
 app only the page grid scrolls), on a band of the ground (`.images-options-bar`, 4 px above and
 below the row `.images-options`), the import progress over their top edge; the band is 56 px tall
 as the app's row (each chip takes 48 px to tap), and the keyboard's focus brought to a page clears it.
+The reorder hint stands 4 px under the band and is, as in the app's grid, an item before the pages:
+the grid's 12 px lie under it (with one page, no hint, the first row is 4 px under the band).
 When the first pages arrive the editor starts at its top, and the focus, when it was on the empty
 screen's button pressed, goes to the first page. While images are being added the empty screen's
 buttons are off with `aria-disabled` (not `disabled`, which would throw the focus out of the
-button pressed).
+button pressed). Remove all asks first, as the app's (its Remove all a danger button, the focus
+starting on Keep), and then the focus lands on the screen's heading, the button pressed being gone.
+A page's Move earlier or later keeps the focus, or gives it to the page once its new place is the
+first or the last (where that button is off); the place is the one moved to, as the model redraws
+the cards only after the move.
 
 On Crop page, a mouse over a corner or side it would take (within 40 px, as a press) shows the
 `grab` cursor, `grabbing` while dragging. On Filters, a mouse wheel scrolls the row of looks along
@@ -415,13 +423,15 @@ and `scan_id_card` (Home's). Web-only strings:
 | `web_ocr_note` | Text is recognized on this device. The first time you use a language, its recognition data is downloaded from this site. |
 | `web_ocr_download_note` | This happens the first time you use each language in this browser and needs an internet connection. Your images stay on this device. |
 | `web_skipped_unsupported_no_avif` (plural) | Skipped {1} file(s): only JPG, PNG, HEIC, WebP, BMP and GIF images are supported in this browser. |
+| `web_heic_load_failed` | Couldn't load the HEIC reader. Check your internet connection and try again. (HEIC photos added while libheif can't come: offline before its first use; they aren't added) |
 
 The screens throw no `UserError`s of their own. Messages they show, from the engines and the app:
 
 | Key | English | When |
 | --- | --- | --- |
 | `msg_skipped_unsupported` (plural) | Skipped {1} file: only JPG, PNG, HEIC, AVIF, WebP, BMP and GIF images are supported. | files that aren't images |
-| `msg_failed_import` (plural) | Couldn't read {1} image. | damaged images |
+| `msg_failed_import` (plural) | Couldn't read {1} image. | damaged images (a damaged HEIC too) |
+| `web_heic_load_failed` | Couldn't load the HEIC reader. Check your internet connection and try again. | HEIC photos while libheif can't be loaded (`importImage`'s `unavailable`) |
 | `crop_failed` | Couldn't crop the page. It was kept as it was. | a crop that couldn't be made |
 | `crop_not_a_page` | The corners don't make a page: put each one on a corner of the page. | on Crop page, Next off |
 | `msg_convert_failed` + `msg_image_unreadable` / `msg_out_of_memory` / `msg_unknown_error` | Couldn't create the PDF: "{1}" could not be read | making the PDF failed |

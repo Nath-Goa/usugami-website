@@ -134,10 +134,21 @@ export function createEditor({ model, actions }) {
     ]);
   }
 
+  /**
+   * Remove all asks first (EditorScreen's confirmClear, whose Remove all is a danger button: the
+   * error colour, the focus starting on Keep). The button pressed goes with the pages, so the focus
+   * lands on the screen's heading, as on a screen opened.
+   */
   async function confirmClear() {
     if (!model.items.length) return;
-    const ok = await alertDialog({ title: t('clear_title'), message: t('discard_body'), confirm: t('clear_all'), dismiss: t('keep') });
-    if (ok) model.clearAll();
+    const ok = await alertDialog({ title: t('clear_title'), message: t('discard_body'), confirm: t('clear_all'), dismiss: t('keep'), destructive: true });
+    if (!ok) return;
+    model.clearAll();
+    const heading = bar.querySelector('h1');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
   }
 
   /** Removes the page that holds image id: that image, or both sides of an ID card. */

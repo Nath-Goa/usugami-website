@@ -11,11 +11,12 @@
 import { imageFileType, isLossyOpaqueWebp, IMAGE_HEADER_BYTES, WEBP_HEADER_BYTES, IMAGE_MIME } from './image-type.js';
 import { readImageInfo, withoutExifOrientation, strippedJpeg, strippedPng } from './image-meta.js';
 import { fromExif, swapsAxes, canvasMatrix, rotation as turn, floorMod } from './image-transform.js';
-import { decodeHeif } from './heif-decode.js';
+import { decodeHeif, HeifReaderUnavailable, HEIF_UNAVAILABLE_KEY } from './heif-decode.js';
 import { makeCanvas, releaseCanvas, context2d, encodeCanvas } from './image-canvas.js';
 import { UserError, CancelledError, checkCancelled } from '../../core/errors.js';
 
 export { imageFileType, isLossyOpaqueWebp, IMAGE_HEADER_BYTES, WEBP_HEADER_BYTES, IMAGE_MIME, IMAGE_ACCEPT } from './image-type.js';
+export { HEIF_UNAVAILABLE_KEY };
 
 /**
  * At most this many pixels are kept of an image stored again: a 24-megapixel photo whole, a
@@ -49,9 +50,11 @@ const MAX_DECODE_PIXELS = 220_000_000;
 
 /**
  * @typedef {{ status: 'added', image: StoredImage } | { status: 'unsupported', sourceType: string|null }
- *   | { status: 'failed', sourceType: string|null }} ImportResult
+ *   | { status: 'failed', sourceType: string|null } | { status: 'unavailable', sourceType: 'heif' }} ImportResult
  * As the app's ImageStore.ImportResult: Added, Unsupported (none of the image types Usugami takes,
- * or AVIF in a browser that can't decode it) or Failed (damaged, or too large to decode).
+ * or AVIF in a browser that can't decode it) or Failed (damaged, or too large to decode). The web's
+ * own Unavailable: a HEIC photo while libheif can't be loaded (offline before its first use), which
+ * may well be readable once it can.
  */
 
 /** Thrown inside when the browser can't decode a type of image at all. */
@@ -76,27 +79,31 @@ export async function importImage(file, { signal } = {}) {
   } catch (e) {
     if (e instanceof CancelledError || signal?.aborted) throw new CancelledError();
     if (e instanceof UnsupportedImage) return { status: 'unsupported', sourceType };
+    if (e instanceof HeifReaderUnavailable) return { status: 'unavailable', sourceType };
     return { status: 'failed', sourceType };
   }
 }
 
 /**
  * Takes in several images, one after another, in their order, as the app's importImages: the
- * images added, and how many were skipped as unsupported or couldn't be read, with the messages to
- * show for them (string keys and counts, for tp()). `onProgress(done, total)` follows.
+ * images added, and how many were skipped as unsupported or couldn't be read (or were HEIC photos
+ * while libheif couldn't be loaded), with the messages to show for them (string keys and counts,
+ * for tp()). `onProgress(done, total)` follows.
  * @param {Array<{ name: string, bytes: Uint8Array, lastModified?: number }>} files
  * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal, onImage?: (image: StoredImage|null, index: number) => void }} [hooks]
- * @returns {Promise<{ images: StoredImage[], unsupported: number, failed: number, messages: Array<{ key: string, count: number }> }>}
+ * @returns {Promise<{ images: StoredImage[], unsupported: number, failed: number, unavailable: number, messages: Array<{ key: string, count: number }> }>}
  */
 export async function importImages(files, { onProgress, signal, onImage } = {}) {
   const images = [];
   let unsupported = 0;
   let failed = 0;
+  let unavailable = 0;
   for (let i = 0; i < files.length; i++) {
     checkCancelled(signal);
     const result = await importImage(files[i], { signal });
     if (result.status === 'added') images.push(result.image);
     else if (result.status === 'unsupported') unsupported++;
+    else if (result.status === 'unavailable') unavailable++;
     else failed++;
     onImage?.(result.status === 'added' ? result.image : null, i);
     onProgress?.(i + 1, files.length);
@@ -104,7 +111,8 @@ export async function importImages(files, { onProgress, signal, onImage } = {}) 
   const messages = [];
   if (unsupported > 0) messages.push({ key: await unsupportedMessageKey(), count: unsupported });
   if (failed > 0) messages.push({ key: 'msg_failed_import', count: failed });
-  return { images, unsupported, failed, messages };
+  if (unavailable > 0) messages.push({ key: HEIF_UNAVAILABLE_KEY, count: unavailable });
+  return { images, unsupported, failed, unavailable, messages };
 }
 
 /**

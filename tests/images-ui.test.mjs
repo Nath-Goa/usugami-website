@@ -579,6 +579,62 @@ await test('editor on a phone: add, sort, reorder by touch and keyboard, rotate,
   ok(true, 'Back with no images goes Home');
 }, { viewport: PHONE }));
 
+// The keyboard's focus after a page's Move buttons take it to the first or last place, after
+// Remove all, and in the app's two danger questions (Discard these images?, Remove all images?),
+// which open on Keep with the confirming button in the error colour.
+await test('focus: Move later or earlier to the end keeps it on the page; Remove all lands on the heading; the danger questions start on Keep', () => withPage(async (page, url) => {
+  await openApp(page, url, '#/');
+  await page.evaluate(() => { location.hash = '#/tool/images'; });
+  await page.waitForSelector('.images-editor');
+  await choose(page, '.images-empty-buttons .ui-btn:has-text("Photos")', [asPng('A.png', red), asPng('B.png', green), asPng('C.png', blue)]);
+  await settled(page, 3);
+  // The hint is the app's grid's first item: its 12 px lie between the hint and the first row.
+  eq(await page.evaluate(() => Math.round(document.querySelector('.images-card').getBoundingClientRect().top - document.querySelector('.images-reorder-hint').getBoundingClientRect().bottom)), 12, 'the first row 12 px under the reorder hint');
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  const pressOn = async (label) => {
+    await page.locator(`[aria-label="${label}"]`).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+  };
+  await pressOn('Move page 1 later');
+  eq(await names(page), ['B.png', 'A.png', 'C.png'], 'moved to place 2');
+  eq(await focused(), 'Move page 2 later', 'a move short of the end keeps the button');
+  await pressOn('Move page 2 later');
+  eq(await names(page), ['B.png', 'C.png', 'A.png'], 'moved to the last place');
+  eq(await focused(), 'Page 3', 'moved last: the focus on the page, not lost');
+  await pressOn('Move page 2 earlier');
+  eq(await names(page), ['C.png', 'B.png', 'A.png'], 'moved to the first place');
+  eq(await focused(), 'Page 1', 'moved first: the focus on the page, not lost');
+
+  const question = async () => {
+    await page.waitForSelector('dialog[open] .ui-dialog-actions');
+    await page.waitForTimeout(100);
+    return page.evaluate(() => ({
+      focus: document.activeElement?.textContent.trim(),
+      danger: [...document.querySelectorAll('dialog[open] .ui-btn--danger')].map((e) => e.textContent.trim()),
+    }));
+  };
+  const keep = async () => {
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+    await settled(page, 3);
+  };
+  // The editor's back arrow, then the browser's Back (the router asks the tool's own question).
+  await page.locator('.images-editor .ui-topbar-nav').click();
+  eq(await question(), { focus: 'Keep', danger: ['Discard'] }, 'the back arrow\'s question');
+  await keep();
+  await page.goBack();
+  eq(await question(), { focus: 'Keep', danger: ['Discard'] }, 'the browser Back\'s question');
+  await keep();
+  await page.locator('.images-editor .ui-topbar [aria-label="Remove all"]').focus();
+  await page.keyboard.press('Enter');
+  eq(await question(), { focus: 'Keep', danger: ['Remove all'] }, 'Remove all\'s question');
+  await page.locator('dialog[open] .ui-btn:has-text("Remove all")').click();
+  await page.waitForSelector('.images-empty:not([hidden])');
+  await page.waitForTimeout(150);
+  eq(await page.evaluate(() => document.activeElement?.matches('.images-editor h1')), true, 'after Remove all the focus is on the heading');
+}, { viewport: PHONE }));
+
 // ---------------------------------------------------------------------------------------------
 // Scan document from Home at phone size: three images picked, each cropped in turn with Next (a
 // corner dragged by touch on the first), then one Filters screen for all of them: every page on
@@ -1236,6 +1292,8 @@ await test('scan Filters: one page has no row and no switch; a slider reaches th
   await stepButton(page, 'Next').click();
   await filtersReady(page);
   ok(await page.$eval('.images-all-pages', (e) => e.hidden), 'no Apply to all pages with one page');
+  // AdjustmentSlider's block: its 20 px label row over the 48 px slider, nothing above.
+  eq(await page.$$eval('.images-adjust', (els) => els.map((e) => [e.classList.contains('is-inline'), Math.round(e.getBoundingClientRect().height)])), [[false, 68], [false, 68]], 'Brightness and Contrast as tall as the app\'s');
   await page.locator('.images-crop .ui-topbar-nav').click();
   await cropReady(page);
   await page.locator('.images-crop .ui-topbar-nav').click();
@@ -1684,6 +1742,39 @@ await test('a HEIC photo: upright, as a JPEG page; Back from the result to editi
   await page.waitForSelector('.images-editor');
   await settled(page, 1);
   eq(await page.evaluate(() => [location.hash, history.state?.stepDepth ?? 0]), ['#/tool/images', 0], 'back to editing, no step left');
+}, { viewport: DESKTOP, mobile: false }));
+
+// Offline before HEIC photos were first read, libheif can't come: that is said, not that the photo
+// couldn't be read; once it can come, the same photo is added; a damaged HEIC still can't be read.
+await test('a HEIC photo while libheif can\'t be loaded says so; then it is added; a damaged one can\'t be read', () => withPage(async (page, url, context) => {
+  await openApp(page, url, '#/tool/images');
+  const heic = await fixture('turned.heic');
+  const native = await page.evaluate(async (b64) => {
+    try {
+      (await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/heic' }))).close();
+      return true;
+    } catch {
+      return false;
+    }
+  }, heic.toString('base64'));
+  if (native) { ok(true, 'this browser reads HEIC itself: libheif is never needed'); return; }
+  const offline = (u) => u.pathname.endsWith('/vendor/libheif/libheif-bundle.mjs');
+  await context.route(offline, (route) => route.abort('internetdisconnected'));
+  const addHeic = (buffer, name = 'turned.heic') => pickFromMenu(page, '.images-add-button', 'Files', [{ name, mimeType: 'image/heic', buffer }]);
+  await choose(page, '.images-empty-buttons .ui-btn:has-text("Files")', [{ name: 'turned.heic', mimeType: 'image/heic', buffer: heic }]);
+  await snackWith(page, 'Couldn\'t load the HEIC reader. Check your internet connection and try again.');
+  ok(!(await snacks(page)).some((s) => /Couldn't read/.test(s)), 'not said to be unreadable');
+  eq(await page.$$eval('.images-card', (els) => els.length), 0, 'not added');
+  await clearSnacks(page);
+  await context.unroute(offline);
+  await choose(page, '.images-empty-buttons .ui-btn:has-text("Files")', [{ name: 'turned.heic', mimeType: 'image/heic', buffer: heic }]);
+  await settled(page, 1);
+  ok(true, 'the same photo added once libheif comes');
+  // Its pictures' data cut off half way: libheif is there, the photo is damaged.
+  await addHeic(heic.subarray(0, Math.floor(heic.length / 2)), 'damaged.heic');
+  await snackWith(page, 'Couldn\'t read 1 image.');
+  ok(!(await snacks(page)).some((s) => /HEIC reader/.test(s)), 'a damaged HEIC isn\'t said to be a load that failed');
+  eq(await page.$$eval('.images-card', (els) => els.length), 1, 'the damaged one not added');
 }, { viewport: DESKTOP, mobile: false }));
 
 // ---------------------------------------------------------------------------------------------

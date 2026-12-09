@@ -156,7 +156,8 @@
   flex: none;
 }
 
-/* "Long-press a page and drag to reorder": bodySmall, 8 px further in than the grid. */
+/* "Long-press a page and drag to reorder": bodySmall, 8 px further in than the grid, 4 px under the
+   chips (the grid's top padding, the hint being its first item in the app). */
 .images-reorder-hint {
   margin: 4px 0 0;
   padding: 0 24px;
@@ -319,13 +320,18 @@
 
 /* ---- The pages ---- */
 
-/* As many columns as fit at 150 px, 12 px apart; 16 px at the sides, 4 above, 16 below. */
+/* As many columns as fit at 150 px, 12 px apart; 16 px at the sides, 4 above, 16 below. Under the
+   reorder hint, which is the grid's first item in the app, the grid's 12 px lie between them. */
 .images-grid {
   position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
   padding: 4px 16px 16px;
+}
+
+.images-reorder-hint:not([hidden]) + .images-grid-wrap > .images-grid {
+  padding-top: 12px;
 }
 
 /* A page's control brought into view (by the keyboard) clears the top bar and the chips over the
@@ -1021,8 +1027,9 @@
 
 /* Brightness and contrast (AdjustmentSlider): a row 16 px in at the start and 4 at the end, aligned
    to its foot: the name and the value (labelLarge, the value tabular in onSurfaceVariant) over the
-   slider, then its reset. On a scan's Filters, while there is room (fitSliders: the slider keeps at
-   least 160 px), the name, slider, value and reset on one line. */
+   slider, then its reset; nothing above the name (each block 20 + 48 px, as the app's). On a scan's
+   Filters, while there is room (fitSliders: the slider keeps at least 160 px), the name, slider,
+   value and reset on one line. */
 .images-adjust {
   display: grid;
   grid-template-areas:
@@ -1031,7 +1038,6 @@
   grid-template-columns: minmax(0, 1fr) auto 48px;
   align-items: center;
   column-gap: 4px;
-  padding-top: 4px;
   padding-inline: 16px 4px;
 }
 
@@ -1065,7 +1071,6 @@
   grid-template-areas: "label input value reset";
   grid-template-columns: var(--label-width, 96px) minmax(0, 1fr) calc(var(--value-width, 32px) + 8px) 48px;
   column-gap: 0;
-  padding-top: 0;
 }
 
 .images-adjust.is-inline .images-adjust-value {

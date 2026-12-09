@@ -135,4 +135,5 @@ export default {
   web_ocr_note: 'Der Text wird auf diesem Gerät erkannt. Wenn du eine Sprache zum ersten Mal verwendest, werden die Daten für ihre Texterkennung von dieser Website heruntergeladen.',
   web_ocr_download_note: 'Das passiert, wenn du eine Sprache zum ersten Mal in diesem Browser verwendest, und erfordert eine Internetverbindung. Deine Bilder bleiben auf diesem Gerät.',
   web_skipped_unsupported_no_avif: { one: '{1} Datei übersprungen: In diesem Browser werden nur Bilder im Format JPG, PNG, HEIC, WebP, BMP und GIF unterstützt.', other: '{1} Dateien übersprungen: In diesem Browser werden nur Bilder im Format JPG, PNG, HEIC, WebP, BMP und GIF unterstützt.' },
+  web_heic_load_failed: 'Die HEIC-Unterstützung konnte nicht geladen werden. Prüfe deine Internetverbindung und versuche es noch einmal.',
 };

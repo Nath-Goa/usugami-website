@@ -6,7 +6,7 @@ import { t, tp } from '../../core/i18n.js';
 import { getSetting, setSetting } from '../../core/settings.js';
 import { naturalCompare, sanitizeName, baseName, defaultPdfName } from '../../core/names.js';
 import { yieldToUI } from '../../core/dom.js';
-import { importImage, unsupportedMessageKey, isUnnamedPhoto } from '../../engine/images/decode.js';
+import { importImage, unsupportedMessageKey, isUnnamedPhoto, HEIF_UNAVAILABLE_KEY } from '../../engine/images/decode.js';
 import {
   findPageOnImage, startingCorners, uprightQuad, cropImage, isWhole, isUsable, isCloseTo, WHOLE,
 } from '../../engine/images/crop.js';
@@ -282,6 +282,7 @@ export class ImagesModel {
     const run = this.importChain.then(async () => {
       let unsupported = 0;
       let failed = 0;
+      let unavailable = 0;
       try {
         for (const file of files) {
           // Discarded while waiting its turn.
@@ -308,6 +309,8 @@ export class ImagesModel {
             }
           } else if (r.status === 'unsupported') {
             unsupported++;
+          } else if (r.status === 'unavailable') {
+            unavailable++;
           } else {
             failed++;
           }
@@ -322,6 +325,8 @@ export class ImagesModel {
         if (generation === this.generation) {
           if (unsupported > 0) this.message(tp(await unsupportedMessageKey(), unsupported));
           if (failed > 0) this.message(tp('msg_failed_import', failed));
+          // HEIC photos while libheif couldn't be loaded (offline before its first use).
+          if (unavailable > 0) this.message(t(HEIF_UNAVAILABLE_KEY));
         }
       }
     });
@@ -397,7 +402,7 @@ export class ImagesModel {
         const now = this.scan;
         if (scan && now?.stage === 'photos' && now.camera) this.setScan({ ...now, pages: [...now.pages, item.id] });
       } else if (!dropped) {
-        this.message(tp('msg_failed_import', 1));
+        this.message(r.status === 'unavailable' ? t(HEIF_UNAVAILABLE_KEY) : tp('msg_failed_import', 1));
       }
       // A scan whose only photo couldn't be added is over.
       this.endScanIfEmpty();

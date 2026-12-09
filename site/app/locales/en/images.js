@@ -177,4 +177,7 @@ export default {
     one: 'Skipped {1} file: only JPG, PNG, HEIC, WebP, BMP and GIF images are supported in this browser.',
     other: 'Skipped {1} files: only JPG, PNG, HEIC, WebP, BMP and GIF images are supported in this browser.',
   },
+  // A HEIC photo added offline before HEIC photos were first read in this browser: what reads them
+  // (libheif) comes from this site the first time and couldn't be loaded. The photo isn't added.
+  web_heic_load_failed: "Couldn't load the HEIC reader. Check your internet connection and try again.",
 };
