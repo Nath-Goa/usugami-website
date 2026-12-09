@@ -1682,9 +1682,10 @@ await test('the service worker after a deploy: one version\'s code only, the too
 
 /**
  * The site behind a small server of the test's own, in a browser of its own, as the test above
- * does: `answer(path, req)` may give a status to fail a request with, or 'drop' to cut the
- * connection; `stamp()` is the VERSION sw.js is served with; `cache` the Cache-Control of every
- * answer. `asked` counts the requests for each path under app/.
+ * does: `answer(path, req)` may give a status to fail a request with, 'drop' to cut the
+ * connection, 'hang' to keep it open and never answer, or 'slow' to send the headers at once and
+ * the body 5 s later with `// late` at its end; `stamp()` is the VERSION sw.js is served with;
+ * `cache` the Cache-Control of every answer. `asked` counts the requests for each path under app/.
  */
 async function withFront({ answer = () => null, stamp = () => 'dev', cache = 'no-cache' }, fn) {
   const { startServer } = await import('../tools/serve.mjs');
@@ -1699,6 +1700,15 @@ async function withFront({ answer = () => null, stamp = () => 'dev', cache = 'no
       const failing = answer(path, req);
       if (failing === 'drop') {
         req.socket.destroy();
+        return;
+      }
+      if (failing === 'hang') return;
+      if (failing === 'slow') {
+        const upstream = await fetch(new URL(req.url, site.url).href);
+        const body = Buffer.from(await upstream.arrayBuffer());
+        res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream', 'cache-control': 'no-store' });
+        res.write(body.subarray(0, 100));
+        setTimeout(() => res.end(Buffer.concat([body.subarray(100), Buffer.from('\n// late\n')])), 5000);
         return;
       }
       if (failing) {
@@ -1834,6 +1844,66 @@ await test('online, the service worker asks the server for code rather than the 
     await page.evaluate((path) => fetch(path).then((r) => r.arrayBuffer()), font);
     await page.evaluate((path) => fetch(path).then((r) => r.arrayBuffer()), font);
     eq(asked.get(font), 1, 'a font is asked for once');
+  });
+});
+
+await test('a connection that is up but gives nothing: a file with a copy kept gets it after a few seconds and the app opens; a slow answer that has begun is not cut', async () => {
+  if (BROWSER !== 'chromium') return;
+  let hangs = () => false;
+  let slow = () => false;
+  await withFront({ answer: (path) => (hangs(path) ? 'hang' : slow(path) ? 'slow' : null) }, async ({ page, url }) => {
+    await openApp(page, url);
+    await swControls(page);
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]');
+    const used = ['js/tools/split/index.js', 'fonts/NotoSans-Regular.ttf'];
+    const timed = (list) => page.evaluate(async (paths) => {
+      const start = performance.now();
+      // No answer in 15 s counts as none (the page would wait for ever).
+      const got = await Promise.all(paths.map((p) => Promise.race([fetch(p).then((r) => r.text()).catch((e) => 'ERR ' + e.message),
+        new Promise((resolve) => setTimeout(() => resolve('NO ANSWER'), 15000))])));
+      return { ms: performance.now() - start, got };
+    }, list);
+    await go(page, '/tool/split');
+    await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty');
+    await go(page, '/');
+    await onScreen(page, 'home');
+    const online = (await timed(used)).got;
+    await waitKept(page, [...used, 'locales/en/split.js']);
+    // Headers at once and the rest of the body 5 s later: the network's answer, whole.
+    slow = (path) => path.endsWith('/app/js/core/names.js');
+    const late = await timed(['js/core/names.js']);
+    assert(late.ms >= 4500 && late.got[0].endsWith('\n// late\n'), `a slow answer is waited for, not cut (${Math.round(late.ms)} ms)`);
+    // A tool's module and a font (code and data) whose requests get no answer: their copies.
+    hangs = (path) => used.some((p) => path.endsWith('/app/' + p));
+    const kept = await timed(used);
+    assert(kept.ms > 3000 && kept.ms < 8000, `copies after the wait (${Math.round(kept.ms)} ms)`);
+    eq(kept.got.map((t) => t.length), online.map((t) => t.length), 'the copies of the tool and the font');
+    // Nothing answers any more: the app opens from its copy, in one wait (not one a level of
+    // imports), and its other files come from the copies at once.
+    hangs = () => true;
+    const start = Date.now();
+    await page.goto(url + 'app/', { timeout: 20000 });
+    await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+    const opened = Date.now() - start;
+    log(`slow answer ${Math.round(late.ms)} ms, copies ${Math.round(kept.ms)} ms, the app opened in ${opened} ms`);
+    assert(opened < 7000, `the app opens in ${opened} ms`);
+    eq(await page.$$eval('.home-sections .ui-list-item', (els) => els.length), SHOWN_SECTIONS.flatMap((s) => s.tools).length, 'Home');
+    const after = await timed(used);
+    assert(after.ms < 2000, `files with copies at once on the page opened from the copy (${Math.round(after.ms)} ms)`);
+    await go(page, '/tool/split');
+    await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty, #app .screen[data-tool="split"] .shell-problem');
+    eq(await page.$eval('#app .screen[data-tool="split"]', (s) => s.querySelector('.shell-problem')?.textContent ?? ''), '', 'Split PDF opens');
+    // The connection is back, though the requests the copies answered for are still unanswered
+    // there: the next page asks the network again at once (they were cancelled, not left to hold
+    // up the same address for the browser's own timeout).
+    hangs = () => false;
+    slow = () => false;
+    const again = Date.now();
+    await page.goto(url + 'app/', { timeout: 20000 });
+    await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+    const reopened = Date.now() - again;
+    assert(reopened < 2500, `the next page asks the network again, and is not held up by a request left hanging (${reopened} ms)`);
   });
 });
 
@@ -2152,6 +2222,30 @@ await test('About and Open-source licenses: notices and source code linked; ever
     eq(texts.filter(([, status, type]) => status !== 200 || !/^text\//.test(type)), [], 'license texts served as text');
     eq(await page.$$eval('#app a[target="_blank"]', (els) => els.filter((a) => !/\bnoreferrer\b/.test(a.rel)).map((a) => a.href)), [], 'new-tab links with noreferrer');
   }, { browser: BROWSER });
+});
+
+await test('the license texts open offline once Open-source licenses has been opened', async () => {
+  if (BROWSER !== 'chromium') return;
+  await withPage(async (page, url, context) => {
+    await openApp(page, url);
+    await swControls(page);
+    await go(page, '/settings/about/licenses');
+    await onScreen(page, 'licenses');
+    const texts = await page.evaluate(async () => [...new Set((await import('./js/screens/licenses.js')).THIRD_PARTY.map((p) => p.text))]);
+    assert(texts.length >= 10 && texts.includes('fonts/OFL.txt'), 'the license texts: ' + texts);
+    await waitKept(page, texts);
+    await context.setOffline(true);
+    // Each opens in a tab of its own, as its link does.
+    const opened = [];
+    for (const text of texts) {
+      const tab = await context.newPage();
+      const response = await tab.goto(url + 'app/' + text).catch(() => null);
+      opened.push([text, response?.status() ?? 0, (await tab.textContent('body').catch(() => '') ?? '').length > 500]);
+      await tab.close();
+    }
+    eq(opened.filter(([, status, shown]) => status !== 200 || !shown), [], 'license texts offline');
+    await context.setOffline(false);
+  }, { serviceWorkers: 'allow', browser: BROWSER });
 });
 
 /** Waits until the caches of what is kept on first use (code, and data) hold every one of `paths` (relative to app/). */
@@ -2667,7 +2761,7 @@ await test('a screen\'s own question with plain buttons; Choose a tool left whil
     await openApp(page, url);
     await page.waitForFunction(() => window.__persist > 0, null, { timeout: 5000 }).catch(() => {});
     eq(await page.evaluate(() => (navigator.storage ? window.__persist > 0 : true)), true, 'storage.persist() asked for, installed');
-    // Images to PDF's question has plain buttons, as the app's; the generic one a red Discard.
+    // A screen's own question can have plain buttons (destructive: false); the generic one a red Discard.
     await go(page, '/tool/images');
     await onScreen(page, 'tool', 'images');
     await page.evaluate(() => {

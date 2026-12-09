@@ -2,13 +2,15 @@
 // installed app (Web Share Target) are received here and handed to the page.
 //
 // Same-origin GET requests go to the network first, so the app is never stale while online; what
-// comes back is kept, and used when the network can't be reached (or the server fails). The shell
-// is kept when this worker installs. Everything else is kept as it is first used, not before:
+// comes back is kept, and used when the network can't be reached, the server fails, or a request
+// with a copy kept gets no answer in NETWORK_WAIT (a connection that is up but gives nothing). The
+// shell is kept when this worker installs. Everything else is kept as it is first used, not before:
 // libraries (site/app/vendor), fonts (site/app/fonts, and the Devanagari font of the screens in
 // Hindi, vendor/noto-sans-devanagari), text recognition's engine and language data
 // (vendor/tesseract, 4.7 to 8.4 MB a language) and tool screens, so a tool, a font or a text
 // language used once works offline afterwards. Other sites' requests are never answered or kept
-// here, nor are Range requests.
+// here, nor are Range requests. The license texts the Open-source licenses screen links are kept
+// when that screen is first opened, not with the shell.
 //
 // Code belongs to one version of the site: the shell and the code kept as it is used (modules,
 // styles, strings, libraries) are kept per version, and a new version fetches again the code the
@@ -95,6 +97,22 @@ const SHELL = [
   'icons/apple-touch-icon.png',
   'icons/favicon-32.png',
 ];
+
+/**
+ * How long a request waits for the network's answer when a copy of it is kept: the time to its
+ * headers (fetch resolves there), so a slow file that has begun to arrive is never cut. A
+ * connection that is up but gives nothing (a captive Wi-Fi, a lost signal) would otherwise keep the
+ * app from opening offline. A request with no copy (the first visit, a tool never used) waits.
+ */
+const NETWORK_WAIT = 4000;
+
+/**
+ * Pages (and workers) a copy has answered for because the network didn't answer in time: their
+ * other requests are answered from the copies at once, so the app opens in one wait rather than
+ * one a level of imports, and runs one version's files. Their next page asks the network again.
+ * Lost when the browser stops this worker, which only brings the wait back.
+ */
+const waited = new Set();
 
 const scope = () => self.registration.scope;
 
@@ -254,7 +272,27 @@ self.addEventListener('fetch', (event) => {
   }
   if (request.method !== 'GET' || request.headers.has('range')) return;
   event.respondWith(networkFirst(request, event));
+  if (url.href.split(/[?#]/)[0] === new URL('js/screens/licenses.js', scope()).href) {
+    event.waitUntil(keepLicenseTexts().catch(() => {}));
+  }
 });
+
+/**
+ * Keeps the license texts the Open-source licenses screen links (its rows' `text: '…'`, read from
+ * the shell's copy of the screen) that aren't kept yet, as the screen is opened: they open in a
+ * tab of their own, offline too, from then on. Not in SHELL: 11 files, 91 KB (31 KB compressed),
+ * which every visitor would fetch at the first visit for a screen few open. Code like any other
+ * file of the site (one version's), but fonts/OFL.txt, under fonts/, is data.
+ */
+async function keepLicenseTexts() {
+  const screen = await (await caches.open(SHELL_CACHE)).match(new URL('js/screens/licenses.js', scope()).href);
+  if (!screen) return;
+  const texts = [...(await screen.text()).matchAll(/\btext:\s*'([^']+\.(?:txt|md))'/g)].map((m) => new URL(m[1], scope()).href);
+  const missing = [];
+  for (const url of new Set(texts)) if (!(await fromCache(new Request(url)))) missing.push(url);
+  await keepAll(await caches.open(CODE_CACHE), missing.filter((url) => !isData(url)));
+  await keepAll(await caches.open(RUNTIME_CACHE), missing.filter(isData));
+}
 
 /** Whether the browser says `request` was posted by a page of another site. */
 function fromAnotherSite(request) {
@@ -290,34 +328,81 @@ function keepable(request, response) {
 }
 
 /**
- * The network's answer (kept for later), or the copy kept when the network can't be reached or the
- * server fails. Keeping it is part of the fetch event's work, so the worker isn't stopped while a
- * large file (a text language's data) is still being written to the cache.
+ * The network's answer (kept for later), or the copy kept when the network can't be reached, the
+ * server fails, or no answer has come in NETWORK_WAIT. Keeping it is part of the fetch event's
+ * work, so the worker isn't stopped while a large file (a text language's data) is still being
+ * written to the cache.
+ *
+ * When the copy has answered for want of time, the network's late answer replaces the copy only for
+ * data (fonts, text recognition's languages: the same in every version). The code and the shell
+ * kept are this version's (one commit), so a late answer for them is either the same file or a
+ * newer version's; the newer one belongs to that version's own worker, which fetches all its files
+ * when it installs, and kept here it would mix two versions in this one's copy.
  */
 async function networkFirst(request, event) {
-  let response;
-  try {
-    response = await fetch(asked(request));
-  } catch (error) {
+  const client = request.mode === 'navigate' ? event.resultingClientId : event.clientId;
+  if (client && waited.has(client)) {
     const kept = await fromCache(request);
+    if (kept) return kept;
+  }
+  // Cancelled when a copy answers for code or a page: a request left hanging would keep the
+  // browser from asking the network again for the same address when it is back.
+  const controller = new AbortController();
+  const fetching = fetch(asked(request), { signal: controller.signal });
+  // Looked up while the network is asked, and only used if it doesn't answer in time.
+  const copy = fromCache(request).catch(() => null);
+  let timer;
+  const timeUp = new Promise((resolve) => {
+    timer = setTimeout(resolve, NETWORK_WAIT);
+  }).then(() => copy).then((kept) => (kept ? { kept } : new Promise(() => {})));
+  let first;
+  try {
+    first = await Promise.race([fetching.then((response) => ({ response })), timeUp]);
+  } catch (error) {
+    clearTimeout(timer);
+    const kept = await copy;
     if (kept) return kept;
     throw error;
   }
+  clearTimeout(timer);
+  if (first.kept) {
+    // The network hasn't answered in time.
+    if (client) {
+      waited.add(client);
+      if (waited.size > 50) waited.delete(waited.values().next().value);
+    }
+    if (isData(request.url)) {
+      try {
+        event.waitUntil(fetching.then((late) => keep(request, late)).catch(() => {}));
+      } catch {
+        // The event is over already.
+      }
+    } else {
+      // The late answer would be dropped anyway.
+      controller.abort();
+    }
+    return first.kept;
+  }
+  const response = first.response;
   if (response.status >= 500) {
-    const kept = await fromCache(request);
+    const kept = await copy;
     if (kept) return kept;
   }
-  if (keepable(request, response)) {
-    const copy = response.clone();
-    const name = isData(request.url) ? RUNTIME_CACHE : CODE_CACHE;
-    const keeping = caches.open(name).then((cache) => cache.put(request, copy)).catch(() => {});
-    try {
-      event.waitUntil(keeping);
-    } catch {
-      // The event is over already: the copy is still written, only without holding the worker.
-    }
+  const keeping = keep(request, response);
+  try {
+    event.waitUntil(keeping);
+  } catch {
+    // The event is over already: the copy is still written, only without holding the worker.
   }
   return response;
+}
+
+/** Keeps a copy of `response` to `request` if it is keepable (in RUNTIME_CACHE for data, else CODE_CACHE). */
+function keep(request, response) {
+  if (!keepable(request, response)) return Promise.resolve();
+  const copy = response.clone();
+  const name = isData(request.url) ? RUNTIME_CACHE : CODE_CACHE;
+  return caches.open(name).then((cache) => cache.put(request, copy)).catch(() => {});
 }
 
 /** Whether a navigation to `url` is the app's own page (its folder, index.html, any query). */
@@ -330,20 +415,20 @@ function isAppPage(url) {
 }
 
 async function fromCache(request) {
-  const navigation = request.mode === 'navigate';
   // Only the app's page is answered with the shell: its files are relative to it, so served at
-  // another address (app/tool/split, say) it would load nothing.
-  if (navigation && !isAppPage(request.url)) return null;
+  // another address (app/tool/split, say) it would load nothing. Another address opened in a tab
+  // (a license text) gets its own copy if one is kept.
+  const appPage = request.mode === 'navigate' && isAppPage(request.url);
   // Any copy kept will do offline, whatever headers it was asked for with. The shell first: it is
   // always this version's.
-  const options = { ignoreSearch: navigation, ignoreVary: true };
+  const options = { ignoreSearch: appPage, ignoreVary: true };
   const names = [SHELL_CACHE, CODE_CACHE, RUNTIME_CACHE];
   for (const name of names) {
     const cache = await caches.open(name);
     const hit = await cache.match(request, options);
     if (hit) return hit;
   }
-  if (navigation) {
+  if (appPage) {
     // ./ and index.html are the same page.
     for (const name of names) {
       const cache = await caches.open(name);

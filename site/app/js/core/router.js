@@ -153,7 +153,7 @@ async function askDiscard() {
     ...(own?.message ? { message: own.message } : {}),
     confirm: own?.confirm ?? t('discard'),
     dismiss: own?.dismiss ?? t('keep'),
-    // A screen's own question may ask with plain buttons (Images to PDF's "Discard these images?").
+    // A screen's own question may ask with plain buttons (`destructive: false`).
     destructive: own?.destructive ?? true,
   }));
 }

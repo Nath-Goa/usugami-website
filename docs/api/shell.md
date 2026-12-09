@@ -212,10 +212,10 @@ The handle may have, besides `unmount()` and `hasUnsavedWork()`:
   screen's own wording of the question asked before its unsaved work is lost, by the back arrow,
   the browser's Back and `ctx.back()`; what it leaves out is the generic one's (Discard / Keep,
   `destructive: true`: Discard in the error colour, the focus on Keep). `destructive: false`
-  gives plain buttons, as the app's "Discard these images?".
+  gives plain buttons, the focus on the confirm button.
   Null (or no such function): "Discard your changes?". Images to PDF:
   `discardQuestion: () => ({ title: t('discard_title'), message: t('discard_body') })` ("Discard
-  these images?"). Called each time it asks, so it can depend on the screen's state.
+  these images?", Discard in the error colour as the app's `confirmDiscard`). Called each time it asks, so it can depend on the screen's state.
 
 A tool module that is missing (404), can't be loaded (offline) or throws in `mount()` gets a
 screen of the shell's own: the tool's name in a bar with Back, and `web_tool_unavailable`
@@ -698,19 +698,51 @@ me a coffee" (the button's words), `web_licenses_notices`,
   minutes (GitHub Pages: `max-age=600`), which just after a deployment would give the last
   version's modules beside the new one's. A copy that is still good costs a 304. Pages, requests
   that already say how to use the cache (a reload) and data that is the same in every version
-  are asked as the browser asks them. A whole good answer (200, same origin) is kept in
-  `usugami-runtime` as it is first fetched, not before: vendor libraries, fonts
+  are asked as the browser asks them. A whole good answer (200, same origin) is kept (code in
+  `usugami-code-<VERSION>`, data in `usugami-runtime`) as it is first fetched, not before: vendor libraries, fonts
   (`fonts/*.ttf`), text recognition's engine and language data (`vendor/tesseract/**`, 4.8–8.4 MB a
   language, fetched by the page and by Tesseract's worker), tool modules and their CSS. So text
   recognition in a language, a font or a tool used once works offline afterwards; one never used
   doesn't. Writing the copy is part of the fetch event (`waitUntil`), so the worker isn't stopped
   halfway through a large file. Without a network, or when the server fails (5xx), the kept copy
   answers (any one, whatever it was asked with: `ignoreVary`), and the app's page (`app/`,
-  `app/index.html`, with any query) gets the shell; another address under `app/` (`app/tool/split`)
-  gets nothing, as its relative files would load nothing.
+  `app/index.html`, with any query) gets the shell; another address under `app/` gets its own copy
+  if one is kept (a license text opened in its tab), else nothing (`app/tool/split`: the shell's
+  relative files would load nothing there).
   App addresses with a query (`?share=<id>`) aren't kept. Other origins and Range requests are
   never touched. Old shells are deleted on activate; the runtime copies stay (network first keeps
   them fresh).
+- A connection that is up but gives nothing (a captive Wi-Fi, a lost signal): a request with a
+  copy kept waits `NETWORK_WAIT` (4 s) for the network's answer, then the copy answers. The wait
+  is for the answer's headers (`fetch` resolves there), so a slow file that has begun to arrive is
+  never cut. A request with no copy (the first visit, a tool or a text language never used) waits
+  as long as the browser does. The same holds for code, pages and data (fonts, text recognition's
+  languages): all go through `networkFirst`. A page (or worker) one of whose requests the copy
+  answered is in `waited`: its other requests with a copy are answered from it at once, so the
+  app opens in one wait (4.1 s in the test; 8.1 s without `waited`, one wait for the page and one
+  for its modules) and runs one version's files; its next page asks the network again. The
+  request that ran late goes on: for data its answer then replaces the copy (`waitUntil`); for
+  code and pages it is cancelled (an `AbortController`: a request left hanging would hold up the
+  next page's request for the same address, in Chromium, until the browser's own timeout, so the
+  app would open from its copy after the wait again even with the connection back), its answer
+  being dropped anyway, as the copy is this version's (one commit) and a late answer is
+  either the same file or a newer version's, which belongs to that version's worker (it fetches all
+  its files when it installs) and kept here would mix two versions in this one's copy. Where some
+  files of one page come in time and others don't just after a deploy, that page can still run
+  files of two versions, as any network-first page could; the next one is whole.
+- License texts: the files the Open-source licenses screen links (`licenses.js`'s `text: '…'`,
+  read from the shell's copy of the screen: `vendor/*/LICENSE*`, `fonts/OFL.txt`) are kept when
+  that screen is first opened (its module's request starts `keepLicenseTexts`), so they open
+  offline from then on. Not in `SHELL`: 11 files, 91,468 bytes (31,401 compressed), where the shell
+  is 75 files, 1,144,047 bytes (about 433,000 compressed): 8 % more for every visitor, for a
+  screen few open. In `usugami-code-<VERSION>` (a new version fetches them again with the rest of
+  the code), `fonts/OFL.txt` in `usugami-runtime`. Opened for the first time offline, the screen
+  shows, but its texts don't open.
+- Out of the worker's reach: About's "Privacy policy" (`../privacy/`) and "Get the Android app"
+  (`../download/`) are pages of the website, outside the worker's scope (`app/`), so the app's
+  worker can neither answer nor keep them: offline they get the browser's error page, as they open
+  in a tab of their own. (A worker for the whole site would be needed; the website's pages are
+  not an app that works offline.)
 - Share target: `POST share-target` (multipart, field `files`). The files are kept in the cache
   `usugami-share` under `share/<id>/<n>` with `share/<id>/index`, and the app opens at
   `./?share=<id>`; share-inbox.js reads them, deletes them, and routes them. A POST whose `Origin`
@@ -770,7 +802,10 @@ and its tool's strings fetched once online again; two tabs and the language each
 worker and nothing left by failed opens; the license texts served as text and links with
 noreferrer; the modulepreload list and the CSP; `yieldToUI` keeping frames and timers going and
 announcements waiting for a modal dialog; contrast-theme outlines and scroll padding; a deploy
-of a second version (offline, only its code); offline, no shell at `app/a/b/c`; and text
+of a second version (offline, only its code); offline, no shell at `app/a/b/c`; a connection
+that gives nothing (the app opens from its copy in one wait, a tool and a font from their copies,
+and a slow answer that has begun is not cut); the license texts opened offline in their tabs once
+Open-source licenses was opened; and text
 recognition, fonts, a tool and a library working
 offline after their first use (Chromium with its offline switch; with `--browser firefox` or
 `webkit`, the site's server is stopped instead, as their offline switch doesn't reach service
