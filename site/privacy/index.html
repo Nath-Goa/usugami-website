@@ -98,7 +98,7 @@
   <main id="main">
     <section class="page-hero" aria-labelledby="page-title">
       <div class="wrap">
-        <p class="eyebrow">Updated 4 December 2026</p>
+        <p class="eyebrow">Updated 9 December 2026</p>
         <h1 id="page-title">Privacy</h1>
         <p class="lead">Usugami does not collect, share or sell any data about you. Below is the privacy policy of the Android app, followed by how this website and the web app handle your data.</p>
         <nav aria-label="On this page">
@@ -136,9 +136,9 @@
         <article class="prose" aria-labelledby="android-app">
           <p class="eyebrow">The Android app’s policy</p>
           <h2 id="android-app" class="anchor-heading">Usugami Privacy Policy</h2>
-          <p class="meta">Effective date: 4 December 2026. This is the privacy policy of the Android app, as published in <a href="https://github.com/Nath-Goa/usugami/blob/main/PRIVACY.md">PRIVACY.md</a> in Usugami’s repository. It is also inside the app.</p>
+          <p class="meta">Effective date: 9 December 2026. This is the privacy policy of the Android app, as published in <a href="https://github.com/Nath-Goa/usugami/blob/main/PRIVACY.md">PRIVACY.md</a> in Usugami’s repository. It is also inside the app.</p>
 
-          <p>Usugami is an Android app that turns images, Word documents, PowerPoint presentations, Excel workbooks and EPUB e-books into PDFs; opens, annotates, prints, splits, merges, reorganizes, compresses, signs, redacts and translates PDFs; and turns PDFs into images or text. It works on your phone. It has no ads, no analytics of its own, no tracking, no accounts and no in-app purchases, and it does not collect, share or sell any data about you. In Usugami (the main edition, which is not the one on Google Play), Google’s libraries inside the app hand records of their use to Google Play services on your phone, which may send them to Google (see below).</p>
+          <p>Usugami is an Android app that turns images, Word documents, PowerPoint presentations, Excel workbooks and EPUB e-books into PDFs; opens, annotates, prints, splits, merges, reorganizes, compresses, signs, redacts and translates PDFs; and turns PDFs into images, text, EPUB e-books or Word documents. It works on your phone. It has no ads, no analytics of its own, no tracking, no accounts and no in-app purchases, and it does not collect, share or sell any data about you. In Usugami (the main edition, which is not the one on Google Play), Google’s libraries inside the app hand records of their use to Google Play services on your phone, which may send them to Google (see below).</p>
           <p>This policy covers all three editions of Usugami: “Usugami” (the main edition, Usugami.apk, from GitHub and Obtainium only), “Usugami Lite” and “Usugami OCR”. The app called “Usugami” on Google Play is Usugami OCR, and so is the one in Usugami’s F-Droid repository: they have no Translate PDF, no internet permission and no Google code. The differences that matter for privacy are text recognition (OCR) and, in the main edition only, Translate PDF and the internet permission its language packs need, explained below.</p>
 
           <h3 id="who-is-responsible" class="anchor-heading">Who is responsible</h3>
@@ -169,7 +169,7 @@
           <p>Usugami stores nothing anywhere else, and it has no servers. Outside Usugami’s own storage, two things on your phone hold traces of its use in Usugami (the main edition): the phone’s system log holds, for a while, the text Translate PDF translated and the translation (see “Translate PDF” below), and Google Play services keeps the text-recognition models and receives the usage records Google’s libraries hand it (see “Text recognition” and “Translate PDF” below).</p>
 
           <h3 id="text-recognition" class="anchor-heading">Text recognition (OCR)</h3>
-          <p>Text recognition is optional. It only runs when you turn on “Make text searchable (OCR)” while converting images, or “Read pages without text” in PDF to images or text, or, in the main edition, when Translate PDF comes to a scanned page. The recognition itself happens on your phone. Your images and the recognized text are never sent to Google or anyone else. How it works depends on the edition.</p>
+          <p>Text recognition is optional. It only runs when you turn on “Make text searchable (OCR)” while converting images, or “Read pages without text” in PDF to images or text, PDF to EPUB or PDF to Word, or, in the main edition, when Translate PDF comes to a scanned page. The recognition itself happens on your phone. Your images and the recognized text are never sent to Google or anyone else. How it works depends on the edition.</p>
 
           <h4 id="ocr-usugami" class="anchor-heading">Usugami (the main edition)</h4>
           <ul>
@@ -185,7 +185,7 @@
           <h4 id="ocr-usugami-ocr" class="anchor-heading">Usugami OCR</h4>
           <ul>
             <li>Text recognition is open source and built into the app, models included: PaddleOCR’s PP-OCRv5 models, run on your phone’s processor by Tencent’s ncnn. It works with no internet connection and doesn’t need Google Play services.</li>
-            <li>The page images are read in the app’s memory and only the recognized text is kept, as the PDF’s invisible text layer or in the text file PDF to images or text makes. Nothing is sent anywhere or stored anywhere else.</li>
+            <li>The page images are read in the app’s memory and only the recognized text is kept, as the PDF’s invisible text layer, in the text file PDF to images or text makes, or in the e-book or Word document PDF to EPUB or PDF to Word makes. Nothing is sent anywhere or stored anywhere else.</li>
             <li>Usugami OCR contains no Google libraries and makes no network connections at all.</li>
           </ul>
 
@@ -269,7 +269,7 @@
             <li>Text recognition is optional. It only runs when you turn on “Make text searchable (OCR)” while converting images, or when “Read pages without text” is on while you make a text file in PDF to images or text (the switch is on at first, and only the pages that have no text to copy are read), and the recognition itself happens in your browser, on your device.</li>
             <li>The first time you use a text language, the web app downloads the text-recognition engine (Tesseract) and the data for that language from this same website: about 5 to 8 MB, depending on the language. This needs an internet connection at that time. Your browser then keeps them in its cache for later use; if it removes them, they are downloaded again the next time you use that language.</li>
             <li>Your images and the recognized text never leave your device. They are not sent to this website, to Google or to anyone else. Only the recognized text is kept: as the PDF’s invisible text layer, or in the text file PDF to images or text makes.</li>
-            <li>Fonts work the same way: the first time a tool needs a font to write text into a PDF (for example Documents to PDF, Add page numbers, Add watermark, Annotate in Read and annotate, or text recognition), the web app downloads it from this same website, and your browser keeps it in its cache. Your text is not sent anywhere.</li>
+            <li>Fonts work the same way: the first time a tool needs a font to write text into a PDF (for example Documents to PDF, Add page numbers, Add watermark, Annotate in Read and annotate, or text recognition), the web app downloads it from this same website, and your browser keeps it in its cache. Your text is not sent anywhere. In Hindi, the web app also downloads the font its screens show Devanagari in (about 50 KB a weight), once, from this same website.</li>
           </ul>
 
           <h3 id="web-storage" class="anchor-heading">What the web app stores on your device</h3>

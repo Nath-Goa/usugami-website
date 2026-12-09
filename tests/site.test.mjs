@@ -742,6 +742,17 @@ function checkContent() {
     const englishOnly = codes.length === 1;
     check(text.includes('The web app is in English for now') === englishOnly,
       `home: the Seven languages card should ${englishOnly ? '' : 'no longer '}say the web app is in English for now (the web app has ${codes.join(', ')})`);
+    // Text recognition: Home's card and the text-recognition page name every language the web app
+    // reads (engine/ocr/languages.js), as its Text language menu names them (locales/en/images.js).
+    const ocrKeys = readFileSync(join(root, 'site', 'app', 'js', 'engine', 'ocr', 'languages.js'), 'utf8').match(/OCR_LANGUAGE_NAMES = \{([\s\S]*?)\}/)?.[1] ?? '';
+    const imagesEn = readFileSync(join(root, 'site', 'app', 'locales', 'en', 'images.js'), 'utf8');
+    const ocrNames = [...ocrKeys.matchAll(/'(ocr_[a-z]+)'/g)].map((m) => imagesEn.match(new RegExp(`\\b${m[1]}: '([^']+)'`))?.[1]);
+    const ocrCard = pageText(part(main, /<article class="card feature" aria-labelledby="f-ocr">[\s\S]*?<\/article>/));
+    check(ocrNames.length >= 7 && ocrNames.every(Boolean), `home: couldn't read the text languages (${ocrNames.join(', ')})`);
+    for (const [where, words] of [['home: the text recognition card', ocrCard], ['ocr-pdf/', JSON.stringify(TOOL_PAGES.ocr)]]) {
+      const left = ocrNames.filter((name) => !words.includes(name));
+      check(!left.length, `${where} doesn't name ${left.join(', ')}, which the web app's text recognition reads`);
+    }
   }
 
   // Each tool's feature card on Home leads to its page (the name is the link), and each tool page
@@ -1015,8 +1026,8 @@ function checkAppFacts(pages, part) {
   }
   check(download.includes('Usugami.apk and Usugami-ocr.apk need an ARM phone (virtually all phones are)'), 'download: the install steps should say that Usugami.apk and Usugami-ocr.apk need an ARM phone');
 
-  // Seven languages in the Android app.
-  check(home.includes('Seven languages The Android app comes in English, French, Spanish, Hindi, German, Brazilian Portuguese and Indonesian'), 'home: the languages card should name the Android app’s seven languages');
+  // Seven languages in the Android app, and the same seven in the web app.
+  check(home.includes('Seven languages The Android app and the web app come in English, French, Spanish, Hindi, German, Brazilian Portuguese and Indonesian'), 'home: the languages card should name the Android app’s seven languages');
   const locales = appFile('app', 'src', 'main', 'res', 'xml', 'locales_config.xml');
   if (locales) {
     const n = [...locales.matchAll(/<locale android:name="[^"]+"/g)].length;
@@ -1098,7 +1109,9 @@ function checkAppFacts(pages, part) {
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];
-    check(name === latest[1], `download: says the latest version is ${latest[1]}; the app's build.gradle.kts has ${name}`);
+    // A release candidate (4.1.0-rc.1) is not a release: Download goes on naming the last release
+    // until the app's versionName is one.
+    if (name && !name.includes('-')) check(name === latest[1], `download: says the latest version is ${latest[1]}; the app's build.gradle.kts has ${name}`);
   }
   const changelog = appFile('CHANGELOG.md');
   if (changelog && latest) {
@@ -1112,7 +1125,7 @@ function checkAppFacts(pages, part) {
   // and, with the app's repository at hand, every word of PRIVACY.md (quotes and apostrophes
   // curly on the page).
   const effective = pages.privacy.match(/<p class="meta">Effective date: (\d{1,2} [A-Z][a-z]+ \d{4})\. This is the privacy policy of the Android app/)?.[1];
-  check(effective === '4 December 2026', `privacy: the Android app's policy should be effective from 4 December 2026 (says ${effective})`);
+  check(effective === '9 December 2026', `privacy: the Android app's policy should be effective from 9 December 2026 (says ${effective})`);
   check(/<h3 id="translate-pdf" class="anchor-heading">Translate PDF \(Usugami, the main edition, only\)<\/h3>/.test(pages.privacy), 'privacy: no Translate PDF section (h3#translate-pdf)');
   for (const nav of [/<ul class="toc">[\s\S]*?<\/ul>/, /<nav class="doc-toc"[\s\S]*?<\/nav>/]) {
     check(hrefs(part(pages.privacy, nav)).includes('#translate-pdf'), `privacy: the list of sections (${nav.source.slice(1, 20)}) doesn't link to #translate-pdf`);
