@@ -1,6 +1,6 @@
 // Starts the web app: appearance, strings, the screens, the service worker (offline use and files
 // shared to the installed app) and files shared to or opened with it.
-import { getSetting, onSettingChange } from './core/settings.js';
+import { getSetting, onSettingChange, settingsKept } from './core/settings.js';
 import { initI18n, loadStrings, t, LANGUAGES, onLanguageChange } from './core/i18n.js';
 import { h } from './core/dom.js';
 import { startRouter, hashPath } from './core/router.js';
@@ -89,11 +89,14 @@ async function start() {
   // The "Buy me a coffee" button at the bottom corner: after the screens, so Tab reaches it last.
   app.after(coffeeFloat());
   // With more than one language, the first launch asks for one, as the Android app does; the
-  // screen the address named shows once it is chosen.
-  const firstLaunch = LANGUAGES.length > 1 && getSetting('language') == null;
+  // screen the address named shows once it is chosen. With site data blocked a choice can't be
+  // kept, so the question would come back on every load: the browser's language is used instead.
+  const firstLaunch = LANGUAGES.length > 1 && getSetting('language') == null && settingsKept();
   if (firstLaunch && !location.hash.startsWith('#/language')) {
     const wanted = hashPath();
-    const next = wanted !== '/' ? '?next=' + encodeURIComponent(wanted) : '';
+    // Encoded twice: hashPath() decodes the hash once, and the language screen's query again, so
+    // the address's own query (?card=1, ?annotate=1) stays whole.
+    const next = wanted !== '/' ? '?next=' + encodeURIComponent(encodeURIComponent(wanted)) : '';
     history.replaceState(null, '', location.pathname + location.search + '#/language' + next);
   }
   await startRouter(app);

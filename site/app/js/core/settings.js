@@ -49,6 +49,19 @@ export function getSetting(key, fallback) {
 }
 
 /**
+ * Whether this browser keeps settings between visits (localStorage is there and may be read).
+ * With site data blocked it is not: a choice then holds only until the page is closed.
+ * @returns {boolean}
+ */
+export function settingsKept() {
+  try {
+    return !!globalThis.localStorage;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Saves `value` for `key` (undefined removes it) and tells the listeners. Saving can fail
  * (storage full or blocked): the value then still holds until the page is closed.
  * @param {string} key

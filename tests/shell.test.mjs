@@ -14,8 +14,13 @@ import * as names from '../site/app/js/core/names.js';
 import { kindOfShared, chosenKind, sortShared, SHARE_TARGETS, opensInReader, shortcutStep, SHORTCUTS } from '../site/app/js/core/share-inbox.js';
 import { TOOLS, SECTIONS, SHOWN_SECTIONS, CONVERTERS, MOVED_TOOLS, MOVED_PARAMS, PDF_TOOLS } from '../site/app/js/core/tools.js';
 import common from '../site/app/locales/en/common.js';
+import commonFr from '../site/app/locales/fr/common.js';
+import commonDe from '../site/app/locales/de/common.js';
+import commonHi from '../site/app/locales/hi/common.js';
 import kit from '../site/app/locales/en/kit.js';
 import reader from '../site/app/locales/en/reader.js';
+import splitEn from '../site/app/locales/en/split.js';
+import splitFr from '../site/app/locales/fr/split.js';
 
 const quick = process.argv.includes('--quick');
 const browserArg = process.argv.indexOf('--browser');
@@ -918,9 +923,12 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     await page.click('dialog[open] .ui-radio-row:has-text("System default")');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
     eq(await page.getAttribute('html', 'data-theme'), null, 'system');
-    // Language: English only, chosen.
+    // Language: the app's seven (AppLanguage.kt), in its order, each named in its own language and
+    // marked as such; English chosen.
     await page.click('.ui-list-main:has-text("Language")');
-    eq(await page.$$eval('dialog[open] .ui-radio-row', (els) => els.map((e) => [e.textContent, e.querySelector('[lang]')?.lang])), [['English', 'en']], 'languages, each in its own language');
+    eq(await page.$$eval('dialog[open] .ui-radio-row', (els) => els.map((e) => [e.textContent, e.querySelector('[lang]')?.lang, e.querySelector('input[type="radio"]').checked])),
+      [['English', 'en', true], ['Français', 'fr', false], ['Español', 'es', false], ['हिन्दी', 'hi', false], ['Deutsch', 'de', false], ['Português (Brasil)', 'pt', false], ['Bahasa Indonesia', 'id', false]],
+      'languages, each in its own language');
     await page.click('dialog[open] button:has-text("Cancel")');
     // About and its links.
     await page.click('.ui-list-main:has-text("About Usugami")');
@@ -1898,16 +1906,6 @@ await test('Recent files go on being listed after the browser closes their datab
 await test('a screen words its own discard question, for Back and leaving; a new language keeps unsaved work', async () => {
   await withPage(async (page, url) => {
     await fakeTools(page);
-    // Two languages: English, and a stand-in "French" whose strings are English but one.
-    await page.route('**/app/locales/languages.js', (route) => route.fulfill({
-      status: 200, contentType: 'text/javascript',
-      body: "export const LANGUAGES = [{ code: 'en', name: 'English', dir: 'ltr' }, { code: 'fr', name: 'Français', dir: 'ltr' }];",
-    }));
-    await page.route('**/app/locales/fr/*.js', (route) => route.fulfill({
-      status: 200, contentType: 'text/javascript',
-      body: route.request().url().endsWith('/common.js') ? "export default { home_title: 'Usugami FR' };" : 'export default {};',
-    }));
-    await page.addInitScript(() => localStorage.setItem('usugami.settings', JSON.stringify({ language: 'en' })));
     const setLanguage = (code) => page.evaluate(async (c) => (await import('./js/core/i18n.js')).setLanguage(c), code);
     const go = (path) => page.evaluate(async (p) => (await import('./js/core/router.js')).navigate(p), path);
     await openApp(page, url);
@@ -1963,7 +1961,7 @@ await test('a screen words its own discard question, for Back and leaving; a new
     // The next screen shows in the new language.
     await go('/');
     await onScreen(page, 'home');
-    eq(await page.$eval('#app > .screen h1', (e) => e.textContent), 'Usugami FR', 'Home in the new language');
+    eq(await page.textContent('.home-subtitle'), commonFr.web_home_subtitle, 'Home in the new language');
     // Discarding with the screen's question leaves.
     await go('/tool/split');
     await onScreen(page, 'tool', 'split');
@@ -2579,22 +2577,25 @@ await test('opened with the installed app: a file in the reader (waiting for a j
   }, { browser: BROWSER });
 });
 
-await test('a second language: first launch asks, then goes on to the address and the files shared meanwhile; Web strings fall back to the app\'s translation', async () => {
+await test('the first launch: asked in the browser\'s language, then on to the address and the files shared meanwhile; the choice kept over the browser\'s after a reload; web strings fall back to the app\'s translation', async () => {
   const pdf1 = await makePdf(1);
   await withPage(async (page, url) => {
     await fakeTools(page);
-    await page.route('**/app/locales/languages.js', (route) => route.fulfill({
-      status: 200, contentType: 'text/javascript',
-      body: "export const LANGUAGES = [{ code: 'en', name: 'English', dir: 'ltr' }, { code: 'fr', name: 'Français', dir: 'ltr' }];",
-    }));
-    // The app's translations only (no web_ strings yet), as the importer writes them.
-    await page.route('**/app/locales/fr/*.js', (route) => route.fulfill({
-      status: 200, contentType: 'text/javascript',
-      body: route.request().url().endsWith('/common.js') ? "export default { home_subtitle: 'Vos fichiers restent sur ce téléphone.', tool_documents_detail: 'Fichiers Word, PowerPoint, Excel et EPUB, convertis sur ce téléphone' };" : 'export default {};',
+    // A browser set to German.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'languages', { get: () => ['de-DE', 'de'] });
+      Object.defineProperty(navigator, 'language', { get: () => 'de-DE' });
+    });
+    // French as after an update of the app's strings, before the web's own wording of two of them
+    // (web_home_subtitle, web_tool_documents_detail) is translated: the app's translation stands in.
+    const { web_home_subtitle: _s, web_tool_documents_detail: _d, ...appOnly } = commonFr;
+    await page.route('**/app/locales/fr/common.js', (route) => route.fulfill({
+      status: 200, contentType: 'text/javascript', body: 'export default ' + JSON.stringify(appOnly) + ';',
     }));
     await page.goto(url + 'app/#/tool/split');
     await page.waitForSelector('html[data-ready="true"]');
     await onScreen(page, 'language');
+    eq(await page.evaluate(() => [document.documentElement.lang, document.querySelector('.language-title').textContent]), ['de', commonDe.language_title], 'asked in the browser\'s language');
     // A file shared during the choice waits for it.
     await receiveOn(page, [{ name: 'Wait.pdf', type: 'application/pdf', bytes: pdf1 }]);
     await page.waitForTimeout(200);
@@ -2604,20 +2605,30 @@ await test('a second language: first launch asks, then goes on to the address an
     eq(await page.textContent('.ui-file-name'), 'Wait.pdf', 'the file shared meanwhile opens after the choice');
     await page.click('.ui-topbar-nav');
     await onScreen(page, 'home');
-    // In French: the app's translation of the lines the web words for itself, as long as their
-    // web_ string isn't translated yet. English keeps the web's wording.
-    eq(await page.textContent('.home-subtitle'), 'Vos fichiers restent sur ce téléphone.', 'Home subtitle from the app\'s translation');
-    assert((await page.textContent('.home-sections')).includes('convertis sur ce téléphone'), 'Documents to PDF\'s line from the app\'s translation');
+    eq(await page.evaluate(() => document.documentElement.lang), 'fr', 'French, though the browser is German');
+    eq(await page.textContent('.home-subtitle'), commonFr.home_subtitle, 'Home subtitle from the app\'s translation');
+    assert((await page.textContent('.home-sections')).includes(commonFr.tool_documents_detail), 'Documents to PDF\'s line from the app\'s translation');
     await page.evaluate(async () => (await import('./js/core/i18n.js')).setLanguage('en'));
     await onScreen(page, 'home');
     eq(await page.textContent('.home-subtitle'), common.web_home_subtitle, 'English: the web wording');
-    // Opened at an address on a first launch, that screen shows once the language is chosen.
+    // The choice outlives a reload, over the browser's German, and isn't asked again.
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]');
+    await onScreen(page, 'home');
+    eq(await page.evaluate(() => document.documentElement.lang), 'en', 'English after a reload');
+    // Opened at an address on a first launch, that screen shows once the language is chosen, in it.
     await page.evaluate(() => localStorage.removeItem('usugami.settings'));
-    await page.goto(url + 'app/index.html#/tool/merge');
+    await page.goto(url + 'app/index.html#/tool/merge?card=1');
     await page.waitForSelector('html[data-ready="true"]');
     await onScreen(page, 'language');
-    await page.click('.language-page .ui-list-main:has-text("English")');
+    await page.click('.language-page .ui-list-main:has-text("Deutsch")');
     await onScreen(page, 'tool', 'merge');
+    assert(new URL(page.url()).hash === '#/tool/merge?card=1', 'the address\'s query is kept through the language screen: ' + page.url());
+    eq(await page.evaluate(() => document.documentElement.lang), 'de', 'German');
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]');
+    await onScreen(page, 'tool', 'merge');
+    eq(await page.evaluate(() => [document.documentElement.lang, document.title]), ['de', commonDe.tool_merge + ' – Usugami'], 'German and the same screen after a reload');
   }, { browser: BROWSER, firstLaunch: true });
 });
 
@@ -2802,6 +2813,174 @@ await test('no horizontal scrolling at 320 px on any shell screen, light and dar
     await page.fill('#home-search', 'pdf');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'search results');
   }, { viewport: { width: 320, height: 640 }, browser: BROWSER });
+});
+
+/**
+ * What doesn't fit the window: the page scrolling sideways; a text cut short (an ellipsis, or
+ * overflow hidden across or down, as Devanagari's taller letters would be); a text out of the
+ * window, unless a row that scrolls on purpose holds it (Images to PDF's chips); and a string's
+ * key showing in place of its text.
+ */
+const unfit = (page) => page.evaluate(() => {
+  const found = [];
+  const root = document.documentElement;
+  if (root.scrollWidth > innerWidth) found.push(`the page scrolls sideways (${root.scrollWidth} > ${innerWidth})`);
+  const inScroller = (el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth) return true;
+    }
+    return false;
+  };
+  for (const el of document.querySelectorAll('#app *, dialog[open] *')) {
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (el.closest('.visually-hidden, .screen-leaving')) continue;
+    const cs = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    // Not drawn, or drawn for screen readers only (1 px).
+    if (box.width <= 1 || box.height <= 1 || cs.visibility === 'hidden') continue;
+    const text = el.textContent.trim().slice(0, 40);
+    if (el.scrollWidth > el.clientWidth + 1 && (cs.textOverflow === 'ellipsis' || /hidden|clip/.test(cs.overflowX))) found.push(`cut: "${text}" (${el.scrollWidth} > ${el.clientWidth})`);
+    else if (cs.display !== 'inline' && el.scrollHeight > el.clientHeight + 2 && /hidden|clip/.test(cs.overflowY)) found.push(`cut below: "${text}" (${el.scrollHeight} > ${el.clientHeight})`);
+    else if ((box.right > innerWidth + 1 || box.left < -1) && !inScroller(el)) found.push(`out of the window: "${text}"`);
+    if (!el.children.length && /^(web_)?[a-z]+(_[a-z0-9]+)+$/.test(text)) found.push(`a key: ${text}`);
+  }
+  return found;
+});
+
+await test('German and Hindi at 320 px: Home, Settings, Images to PDF with its counted button, and the result fit; Hindi chosen in Settings outlives a reload', async () => {
+  // One engine is enough for the words' widths; the other browsers check 320 px in English above.
+  if (BROWSER !== 'chromium') return;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await withPage(async (page, url, context) => {
+    await seedLanguage(context, { language: 'de' });
+    const open = async (hash, route, tool) => {
+      // A new page load each time, so a screen's unsaved work never asks first.
+      await page.goto('about:blank');
+      await page.goto(url + 'app/' + hash);
+      await page.waitForSelector('html[data-ready="true"]');
+      await onScreen(page, route, tool);
+      await page.waitForTimeout(150);
+    };
+    for (const [lang, strings] of [['de', commonDe], ['hi', commonHi]]) {
+      const fits = async (where) => {
+        const found = await unfit(page);
+        assert(!found.length, `${lang}, ${where}: ${found.join('; ')}`);
+      };
+      if (lang === 'hi') {
+        // Chosen as a person does, in Settings; then the app opens in it.
+        await open('#/settings', 'settings');
+        await page.click('.settings-list .ui-list-main >> nth=0');
+        await page.click('dialog[open] .ui-radio-row:has-text("हिन्दी")');
+        await page.waitForSelector('dialog[open]', { state: 'detached' });
+      }
+      await open('#/', 'home');
+      eq(await page.evaluate(() => [document.documentElement.lang, document.querySelector('.home-subtitle').textContent]), [lang, strings.web_home_subtitle], `Home in ${lang}`);
+      await fits('Home');
+      await open('#/settings', 'settings');
+      await fits('Settings');
+      // Images to PDF: two images, its two buttons side by side, the Create sheet with its three
+      // compression levels and, one PDF per image, the main button counted; then the result.
+      await open('#/tool/images', 'tool', 'images');
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.images-empty-buttons .ui-btn').first().click()]);
+      await chooser.setFiles([{ name: 'Eins.png', mimeType: 'image/png', buffer: png }, { name: 'Zwei.png', mimeType: 'image/png', buffer: png }]);
+      await page.waitForSelector('.images-convert-button:not([disabled])');
+      await fits('Images to PDF');
+      await page.locator('.images-convert-button').click();
+      await page.waitForSelector('dialog[open] .images-sheet');
+      // Once the sheet has come up (images-ui.test.mjs's openSheet waits as long).
+      await page.waitForTimeout(300);
+      // One PDF per image (the choice is kept: from the second language on it is already made).
+      const merge = page.locator('dialog[open] .ui-switch-row [role="switch"]').first();
+      if (await merge.getAttribute('aria-checked') === 'true') await merge.click();
+      await page.waitForFunction(() => /2/.test(document.querySelector('dialog[open] .images-create-button')?.textContent ?? ''));
+      await fits('the Create PDF sheet');
+      await page.locator('dialog[open] .images-create-button').click();
+      await page.waitForSelector('.ui-result', { timeout: 30000 });
+      await page.waitForTimeout(300);
+      await fits('the result');
+    }
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]');
+    eq(await page.evaluate(() => document.documentElement.lang), 'hi', 'Hindi after a reload');
+  }, { viewport: { width: 320, height: 640 }, firstLaunch: true, browser: BROWSER });
+});
+
+await test('two tabs: the language a tab shows, chosen again in its Settings, is the one the next load comes in', async () => {
+  // Each tab keeps the language it started in; Settings saves what is chosen even when it is the
+  // one showing, as the other tab may have saved another.
+  if (BROWSER !== 'chromium') return;
+  await withPage(async (a, url, context) => {
+    const b = await context.newPage();
+    for (const tab of [a, b]) {
+      await openApp(tab, url, '#/settings');
+      await onScreen(tab, 'settings');
+    }
+    const choose = async (tab, name) => {
+      await tab.click('.settings-list .ui-list-main >> nth=0');
+      await tab.click(`dialog[open] .ui-radio-row:has-text("${name}")`);
+      await tab.waitForSelector('dialog[open]', { state: 'detached' });
+    };
+    await choose(a, 'Français');
+    await a.waitForFunction(() => document.documentElement.lang === 'fr');
+    eq(await b.evaluate(() => document.documentElement.lang), 'en', 'the other tab still in English');
+    await choose(b, 'English');
+    await b.reload();
+    await b.waitForSelector('html[data-ready="true"]');
+    await onScreen(b, 'settings');
+    eq(await b.evaluate(() => [document.documentElement.lang, document.querySelector('#app > .screen h1').textContent]), ['en', 'Settings'], 'English, as chosen, after a reload');
+  }, { viewport: PHONE, browser: BROWSER });
+});
+
+await test('a language chosen offline: its screens from what was kept at install, a tool used before in English shows its own words in English (no keys), and an offline reload keeps the language', async () => {
+  if (BROWSER !== 'chromium') return;
+  await withPage(async (page, url, context) => {
+    await openApp(page, url);
+    await swControls(page);
+    // Split used once, online, in English: its code and English strings are kept.
+    await go(page, '/tool/split');
+    await onScreen(page, 'tool', 'split');
+    await page.evaluate(async () => {
+      const wanted = ['locales/en/split.js', 'js/tools/split/index.js'].map((p) => new URL(p, document.baseURI).href);
+      for (let i = 0; i < 200; i++) {
+        const kept = await Promise.all(wanted.map(async (u) => { for (const n of await caches.keys()) if (await (await caches.open(n)).match(u)) return true; return false; }));
+        if (kept.every(Boolean)) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error('Split not kept');
+    });
+    await context.setOffline(true);
+    await go(page, '/settings');
+    await onScreen(page, 'settings');
+    await page.click('.settings-list .ui-list-main >> nth=0');
+    await page.click('dialog[open] .ui-radio-row:has-text("Français")');
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+    await onScreen(page, 'settings');
+    eq(await page.evaluate(() => [document.documentElement.lang, document.querySelector('#app > .screen h1').textContent]), ['fr', commonFr.settings], 'Settings in French, offline');
+    // Split's French strings were never fetched: French where the app's common strings speak,
+    // English for Split's own words, and never a key.
+    await go(page, '/tool/split');
+    await onScreen(page, 'tool', 'split');
+    const shown = await page.evaluate(() => document.querySelector('#app > .screen').innerText);
+    assert(shown.includes(commonFr.tool_split) && shown.includes(splitEn.pdf_split_action), 'French and Split\'s own English: ' + JSON.stringify(shown));
+    eq((await unfit(page)).filter((p) => p.startsWith('a key')), [], 'no keys');
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+    await onScreen(page, 'tool', 'split');
+    eq(await page.evaluate(() => [document.documentElement.lang, document.title]), ['fr', commonFr.tool_split + ' – Usugami'], 'French after an offline reload');
+    // Back online, the next opening of Split fetches its French strings: a file that failed is not
+    // remembered as failed for the rest of the visit.
+    await context.setOffline(false);
+    await go(page, '/');
+    await onScreen(page, 'home');
+    await go(page, '/tool/split');
+    await onScreen(page, 'tool', 'split');
+    const online = await page.evaluate(() => document.querySelector('#app > .screen').innerText);
+    assert(online.includes(splitFr.pdf_split_action) && !online.includes(splitEn.pdf_split_action), 'Split in French once online again: ' + JSON.stringify(online));
+  }, {
+    serviceWorkers: 'allow', browser: BROWSER,
+    // Split's French strings, which can't be fetched offline (the app goes on in English for them).
+    allowConsole: [/^Failed to load resource: net::ERR_(FAILED|INTERNET_DISCONNECTED)$/],
+  });
 });
 
 if (!quick) {

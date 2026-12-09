@@ -8,7 +8,7 @@
 // the saved PDF checked against the preview, screenshots at phone and desktop sizes, light and dark.
 //
 // Run: node tests/edit.test.mjs   (--quick: the engine and the phone screen in Chromium only)
-import { withPage, assert, saveOutput, outputDir, chooserFromKeyboard } from './harness.mjs';
+import { withPage, assert, saveOutput, outputDir, chooserFromKeyboard, seedLanguage } from './harness.mjs';
 import { PDFDocument, StandardFonts, degrees, PDFName, PDFString, PDFArray, PDFDict, PDFRawStream, PDFStream } from '@cantoo/pdf-lib';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1629,6 +1629,7 @@ step('the app\'s language for numbers, whatever the browser\'s; a failed save sa
 await withPage(async (page0, url, context) => {
   // A German browser with the app in English: 150% and 2.5 pt, as the rest of the screen.
   const de = await context.browser().newContext({ locale: 'de-DE', viewport: { width: 1280, height: 800 } });
+  await seedLanguage(de);
   const page = await de.newPage();
   await openEditor(page, url, mixed);
   await addShape(page, 'Rectangle');

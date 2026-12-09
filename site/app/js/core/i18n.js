@@ -60,9 +60,10 @@ function loadNamespace(ns) {
     const en = await importStrings('en', ns);
     Object.assign(english, en);
     let local = {};
+    let failed = false;
     if (language !== 'en') {
-      // Not translated yet: English stands in.
-      local = { ...await importStrings(language, ns).catch(() => ({})) };
+      // Not translated yet, or not loaded (offline before they were kept): English stands in.
+      local = { ...await importStrings(language, ns).catch(() => { failed = true; return {}; }) };
       for (const k of Object.keys(local)) ownKeys.add(k);
       // Without the language's common strings (offline before they were kept, say) the screens
       // are in English: screen readers are told so.
@@ -71,6 +72,8 @@ function loadNamespace(ns) {
     for (const k of Object.keys(en)) if (!(k in local)) local[k] = en[k];
     Object.assign(strings, local);
     if (!namespaces.includes(ns)) namespaces.push(ns);
+    // A file that failed is tried again the next time the tool opens, not once per visit.
+    if (failed) loading.delete(key);
   })();
   loading.set(key, promise);
   promise.catch(() => loading.delete(key));

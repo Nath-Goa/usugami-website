@@ -102,7 +102,8 @@ export async function chooseLanguage() {
     options: LANGUAGES.map((l) => ({ value: l.code, label: l.name, lang: l.code })),
     value,
   });
-  if (chosen && chosen !== value) await setLanguage(chosen);
+  // Saved even when it is the language showing: another tab may have saved a different one.
+  if (chosen) await setLanguage(chosen);
 }
 
 /**

@@ -27,7 +27,7 @@ const SHARE_CACHE = 'usugami-share';
 
 // The codes of locales/languages.js's LANGUAGES (tests/shell.test.mjs checks they agree): the
 // strings the app loads at start are kept in each, so it opens offline in the language chosen.
-const LANGUAGES = ['en'];
+const LANGUAGES = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];
 
 // Relative to this file (site/app/): what the app needs to start and show its own screens (every
 // module main.js and the shell's screens import, and what the modules listed here import, which
