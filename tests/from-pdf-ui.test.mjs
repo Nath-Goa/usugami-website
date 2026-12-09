@@ -426,7 +426,8 @@ async function testTool(page, url, fx, { touch, wide, browser }) {
   // The ZIP of them all, named as the images are together.
   await press(page, '.ui-result-actions .ui-list-main:has-text("Share or save as ZIP")', { touch });
   const [zip] = await Promise.all([page.waitForEvent('download'), press(page, '.ui-menu-item:has-text("Save ZIP to Downloads")', { touch })]);
-  eq(zip.suggestedFilename(), 'Summer trip_images.zip', 'the ZIP is named after the images');
+  // Chromium on Linux makes the name's spaces underscores, on Windows it keeps them.
+  ok(['Summer trip_images.zip', 'Summer_trip_images.zip'].includes(zip.suggestedFilename()), `the ZIP is named after the images (${zip.suggestedFilename()})`);
   const entries = unzipSync(new Uint8Array(await readFile(await zip.path())));
   eq(Object.keys(entries), ['Summer trip_p1.jpg', 'Summer trip_p3.jpg', 'Summer trip_p5.jpg'], 'the images in the ZIP');
   eq([...entries['Summer trip_p3.jpg']].length, files[1].bytes.length, 'each stored as it is');

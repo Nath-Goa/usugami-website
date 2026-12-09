@@ -120,11 +120,18 @@ export async function withPage(fn, opts = {}) {
     const at = m.location()?.url;
     if (!allowConsole.some((re) => re.test(text))) problems.push(`console error: ${text}${at ? ` (${at})` : ''}`);
   });
-  await context.route('**/*', (route) => {
+  await context.route('**/*', async (route) => {
     const u = route.request().url();
-    if (allowExternal || u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return route.continue();
-    problems.push(`external request blocked: ${u}`);
-    return route.abort();
+    try {
+      if (allowExternal || u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) await route.continue();
+      else {
+        problems.push(`external request blocked: ${u}`);
+        await route.abort();
+      }
+    } catch {
+      // Already handled, or the page is gone: nothing to continue (an unhandled rejection here
+      // stopped a whole test file on a busy machine).
+    }
   });
   try {
     await fn(page, server.url, context);

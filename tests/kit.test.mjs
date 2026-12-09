@@ -2599,13 +2599,18 @@ async function testParts(page) {
     await page.keyboard.up('Enter');
   }
   p = await centre('#paper-press .ui-page-pill');
-  await page.waitForTimeout(200);
-  await page.mouse.move(p.x, p.y);
-  await page.mouse.down();
-  await page.mouse.up();
-  const pillHeld = await page.evaluate(() => document.querySelector('#paper-press .ui-page-pill').classList.contains('is-pressed'));
-  await page.waitForTimeout(200);
-  const pillLater = await page.evaluate(() => document.querySelector('#paper-press .ui-page-pill').classList.contains('is-pressed'));
+  let pillHeld = false;
+  let pillLater = true;
+  // Read right after the click: a machine too busy to answer in time reads it late, so tried again.
+  for (let attempt = 0; attempt < 3 && !(pillHeld && !pillLater); attempt++) {
+    await page.waitForTimeout(200);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    pillHeld = await page.evaluate(() => document.querySelector('#paper-press .ui-page-pill').classList.contains('is-pressed'));
+    await page.waitForTimeout(200);
+    pillLater = await page.evaluate(() => document.querySelector('#paper-press .ui-page-pill').classList.contains('is-pressed'));
+  }
   // Gone again, and the page back at its top, for the checks after this.
   await page.evaluate(() => { document.getElementById('paper-press').remove(); document.activeElement?.blur(); scrollTo(0, 0); });
   check('press: paper parts too, the page pill held until its scale lands', Object.values(paperPress).every(Boolean) && pillHeld && !pillLater, JSON.stringify({ paperPress, pillHeld, pillLater }));
@@ -2878,13 +2883,14 @@ async function testPaper(page) {
   await page.mouse.move(t3.x, t3.y);
   await page.mouse.down();
   await page.mouse.move(t3.x + 12, t3.y + 4, { steps: 3 });
-  await page.waitForTimeout(400);
+  // The lift is a transition: read it once it has run (a slow machine takes longer than a fixed wait).
+  await page.waitForFunction(() => getComputedStyle(pg.querySelector('.ui-page-tile.is-dragging')).scale === '1.04', null, { timeout: 5000 }).catch(() => {});
   const lifted = await page.evaluate(() => {
     const t = pg.querySelector('.ui-page-tile.is-dragging');
     return t && { scale: getComputedStyle(t).scale, shadow: getComputedStyle(t).boxShadow !== 'none', fill: getComputedStyle(t.querySelector('.ui-page')).backgroundColor };
   });
   await page.mouse.up();
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => { const t = pg.querySelectorAll('.ui-page-tile')[2]; return ['none', '1'].includes(getComputedStyle(t).scale) && getComputedStyle(t).boxShadow === 'none'; }, null, { timeout: 5000 }).catch(() => {});
   const settled = await page.evaluate(() => { const t = pg.querySelectorAll('.ui-page-tile')[2]; return { scale: getComputedStyle(t).scale, shadow: getComputedStyle(t).boxShadow }; });
   check('a tile held to be moved lifts, and settles once let go', lifted?.scale === '1.04' && lifted.shadow && lifted.fill === 'rgb(255, 255, 255)'
     && (settled.scale === 'none' || settled.scale === '1') && settled.shadow === 'none', JSON.stringify({ lifted, settled }));
