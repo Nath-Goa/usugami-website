@@ -442,7 +442,8 @@ export function properties(hooks) {
 export function pageStrip({ count, thumbnail, onSelect }) {
   const list = h('div', { class: 'edit-strip', role: 'radiogroup', 'aria-label': t('web_edit_pages') });
   const editedId = uid('edit-edited');
-  const editedNote = h('span', { class: 'visually-hidden', id: editedId }, t('edit_page_edited'));
+  // `hidden`: only an edited page's aria-describedby reads it; it is not a line of the screen.
+  const editedNote = h('span', { class: 'visually-hidden', id: editedId, hidden: true }, t('edit_page_edited'));
   const tiles = [];
   let selected = 0;
   let marked = new Set();

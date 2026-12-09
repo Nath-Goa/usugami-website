@@ -1051,6 +1051,7 @@ await withPage(async (page, url, context) => {
   s = await inspect(page);
   ok(s.page === 1 && near(s.size.width, 841.89, 0.01) && near(s.size.height, 595.28, 0.01), 'page 2 shows turned sideways');
   ok(await page.getByRole('radio', { name: 'Page 1' }).getAttribute('aria-describedby') !== null, 'page 1 is marked edited');
+  ok(await page.evaluate(() => { const note = document.getElementById(document.querySelector('.edit-strip [role=radio][aria-describedby]').getAttribute('aria-describedby')); return note.hidden && note.textContent === 'Edited'; }), 'the "Edited" note of an edited page is hidden: a screen reader says it only for that page, not as a line of the screen (it said it before anything was edited)');
   ok(await page.locator('.edit-hint').textContent() === 'Add text, a drawing, a shape or a picture to this page.', 'page 2 has nothing yet');
   ok(await page.locator('.edit-pagenav .edit-nav-label').textContent() === 'Page 2 of 4', 'Page 2 of 4');
   // Undo shows the page its change was on.
