@@ -33,7 +33,7 @@ the latest version and its date on Download (4.0.3, 1 December 2026, the day its
 was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of December 2026"), and the policies' effective dates (the
-Android app's 9 December 2026, the web part's 4 December 2026). With the app's repository next
+Android app's 9 December 2026, the web part's 9 December 2026). With the app's repository next
 to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
 languages and the whole policy with it, so it fails on the maintainer's PC until the pages follow
 a change there.
