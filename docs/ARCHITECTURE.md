@@ -30,9 +30,14 @@ cases; don't reinvent them.
   usugami.com and in a sub-folder (`https://nath-goa.github.io/usugami-website/`, or
   `node tools/serve.mjs --prefix usugami-website`). In JavaScript, build URLs with
   `new URL('relative/path', import.meta.url)`. No `CNAME` file.
-- **Browser storage**: only `localStorage` for settings and IndexedDB for Recent files, both
-  local to the device, always wrapped in try/catch (they can be unavailable), and described on the
-  Privacy page. Nothing else is stored.
+- **Browser storage**: `localStorage` for settings and IndexedDB for Recent files (both always
+  wrapped in try/catch, as they can be unavailable), and, in the browser's cache, the service
+  worker's offline copies of the site's own files and the files shared to the app, which wait there
+  until the app has read them (`docs/api/shell.md`). All of it is local to the device and described
+  on the Privacy page, which comes first when a new kind of storage is added (`tests/site.test.mjs`
+  fails if the code uses one the page doesn't describe). The app also asks the browser to keep what
+  it stores (persistent storage), which changes nothing about what is stored. Nothing else is
+  stored.
 - **No build step.** Native ES modules (`<script type="module">`), plain CSS. Libraries are
   vendored into `site/app/vendor/` by `npm run vendor` (committed). Import them only through the
   wrappers in `site/app/js/lib/` (`pdf-lib.js`, `pdfjs.js`, `fontkit.js`, `fflate.js`, `tesseract.js`).
@@ -59,24 +64,84 @@ site/app/
   manifest.webmanifest    installable app; share_target (Share to Usugami), file_handlers (Open
                           with: the reader) and shortcuts (Scan, Images, Merge, Compress)
   sw.js                   service worker: works offline, receives shared files
-  css/app.css             app-wide components (uses ../../assets/css/tokens.css)
+  css/app.css             the shell: page basics and its own screens (uses ../../assets/css/tokens.css)
+  css/components.css      the kit's parts (js/core/ui.js, pagegrid.js, output.js, batch.js)
+  css/mark.css            the Usugami watermark's card on the result screen
+  icons/                  the installed app's icons and the icons of its four shortcuts
   js/main.js              boot
   js/lib/                 vendor wrappers (done)
   js/core/                app framework: dom, i18n, settings, router, ui, icons, files, pdfdoc,
                           pagegrid, output, batch, recent, names, search, errors, tools, coffee,
-                          print, share-inbox (shared and opened files, launcher shortcuts)
-  js/screens/             home, settings, donate, recent files, choose a tool
+                          print, share-inbox (shared and opened files, launcher shortcuts),
+                          result-mark (the Usugami watermark's switch and card on the result screen)
+  js/screens/             the shell's own screens:
+    home.js, recent.js    Home, Recent files
+    settings.js           Settings (language, appearance, source code, donate, About)
+    choose.js             Choose a tool, for PDFs shared to or opened with the app
+    about.js              About: the version, the privacy sheet, the links and the copyright line
+    licenses.js           Open-source licenses: each library, font, icon set and data file the web app
+                          is built with, its license text and its project page
+    language.js           the first launch's language choice (#/language)
+    donate.js             Donate (Buy Me a Coffee)
+    sponsors.js           GitHub Sponsors, the other way to donate
+    section.js            a block of a screen that opens and closes "as a section" (Motion.kt)
   js/engine/              processing without UI (may use canvas/OffscreenCanvas):
     pdf-common.js         loadPdf / savePdf / needsPassword / createPdf / pruneUnreferenced (done)
     page-selection.js     "1,3,5-8" and "1-3;5;7-9" parsing (PdfPageSelection.kt)
+    page-choice.js        Reorganize PDF's selected pages, known by keys that stay with them
+                          (PageChoice.kt)
     organize.js           split, merge, reorganize (which also turns and removes pages)
     cleanup.js            really removing what deleted pages used (PageCleanup.kt, XObjectCleanup.kt)
-    compress.js, flatten.js, redact.js, stamps.js (page numbers, watermark), edit.js, sign.js
-    ocr.js                text recognition → invisible text layer (PdfOcr.kt)
+    compress.js           Compress PDF; compress/ holds its parts: placements and image sizes,
+                          reading streams and images, the time budget and Black and white (gray*.js)
+    flatten.js            Flatten PDF; flatten/ holds its parts: form fields and their fonts and
+                          encodings, annotations and where their appearances go, the page tree
+    redact.js             Redact PDF; redact/ holds its parts: boxes, Find text's glyphs and page text,
+                          pages as pictures, hidden content and other leaks, fonts, names
+    stamps.js             page numbers, watermark; stamps-layout.js is their part without pdf-lib
+                          (where they go, the choices), all a screen needs until a PDF is made
+    edit.js               Edit PDF's engine (Annotate saves with it); edit/ holds its items and
+                          their geometry, drawing, history (Undo, Redo), text and pictures
+    sign.js               Sign PDF; signature.js is its part without pdf-lib (the drawing, where
+                          it goes and how big)
+    layout.js             Page layout (Crop, Pages per sheet); layout/ holds its geometry, which
+                          the screen shares, and how a page's content is read
+    docinfo.js            Document info: a PDF's title, author, dates and hidden info, read,
+                          changed or removed (DocumentInfo.kt)
+    from-pdf.js           PDF to images or text; from-pdf/ holds the sizes, names and page choice
+                          (export.js), page text, the PNG writer and the fonts' space widths
+    mark-glyphs.js        the Usugami mark's outlines, made by tools/import-mark-glyphs.mjs from the
+                          app's MarkGlyphs.kt: don't edit by hand
+    mark-layout.js        the mark's look and place (MarkLayout.kt), without pdf-lib
+    page-mark.js          puts the mark in PDFs, changes it or takes it off (PageMark.kt)
+    ocr.js                text recognition → invisible text layer (PdfOcr.kt); ocr/ holds the
+                          languages, loading the engine, the page picture, the lines read and the
+                          text layer
+    reader/               the reader's arithmetic and text: geometry.js, text.js (a page's glyphs for
+                          selecting), selection.js, search.js and found.js (Find text)
     text/                 fonts, text layout and a canvas-like PDF drawing surface
-    images/               decoding, page detection, crop/straighten, looks, encoders, image PDFs
+    images/               decoding, page detection, crop/straighten, looks, encoders, image PDFs,
+                          and the ID card's page (id-card.js)
     office/               Word, PowerPoint, Excel and EPUB to PDF
-  js/tools/<tool>/        each tool's screens (index.js exports mount), its CSS next to it
+  js/tools/<tool>/        each tool's screens (index.js exports mount), its CSS next to it:
+    images/               Scan document and Images to PDF, one module for both
+    office/               Documents to PDF (Word, PowerPoint, Excel and EPUB)
+    reader/               Read and annotate
+    edit/                 the Annotate panel, page (stage.js) and controls, which the reader's
+                          Annotate mounts (Edit PDF's own address leads to the reader)
+    merge/, split/        Merge PDF, Split PDF
+    reorganize/           Reorganize PDF
+    page-layout/          Page layout
+    sign/                 Sign PDF
+    page-numbers/         Add page numbers
+    watermark/            Add watermark
+    compress/             Compress PDF
+    redact/               Redact PDF
+    flatten/              Flatten PDF
+    document-info/        Document info
+    from-pdf/             PDF to images or text
+    split/frame.js        the host for a tool that works on one PDF (Split PDF, Page layout,
+                          Document info, PDF to images or text, Sign PDF)
   locales/<lang>/<ns>.js  strings
   fonts/                  Noto fonts (OFL) and UsugamiOcr-Regular.ttf (glyph-less OCR font), for PDFs
   vendor/                 libraries, roboto/ (the text font of the app and the pages) and
@@ -285,7 +350,8 @@ another, or its translations change (step 1 alone then):
 - Infrastructure tests: `tests/harness.test.mjs` tests the harness and `tests/run.mjs`;
   `tests/vendor.test.mjs` checks that `site/app/vendor` is what `npm run vendor` makes (to see
   what a change to `tools/vendor.mjs` does first, `node tools/vendor.mjs --out .tmp/vendor-check`
-  writes elsewhere); `tests/strings.test.mjs` checks the strings (see Strings).
+  writes elsewhere), and that `THIRD_PARTY_NOTICES.md` has a row for each download badge;
+  `tests/strings.test.mjs` checks the strings (see Strings).
 - Fixtures: generate them in the test (pdf-lib can make PDFs; Office and EPUB files are ZIPs of XML,
   fflate can build them) or put small files in `tests/fixtures/`. The app's test images are in
   `pdfer/app/src/androidTest/assets/images/` (copy, don't move). Port the app's unit tests

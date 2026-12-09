@@ -279,7 +279,9 @@ domain). It then writes `<base href="(root)">` and the stylesheet and icon links
 with `document.write`, so that every relative link on the page starts from the root. The
 stylesheets aren't in the markup because browsers fetch the addresses in the markup before
 scripts run, at the wrong place. The icon in the header and footer is inline SVG for the same
-reason, and the page has no `#` links (they would resolve against the root too).
+reason. The skip link (`#main`) is the one `#` link, and it would resolve against the root too, so the
+same script points it at the page's own address (plus `#main`) once the page is read; without JavaScript there
+is no `<base>`, and the link works as it is written.
 
 Without JavaScript, a `<noscript>` block loads the stylesheets relative to the address, which works
 for addresses one level deep (the most common typo, such as `.../usugami-website/downlod`), and a
@@ -297,7 +299,7 @@ styles and links.
 | `img/apple-touch-icon.png` (180 px), `icon-maskable-512.png` | The artwork on a full lilac square (`#E8DEF8`), for iOS and for a maskable web app icon (the artwork sits inside the safe zone) |
 | `img/screenshots/*.png` | `pdfer/docs/screenshots/` (540 x 1200), alt text from the README |
 | `img/screenshots/*.webp` | The same screenshots encoded by Chromium as WebP at quality 0.85 (`canvas.toDataURL('image/webp', 0.85)`): 142 KiB for the four instead of 605 KiB, with text as sharp. Pages show them through `<picture>` with the PNG as the fallback. |
-| `img/badges/*.png` | `pdfer/docs/badges/`: "Get it on GitHub" (Kunzisoft/Github-badge, CC BY-SA 3.0, based on the F-Droid badge by flocke) and the Obtainium badge (GPL-3.0). Their credits are on the Download page and must stay there. |
+| `img/badges/*.png` | `pdfer/docs/badges/`: Google's "Get it on Google Play" (Google's artwork and trademark, not an open license, used unchanged under its badge guidelines), "Get it on GitHub" (Kunzisoft/Github-badge, CC BY-SA 3.0, based on the F-Droid badge by flocke) and the Obtainium badge (GPL-3.0). Their credits are on the Download page and in section 9 of `THIRD_PARTY_NOTICES.md` (`tests/vendor.test.mjs` fails for a badge without a row there) and must stay in both. |
 | `img/social-preview.png` | `pdfer/docs/social-preview.png` (1280 x 640), the pages' `og:image` |
 
 To render the PNG icons again after changing `icon.svg`, open each size in Playwright and take a
@@ -613,7 +615,7 @@ and 1440 px) and its screenshots shown as WebP, with under 166 KiB of images loa
 Download's code blocks (those that scroll sideways can be focused, in WebKit too) and the
 Obtainium "(the main edition)" note kept whole; no `Referer` sent when the footer's source link is
 followed (Chromium, Firefox and WebKit, with github.com stubbed); the 404 page's links leading to
-the root, and, through a proxy, its root at usugami.com, www.usugami.com and github.io addresses;
+the root, its skip link keeping its address, and, through a proxy, its root at usugami.com, www.usugami.com and github.io addresses;
 and the theme following the web app's `appearance` setting (and ignoring bad values), with
 `--u-page` staying white in dark mode. Full-page screenshots go to
 `tests/output/site-<page>-<browser>-<width>.png`, with dark ones (`-dark.png`) at 320, 412 and

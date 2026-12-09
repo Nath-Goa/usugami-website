@@ -195,8 +195,10 @@ when it runs again. To add a language the app gets later, follow "To add a langu
 - **Files stay on the device.** Everything runs in the browser; nothing is uploaded.
 - **No outside requests.** No CDNs, outside fonts, analytics, trackers or cookies: the site
   serves every file it uses itself. Links to other sites are ordinary links.
-- **Only two kinds of storage, both on the device:** settings in `localStorage` and the Recent
-  files list in IndexedDB. The Privacy page describes them; nothing else is stored.
+- **Only what the Privacy page lists is stored, all of it on the device:** settings in
+  `localStorage`, the Recent files list in IndexedDB, and, in the browser's cache, the service
+  worker's offline copies of the site's own files and the files shared to the app, which wait there
+  until the app has read them. Nothing else is stored.
 
 Keep it that way when changing the site. The rules are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

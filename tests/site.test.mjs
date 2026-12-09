@@ -290,11 +290,13 @@ async function check404Hosts() {
             sheets: [...document.styleSheets].map((s) => { try { return s.cssRules.length; } catch { return 0; } }),
             background: getComputedStyle(document.body).backgroundColor,
             links: [...document.querySelectorAll('.btn-row a, .brand')].map((a) => a.href),
+            skip: document.querySelector('.skip-link')?.href,
           }));
           check(info.base === base, `${where}: base is ${info.base}, expected ${base}`);
           check(info.sheets.length === 2 && info.sheets.every((n) => n > 0), `${where}: stylesheets didn't load (${info.sheets.join(', ')} rules)`);
           check(info.background !== 'rgba(0, 0, 0, 0)', `${where}: the page isn't styled`);
           check(info.links.length === 4 && info.links.every((l) => l.startsWith(base)), `${where}: links ${info.links.join(', ')}`);
+          check(info.skip === address + '#main', `${where}: the skip link leads to ${info.skip}, expected ${address}#main`);
           for (const link of info.links) {
             const status = (await fetch(origin + new URL(link).pathname, { redirect: 'manual' })).status;
             check(status === 200, `${where}: ${link} answers ${status}`);
@@ -360,6 +362,14 @@ async function check404(context, url, p, run, label) {
   check(links.base === url, `${where}: base is ${links.base}, expected ${url}`);
   check(links.css !== 'rgba(0, 0, 0, 0)', `${where}: the stylesheet didn't load (no body background)`);
   await checkLoaded(page, url, where, run);
+  // The skip link: followed with the keyboard, it stays on this address (a plain "#main" would lead to Home, because of the <base>).
+  if (await page.locator('.skip-link').count()) {
+    await page.locator('.skip-link').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => location.hash === '#main', null, { timeout: 5000 }).catch(() => {});
+    const now = await page.evaluate(() => location.href);
+    check(now === url + p.path + '#main', `${where}: the skip link leads to ${now}, expected ${url + p.path}#main`);
+  }
   check(!errors.length, `${where}: ${errors.join('; ')}`);
   await page.close();
 }
@@ -372,7 +382,9 @@ async function checkLoaded(page, url, where, run) {
     for (const img of imgs) img.loading = 'eager';
     await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
     const headings = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => ({ level: Number(h.tagName[1]), text: h.textContent.trim() }));
-    const anchors = [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, raw: a.getAttribute('href') }));
+    // A link to this very page (the 404 page's skip link has its address, which answers 404): its #anchor is looked for here.
+    const anchors = [...document.querySelectorAll('a[href]')].map((a) => ({ href: a.href, raw: a.getAttribute('href'), own: a.href.split('#')[0] === location.href.split('#')[0] }));
+    const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
     const resources = [
       ...[...document.querySelectorAll('link[href]')].filter((l) => !/alternate|canonical/.test(l.rel)).map((l) => l.href),
       ...[...document.querySelectorAll('[src]')].map((e) => e.src),
@@ -385,11 +397,19 @@ async function checkLoaded(page, url, where, run) {
       themeColor: document.querySelectorAll('meta[name="theme-color"]').length,
       icon: !!document.querySelector('link[rel="icon"]'),
       mains: document.querySelectorAll('main').length,
+      // The skip link: the body's first child, leading to this very page's <main> (a <base> element
+      // would send "#main" to another page: the 404 page has one).
+      skip: (() => {
+        const a = document.body.firstElementChild;
+        const main = document.querySelector('main');
+        return a?.matches('a.skip-link') ? { here: a.href === location.href.split('#')[0] + '#' + (main?.id ?? ''), main: main?.id } : null;
+      })(),
       scrollWidth: document.documentElement.scrollWidth,
       width: document.documentElement.clientWidth,
       images: imgs.map((i) => ({ src: i.currentSrc || i.src, ok: i.complete && i.naturalWidth > 0, w: i.getAttribute('width'), h: i.getAttribute('height'), alt: i.getAttribute('alt') })),
       headings,
       anchors,
+      ids,
       resources,
       cookie: document.cookie,
       stored: (() => { try { return localStorage.length; } catch { return 0; } })(),
@@ -400,6 +420,8 @@ async function checkLoaded(page, url, where, run) {
   check(/width=device-width/.test(info.viewport || ''), `${where}: missing viewport meta`);
   check(info.themeColor >= 1 && info.icon, `${where}: missing theme-color or icon`);
   check(info.mains === 1, `${where}: ${info.mains} <main> elements`);
+  check(info.skip?.main === 'main', `${where}: the body should start with a skip link (a.skip-link) to <main id="main">`);
+  check(!info.skip || info.skip.here, `${where}: the skip link doesn't lead to #main of this page (a <base> element moves a "#main" link to another page)`);
   check(info.scrollWidth <= info.width, `${where}: scrolls sideways (${info.scrollWidth} > ${info.width})`);
   check(info.cookie === '', `${where}: sets a cookie`);
   check(info.stored === 0, `${where}: wrote to localStorage`);
@@ -425,6 +447,10 @@ async function checkLoaded(page, url, where, run) {
     check(a.href.startsWith(url), `${where}: link ${a.raw} leaves the site's folder (${a.href})`);
     const u = new URL(a.href);
     const hash = decodeURIComponent(u.hash.slice(1));
+    if (a.own) {
+      if (hash && !hash.startsWith('/')) check(info.ids.includes(hash), `${where}: anchor #${hash} missing on this page`);
+      continue;
+    }
     u.hash = '';
     if (!targets.has(u.href)) targets.set(u.href, new Set());
     if (hash && !hash.startsWith('/')) targets.get(u.href).add(hash);

@@ -1,8 +1,8 @@
 // The vendored libraries (site/app/vendor, made by tools/vendor.mjs): that they are what
 // npm run vendor makes from node_modules, that every license file they point at is there, the
-// change made to Tesseract's Hindi data, and the fonts tokens.css names. Node, and one Chromium
-// page for the Devanagari font: what a screen in Hindi is drawn in, and that one in English never
-// downloads it.
+// change made to Tesseract's Hindi data, the fonts tokens.css names, and that THIRD_PARTY_NOTICES.md
+// has a row for each download badge. Node, and one Chromium page for the Devanagari font: what a
+// screen in Hindi is drawn in, and that one in English never downloads it.
 //
 //   node tests/vendor.test.mjs
 import { readFile, readdir, mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
@@ -130,6 +130,20 @@ await test('every license text is served with an extension browsers show (.txt o
     ['noto-sans-devanagari/LICENSE.txt', '@fontsource/noto-sans-devanagari/LICENSE']]) {
     assert((await readFile(join(vendor, f))).equals(await readFile(join(nm, from))), `${f} is ${from}`);
   }
+});
+
+await test('THIRD_PARTY_NOTICES.md section 9 has a row for each badge in site/assets/img/badges/, and none for a file that is not there', async () => {
+  const notices = await readFile(join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  const section = notices.slice(notices.indexOf('\n## 9. '), notices.indexOf('\n## 10. '));
+  assert(section.includes('### Download badges'), 'section 9 has the Download badges');
+  const badges = (await readdir(join(root, 'site/assets/img/badges'))).sort();
+  assert(badges.length >= 3, `badges: ${badges}`);
+  const rows = [...section.matchAll(/^\| `([^`]+\.(?:png|webp|svg|jpe?g))` \|/gm)].map((m) => m[1]).sort();
+  for (const name of badges) assert(rows.includes(name), `site/assets/img/badges/${name} has no row in section 9 of THIRD_PARTY_NOTICES.md`);
+  for (const name of rows) assert(badges.includes(name), `section 9 has a row for ${name}, which is not in site/assets/img/badges/`);
+  // The trademarks of the badges' owners, as Download's credits say them.
+  const words = section.replace(/\s+/g, ' ');
+  for (const line of ['Google Play and the Google Play logo are trademarks of Google LLC', 'GitHub and the GitHub logo are trademarks of GitHub, Inc.']) assert(words.includes(line), `section 9 should say: ${line}`);
 });
 
 await test('the language data names no settings the engine lacks, and is otherwise unchanged', async () => {

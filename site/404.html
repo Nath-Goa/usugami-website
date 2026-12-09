@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-Rl57h3Mp9UofGVbWdq8jylsIFl4W14cXR0L9/j8aURc=' 'sha256-Skr1uZRB8mptf2O2a/wgYqH+WMMSxVFab49cTyN9+jU='; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-tIkKTHQWc2Vx0Qu7+dZWMrQoCG+ltAWavniVFDYDk3M=' 'sha256-Skr1uZRB8mptf2O2a/wgYqH+WMMSxVFab49cTyN9+jU='; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Page not found: Usugami</title>
   <meta name="description" content="There is no page at this address on Usugami’s website.">
@@ -29,6 +29,13 @@
         '<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">' +
         '<link rel="stylesheet" href="assets/css/tokens.css">' +
         '<link rel="stylesheet" href="assets/css/site.css">');
+      // The skip link's "#main" would be read from that <base> too and lead to Home: once the page
+      // is read, point it at this address (without a script there is no <base>, and it works as it is).
+      var here = location.href.split('#')[0];
+      document.addEventListener('DOMContentLoaded', function () {
+        var skip = document.querySelector('.skip-link');
+        if (skip) skip.setAttribute('href', here + '#main');
+      });
     })();
   </script>
   <script>
@@ -51,6 +58,7 @@
   <meta name="robots" content="noindex">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="./">
