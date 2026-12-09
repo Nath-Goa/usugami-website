@@ -1570,6 +1570,33 @@ await test('the service worker registers, serves the app offline, and receives s
   }, { serviceWorkers: 'allow', browser: BROWSER });
 });
 
+await test('what a first visit used before the service worker had taken control is kept once it has, and works offline', async () => {
+  if (BROWSER !== 'chromium') return;
+  await withPage(async (page, url, context) => {
+    // The worker registers late, as on a first visit: the page is used for a while without it.
+    await context.addInitScript(() => {
+      const register = ServiceWorkerContainer.prototype.register;
+      ServiceWorkerContainer.prototype.register = function (...args) {
+        return new Promise((resolve, reject) => setTimeout(() => register.apply(this, args).then(resolve, reject), 6000));
+      };
+    });
+    await openApp(page, url);
+    await go(page, '/tool/split');
+    await onScreen(page, 'tool', 'split');
+    await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty');
+    eq(await page.evaluate(() => !!navigator.serviceWorker.controller), false, 'Split PDF was opened before the worker controlled the page');
+    await swControls(page);
+    await waitKept(page, ['js/tools/split/index.js']);
+    await context.setOffline(true);
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+    await go(page, '/tool/split');
+    await page.waitForSelector('#app .screen[data-tool="split"] .ui-empty, #app .screen[data-tool="split"] .shell-problem');
+    eq(await page.$eval('#app .screen[data-tool="split"]', (s) => s.querySelector('.shell-problem')?.textContent ?? ''), '', 'Split PDF opens offline');
+    await context.setOffline(false);
+  }, { serviceWorkers: 'allow', browser: BROWSER });
+});
+
 await test('the service worker after a deploy: one version\'s code only, the tools used before fetched again for it', async () => {
   if (BROWSER !== 'chromium') return;
   // Two versions of the site, served by a small server in front of the site's: sw.js's VERSION

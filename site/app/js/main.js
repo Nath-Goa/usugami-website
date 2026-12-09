@@ -64,10 +64,37 @@ function keepStorage() {
   }
 }
 
+/**
+ * On a first visit the page is used before the worker is installed and has taken control, so the
+ * tool, font or library it loaded in that stretch was not kept for offline, whatever "used once"
+ * promises. When the worker takes control, ask for those files again: the browser answers from its
+ * own cache and the worker keeps what it answers. Files already kept (the shell's) are left.
+ */
+function keepWhatLoaded() {
+  const scope = new URL('../', import.meta.url).href;
+  const wanted = new Set();
+  for (const entry of performance.getEntriesByType('resource')) {
+    if (entry.name.startsWith(scope) && !/[?#]/.test(entry.name)) wanted.add(entry.name);
+  }
+  (async () => {
+    for (const url of wanted) {
+      try {
+        if (await caches.match(url)) continue;
+        await (await fetch(url)).arrayBuffer();
+      } catch {
+        // Not kept: it is fetched, and so kept, when it is used next.
+      }
+    }
+  })();
+}
+
 function registerServiceWorker() {
   if (installed()) keepStorage();
   window.addEventListener('appinstalled', keepStorage);
   if (!('serviceWorker' in navigator)) return;
+  if (!navigator.serviceWorker.controller) {
+    navigator.serviceWorker.addEventListener('controllerchange', keepWhatLoaded, { once: true });
+  }
   const register = () => {
     navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { scope: new URL('../', import.meta.url).href })
       .catch(() => {

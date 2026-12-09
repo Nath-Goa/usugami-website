@@ -703,7 +703,10 @@ me a coffee" (the button's words), `web_licenses_notices`,
   (`fonts/*.ttf`), text recognition's engine and language data (`vendor/tesseract/**`, 4.8–8.4 MB a
   language, fetched by the page and by Tesseract's worker), tool modules and their CSS. So text
   recognition in a language, a font or a tool used once works offline afterwards; one never used
-  doesn't. Writing the copy is part of the fetch event (`waitUntil`), so the worker isn't stopped
+  doesn't. On a first visit the page is used before the worker is installed and has taken control:
+  what it loaded then (a tool, a font) is asked for again when the worker takes control
+  (`controllerchange`, `keepWhatLoaded()` in main.js, the files not kept yet only), so it is kept
+  too. Files a worker of the page loads (text recognition's language data) are not in that list. Writing the copy is part of the fetch event (`waitUntil`), so the worker isn't stopped
   halfway through a large file. Without a network, or when the server fails (5xx), the kept copy
   answers (any one, whatever it was asked with: `ignoreVary`), and the app's page (`app/`,
   `app/index.html`, with any query) gets the shell; another address under `app/` gets its own copy
