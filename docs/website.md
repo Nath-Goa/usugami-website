@@ -17,7 +17,7 @@ page.
 | `site/404.html` | Page not found, served by GitHub Pages for any unknown address |
 | `site/robots.txt` | Allows everything and names the sitemap (read only at the domain's root) |
 | `site/sitemap.xml` | Every page's address for search engines, written with the tool pages |
-| `site/assets/css/tokens.css` | The look's tokens (colours, type, shape, space, motion) and the Roboto font, shared with the web app (not owned by the pages: a change there changes the web app too) |
+| `site/assets/css/tokens.css` | The look's tokens (colours, type, shape, space, motion) and the fonts (Roboto; Noto Sans Devanagari for Hindi), shared with the web app (not owned by the pages: a change there changes the web app too) |
 | `site/assets/css/site.css` | The pages' layout and components, phone first |
 | `site/assets/img/` | Icons, screenshots, badges and the social preview image |
 | `tools/build-tool-pages.mjs`, `tools/tool-pages.mjs` | The script that writes the tool pages and the sitemap, and the tool pages' words |
@@ -33,7 +33,7 @@ the latest version and its date on Download (4.0.3, 1 December 2026, the day its
 was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of December 2026"), and the policies' effective dates (the
-Android app's 4 December 2026, the web part's 4 December 2026). With the app's repository next
+Android app's 9 December 2026, the web part's 4 December 2026). With the app's repository next
 to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
 languages and the whole policy with it, so it fails on the maintainer's PC until the pages follow
 a change there.
@@ -63,7 +63,8 @@ keeps in `localStorage` (`app/js/core/settings.js`: language, appearance, the to
 the Usugami watermark switch, size and opacity), in IndexedDB (`app/js/core/recent.js`: copies of
 the files saved, for Recent files), in the service worker's caches (`app/sw.js`: offline copies;
 `app/js/core/share-inbox.js`: shared files until read), and what it downloads on first use (text
-recognition, about 5 to 8 MB per language with the engine, `docs/api/ocr.md`; fonts, `app/fonts/`).
+recognition, about 5 to 8 MB per language with the engine, `docs/api/ocr.md`; fonts, `app/fonts/`,
+and in Hindi the screens' Devanagari font, `app/vendor/noto-sans-devanagari/`).
 When any of that changes, change the page; the tests fail if the app's code starts using a kind of
 browser storage the page doesn't describe, or if the Settings item names a tool choice the app
 doesn't save with `setSetting` (or leaves out one it saves). Other facts about the web app that
@@ -331,33 +332,43 @@ too, because they are hidden on phones and lazy hidden images aren't downloaded.
 screenshot, encode its WebP again the same way; the tests check that a phone loads less than
 166 KiB of images on Home.
 
-## Adding French, Spanish and Hindi
+## Translating the pages
 
-The web app's languages live in `site/app/locales/`. The website pages are translated by copying
-them into a folder per language:
+The web app comes in the Android app's seven languages (`site/app/locales/`, chosen on its first
+launch and in Settings). The website's pages are in English only. They name
+the web app's languages on Home (the Seven languages card, and the text recognition card for the
+languages it reads) and on the text recognition pages (`tools/tool-pages.mjs`), which
+`tests/site.test.mjs` checks against `app/locales/languages.js` and `app/js/engine/ocr/languages.js`.
+Should the pages be translated one day, copy them into a folder per language:
 
 1. Copy the pages: `site/index.html` to `site/fr/index.html`, `site/download/index.html` to
    `site/fr/download/index.html`, and `site/privacy/index.html` to `site/fr/privacy/index.html`.
-   (Likewise `es/` and `hi/`.) The 404 page stays English only: GitHub Pages serves only the root
-   `404.html`. The tool pages are written by `tools/build-tool-pages.mjs`, which writes English
-   only today: it would need each language's words and to copy the translated Download's parts.
+   (Likewise `es/`, `hi/`, `de/`, `pt/` and `id/`.) The 404 page stays English only: GitHub Pages
+   serves only the root `404.html`. The tool pages are written by `tools/build-tool-pages.mjs`,
+   which writes English only today: it would need each language's words and to copy the translated Download's parts.
 2. Make every relative path one level deeper: `assets/` becomes `../assets/`, `../assets/`
    becomes `../../assets/`, and the same for the links to `app/`, `download/` and `privacy/`
    (keep links between the translated pages inside the language folder: from `fr/index.html`,
    `download/` is `fr/download/`). Run `node tools/check-site.mjs`: it reports any path that
    doesn't exist and any `#anchor` that is missing.
-3. Set `<html lang="fr">` (`es`, `hi`) and translate the text: titles, descriptions, headings,
-   paragraphs, `alt` texts and `aria-label`s. Keep the ids (`#install`, `#verify`, ...) in English
+3. Set `<html lang="fr">` (`es`, `hi`, `de`, `pt`, `id`) and translate the text: titles,
+   descriptions, headings, paragraphs, `alt` texts and `aria-label`s. Keep the ids (`#install`, `#verify`, ...) in English
    so links keep working, and leave the scripts unchanged (their hashes are in the
    Content-Security-Policy). Use the app's own translations for its words: tool names, details and
-   button names are in `pdfer/app/src/main/res/values-fr/strings.xml` (`values-es`, `values-hi`).
-   Home's feature texts are translated in the app's `fastlane/metadata/android/fr-FR/`, `es-ES/`
-   and `hi-IN/` (`full_description.txt`, `short_description.txt`). For Hindi, `--u-font` falls back to the system's fonts with Devanagari (the site's Roboto has
-   Latin letters only; the web app in Hindi carries Noto Sans Devanagari, the pages don't), and `.eyebrow` drops its
-   upper case and letter spacing under `:lang(hi)`.
+   button names are in `pdfer/app/src/main/res/values-fr/strings.xml` (`values-es`, `values-hi`,
+   `values-de`, `values-pt`, and `values-in` for Indonesian).
+   Home's feature texts are translated in the app's `fastlane/metadata/android/fr-FR/`, `es-ES/`,
+   `hi-IN/`, `de-DE/`, `pt-BR/` and `id/` (`full_description.txt`, `short_description.txt`). For
+   Hindi, `:root:lang(hi)` in `tokens.css` draws Devanagari in the site's Noto Sans Devanagari
+   ("Usugami Devanagari", from `app/vendor/noto-sans-devanagari/`), the same font as the web app in
+   Hindi (the site's Roboto has Latin letters only), with taller lines and no letter spacing (so
+   `.eyebrow` has none either).
 4. Show the language switcher: in every page's footer, remove `hidden` from
    `<nav class="lang-switch">` and un-comment the links (each page links to the same page in the
-   other languages, `aria-current="true"` on its own language).
+   other languages, `aria-current="true"` on its own language). The commented links name French,
+   Spanish and Hindi only: add German, Portuguese and Indonesian the same way, and change the
+   number of `hreflang`s `tools/build-tool-pages.mjs` expects in Download's footer, which it
+   copies.
 5. Add `hreflang` alternates to every page's `<head>`, listing every
    language including its own and `x-default` (absolute URLs are allowed here):
    `<link rel="alternate" hreflang="fr" href="https://usugami.com/fr/">`.
@@ -559,7 +570,8 @@ doesn’t have it."; Home names Text recognition, Translate PDF, Print, the Usug
 watermark ("Off unless you turn it on") and that files are never uploaded, and links to the web app,
 Download, Privacy and the website's source and notices, promises offline use only for the tools
 used once, and says the web app is "in English for now" exactly while `app/locales/languages.js`
-lists English alone; Download links to the three APKs, the
+lists English alone, and names in its text recognition card and on `ocr-pdf/` every language the
+web app reads (`app/js/engine/ocr/languages.js`); Download links to the three APKs, the
 releases, the three Obtainium links, `nathank.me/usugami/`, the web app and the website's source
 and notices, has the one-tap `fdroidrepos://` link with the repository fingerprint and the
 by-hand steps (Settings → Repositories → +), gives the F-Droid address and fingerprint, what the

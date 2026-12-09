@@ -170,24 +170,25 @@ to 6 are done on the same branch. Updates to the development tools (esbuild, Pla
 only the tests. After updating `@material-design-icons/svg`, run `node tools/build-icons.mjs`.
 
 
-## Adding a language
+## Languages
 
-The web app's strings are in `site/app/locales/<language>/`, with the same keys as the Android
-app's `strings.xml`, so French, Spanish and Hindi come mostly from the app's translations. With
-the app's repository next to this one (`../pdfer`):
+The web app comes in the Android app's seven languages: English, French, Spanish, Hindi, German,
+Portuguese (Brazil) and Indonesian. It asks for one the first time it opens, as the app does, and
+it can be changed in Settings. Its strings are in `site/app/locales/<language>/`, with the same
+keys as the app's `strings.xml`, so the six translations are imported from the app's. With the
+app's repository next to this one (`../pdfer`):
 
 ```sh
-node tools/import-strings.mjs fr             # writes site/app/locales/fr/ from the app's values-fr
+node tools/import-strings.mjs fr             # writes site/app/locales/fr/ again from the app's values-fr
+node tools/import-strings.mjs fr --check     # says whether it matches the app's strings
 node tools/import-strings.mjs fr --missing   # lists what is still in English
 ```
 
-The app has no source for the web app's own strings (the `web_` keys, about 100, such as the
-file size units): translate those in `site/app/locales/fr/` by hand; the import keeps them when it
-runs again. Then add the language to `site/app/locales/languages.js` and to `site/app/sw.js` (for
-offline use) and run `npm test`. The full checklist is under "To add a language" in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for the website pages, see
-[docs/website.md](docs/website.md).
-
+The app has no source for the web app's own strings (the `web_` keys, such as the file size
+units): they are translated in `site/app/locales/<language>/` by hand, and the import keeps them
+when it runs again. To add a language the app gets later, follow "To add a language" in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The website's pages are in English (see
+[docs/website.md](docs/website.md)).
 
 ## Privacy
 

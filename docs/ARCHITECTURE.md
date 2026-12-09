@@ -45,7 +45,8 @@ cases; don't reinvent them.
 - **Fast.** Load only what a screen needs (tool modules, vendor libraries, fonts and OCR data are
   imported on demand). Keep the main thread responsive during long work: `await yieldToUI()`
   between pages and show progress.
-- **English first, ready for French, Spanish and Hindi** (see Strings).
+- **The Android app's seven languages**: English, French, Spanish, Hindi, German, Portuguese
+  (Brazil) and Indonesian, chosen on the first launch and in Settings (see Strings).
 - Style: 2-space indent, semicolons, single quotes, `const`/`let`, JSDoc on exported functions,
   short comments that say why. No frameworks. No TypeScript.
 - Never commit or run git commands that change history; the maintainer commits.
@@ -172,8 +173,8 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - Strings live in `site/app/locales/en/<namespace>.js`:
   `export default { key: 'Text with {1} and {2}', plural_key: { one: '{1} page', other: '{1} pages' } }`.
 - **Keys are the app's strings.xml names** wherever the app has the string, with the English text
-  copied exactly, so French, Spanish and Hindi can later be imported from the app's
-  `values-fr`, `values-es` and `values-hi`. Android's `%1$s` / `%1$d` / `%s` become `{1}`, `{2}`, `{1}`, and `%%` becomes `%`.
+  copied exactly, so the other six languages are imported from the app's `values-fr`, `values-es`,
+  `values-hi`, `values-de`, `values-pt` and `values-in` (Indonesian, `id` here). Android's `%1$s` / `%1$d` / `%s` become `{1}`, `{2}`, `{1}`, and `%%` becomes `%`.
   `<plurals>` become objects keyed by CLDR category (`one`, `other`, ...). Strings the app doesn't have
   get keys starting with `web_`.
 - All namespaces of a language share one set of keys, and **each key is defined in exactly one
@@ -202,8 +203,18 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
   `language: 'en'` into `usugami.settings` before the app starts, so that more than one language
   doesn't stop every test at the language screen. A test of the first launch itself passes
   `{ firstLaunch: true }`; one that makes its own browser context calls `seedLanguage(context)`.
+- The language: the one chosen (on the first launch's language screen, `screens/language.js`, or
+  in Settings), else the browser's first that the app has, by language alone (`pt-PT` and `pt-BR`
+  are `pt`; `in` is `id`), else English. The first launch asks while none is chosen, as the
+  Android app does, in the browser's language, and then goes on to the address it was opened at.
+  A language chosen offline shows at once: `sw.js` keeps every language's `common.js`, `kit.js`
+  and `mark.js` at install; a tool whose strings in that language weren't fetched yet shows them
+  in English, as kept, until the tool is next opened online.
 
-### To add a language (the app's: French, Spanish, Hindi, German, Portuguese, Indonesian)
+### To add a language
+
+The web app has all seven of the Android app's (`locales/languages.js`). When the app gets
+another, or its translations change (step 1 alone then):
 
 1. `node tools/import-strings.mjs fr` (with the app's repository at `../pdfer`, or `--app <folder>`)
    writes `site/app/locales/fr/<ns>.js` from the app's `values-fr/strings.xml`, each key in the file
@@ -223,9 +234,9 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 5. `npm test`, then open the app with `npm run serve` in a new private window: with more than one
    language, the first launch shows the language screen (`#/language`), as the Android app does.
    Check Home, a tool, the result screen and Settings in the new language.
-6. The website pages: see `docs/website.md` (copies in `site/<lang>/`; the app's
-   `fastlane/metadata/android/fr-FR/`, `es-ES/` and `hi-IN/` have its feature texts in those
-   languages).
+6. The website's pages stay in English; they name the web app's languages on Home (the Seven
+   languages and text recognition cards) and on the text recognition pages (`tools/tool-pages.mjs`).
+   Translating the pages themselves is described in `docs/website.md`.
 
 ## CSS
 

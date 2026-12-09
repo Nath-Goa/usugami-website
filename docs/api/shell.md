@@ -93,7 +93,9 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
 - `setLanguage(code): Promise<void>`: saves it, reloads the namespaces loaded so far, sets
   `<html lang dir>`, then the router draws the current screen again.
 - `onLanguageChange(fn(code)): unsubscribe` *extra*.
-- `LANGUAGES`: `[{ code: 'en', name: 'English', dir: 'ltr' }]` (from `locales/languages.js`).
+- `LANGUAGES`: the seven of AppLanguage.kt, in its order, each under its own name (`en` English,
+  `fr` Français, `es` Español, `hi` हिन्दी, `de` Deutsch, `pt` Português (Brasil), `id` Bahasa
+  Indonesia), from `locales/languages.js`.
 - `formatSize(bytes)`: as Android's `formatShortFileSize`: 1000-based, 2 decimals below 1, 1
   below 10, none from 10: "532 B", "619 kB", "2.4 MB", "0.96 MB". Units are strings
   (`web_size_b` ... `web_size_pb`, `web_size_format`).
@@ -674,7 +676,7 @@ me a coffee" (the button's words), `web_licenses_notices`,
   Strings a tool newly loads (`loadStrings`) are not found that way. Activating it deletes the old
   versions' shells and code (and code an older worker left in `usugami-runtime`). Offline the
   shell answers first.
-- `const LANGUAGES = ['en'];` in sw.js lists the codes of `locales/languages.js` (the test checks
+- `const LANGUAGES = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];` in sw.js lists the codes of `locales/languages.js` (the test checks
   they agree): each language's `common`, `kit` and `mark` strings are in `SHELL`, so the app opens
   offline in the language chosen.
 - Install: keeps the shell in `usugami-shell-<VERSION>`: index, CSS (`mark.css` too), every module
@@ -761,8 +763,10 @@ wrappers (`openPdfJs` options, `createOcrWorker` errorHandler and config); About
 every VERSIONS.json package listed; Back closing a dialog or menu first and answering the discard
 question as Keep (and Discard leading Home); tab titles, the main landmark and the skip link;
 files shared opening in place of the screen showing, worded as the app at a result, joining
-those waiting or on Choose a tool; a stand-in second language (first launch with the address
-kept and shared files waiting, web strings falling back to the app's translation); one pdf.js
+those waiting or on Choose a tool; the first launch in a German browser (asked in German, French
+chosen, the address with its query kept and shared files waiting, web strings falling back to the
+app's translation, kept after a reload); German and Hindi at 320 px; a language chosen offline,
+and its tool's strings fetched once online again; two tabs and the language each shows; one pdf.js
 worker and nothing left by failed opens; the license texts served as text and links with
 noreferrer; the modulepreload list and the CSP; `yieldToUI` keeping frames and timers going and
 announcements waiting for a modal dialog; contrast-theme outlines and scroll padding; a deploy
