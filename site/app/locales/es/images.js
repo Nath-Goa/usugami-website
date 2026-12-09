@@ -130,7 +130,7 @@ export default {
   web_empty_body: 'Elige tus imágenes, ordénalas y conviértelas. Todo ocurre en este dispositivo. No se sube nada.',
   web_empty_share_hint: 'Consejo: también puedes soltar o pegar imágenes aquí, o compartirlas con Usugami cuando esté instalado como app.',
   web_reorder_hint_mouse: 'Arrastra una página para cambiar el orden, o presiona Ctrl y una tecla de flecha',
-  web_crop_handle_hint: 'Las teclas de flecha lo mueven un paso cada vez.',
+  web_crop_handle_hint: 'Se mueve con las teclas de flecha, un paso cada vez.',
   web_scan_pages: 'Páginas',
   web_ocr_note: 'El texto se reconoce en este dispositivo. La primera vez que usas un idioma, sus datos de reconocimiento se descargan de este sitio.',
   web_ocr_download_note: 'Esto ocurre la primera vez que usas cada idioma en este navegador y requiere conexión a Internet. Tus imágenes se quedan en este dispositivo.',
