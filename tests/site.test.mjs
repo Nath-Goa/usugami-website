@@ -17,7 +17,7 @@
 // tools/build-tool-pages.mjs makes them (Home linking to each tool's, and a page about one kind of
 // file following its tool's), the mistakes in tools/tool-pages.mjs and in Home's cards the script
 // refuses, Home's features in the web app's sections and order (core/tools.js's SECTIONS, with a
-// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.0.3; with ../pdfer,
+// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.1.0; with ../pdfer,
 // compared with its README, version, changelog, languages and PRIVACY.md), and a Privacy page that
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
@@ -991,13 +991,13 @@ function checkHomeSections(main) {
 }
 
 /**
- * What the pages say of the Android app is what the app says of itself (4.0.3): the editions'
+ * What the pages say of the Android app is what the app says of itself (4.1.0): the editions'
  * sizes, Usugami.apk's internet permission and why, ARM phones, the seven languages, Translate PDF
- * on Home and Download only, the version, and the privacy policy (all of PRIVACY.md, with its
- * effective date). Old facts that 4.0.0 made untrue must not come back. With the app's repository
- * next to this one (../pdfer, or USUGAMI_APP_REPO; not on GitHub's runners), the sizes, version,
- * dates, languages and policy are also compared with its README.md, build.gradle.kts,
- * CHANGELOG.md, locales_config.xml and PRIVACY.md.
+ * on Home and Download only, PDF to EPUB and PDF to Word on Home only, the version, and the
+ * privacy policy (all of PRIVACY.md, with its effective date). Old facts that 4.0.0 made untrue
+ * must not come back. With the app's repository next to this one (../pdfer, or USUGAMI_APP_REPO;
+ * not on GitHub's runners), the sizes, version, dates, languages and policy are also compared with
+ * its README.md, build.gradle.kts, CHANGELOG.md, locales_config.xml and PRIVACY.md.
  */
 function checkAppFacts(pages, part) {
   const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
@@ -1009,7 +1009,7 @@ function checkAppFacts(pages, part) {
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   // The editions' sizes, as the app's README gives them (its Download row).
-  const sizes = { 'Usugami.apk': '19', 'Usugami-lite.apk': '4.8', 'Usugami-ocr.apk': '16' };
+  const sizes = { 'Usugami.apk': '19', 'Usugami-lite.apk': '5.0', 'Usugami-ocr.apk': '16' };
   const readme = appFile('README.md');
   if (readme) {
     const row = readme.match(/^\| Download \|.*$/m)?.[0] ?? '';
@@ -1022,7 +1022,7 @@ function checkAppFacts(pages, part) {
     const found = download.match(new RegExp(`${esc(apk)} ?, about ${esc(mb)} MB`, 'g')) ?? [];
     check(found.length >= 2, `download: should give ${apk} as about ${mb} MB in the comparison and in the GitHub links (found ${found.length})`);
   }
-  for (const [card, mb] of [['e-main', '19'], ['e-lite', '4.8'], ['e-ocr', '16']]) {
+  for (const [card, mb] of [['e-main', '19'], ['e-lite', '5.0'], ['e-ocr', '16']]) {
     const text = pageText(part(pages.home, new RegExp(`<article class="card edition[^"]*" aria-labelledby="${card}">[\\s\\S]*?</article>`)));
     check(text.includes(`About ${mb} MB`), `home: the edition card ${card} should say About ${mb} MB`);
   }
@@ -1079,6 +1079,17 @@ function checkAppFacts(pages, part) {
   }
   check(!Object.values(TOOL_PAGES).some((t) => /translat/i.test(`${t.id} ${t.slug} ${t.name}`)), 'tool pages: Translate PDF has no tool page (it is not in the web app)');
   check(!/^\s*id: 'translate'/m.test(readFileSync(join(root, 'site', 'app', 'js', 'core', 'tools.js'), 'utf8')), 'the web app has a translate tool now: say so on Home and Download, and give it a tool page');
+  // PDF to EPUB and PDF to Word (new in the Android app's 4.1.0, in all three editions): a
+  // feature-android card each on Home that says so, and no tool page (not in the web app).
+  for (const [id, name] of [['pdf-to-epub', 'PDF to EPUB'], ['pdf-to-word', 'PDF to Word']]) {
+    const card = pageText(part(pages.home, new RegExp(`<article class="card feature feature-android" aria-labelledby="f-${id}">[\\s\\S]*?</article>`)));
+    check(card.includes(name) && card.includes('Only in the Android app, in all three editions. The web app doesn’t have it.'), `home: no feature-android card for ${name} (#f-${id}) whose note says "Only in the Android app, in all three editions. The web app doesn’t have it."`);
+    for (const t of TOOL_PAGE_LIST) {
+      if (pages[t.slug]) check(!mainText(pages[t.slug]).includes(name), `${t.slug}: names ${name}, which only the Android app has (Home says so)`);
+    }
+  }
+  check(!Object.values(TOOL_PAGES).some((t) => /pdf[- ]to[- ](?:epub|word)/i.test(`${t.id} ${t.slug} ${t.name}`)), 'tool pages: PDF to EPUB and PDF to Word have no tool page (they are not in the web app)');
+  check(!/title: 'tool_pdf_to_(?:epub|word)'/.test(readFileSync(join(root, 'site', 'app', 'js', 'core', 'tools.js'), 'utf8')), 'the web app has PDF to EPUB or PDF to Word now: make its card on Home a linked one, and give it a tool page');
 
   // Usugami is on Google Play (the owner said so on 1 December 2026, with Usugami 4.0.3): Download
   // and Home link to its listing and show Google's "Get it on Google Play" badge, Google's file at
@@ -1131,7 +1142,7 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.0.3' && latest?.[2] === '1 December 2026', `download: should say "The latest version is 4.0.3, from 1 December 2026" (says ${latest?.[0]})`);
+  check(latest?.[1] === '4.1.0' && latest?.[2] === '9 December 2026', `download: should say "The latest version is 4.1.0, from 9 December 2026" (says ${latest?.[0]})`);
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];

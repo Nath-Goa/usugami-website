@@ -10,7 +10,7 @@ page.
 
 | File | What it is |
 |---|---|
-| `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every tool of the Android app in the sections and order of its Home (Scan document above them, then View, Create PDF, Organize, Edit and sign, Optimize and protect, Convert from PDF; a note under each tool the web app doesn't have, such as Translate PDF) and what works everywhere (the Usugami watermark among it), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
+| `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every tool of the Android app in the sections and order of its Home (Scan document above them, then View, Create PDF, Organize, Edit and sign, Optimize and protect, Convert from PDF; a note under each tool the web app doesn't have, such as PDF to EPUB, PDF to Word and Translate PDF) and what works everywhere (the Usugami watermark among it), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
 | `site/download/index.html` | Download: the latest version, the three editions compared, Translate PDF (`#translate-pdf`, with its limits), Google Play, GitHub, Obtainium and F-Droid, install steps, verifying the download, the source code of the app and of this website (with their third-party notices), badge credits |
 | `site/privacy/index.html` | Privacy: the Android app's policy (all of `PRIVACY.md`), then "Usugami on the web": this website, the web app, what it downloads (text recognition, fonts), everything it stores on the device, and how to delete it |
 | `site/merge-pdf/index.html` and the other tool pages | One page per tool, written by `tools/build-tool-pages.mjs` (see [The tool pages](#the-tool-pages)) |
@@ -29,8 +29,8 @@ The content comes from the Android app's repository: `README.md` (features, edit
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
 version) and `fastlane/metadata/android/en-US/`. When those change (a new release, a new size, a
 new edition, a new install note, a policy update), change the pages to match. Things that date:
-the latest version and its date on Download (4.0.3, 1 December 2026, the day its GitHub release
-was published), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 4.8 MB,
+the latest version and its date on Download (4.1.0, 9 December 2026, the date its CHANGELOG.md
+gives), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 5.0 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of December 2026"), and the policies' effective dates (the
 Android app's 9 December 2026, the web part's 9 December 2026). With the app's repository next
@@ -43,8 +43,8 @@ the internet permission, only so that Android's download manager can fetch Trans
 language packs (Usugami's own code opens no connection), and is for ARM phones like Usugami OCR;
 "no internet permission" is said only of Usugami Lite and Usugami OCR (the tests check every
 sentence). Translate PDF is in Usugami.apk only: Home and Download each have a short part on it,
-and it has no feature card, no tool page and nothing in the web app (the tests fail if a tool page
-names it). Usugami is on Google Play since 1 December 2026 (the owner said so, with Usugami 4.0.3). Download's
+and it has a card on Home (under Convert from PDF, with its note) but no tool page and nothing in
+the web app (the tests fail if a tool page names it). Usugami is on Google Play since 1 December 2026 (the owner said so, with Usugami 4.0.3). Download's
 first badge and Home's Android card show Google's "Get it on Google Play" badge, linked to the
 listing, `https://play.google.com/store/apps/details?id=io.github.nath_goa.usugami`. The badge is
 Google's file, unaltered (`assets/img/badges/get-it-on-google-play.png`, with its clear space
@@ -225,7 +225,7 @@ takes the ink and no fill lies under it, and the header, the menu, the hero's pi
 under-sheets and the coffee button are left out.
 
 Home's feature groups (View 1 card, Create PDF 2, Organize 4, Edit and sign 3, Optimize and
-protect 4, Convert from PDF 2, Everywhere 12; Scan document's card, `.feature-scan`, lies above them
+protect 4, Convert from PDF 4, Everywhere 12; Scan document's card, `.feature-scan`, lies above them
 in `.feature-lead`) never leave a row part filled, whatever their number of cards: one card to a row on
 phones; two from 720 px, where a last card on its own takes the whole row (with its list beside
 its name); three from 1080 px, on a six-column grid, where the cards after the last full row of
@@ -385,8 +385,8 @@ for, in the order of Home: `pdf-reader/` (Read and annotate), `scan-to-pdf/`, `i
 page says what the tool does in the web app and how to use it, and its first button opens the tool
 there (`../app/#/tool/<id>`). On Home, each tool's name in its feature card links to its page
 (`<a class="feature-link">`; the whole top of the card takes the tap, with a chevron at its end).
-A tool only the Android app has (Translate PDF; PDF to EPUB and PDF to Word once 4.1.0 is out, at
-the comment Home has for them) has a card on Home (`card feature feature-android`) whose name is
+A tool only the Android app has (PDF to EPUB and PDF to Word, in all three editions since 4.1.0;
+Translate PDF, in Usugami.apk only) has a card on Home (`card feature feature-android`) whose name is
 not a link, with the app's line under it and a `<p class="feature-note">` that ends "The web app
 doesn’t have it.": no page, and in no page's More PDF tools.
 
@@ -579,12 +579,14 @@ and notices, has the one-tap `fdroidrepos://` link with the repository fingerpri
 by-hand steps (Settings → Repositories → +), gives the F-Droid address and fingerprint, what the
 repository serves (Usugami OCR, without Translate PDF) and the signing certificate, and every
 `<pre>` either wraps (`select-all`) or is focusable and named; what the pages say of the Android
-app is the app's 4.0.0: the editions' sizes (about 19, 4.8 and 16 MB on Download, Home's edition
+app is the app's 4.1.0: the editions' sizes (about 19, 5.0 and 16 MB on Download, Home's edition
 cards and its hero note), Usugami.apk's internet permission and why (Home, Download, Privacy),
 "no internet permission" only in sentences about Usugami Lite or Usugami OCR (or in their edition
 cards), ARM phones for Usugami.apk and Usugami OCR, the seven languages, Translate PDF's parts on
 Home and Download (Usugami.apk only, the 40 MB pack, no internet after it, scanned pages, what the
-translator can change, the system log) and on no tool page, the version and its date on Download,
+translator can change, the system log) and on no tool page, PDF to EPUB's and PDF to Word's
+cards on Home ("Only in the Android app, in all three editions.") and on no tool page, the
+version and its date on Download,
 and the policy's effective date and Translate PDF section, in both lists of sections; and no page
 says what 4.0.0 made untrue (the old sizes, "Four languages", a 30 MB pack, Usugami-ocr.apk
 "bigger than Usugami.apk", "works on most phones"). With the app's repository next to this one

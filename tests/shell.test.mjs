@@ -933,7 +933,7 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     // About and its links.
     await page.click('.ui-list-main:has-text("About Usugami")');
     await onScreen(page, 'about');
-    assert((await page.textContent('.about-header')).includes('Version 4.0.3'), 'version: the Android app\'s it follows');
+    assert((await page.textContent('.about-header')).includes('Version 4.1.0'), 'version: the Android app\'s it follows');
     // Space.gap (12 px) before and after the privacy sheet.
     eq(await page.evaluate(() => {
       const box = (s) => document.querySelector(s).getBoundingClientRect();
