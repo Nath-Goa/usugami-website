@@ -1,18 +1,24 @@
 // Redact PDF's screen: the app's RedactOptions.kt and the redact parts of PdfToolScreen.kt and
 // PdfToolsViewModel.kt. Choose a PDF; type a word or phrase in Find text to box it on every page,
 // or drag on a page to draw a box over what to hide; tap a box to move, resize or delete it (also
-// with buttons, or the keyboard), or add one with Add box; then Redact PDF makes the new PDF, in
-// which the pages with boxes are pictures with the boxes solid black (engine/redact.js).
+// with buttons, or the keyboard), or add one with Add box; under Hide more, two switches: Black out
+// the whole line (each box saved from edge to edge of its page) and Save every page as a picture;
+// then Redact PDF makes the new PDF, in which the pages with boxes are pictures with the boxes
+// solid black (engine/redact.js).
 //
-// The boxes, the page showing and the chosen box are kept here as the app's view model keeps
-// them, and every button acts on them as they are when it is pressed, not as the screen last
-// showed them: two quick presses of Delete box delete one box, two of Move right move it twice.
-import { h, clear, ensureCss } from '../../core/dom.js';
+// The boxes, the page showing, the chosen box and the two switches are kept here as the app's view
+// model keeps them, and every button acts on them as they are when it is pressed, not as the
+// screen last showed them: two quick presses of Delete box delete one box, two of Move right move
+// it twice, and Redact PDF reads the switches as they are then. The boxes stay as drawn: Black out
+// the whole line stretches them only as they are handed to the engine. Like the boxes, the
+// switches belong to the PDF: off again whenever Redact PDF starts for another PDF (another PDF
+// chosen, the PDF removed, Start over, the tool left), kept for the same one (back from the result).
+import { h, clear, ensureCss, announce } from '../../core/dom.js';
 import { icon } from '../../core/icons.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, iconButton, textField, fileCard, emptyState, bottomBar, progressDialog,
-  snackbar, alertDialog, linearProgress, uid, note, sectionHeading, sheet, divider,
+  snackbar, alertDialog, linearProgress, uid, note, sectionHeading, sheet, divider, switchRow,
 } from '../../core/ui.js';
 import { pickFiles } from '../../core/files.js';
 import { openPdf } from '../../core/pdfdoc.js';
@@ -41,6 +47,9 @@ export async function mount(ctx) {
     searched: [],
     // The pages Find text couldn't read all of, kept for the PDF: the user must look at them.
     unread: [],
+    // Hide more (the app's redactWholeLines and redactEveryPage): off to begin with, for each PDF.
+    wholeLines: false,
+    everyPage: false,
     query: '',
     fileName: '',
     opening: false,
@@ -150,6 +159,18 @@ export async function mount(ctx) {
     changed();
   }
 
+  /** Black out the whole line: the preview's dark goes along the lines at once. */
+  function setWholeLines(on) {
+    s.wholeLines = !!on;
+    ui?.wholeRow.setChecked(s.wholeLines);
+    changed();
+  }
+
+  function setEveryPage(on) {
+    s.everyPage = !!on;
+    ui?.everyRow.setChecked(s.everyPage);
+  }
+
   // ---- Choosing and putting away the PDF ----
 
   async function pick() {
@@ -198,6 +219,9 @@ export async function mount(ctx) {
     s.unread = [];
     s.page = 0;
     s.selected = -1;
+    // The switches belong to the PDF they were set for (the app's clearRedaction).
+    s.wholeLines = false;
+    s.everyPage = false;
     s.query = '';
     s.fileName = E.redactedName(source.name);
     buildLoaded(pdf);
@@ -211,7 +235,7 @@ export async function mount(ctx) {
     if (!active || active === document.body || !active.isConnected || !ctx.root.contains(active)) target?.focus?.({ preventScroll: true });
   }
 
-  /** Redact PDF starts again: its boxes belong to the PDF they were drawn on. */
+  /** Redact PDF starts again: its boxes, and its switches, belong to the PDF they were drawn on or set for. */
   function startOver() {
     openToken++;
     findController?.abort();
@@ -228,6 +252,8 @@ export async function mount(ctx) {
     s.unread = [];
     s.page = 0;
     s.selected = -1;
+    s.wholeLines = false;
+    s.everyPage = false;
     s.query = '';
     s.fileName = '';
     renderBody();
@@ -314,8 +340,11 @@ export async function mount(ctx) {
   async function run() {
     const source = s.source;
     if (!source || s.finding || s.processing || s.opening) return;
-    const boxes = s.boxes.filter(inRange);
-    if (!boxes.length) return;
+    const drawn = s.boxes.filter(inRange);
+    if (!drawn.length) return;
+    // As the switches are now: each box along its whole line, every page a picture.
+    const boxes = s.wholeLines ? drawn.map((box) => E.acrossPage(box)) : drawn;
+    const everyPage = s.everyPage;
     s.processing = true;
     updateRun();
     const controller = new AbortController();
@@ -329,6 +358,7 @@ export async function mount(ctx) {
         onProgress: (done, total) => dialog.update(total ? done / total : null),
         searched: s.searched,
         name: s.fileName,
+        everyPage,
       });
     } catch (e) {
       failure = e;
@@ -347,6 +377,10 @@ export async function mount(ctx) {
     s.result = out;
     showResultScreen();
     ctx.pushStep('result');
+    // A font whose letters are numbered in the order the document first used them still tells
+    // something of the redacted pages: the result says so in a note (showResultScreen), read out
+    // once here, as the PDF first shows (not when the same result shows again).
+    if (out.fontsTelling > 0) announce(t('redact_font_order'));
   }
 
   // ---- The result screen, a step of this screen ----
@@ -359,6 +393,9 @@ export async function mount(ctx) {
     resultEl = showResult(ctx.root, {
       files: [s.result],
       passwordRemoved: !!s.source?.password,
+      // The app says it in a message after the result; here a note of the result's own, under the
+      // PDF and above its buttons, to read at leisure and covering nothing.
+      notes: s.result.fontsTelling > 0 ? [t('redact_font_order')] : null,
       onBack: () => {
         putAwayResult();
         showEditor();
@@ -376,6 +413,8 @@ export async function mount(ctx) {
     resultEl?.destroy();
     resultEl = null;
     s.result = null;
+    // What was said of that result (the font-order note) isn't left in the live region for the next.
+    announce('');
   }
 
   function showEditor() {
@@ -565,6 +604,16 @@ export async function mount(ctx) {
     const removeFold = fold(removeAll, { short: true, cls: 'redact-remove-fold' });
     const actions = h('div', { class: 'redact-actions' }, addButton, removeFold);
 
+    // Two ways to hide more than the boxes do, each saying what it costs, so neither is on unasked:
+    // a heading and one sheet with the two switches (the app's RedactSwitch rows).
+    const moreId = uid('redact-more');
+    const moreHeading = sectionHeading(t('redact_more'));
+    moreHeading.id = moreId;
+    moreHeading.classList.add('redact-title');
+    const wholeRow = switchRow({ label: t('redact_whole_lines'), detail: t('redact_whole_lines_hint'), checked: s.wholeLines, onChange: (on) => setWholeLines(on) });
+    const everyRow = switchRow({ label: t('redact_every_page'), detail: t('redact_every_page_hint'), checked: s.everyPage, onChange: (on) => setEveryPage(on) });
+    const more = h('section', { class: 'redact-more', 'aria-labelledby': moreId }, moreHeading, sheet({ content: [wholeRow, divider(), everyRow] }));
+
     const nameField = textField({
       label: t('file_name'),
       value: s.fileName,
@@ -574,8 +623,8 @@ export async function mount(ctx) {
     });
     const tail = h('div', { class: 'redact-tail' }, nameField);
 
-    const el = h('div', { class: 'redact-layout' }, card, noteEl, findField, unreadFold, pages, head, stage, controls.el, actions, tail);
-    ui = { el, card, editor, strip, findField, findButton, stopButton, findProgress, findBusy, unread, unreadText, unreadFold, controls, addButton, removeAll, removeFold, nameField };
+    const el = h('div', { class: 'redact-layout' }, card, noteEl, findField, unreadFold, pages, head, stage, controls.el, actions, more, tail);
+    ui = { el, card, editor, strip, findField, findButton, stopButton, findProgress, findBusy, unread, unreadText, unreadFold, controls, addButton, removeAll, removeFold, wholeRow, everyRow, nameField };
     renderBody();
     editor.setPdf(pdf);
     editor.showPage(s.page);
@@ -758,6 +807,7 @@ export async function mount(ctx) {
     redact: {
       state: () => ({
         boxes: s.boxes.map((b) => ({ ...b })), page: s.page, selected: s.selected, searched: [...s.searched], unread: [...s.unread],
+        wholeLines: s.wholeLines, everyPage: s.everyPage,
         finding: s.finding, processing: s.processing, fileName: s.fileName, pageCount: s.source?.pageCount ?? 0,
       }),
       addBox: (box) => addBox(box),

@@ -13,6 +13,10 @@ export default {
   redact_find_too_many: 'Too many matches: Usugami keeps up to {1} boxes. Try a longer phrase.',
   redact_too_many: 'Usugami keeps up to {1} boxes.',
   redact_find_failed: "Couldn't search this PDF.",
+  // Shown once a redacted PDF is made, when one of its fonts gives its letters numbers in the order
+  // the document first used them (PDFs from LibreOffice do). The pages without boxes keep those
+  // numbers, which is how they still tell something of the pages with boxes.
+  redact_font_order: 'A font in this PDF numbers its letters in the order the document first used them. That order is still in the saved PDF and can tell some of the first letters of the pages you redacted. To rule that out, redact the PDF again with "Save every page as a picture" turned on.',
   // Under Find text, once a search met text it can't read (a font that doesn't say which letters
   // its shapes stand for). Counts the pages, so never 0; {1} lists them as page lists are typed,
   // such as "3" or "2, 5-7".
@@ -57,6 +61,17 @@ export default {
   redact_shorter: 'Make box shorter',
   redact_taller: 'Make box taller',
   redact_delete_box: 'Delete box',
+  // Heading over two switches of Redact PDF that hide more than the boxes alone.
+  redact_more: 'Hide more',
+  // A switch: every box is saved from the left edge of its page to the right edge, as high as it
+  // was drawn, so the whole line it is on is blacked out (a box Find text put on writing that runs
+  // down the page goes from the top edge to the bottom one instead). The hint must say that the
+  // other words of the line are hidden too.
+  redact_whole_lines: 'Black out the whole line',
+  redact_whole_lines_hint: 'Each box is stretched to both edges of the page, so the other words on its line are hidden too. That way nobody can guess the hidden words from the size of the box.',
+  // A switch: the pages without boxes are saved as pictures too. Its name is quoted in redact_font_order.
+  redact_every_page: 'Save every page as a picture',
+  redact_every_page_hint: 'The pages without boxes become pictures too, so nothing they share with the redacted pages stays in the file. Their text can no longer be selected, and the file gets bigger.',
   // The page's action for a screen reader that steps through the boxes (RedactOptions.kt).
   redact_next_box: 'Choose next box',
 

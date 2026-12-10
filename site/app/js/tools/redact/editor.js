@@ -6,6 +6,11 @@
 // and arrow keys resize it, Delete removes it), and the page zooms: buttons on wide screens, Ctrl
 // and the mouse wheel, + and -, or two fingers on a touch screen.
 //
+// With Black out the whole line on (state().wholeLines), the dark of each box goes along its whole
+// line, from edge to edge of the page, as the saved box will (engine acrossPage, the app's
+// drawBox); the box's outline, frame and handle stay where it was drawn, which is what is moved
+// and sized.
+//
 // The editor keeps no boxes of its own: it reads them from state() and reports what the user did.
 import { h } from '../../core/dom.js';
 import { t, tp, formatNumber } from '../../core/i18n.js';
@@ -104,7 +109,10 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
   });
   boxesEl.append(nextButton);
   const draftEl = h('div', { class: 'redact-box is-chosen is-draft', 'aria-hidden': 'true', hidden: true });
-  const sheet = h('div', { class: 'redact-sheet' }, canvasHost, boxesEl, draftEl, status, chosenText);
+  // The dark of the boxes along their whole lines, under the boxes' outlines and frames.
+  const bandsEl = h('div', { class: 'redact-bands', 'aria-hidden': 'true' });
+  const bands = [];
+  const sheet = h('div', { class: 'redact-sheet' }, canvasHost, bandsEl, boxesEl, draftEl, status, chosenText);
   const viewport = h('div', { class: 'redact-viewport' }, sheet);
   const el = h('div', { class: 'redact-editor' }, viewport);
   const buttons = [];
@@ -308,7 +316,7 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
   /** Draws the boxes of the page showing as they are now, or as a drag has them. */
   function update() {
     if (destroyed) return;
-    const { boxes, selected } = state();
+    const { boxes, selected, wholeLines } = state();
     const ready = isReady();
     if (rendered) rendered.canvas.hidden = !ready;
     failedText.hidden = failed !== page;
@@ -337,21 +345,36 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
       buttons.push(b);
       boxesEl.append(b);
     }
+    const dark = [];
     shown.forEach((index, k) => {
       const b = buttons[k];
       b.dataset.index = String(index);
-      place(b, draft && index === dragged ? draft.box : boxes[index]);
+      const box = draft && index === dragged ? draft.box : boxes[index];
+      place(b, box);
+      dark.push(box);
       const isChosen = index === chosen;
       b.classList.toggle('is-chosen', isChosen);
+      b.classList.toggle('is-whole', !!wholeLines);
       b.setAttribute('aria-pressed', String(isChosen));
       b.setAttribute('aria-label', t('web_redact_box', k + 1, shown.length));
     });
     if (draft && !draft.was && ready) {
       place(draftEl, draft.box);
+      dark.push(draft.box);
       draftEl.hidden = false;
     } else {
       draftEl.hidden = true;
     }
+    draftEl.classList.toggle('is-whole', !!wholeLines);
+    // Black out the whole line: each box's dark along its line, as it will be saved.
+    const across = wholeLines ? dark.map((box) => E.acrossPage(box)) : [];
+    while (bands.length > across.length) bands.pop().remove();
+    while (bands.length < across.length) {
+      const band = h('div', { class: 'redact-band' });
+      bands.push(band);
+      bandsEl.append(band);
+    }
+    across.forEach((box, k) => place(bands[k], box));
     sheet.classList.toggle('is-ready', ready);
   }
 

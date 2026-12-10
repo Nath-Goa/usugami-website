@@ -359,7 +359,7 @@ await test('the screen before and after choosing a PDF (phone)', async () => {
     eq(await page.getAttribute('.redact-find-button', 'aria-label'), strings.redact_find_action, 'Find button');
     assert(await page.isDisabled('.redact-find-button'), 'Find is off while the field is empty');
     const titles = await page.$$eval('.redact-title', (n) => n.map((x) => x.textContent));
-    eq(titles, [strings.redact_page, strings.redact_mark], 'headings');
+    eq(titles, [strings.redact_page, strings.redact_mark, strings.redact_more], 'headings');
     eq(await page.$$eval('.redact-strip [role=radio]', (n) => n.map((x) => [x.getAttribute('aria-label'), x.getAttribute('aria-checked')])),
       [['Page 1', 'true'], ['Page 2', 'false'], ['Page 3', 'false'], ['Page 4', 'false']], 'page strip');
     eq(await page.textContent('.redact-hint'), strings.redact_mark_hint, 'hint');
@@ -858,6 +858,125 @@ await test('redacting: the boxed words are gone, the rest stays (pdf.js text and
   }, { viewport: DESKTOP });
 });
 
+await test('Hide more: the whole line is what is saved, every page a picture; both belong to the PDF (desktop)', async () => {
+  await withPage(async (page, url) => {
+    await openWithPicker(page, url, sample.bytes);
+    // Two switches under Hide more, off, each named by its words and described by its hint.
+    const switches = await page.$$eval('.redact-more [role=switch]', (list) => list.map((sw) => ({
+      name: sw.getAttribute('aria-labelledby').split(' ').map((id) => document.getElementById(id).textContent).join(' '),
+      hint: sw.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id).textContent).join(' '),
+      checked: sw.getAttribute('aria-checked'),
+      height: sw.closest('.ui-switch-row').getBoundingClientRect().height,
+    })));
+    eq(switches.map((x) => [x.name, x.hint, x.checked]), [
+      [strings.redact_whole_lines, strings.redact_whole_lines_hint, 'false'],
+      [strings.redact_every_page, strings.redact_every_page_hint, 'false'],
+    ], 'the switches, their hints, off');
+    assert(switches.every((x) => x.height >= 48), `48 px to press: ${switches.map((x) => x.height)}`);
+    // The app's RedactSwitch rows: 12 dp above and below, 16 dp at the sides (not the kit's 8).
+    eq(await page.$$eval('.redact-more .ui-switch-row', (rows) => rows.map((r) => { const c = getComputedStyle(r); return [c.paddingTop, c.paddingBottom, c.paddingLeft, c.paddingRight].join(' '); })), ['12px 12px 16px 16px', '12px 12px 16px 16px'], 'the switch rows as the app has them');
+    eq(await page.textContent('.redact-more .ui-section-heading'), strings.redact_more, 'under Hide more');
+    // A box over "Account 1234 5678"; then Black out the whole line with the keyboard's Space.
+    await drawOver(page, words.account.box);
+    const drawn = (await state(page)).boxes[0];
+    await page.focus('.redact-more [role=switch] >> nth=0');
+    await page.keyboard.press('Space');
+    await page.click('.redact-more .ui-switch-row >> nth=1');
+    const on = await state(page);
+    eq([on.wholeLines, on.everyPage], [true, true], 'both on');
+    eq(on.boxes, [drawn], 'the box itself stays as drawn');
+    // The preview's dark reaches both edges of the page; the box's frame stays on the box.
+    const sheet = await sheetBox(page);
+    const band = await page.locator('.redact-band').boundingBox();
+    near(band.x, sheet.x, 1, 'the dark from the left edge');
+    near(band.x + band.width, sheet.x + sheet.width, 1, 'to the right edge');
+    const frame = await page.locator('.redact-box').first().boundingBox();
+    assert(frame.width < sheet.width / 2, `the box's outline is where it was drawn: ${frame.width} of ${sheet.width}`);
+    // Saved: the line is black from edge to edge, and the page without boxes is a picture too.
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    const out = new Uint8Array(await handle(page, (r) => Array.from(r.result().bytes)));
+    const line = inner(drawn, 0.3);
+    const p1 = await measure(page, out, 0, [{ ...line, left: 0.002, right: 0.03 }, { ...line, left: 0.97, right: 0.998 }]);
+    assert(p1.areas.every((a) => a.dark === a.total), `the whole line is black at both edges: ${JSON.stringify(p1.areas)}`);
+    eq((await measure(page, out, 3, [])).text.trim(), '', 'page 4, without boxes, has no text: a picture');
+    // Back to the boxes: the same PDF keeps both switches, and its box as drawn.
+    await page.click('.ui-result .ui-topbar-nav');
+    await page.waitForSelector('.redact-sheet.is-ready');
+    const back = await state(page);
+    eq([back.wholeLines, back.everyPage, back.boxes], [true, true, [drawn]], 'kept for the same PDF');
+    // Turned off, the preview shows the box as drawn again.
+    await page.click('.redact-more .ui-switch-row >> nth=0');
+    eq(await page.$$eval('.redact-band', (n) => n.length), 0, 'no dark along the line');
+    await page.click('.redact-more .ui-switch-row >> nth=0');
+    // Another PDF: the PDF removed and another chosen, both are off again.
+    await page.click('.ui-file-card .ui-icon-btn');
+    await page.waitForSelector('dialog[open] .ui-dialog-title');
+    await page.click('dialog[open] button:has-text("' + common.discard + '")');
+    await page.waitForSelector('.redact-page .ui-empty');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.redact-page .ui-empty')]);
+    await chooser.setFiles({ name: 'Another.pdf', mimeType: 'application/pdf', buffer: Buffer.from(sample.bytes) });
+    await waitReady(page);
+    const next = await state(page);
+    eq([next.wholeLines, next.everyPage], [false, false], 'off for the next PDF');
+    eq(await page.$$eval('.redact-more [role=switch]', (n) => n.map((sw) => sw.getAttribute('aria-checked'))), ['false', 'false'], 'and shown off');
+    // So is the next one after Start over.
+    await handle(page, (r) => r.addBox({ page: 0, left: 0.1, top: 0.1, right: 0.3, bottom: 0.15 }));
+    await page.click('.redact-more .ui-switch-row >> nth=1');
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    await page.click('.ui-result-startover');
+    await page.waitForSelector('dialog[open] .ui-dialog-title');
+    await page.click('dialog[open] .ui-dialog-actions button:last-child');
+    await page.waitForSelector('.redact-page .ui-empty');
+    await dropFiles(page, [{ name: 'Third.pdf', type: 'application/pdf', bytes: sample.bytes }]);
+    await waitReady(page);
+    eq((await state(page)).everyPage, false, 'off after Start over');
+  }, { viewport: DESKTOP });
+});
+
+await test('a font that numbers its letters by first use: a note of the result, read out once, covering none of its buttons (320 x 568)', async () => {
+  await withPage(async (page, url) => {
+    // LibreOffice's letter (page 1 山田太郎 様, page 2 太郎), page 1 boxed whole.
+    const letter = await readFile(new URL('./fixtures/redact/libreoffice-letter.pdf', import.meta.url));
+    await openHanded(page, url, letter, 'letter.pdf');
+    await waitReady(page);
+    await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    // Said to a screen reader once, as the PDF first shows.
+    await page.waitForFunction((t) => document.getElementById('announcer')?.textContent === t, strings.redact_font_order, { timeout: 5000 });
+    // On the result itself, under the PDF and above its buttons: no snackbar over them.
+    const placed = await page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect();
+      const note = document.querySelector('.ui-result-note');
+      const buttons = [...document.querySelectorAll('.ui-result-actions button')];
+      return {
+        text: note ? [...note.querySelectorAll('p')].map((p) => p.textContent) : null,
+        under: note ? box(note).top >= box(document.querySelector('.ui-result-files')).bottom : false,
+        clear: note ? buttons.length > 0 && buttons.every((b) => box(b).top >= box(note).bottom) : false,
+      };
+    });
+    eq(placed.text, [strings.redact_font_order], 'the note');
+    assert(placed.under && placed.clear, `under the PDF, every button below it: ${JSON.stringify(placed)}`);
+    await page.waitForTimeout(500);
+    eq(await page.$$eval('.ui-snackbar-text', (n) => n.map((x) => x.textContent)), [], 'no snackbar');
+    // With every page a picture, nothing to say.
+    await page.click('.ui-result .ui-topbar-nav');
+    await page.waitForSelector('.redact-sheet.is-ready');
+    await page.click('.redact-more .ui-switch-row >> nth=1');
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    eq(await page.$$eval('.ui-result-note', (n) => n.length), 0, 'no note');
+    // Start over: nothing of it is left on the screen.
+    await page.click('.ui-result-startover');
+    await page.waitForSelector('dialog[open] .ui-dialog-title');
+    await page.click('dialog[open] .ui-dialog-actions button:last-child');
+    await page.waitForSelector('.redact-page .ui-empty');
+    eq(await page.evaluate((t) => [...document.body.children].some((n) => n.innerText?.includes(t)), strings.redact_font_order), false, 'gone after Start over');
+  }, { viewport: { width: 320, height: 568 } });
+});
+
 await test('result step, Back, Start over, leaving and removing the PDF', async () => {
   await withPage(async (page, url) => {
     await openHanded(page, url, sample.bytes);
@@ -1273,7 +1392,7 @@ await test('the page strip\'s styles come with the tool; a PDF of one page has n
     assert(await page.evaluate(() => [...document.styleSheets].some((s) => (s.href || '').endsWith('/redact/strip.css'))), 'strip.css loaded');
     await openHanded(page, url, one.bytes, 'One page.pdf');
     await waitReady(page);
-    eq(await page.$$eval('.redact-title', (n) => n.map((x) => x.textContent)), [strings.redact_mark], 'only Mark what to hide');
+    eq(await page.$$eval('.redact-title', (n) => n.map((x) => x.textContent)), [strings.redact_mark, strings.redact_more], 'no Page heading: Mark what to hide and Hide more');
     eq(await page.$$eval('.redact-strip', (n) => n.length), 0, 'no strip');
     // It left as a section does, so it is out of the page a moment after the PDF has opened.
     await page.waitForSelector('.redact-opening-fold', { state: 'hidden', timeout: 5000 });

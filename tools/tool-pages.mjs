@@ -892,6 +892,7 @@ const PAGES = [
       '<strong>Find text</strong> also looks at what comments say, where links lead and what form fields hold, and puts a box on their page, so that page becomes a picture and they are removed.',
       'Each page with a box is drawn as a picture at 200 dpi (less for very large pages) with the boxes painted solid black, and the picture takes the page’s place. What was under the boxes is gone from the file, unless another page shows it too.',
       'The page you mark is drawn as the redacted picture will show it, filled-in fields and comments included, with see-through boxes so you can check what they cover.',
+      'Under <strong>Hide more</strong>, two switches, off to begin with. <strong>Black out the whole line</strong> stretches every box along its line to both edges of the page, so the other words on its line are hidden too and the size of a box can’t give the hidden words away. <strong>Save every page as a picture</strong> turns the pages without boxes into pictures too, so nothing of the PDF’s fonts and text is left; their text can’t be selected then, and the file is bigger.',
       'Also removes the document’s details (title, author and the rest), its XMP metadata, bookmarks, tags, attached files and the scripts that belong to the whole document. On redacted pages, comments and form fields are removed (what they showed stays in the picture) and links stop working.',
       'A digital signature no longer matches a redacted file, so the signature data (the signer’s name, reason, place and certificate) is removed and its field is left unsigned. What a signature shows on a page without boxes stays on that page.',
       'Drag a box to move it, drag the chosen box’s corner to resize it, or use the buttons that move and size it a step at a time. With a keyboard, the arrow keys move the chosen box, Shift and the arrow keys resize it, and Delete removes it.',
@@ -900,7 +901,7 @@ const PAGES = [
     faq: [
       { q: 'Is redacted text really removed, or just covered?', a: 'It is removed. Each page with a box becomes a picture of itself, so nothing under a box can be uncovered, copied or searched, unless another page shows it too. The rest of the text on that page can no longer be selected either.' },
       { q: 'How do I black out every place a name appears?', a: 'Type the name in <strong>Find text</strong> and press Enter: every match on every page gets a box for you to check before saving. Text in scans and pictures can’t be searched, so draw boxes over it instead.' },
-      { q: 'What happens to pages without boxes?', a: 'They keep their text. A page without boxes is saved as a picture too only when it holds, out of sight, part of what a box hides, for example when two pages each show half of one scanned image.' },
+      { q: 'What happens to pages without boxes?', a: 'They keep their text. A page without boxes is saved as a picture too when it holds, out of sight, part of what a box hides, for example when two pages each show half of one scanned image, and every page is when you turn on <strong>Save every page as a picture</strong>.' },
       { q: 'Does Redact PDF remove metadata?', a: 'Yes. The title, author and the document’s other details are removed, and so is its XMP metadata. The new PDF’s document properties name only Usugami, as the program that made it.' },
     ],
   },

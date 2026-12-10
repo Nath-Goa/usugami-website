@@ -145,6 +145,28 @@ await test('boxes survive being packed into numbers', () => {
   assert(!R.same(boxes[0], { ...boxes[0], page: 1 }), 'other page');
 });
 
+await test('a box along its whole line: across the page, or down it for writing that runs down (acrossPage)', () => {
+  // Across: from the left edge of the page as shown to the right one, as thick as drawn.
+  const drawn = R.makeBox(2, 0.3, 0.4, 0.5, 0.43);
+  assertBox(box(2, 0, 0.4, 1, 0.43), R.acrossPage(drawn), 'across');
+  assert(drawn.left === R.makeBox(2, 0.3, 0.4, 0.5, 0.43).left, 'the box itself stays as drawn');
+  // A box Find text put over a line that runs down the page goes from the top edge to the bottom.
+  const g = (l, t, r, bt, across) => ({ left: l, top: t, right: r, bottom: bt, across });
+  const [column] = R.boxesFor(1, [0, 1, 2].map((i) => g(300, 200 + 10 * i, 312, 210 + 10 * i, false)), 600, 800);
+  assert(column.down === true, 'a match down the page is a box down');
+  const [row] = R.boxesFor(1, [g(100, 100, 110, 112, true), g(110, 100, 120, 112, true)], 600, 800);
+  assert(!('down' in row), 'a match across the page is not');
+  assertBox({ ...column, top: 0, bottom: 1 }, R.acrossPage(column), 'down');
+  // Moved, resized, sized by its corner and packed, it stays one down.
+  for (const [name, b] of [['moved', R.moved(column, 0.01, 0)], ['resized', R.resized(column, 0.01, 0.01)], ['corner', R.withCorner(column, 0.9, 0.9)],
+    ['unpacked', R.unpack(R.pack([row, column]))[1]]]) assert(b.down === true, `${name}: still down`);
+  assert(!('down' in R.unpack(R.pack([row, column]))[0]), 'the other unpacked: not down');
+  // The smallest box, which Find text puts at a comment, link or field, hides no words: it stays.
+  const mark = R.clamp(R.makeBox(0, 0.2, 0.2, 0.2, 0.2));
+  eq(R.acrossPage(mark), mark, 'the smallest box');
+  eq(R.acrossPage({ ...mark, down: true }), { ...mark, down: true }, 'the smallest box down');
+});
+
 function pageText(...words) {
   const b = new PageTextBuilder();
   let glyph = 0;
@@ -1139,6 +1161,127 @@ async function run(browser, { viewport } = {}) {
         assert(result.worst < 1500, `the page stayed responsive (longest pause ${Math.round(result.worst)} ms)`);
       });
     }
+
+    await test('whole lines: edge to edge on an upright, a turned and a cropped page, top to bottom down the page', async () => {
+      // Find text's SECRET on page 1 (upright), 2 (turned: its line runs down the page as shown)
+      // and 4 (cropped), each stretched along its line as Black out the whole line saves it.
+      const onPage = (i) => found.filter((f) => f.pageIndex === i).map((f) => f.box);
+      assert(onPage(1).length === 1 && onPage(1)[0].down === true, 'the turned page\'s match runs down the page');
+      assert([0, 3].every((i) => onPage(i).every((b) => !b.down)), 'the others run across it');
+      const lines = boxList(found).map(R.acrossPage);
+      const whole = await call(page, url, 'redactPdf', source, { boxes: lines.map((b) => ({ pageIndex: b.page, box: b })) });
+      const frames = await call(page, url, 'pageFrames', source);
+      for (const i of [0, 1, 3]) {
+        const [w, h] = R.pixelSize(frames[i].shownWidth, frames[i].shownHeight);
+        const mine = lines.filter((b) => b.page === i);
+        for (const b of mine) {
+          if (b.down) eq([b.top, b.bottom], [0, 1], `page ${i + 1}: top to bottom`);
+          else eq([b.left, b.right], [0, 1], `page ${i + 1}: left to right`);
+        }
+        const shot = await look(page, url, whole.bytes, i, { exact: [w, h], boxes: mine });
+        shot.black.forEach((black, k) => assert(black, `the whole line ${k + 1} on page ${i + 1} is black to the page's edges`));
+      }
+      // The other words on SECRET's line went with it; the line under it stays.
+      const p1 = await look(page, url, whole.bytes, 0, { scale: 1, points: [[80, Math.round(841.89 - 700 - 4)]] });
+      assert(p1.colours[0].every((c) => c < 40), `"The agent", before SECRET on its line, is black: ${p1.colours[0]}`);
+      // "Lunch at Café", 40 points lower, isn't all black there.
+      const lunch = await look(page, url, whole.bytes, 0, { exact: R.pixelSize(frames[0].shownWidth, frames[0].shownHeight), boxes: [R.makeBox(0, 0.1, (841.89 - 668) / 841.89, 0.3, (841.89 - 652) / 841.89)] });
+      assert(!lunch.black[0], 'the next line still shows');
+    });
+
+    await test('every page a picture: no page keeps a font, text, link or field; without it the pages without boxes stay', async () => {
+      const one = boxList(found).filter((b) => b.page === 0).slice(0, 1);
+      const all = await call(page, url, 'redactPdf', source, { boxes: one.map((b) => ({ pageIndex: 0, box: b })), everyPage: true });
+      await saveOutput('redact_every_page.pdf', all.bytes);
+      eq(all.redactedPages, [0], 'one page with boxes');
+      eq(all.picturedPages, [0, 1, 2, 3], 'every page a picture');
+      eq(all.fontsTelling, 0, 'no font left to tell anything');
+      const doc = await load(all.bytes);
+      const frames = await call(page, url, 'pageFrames', source);
+      for (let i = 0; i < 4; i++) {
+        const images = imagesOn(doc, i);
+        eq(images.length, 1, `one picture on page ${i + 1}`);
+        eq([images[0].width, images[0].height], R.pixelSize(frames[i].shownWidth, frames[i].shownHeight), `page ${i + 1} at 200 dpi`);
+        const node = doc.getPages()[i].node;
+        assert(!node.has(PDFName.of('Annots')), `no links, comments or fields on page ${i + 1}`);
+        assert(!(node.Resources()?.lookup(PDFName.of('Font'))), `no font on page ${i + 1}`);
+        eq((await look(page, url, all.bytes, i)).text.trim(), '', `no text on page ${i + 1}`);
+      }
+      assert(!leaksOf(rawTexts(all.bytes), 'Unredacted page text').length, "page 3's text is gone from the file");
+      assert(!leaksOf(await everything(all.bytes), 'public value').length, "page 3's field is gone");
+      // The same boxes without it: page 3, without boxes, keeps its text.
+      const some = await call(page, url, 'redactPdf', source, { boxes: one.map((b) => ({ pageIndex: 0, box: b })) });
+      eq(some.picturedPages, [0], 'only the page with boxes');
+      assert((await look(page, url, some.bytes, 2)).text.includes('Unredacted page text stays.'), 'page 3 keeps its text');
+    });
+
+    await test('every page a picture: a font the form still lists is emptied too; the order a font numbers its letters in is told', async () => {
+      // A font the pages show text with, which the form's own list (/AcroForm /DR) has too, as
+      // LibreOffice lists every font of a PDF there, and a field no page shows that keeps the form.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      doc.registerFontkit(fontkit);
+      const ctx = doc.context;
+      const own = await doc.embedFont(await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf', import.meta.url)), { subset: true });
+      for (const text of ['Wolfgang Tifflinger', 'Terms for all']) {
+        const p = doc.addPage([595, 842]);
+        p.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: own.ref } }));
+        p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`BT /F1 16 Tf 72 720 Td ${own.encodeText(text)} Tj ET`)));
+      }
+      const calc = ctx.register(ctx.obj({ T: str('total'), FT: 'Tx', V: str('42') }));
+      doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [calc], DR: { Font: { F1: own.ref } }, DA: str('/F1 0 Tf 0 g') }));
+      const bytes = await doc.save();
+      const boxOne = { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] };
+      const all = await call(page, url, 'redactPdf', { name: 'form-font.pdf', bytes }, { boxes: boxOne, everyPage: true });
+      assert((await load(all.bytes)).catalog.has(PDFName.of('AcroForm')), 'the form is still there');
+      eq((await programsOf(all.bytes)).length, 0, 'the font the pages showed is emptied, though the form lists it');
+      assert((await fontsOf(all.bytes)).every((f) => f.letters === null), 'nor a map');
+      const some = await call(page, url, 'redactPdf', { name: 'form-font.pdf', bytes }, boxOne);
+      eq((await programsOf(some.bytes)).length, 1, 'without it the font stays for page 2 (and the form)');
+
+      // LibreOffice's letter (page 1 山田太郎 様, page 2 太郎): its codes count up as the letters
+      // first appear, and page 2 keeps 太郎's, so their numbers tell that page 1 showed them first.
+      const letter = new Uint8Array(await readFile(join(root, 'tests', 'fixtures', 'redact', 'libreoffice-letter.pdf')));
+      const name = await call(page, url, 'findText', { name: 'letter.pdf', bytes: letter }, '山田太郎');
+      eq((await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes: letter }, name)).fontsTelling, 1, 'the font that numbers its letters by first use is told');
+      const pictured = await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes: letter }, { boxes: name, everyPage: true });
+      eq(pictured.fontsTelling, 0, 'with every page a picture it tells nothing');
+      eq((await programsOf(pictured.bytes)).length, 0, 'and no font program is left');
+      // Helvetica's codes are the letters' own: nothing told.
+      eq(redacted.fontsTelling, 0, 'the secrets PDF has no such font');
+    });
+
+    await test('the order is told as the app finds it: a map listing a group\'s letters after the page\'s, codes counting up in any order', async () => {
+      // The app's FontCleanupDeviceTest.aType1FontWhoseMapListsAGroupsLettersAfterThePagesIsCounted:
+      // cairo lists a font's letters in the order it first used them, a group's after the page's.
+      // Page 1 shows "ba", a group with "yx", then "dc", so the map lists b a d c y x; page 2 shows
+      // "yb". The reading meets the group where it is drawn, so nothing rises, yet the map's order
+      // tells. With the map in the codes' order nothing does.
+      const made = async (order, texts = ['(ba)', '(yx)', '(dc)', '(yb)']) => {
+        const doc = await PDFDocument.create({ updateMetadata: false });
+        const ctx = doc.context;
+        const hex = (code, digits) => code.toString(16).toUpperCase().padStart(digits, '0');
+        const entries = [...order].map((c) => `<${hex(c.charCodeAt(0), 2)}> <${hex(c.charCodeAt(0), 4)}>`);
+        const map = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n${entries.length} beginbfchar\n${entries.join('\n')}\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n`;
+        const helvetica = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding', ToUnicode: ctx.register(ctx.flateStream(map)) }));
+        const fonts = ctx.obj({ F1: helvetica });
+        const group = ctx.register(ctx.flateStream(`BT /F1 12 Tf 72 650 Td ${texts[1]} Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Group: { S: 'Transparency' }, Resources: { Font: fonts } }));
+        const one = doc.addPage([595, 842]);
+        one.node.set(PDFName.of('Resources'), ctx.obj({ Font: fonts, XObject: { G: group } }));
+        one.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(`BT /F1 12 Tf 72 700 Td ${texts[0]} Tj ET /G Do BT /F1 12 Tf 72 600 Td ${texts[2]} Tj ET`)));
+        const two = doc.addPage([595, 842]);
+        two.node.set(PDFName.of('Resources'), ctx.obj({ Font: fonts }));
+        two.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(`BT /F1 12 Tf 72 700 Td ${texts[3]} Tj ET`)));
+        return doc.save();
+      };
+      const pageOne = { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] };
+      const told = async (bytes) => (await call(page, url, 'redactPdf', { name: 'cairo.pdf', bytes }, pageOne)).fontsTelling;
+      eq(await told(await made('badcyx')), 1, 'the map in the order of first use: counted');
+      eq(await told(await made('abcdxy')), 0, "the map in the codes' order: not counted");
+      // Codes 1 to 6 (as LibreOffice numbers letters), shown 1 2, then the group's 5 6, then 3 4,
+      // and 5 1 on page 2: they don't rise as shown, but count up from 1 with none left out.
+      eq(await told(await made('', ['<0102>', '<0506>', '<0304>', '<0501>'])), 1, 'codes counting up from 1 in another order: counted');
+      eq(await told(await made('', ['<0102>', '<0507>', '<0304>', '<0105>'])), 0, 'with one left out (6): not counted');
+    });
 
     await test('fonts forget the letters only redacted pages showed', async () => {
       // A font cut down to the letters used, shared by the page redacted and a page that stays:

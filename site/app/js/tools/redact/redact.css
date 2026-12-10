@@ -2,8 +2,8 @@
    form under the top bar, 16 px at the sides, 12 above and 16 below, its content at most 560 px
    wide and centred, its blocks 16 px apart. In the app's order: the PDF's sheet, the note, Find
    text, the notice of pages it couldn't read, the pages, the page to mark and what is said under
-   it, the chosen box's controls, Add box and Remove all, the file name. The page strip's own
-   styles are in strip.css. */
+   it, the chosen box's controls, Add box and Remove all, Hide more and its two switches, the file
+   name. The page strip's own styles are in strip.css. */
 
 .redact-screen {
   /* The boxes are what the page is drawn with, not the theme's: black, see-through while they are
@@ -192,9 +192,25 @@
 }
 
 .redact-canvas,
+.redact-bands,
 .redact-boxes {
   position: absolute;
   inset: 0;
+}
+
+/* Black out the whole line: each box's dark along its line, edge to edge of the page, under the
+   box's outline (the box itself is then see-through, so the dark isn't doubled there). */
+.redact-bands {
+  pointer-events: none;
+}
+
+.redact-band {
+  position: absolute;
+  background: var(--redact-cover);
+}
+
+.redact-box.is-whole {
+  background: transparent;
 }
 
 .redact-picture {
@@ -376,6 +392,28 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+}
+
+/* ---- Hide more: its heading, with the 8 px above it that SectionHeading(top = 8.dp) has, and one
+   sheet with the two switches ---- */
+
+.redact-more {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.redact-more .ui-section-heading {
+  margin-block: 8px 0;
+}
+
+/* The app's RedactSwitch: 16 px at the sides and 12 above and below, no 56 px floor (the kit's
+   row has 8 px); never under the 48 px target. The focus ring stays on the row's ::after. */
+.redact-more .ui-switch-row {
+  min-height: 48px;
+  padding-block: 12px;
+  padding-inline: 16px;
 }
 
 /* ---- From 840 px, where a pointer is likely: the zoom buttons, and what the keys do ---- */

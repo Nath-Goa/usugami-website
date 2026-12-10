@@ -4,9 +4,13 @@
 // fields included), the boxes are painted solid black into the picture, and the page's content is
 // replaced by that picture at the same size: the text, images and drawings under the boxes are no
 // longer in the file at all. Pages without boxes stay as they are, unless they keep part of what a
-// box hides out of sight. Then whatever else could still hold the hidden content goes: document
+// box hides out of sight, or every page is asked for as a picture (everyPage, the app's "Save every
+// page as a picture"). Then whatever else could still hold the hidden content goes: document
 // details, bookmarks, tags, attached files, scripts, the comments and form fields of the
-// redacted pages, and what fonts still say of the letters only those pages showed.
+// redacted pages, and what fonts still say of the letters only those pages showed. A font that
+// still tells something by the order of its codes is counted (fontsTelling), for the screen to
+// say so. The boxes come as they are to be saved: Black out the whole line is the screen's
+// (acrossPage, exported here, turns a box into its whole line).
 //
 // Find text boxes a word or phrase on every page, ignoring case and accents, across line breaks,
 // letter-spaced and broken after a hyphen, on lines that aren't level, in Chinese, Japanese and
@@ -32,7 +36,7 @@ import {
 
 export {
   DPI, MAX_PIXELS, MIN_SIZE, STEP, MAX_BOXES, TEXT_MARGIN,
-  makeBox, between, clamp, moved, resized, withCorner, defaultBox, pixelSize, pixelBounds,
+  makeBox, between, clamp, acrossPage, moved, resized, withCorner, defaultBox, pixelSize, pixelBounds,
   hit, findBox, same, pack, unpack, boxToRect, rectToBox, PageFrame, pageList,
 } from './redact/boxes.js';
 export { redactedName } from './redact/names.js';
@@ -312,7 +316,7 @@ function toBox(frame, page, item) {
   const finite = (...v) => v.every((n) => typeof n === 'number' && Number.isFinite(n));
   if ('left' in item && 'top' in item && 'right' in item && 'bottom' in item) {
     if (!finite(item.left, item.top, item.right, item.bottom)) return null;
-    return clamp(makeBox(page, Math.min(item.left, item.right), Math.min(item.top, item.bottom), Math.max(item.left, item.right), Math.max(item.top, item.bottom)));
+    return clamp(makeBox(page, Math.min(item.left, item.right), Math.min(item.top, item.bottom), Math.max(item.left, item.right), Math.max(item.top, item.bottom), item.down === true));
   }
   if (!finite(item.x, item.y, item.width, item.height)) return null;
   const x0 = Math.min(item.x, item.x + item.width);
@@ -323,25 +327,33 @@ function toBox(frame, page, item) {
 /**
  * Redacts `input`: each page with boxes becomes a picture of itself with the boxes solid black,
  * and what else could leak the hidden content is removed. Returns the OutputFile
- * { name, bytes, type: 'application/pdf', pageCount, redactedPages, picturedPages }.
+ * { name, bytes, type: 'application/pdf', pageCount, redactedPages, picturedPages, fontsTelling }.
+ * `fontsTelling`: how many fonts the pages that stay share with those now pictures still number
+ * their codes, map entries or glyphs in the order the document first showed them, an order that
+ * tells something of the pictures' text (found as the app's FontCleanup finds them, tells and
+ * mayTellUnseen; none is numbered again here; 0 for most PDFs, and always with everyPage).
  *
  * `boxesByPage`: the boxes, as a Map or object from page index (zero-based) to a list of
  * rectangles in PDF user space ({ x, y, width, height }) or of boxes as fractions of the page as
  * shown ({ left, top, right, bottom }); or a list of findText's entries. It may also be
- * { boxes, searched, name }, with `searched` (what Find text looked for: form fields holding it
- * that no page shows go too) and `name` (the new PDF's name, without .pdf; "<name>_redacted" by
- * default). Those two may be given in `hooks` instead.
+ * { boxes, searched, name, everyPage }, with `searched` (what Find text looked for: form fields
+ * holding it that no page shows go too), `name` (the new PDF's name, without .pdf;
+ * "<name>_redacted" by default) and `everyPage` (the app's Redactor.redact everyPage: every page
+ * becomes a picture at the same 200 dpi, the pages without boxes too, so no font, text, link or
+ * form field of the PDF stays; the fonts the pages showed text with are emptied, also one the
+ * form still lists). Those three may be given in `hooks` instead.
  *
  * @param {{ name?: string, bytes: Uint8Array, password?: string, viewBytes?: Uint8Array, viewPassword?: string }} input
  *   a FileItem, or a PdfSource (its viewBytes are what pdf.js reads)
  * @param {object} boxesByPage
- * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal, searched?: string[], name?: string }} [hooks]
+ * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal, searched?: string[], name?: string, everyPage?: boolean }} [hooks]
  */
 export async function redactPdf(input, boxesByPage, hooks = {}) {
   const { onProgress, signal } = hooks;
   const options = boxesByPage && !Array.isArray(boxesByPage) && !(boxesByPage instanceof Map) && 'boxes' in boxesByPage ? boxesByPage : { boxes: boxesByPage };
   const searched = [...(options.searched ?? hooks.searched ?? [])].map(String);
   const wanted = options.name ?? hooks.name;
+  const everyPage = (options.everyPage ?? hooks.everyPage) === true;
   const name = `${sanitize(wanted ?? redactedName(input.name ?? ''), 'Redacted')}.pdf`;
   const check = () => checkCancelled(signal);
   check();
@@ -383,8 +395,8 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
     if (!byPage.size) throw new RangeError('Redact PDF needs at least one box on a page of the PDF');
     // A page tree may list one page object twice: two pages on the screen, one in the file, which
     // becomes one picture. Its boxes are those drawn on it wherever it is listed; otherwise the
-    // picture made last would replace the other, and with it the other's boxes. (The app paints
-    // each place's own boxes, so there the last picture's are the only ones left.)
+    // picture made last would replace the other, and with it the other's boxes (as the app does
+    // since 4.1.0).
     const listed = new Map();
     nodes.forEach((node, index) => {
       if (!listed.has(node)) listed.set(node, []);
@@ -397,8 +409,10 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
     }
 
     const reader = new ContentReader(doc);
-    // Pages that would keep out of sight what the boxes hide become pictures too, without boxes.
-    const pictured = [...new Set([...byPage.keys(), ...keepingHidden(reader, nodes, byPage, frameAt, check)])].sort((a, b) => a - b);
+    // Pages that would keep out of sight what the boxes hide become pictures too, without boxes;
+    // with everyPage every page does.
+    const pictured = everyPage ? nodes.map((_, index) => index)
+      : [...new Set([...byPage.keys(), ...keepingHidden(reader, nodes, byPage, frameAt, check)])].sort((a, b) => a - b);
     const total = pictured.length + 2;
     onProgress?.(1, total);
     const redactedPages = new Set();
@@ -411,8 +425,11 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
       for (const a of items(doc.context, get(node, 'Annots'))) if (a instanceof PDFDict) removedAnnotations.add(a);
       drawnBy(reader, node, drawnThere);
     }
-    // The fonts forget what only these pages show, while the pages still say what that is.
-    await forgetFonts(reader, nodes, new Set(pictured), ticker(signal));
+    // The fonts forget what only these pages show, while the pages still say what that is. Also
+    // when every page becomes a picture: a font they showed text with can stay in the file through
+    // the form's own list (/AcroForm /DR), and is emptied then. Those that still tell something by
+    // the order of their codes are counted.
+    const fontsTelling = await forgetFonts(reader, nodes, new Set(pictured), ticker(signal), { telling: true });
     await yieldToUI();
 
     let done = 1;
@@ -464,6 +481,7 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
       pageCount: nodes.length,
       redactedPages: [...byPage.keys()].sort((a, b) => a - b),
       picturedPages: pictured,
+      fontsTelling,
     };
   } finally {
     await closeView(pdf);

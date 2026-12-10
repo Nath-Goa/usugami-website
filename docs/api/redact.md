@@ -47,6 +47,13 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   such as the page tree, a font or the form, as does the page tree a
   broken widget names as its field, and a field a widget of a page that stays belongs to, also
   where the field doesn't list that widget. So the pages that stay keep their place, text and fields.
+- **Save every page as a picture** (`everyPage`, the app's `Redactor.redact(everyPage = true)`):
+  every page becomes a picture at the same 200 dpi, the pages without boxes too (without boxes on
+  them), so nothing the PDF was made of stays: no font, text, link or form field of a page, no
+  shared picture. The fonts the pages showed text with are emptied (see Fonts), also one the form
+  still lists in `/AcroForm /DR` for a field no page shows. Off, nothing of this changes.
+- **Black out the whole line** is the screen's: it hands `redactPdf` each box along its whole line
+  (`acrossPage`, see Box helpers), as the app's view model does just before saving.
 
 Everything runs in the page (main thread), yielding to the browser with core/dom.js's `yieldToUI()`
 between pages and inside long encodes, so the screen paints and takes input; files are never
@@ -128,16 +135,51 @@ or program two fonts share, a font in the form's `/DR` or a field's, or in the o
 of a field or of a comment with `/DA`, with `/Type /Font` or without (viewers draw a field's text
 again with those when a value is typed in or the form has `/NeedAppearances`, and pdf.js and
 pdf-lib take the look's; PDFBox and pdf.js need no `/Type`). If a
-page that stays and can reach one of the fonts can't be read, no font is touched. Whether a page
+page that stays and can reach one of the fonts can't be read, no font is touched. The form's
+own list (`/AcroForm /DR`) counts only while a page stays: when every page becomes a picture
+(`everyPage`, or a box on every page), a font of it the pages showed text with is emptied like any
+other (the app's FontCleanup builds that list from the pages that stay). Whether a page
 can reach a font is found by following every entry of its resources and its annotations, those
 named `/P` and `/Parent` too: in a list of resources they are names a PDF's maker chose (a font
 or a picture named `/P`), not links up to a page, and `content.js`'s `collect` follows them there
 for the same reason, as it reads each state of an annotation's look by itself. It costs the
 reading of each such page's content: about a millisecond a page of text (a 300-page PDF went from
 0.4 to 0.65 s for one box). The pages that stay are read only until they have shown every code
-the pages that go show; when they have, no font changes.
+the pages that go show; when they have, no font changes. Redact reads them all (`telling`):
 
-`await forgetFonts(reader, nodes, going, tick, { everyFont, cache })`: `reader` a `ContentReader`
+**The order of a font's codes** (`fontTells`: the app's `FontCleanup.tells`, `shownFirstThere` and
+`mayTellUnseen`, as it counts while numbering fonts again). LibreOffice, cairo and others number a
+font's letters in the order the document first shows them (1 for the first letter of page 1, 2 for
+the next new one…), and cairo lists the entries of a font's /ToUnicode map, and a TrueType font's
+glyphs, in that order. A code a page that stays shows too keeps its number, so a low number on a
+later page still says an earlier page showed that letter first. A font counts as telling when a
+page that goes was the first to show one of its codes (or what those pages show isn't known), and:
+- the codes the pages show count up from 0 or 1 with none left out, 3 or more, in whatever order
+  they are shown (cairo writes a group's text after the page's); or
+- the codes, each the first time shown, in the pages' order (the pages that go and those that stay
+  together), rise all the way when numbered by the code itself, by the place of its entry in the
+  /ToUnicode map as written (`mapLetters`, the app's `FontForgetting.letters`), or, in a TrueType
+  font that names its letters by its encoding (`namedTrueType`, the app's `FontRenumbering.named`),
+  by the glyph it leads to (PDFBox's `codeToGID`: the program's Unicode table, then its (1, 0) table;
+  the post table's names aren't read here): over at least 8 of them, or over 3 counting up one by
+  one from 0 or 1; or
+- it is such a TrueType font whose map lists no code the pages don't show (or what they show isn't
+  known), or a Type 1 font naming its encoding whose map is out of the order of its codes
+  (`mayTellUnseen`: cairo's map, listing a group's letters after the page's, which the reading meets
+  where the group is drawn).
+
+A font that can't be read for that counts by `tellsOrder` alone (the codes rising, a code a page that
+goes showed first kept). Redact counts such fonts (`fontsTelling`) and the screen says
+`redact_font_order` once the PDF is made. Nothing here numbers them again: the app's
+`FontRenumbering` does where that is certain, and then counts only those it couldn't; here every
+font the app would count before numbering is counted, so the web says so for PDFs the app quietly
+fixes (LibreOffice's, cairo's composite and named TrueType fonts), and for the same ones the app
+can't fix (Type 1, CFF and Type 3 fonts, and any other shape). A page that stays and can't be read
+counts as showing every code of the fonts it can reach, once all are read; what was read of them
+still counts, as in the app.
+
+`await forgetFonts(reader, nodes, going, tick, { everyFont, cache, telling })` → the number of fonts
+that tell the order with `telling` (Redact), else 0: `reader` a `ContentReader`
 of the document, `nodes` the page dictionaries, `going` the places in `nodes` of the pages that go
 (the redacted pages that become pictures, the pages Reorganize and Merge leave out), `tick` an
 async function awaited before each page is read and each font is cut, which throws when the work
@@ -155,7 +197,11 @@ pages show: for a part of a split, whose fonts came whole and none of whose page
 
 A **box** is `{ page, left, top, right, bottom }`: fractions (0–1) of the page **as shown** (its crop
 box turned by its /Rotate), measured from its top-left corner, as on a screen. This is the app's
-`RedactBox`; draw a box over a preview at `left × previewWidth`, `top × previewHeight`.
+`RedactBox`; draw a box over a preview at `left × previewWidth`, `top × previewHeight`. A box Find
+text put over a line that runs down the page as shown (writing in columns, or a page turned on its
+side) also has `down: true` (the app's `RedactBox.down`): along its whole line it goes from the top
+edge to the bottom one (`acrossPage`). `moved`, `resized`, `withCorner`, `clamp` and `pack` keep it;
+a box that isn't one has no `down` at all.
 
 A **rect** is `{ x, y, width, height }` in the page's own, unturned coordinates (PDF user space,
 points, y up; `(x, y)` is the lower-left corner).
@@ -210,24 +256,32 @@ else { boxes = r.boxes; searched.push(query); snackbar(tp('redact_found', r.matc
     space) or boxes (`{ left, top, right, bottom }`, fractions as shown);
   - a list of `findText` entries (`{ pageIndex, rect }`), of `{ pageIndex, box }`, or of boxes with a
     `page`;
-  - `{ boxes, searched, name }` with `boxes` one of the above.
-- `hooks`: `{ onProgress?(done, total), signal?, searched?: string[], name?: string }`.
+  - `{ boxes, searched, name, everyPage }` with `boxes` one of the above.
+  The boxes are blacked out as given: for Black out the whole line, give them through `acrossPage`.
+- `hooks`: `{ onProgress?(done, total), signal?, searched?: string[], name?: string, everyPage?: boolean }`.
   - `searched`: what Find text looked for in this PDF (as typed, every query kept since the boxes were
     cleared). Form fields that hold it and that no page that stays shows are removed too.
   - `name`: the file name typed (without `.pdf`); default `redactedName(input.name)`
     (`Report.pdf` → `Report_redacted`). It is made safe as the app does (`Redacted` when blank).
+  - `everyPage`: Save every page as a picture (see above); `true` only, anything else is off.
 - Boxes are cut to their page and made at least `MIN_SIZE`; boxes on pages past the end are ignored.
   At least one box must remain, else it throws a `RangeError` (the screen's button is off then).
 - Returns `{ name: 'Report_redacted.pdf', bytes, type: 'application/pdf', pageCount, redactedPages,
-  picturedPages }`: `redactedPages` are the pages with boxes, `picturedPages` those plus the pages that
-  became pictures because they kept hidden content out of sight.
+  picturedPages, fontsTelling }`: `redactedPages` are the pages with boxes, `picturedPages` those plus
+  the pages that became pictures because they kept hidden content out of sight (every page with
+  `everyPage`), `fontsTelling` how many fonts still number their letters in the order the document
+  first used them (see Fonts; 0 for most PDFs, and with `everyPage`): above 0, the screen says
+  `redact_font_order`.
 - Throws `PasswordError`, `UserError('pdf_import_failed')`, `UserError('redact_page_failed')`,
   `CancelledError`. The result has no password (as in the app).
 
 ```js
-const out = await redactPdf(source, boxes.map((b) => ({ pageIndex: b.page, box: b })),
-  { signal, onProgress, searched, name: fileNameField.value });
-showResult(root, { files: [out] });
+const saved = wholeLines ? boxes.map(acrossPage) : boxes;
+const out = await redactPdf(source, saved.map((b) => ({ pageIndex: b.page, box: b })),
+  { signal, onProgress, searched, name: fileNameField.value, everyPage });
+const fontNote = out.fontsTelling > 0 ? t('redact_font_order') : null;
+showResult(root, { files: [out], notes: fontNote ? [fontNote] : null });
+if (fontNote) announce(fontNote);
 ```
 
 ### `pageFrames(source) → Promise<Frame[]>`
@@ -255,17 +309,18 @@ All take and return boxes; none change their arguments.
 
 | Function | What it does |
 | --- | --- |
-| `makeBox(page, left, top, right, bottom)` | A box (values kept as 32-bit floats, as in the app) |
+| `makeBox(page, left, top, right, bottom, down = false)` | A box (values kept as 32-bit floats, as in the app; `down: true` only when `down`) |
 | `between(page, x0, y0, x1, y1)` | The box with those corners in either order, cut to the page (for drawing a box by dragging) |
 | `clamp(box)` | At least `MIN_SIZE` wide and tall, moved as little as needed to be on the page |
 | `moved(box, dx, dy)` | Moved, same size, stopping at the edges (arrow buttons: `±STEP`) |
 | `resized(box, dw, dh)` | Wider/taller around its centre, at least `MIN_SIZE` (size buttons: `±STEP`) |
 | `withCorner(box, right, bottom)` | Bottom-right corner dragged; top-left stays |
+| `acrossPage(box)` | The box along its whole line, as thick as it was (Black out the whole line, the app's `Redaction.acrossPage`): from the left edge of the page as shown to the right one, or for a box `down` from the top edge to the bottom one; a box of the smallest size (at most `MIN_SIZE` × 1.01 both ways, Find text's mark at a comment, link or field) stays as it is. The one place the rule is written: the screen's preview and the boxes it saves take it from here |
 | `defaultBox(page, shownWidth, shownHeight, offset)` | "Add box": 2 inches wide, a line tall, centred, lower for each box already on the page (`offset`) |
 | `hit(boxes, page, x, y, reachX, reachY)` | Index of the box tapped (smallest wins), counting `reach` around each; −1 for none |
 | `findBox(boxes, index, was)` | Where box `was` (at `index` when touched) is now; −1 once changed or deleted |
 | `same(a, b)` | Same box give or take 1e-4 (a button stays enabled while `!same(step(box), box)`) |
-| `pack(boxes)` / `unpack(numbers)` | Boxes as five numbers each, for keeping them in a setting |
+| `pack(boxes)` / `unpack(numbers)` | Boxes as five numbers each, for keeping them in a setting (a box `down` keeps its page as −1 − page, as the app's) |
 | `boxToRect(frame, box)` / `rectToBox(frame, page, rect)` | Box ↔ user-space rect |
 | `pixelSize(shownWidth, shownHeight)` | `[w, h]` pixels a redacted page is drawn at (200 dpi, ≤ 12 MP) |
 | `pixelBounds(box, w, h)` | `[left, top, right, bottom]` pixels a box blacks out (rounded outwards) |
@@ -300,7 +355,10 @@ to {1} boxes."), `redact_find_unread` (one: "Find text can't read some of the te
 that page yourself and draw boxes where needed.", other: "Find text can't read some of the text on
 pages {1}. Check those pages yourself and draw boxes where needed."; {1} is `pageList(unread)`) and
 `redact_find_unread_all` ("Find text can't read some of the text in this PDF. Check every page
-yourself and draw boxes where needed."), when every page is unread.
+yourself and draw boxes where needed."), when every page is unread, and `redact_font_order` ("A font
+in this PDF numbers its letters in the order the document first used them. That order is still in
+the saved PDF and can tell some of the first letters of the pages you redacted. To rule that out,
+redact the PDF again with "Save every page as a picture" turned on."), when `fontsTelling` is above 0.
 
 ## Helpers under `engine/redact/` (internal)
 
@@ -348,11 +406,17 @@ glyphs), `picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, pa
 - `unread` has the pages with a glyph that reads as nothing, as U+FFFD or as a control code, and
   those pdf.js can't read. The app also knows a composite font without a list of its letters;
   pdf.js reads such glyphs as other letters without saying so, and those pages aren't named.
-- A page object the page tree lists twice gets the boxes of both places (the app paints each
-  place's own, the last picture replacing the other).
 - The comments and fields that go are emptied in place and a field is found from its removed
   widget up; the app prunes through `/AcroForm /Fields` and cuts `/IRT`, `/Parent` and `/Popup`.
-- Fonts forget what only redacted pages showed (see Fonts); the app leaves fonts as they are.
+- Fonts forget what only redacted pages showed (see Fonts), as the app's FontCleanup (ported from
+  here) does; the app also numbers again a font that numbers its letters by first use, where that is
+  certain (FontRenumbering), and tells only of those it couldn't. Here none is numbered again, and
+  every font the app finds telling (its `tells` and `mayTellUnseen`) is told (`fontsTelling`): the
+  web says so also for the PDFs the app quietly fixes. It can stay silent where the app warns in one
+  narrow case: a named TrueType font's glyph order is found from its character tables only (not
+  from its post table's glyph names, which PDFBox reads last), so a font whose codes lead to their
+  glyphs only through that table, with no usable character table and no map in the order of first
+  use, isn't counted; its map's order and `mayTellUnseen` still count it as the app does.
 - The saved PDF has an Info dictionary with only `Producer: Usugami` (pdf-common's `savePdf` sets
   it); the app removes Info entirely. Nothing of the original Info stays.
 - A page with an unreadable content stream that shares resources with a redacted page keeps those

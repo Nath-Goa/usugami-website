@@ -39,7 +39,10 @@ tests.
   Height with their two buttons each; each button off once its step would change nothing, and the four
   moves wrap onto a second line where the sheet is narrower than four buttons; Delete box 8 px under
   it), **Add box** (a paper button) with **Remove all** (a quiet button in the error colour, only
-  while there are boxes; asks first, its dialog's button destructive) at the other end, and **File
+  while there are boxes; asks first, its dialog's button destructive) at the other end, **Hide
+  more** (a section heading with the 8 px above it that the app's `SectionHeading(top = 8.dp)` has,
+  then one sheet with the kit's two `switchRow`s and a hairline between: **Black out the whole
+  line** and **Save every page as a picture**, see "Hide more" below), and **File
   name** (`<name>_redacted`, `.pdf` after it). The bottom bar's **Redact PDF** is on while there is a
   box and nothing is being searched, opened or made. Snackbars show above the bottom bar: the kit's snackbar lifts itself over a
   bottom bar showing (the screen no longer sets `--snackbar-offset`).
@@ -108,6 +111,35 @@ tests.
   PDF had one. Back to editing (or the browser's Back) returns to the boxes, putting the result away
   as the app does; Start over (asking while unsaved) goes back to Choose PDF. A reload on the result
   step takes the step back (the result is gone).
+- **Hide more** (the app's `RedactSwitch` rows and `PdfToolsViewModel.redactWholeLines` /
+  `redactEveryPage`): each switch is the kit's `switchRow` (`role="switch"`, named by its words
+  through `aria-labelledby`, described by its hint through `aria-describedby`, the whole row to
+  press, Space or Enter on the focused switch), off to begin with. The rows are padded as the app's
+  `RedactSwitch`: 16 px at the sides and 12 px above and below (the kit's row has 8 px and a 56 px
+  floor), never under 48 px; the focus ring stays on the row (`::after`).
+  - **Black out the whole line** (`redact_whole_lines`, hint `redact_whole_lines_hint`): the
+    preview's dark of every box (each box of the page, the one being dragged, the one being drawn)
+    goes along its whole line, from edge to edge of the page, or top to bottom for a box Find text
+    put on writing that runs down the page (`.redact-band`, placed by the engine's `acrossPage`,
+    under the boxes; the box itself is then see-through, `.is-whole`), as the app's `drawBox`;
+    the box's outline, frame and handle stay where it was drawn, which is what is moved and sized.
+    The boxes themselves stay as drawn: turning the switch off shows them so again. Only when Redact
+    PDF is pressed are they handed to the engine along their whole lines (`acrossPage`), as the
+    app's `runRedact` does.
+  - **Save every page as a picture** (`redact_every_page`, hint `redact_every_page_hint`): the
+    engine's `everyPage`, every page saved as a picture at 200 dpi.
+  - Both are read when Redact PDF is pressed, not as the screen last showed them. Like the boxes,
+    they belong to the PDF (the app's `clearRedaction`): off again whenever Redact PDF starts for
+    another PDF (another PDF chosen, the PDF removed, Start over, the tool left); for the same PDF
+    they stay as set (back from the result to the boxes). A reload loses the PDF and them with it.
+- Once the PDF is made, when the engine counted a font that numbers its letters in the order the
+  document first used them (`fontsTelling` above 0), the result says `redact_font_order` in a note of
+  its own (`showResult`'s `notes`: under the PDF and its watermark card, above Open and the ways to
+  save it, in the result's note style), and the screen reads it out once as the result first shows
+  (`announce`, polite), not when the same result shows again. The app says it in a `message` (a
+  snackbar) after the result; at 280 characters a snackbar here covered Open, Save to Downloads,
+  Save as and Print on a short phone for 10 s and couldn't be put away, so the web keeps it on the
+  result to read at leisure. It goes with the result: Back to the boxes, Start over.
 - `hasUnsavedWork()` is true while there are boxes, or while the result showing isn't saved.
 
 ## Handle
@@ -117,7 +149,7 @@ and checking from the console (`(await import('./js/core/router.js')).currentHan
 
 | Member | What it does |
 | --- | --- |
-| `state()` | A copy of `{ boxes, page, selected, searched, unread, finding, processing, fileName, pageCount }` (boxes as the engine's `{ page, left, top, right, bottom }`; `unread`: the pages Find text couldn't read all of). |
+| `state()` | A copy of `{ boxes, page, selected, searched, unread, wholeLines, everyPage, finding, processing, fileName, pageCount }` (boxes as the engine's `{ page, left, top, right, bottom }`, as drawn, with `down: true` on a box Find text put on writing that runs down the page; `unread`: the pages Find text couldn't read all of; `wholeLines` and `everyPage`: the two switches of Hide more). |
 | `addBox(box)` | As the app's `addRedactBox`: clamped, chosen; `false` and "Usugami keeps up to 2000 boxes." past `MAX_BOXES`. |
 | `showPage(i)` | Shows page `i` (cut to the PDF), letting the chosen box go. |
 | `selectBox(i)` | Chooses box `i` (−1: none). |
@@ -136,7 +168,7 @@ r.state().boxes.length; // 1
 
 `createEditor({ engine, state, onSelect, onAdd, onChange, onKeyStep, onKeyDelete, onPage, onReady, describedBy })`
 → `{ el, zoomBar, setPdf(pdf), showPage(i), update(), relayout(), isReady(), frame(), focusBox(i), focusFallback(), hasFocus(), zoom(), setZoom(z), destroy() }`.
-It keeps no boxes: it reads `state()` (`{ boxes, page, selected }`) and reports what was done.
+It keeps no boxes: it reads `state()` (`{ boxes, page, selected, wholeLines }`) and reports what was done.
 
 `pageStrip({ source, count, selected, labelledBy, markedId, onSelect })` → element with
 `setSelected(i, { scroll })`, `setMarked(Set)`, `destroy()`. Each page is a radio tile 72 px wide (the
@@ -159,7 +191,9 @@ redact_find_unread_all redact_found redact_page
 redact_page_marked redact_mark redact_mark_hint redact_page_failed redact_preview_description
 redact_box_chosen redact_add_box redact_remove_all redact_remove_all_title redact_remove_all_body
 redact_move_left redact_move_up redact_move_down redact_move_right redact_width redact_height
-redact_narrower redact_wider redact_shorter redact_taller redact_delete_box redact_next_box`.
+redact_narrower redact_wider redact_shorter redact_taller redact_delete_box redact_next_box
+redact_more redact_whole_lines redact_whole_lines_hint redact_every_page redact_every_page_hint
+redact_font_order`.
 Web only: `web_redact_box` ("Box {1} of {2}"), `web_redact_keys_hint`, `web_redact_zoom`,
 `web_redact_zoom_in`, `web_redact_zoom_out`, `web_redact_zoom_fit` (the zoom level is a percentage in
 the language's own format, from `formatNumber`).
@@ -191,7 +225,13 @@ A page the browser can't draw says `redact_page_failed` on the page itself, and 
 ## Tests
 
 `node tests/redact-ui.test.mjs` (`--quick`: Chromium only, no screenshots): the strings against
-strings.xml; the screen before and after choosing a PDF; drawing by touch (real touch events), slips,
+strings.xml; the screen before and after choosing a PDF; Hide more (the switches named and
+described by their hints, off, 48 px; Black out the whole line by Space: the preview's dark from
+edge to edge while the box stays as drawn, the saved line black at both edges, every page a
+picture; both kept back from the result, off for the next PDF chosen and after Start over); the
+font-order note once the PDF is made (LibreOffice's letter, at 320 x 568: a note of the result under
+the PDF with every button below it, read out once, no snackbar), none with every page a picture,
+nothing left after Start over; drawing by touch (real touch events), slips,
 taps, reach and Add box; drawing with the mouse on turned and cropped pages, moving and resizing by
 dragging, stopping at the edge; the box buttons and the keyboard; the app's quick-tap cases (and a
 real double tap and double click on Delete box); Find text (capitals, accents, repeats, another page,

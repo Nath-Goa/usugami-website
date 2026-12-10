@@ -2,7 +2,7 @@
 // font it shared with a page that stays is still in the file, whole: its /ToUnicode map, its
 // widths and its glyphs, also for the letters only the redacted page used. Many PDF makers number
 // a font's glyphs as the text first uses them (LibreOffice, ReportLab), so that map reads like the
-// hidden text with its repeats left out. (The app does none of this yet.)
+// hidden text with its repeats left out. (The app's FontCleanup.kt was ported from this.)
 //
 // So, before the pages become pictures: the fonts those pages show text with are found, and what
 // the pages that stay show with them. A font no page that stays shows text with is emptied where
@@ -17,11 +17,19 @@
 // resource a name doesn't lead to, text shown where it isn't clear with which font, a font kind,
 // an encoding or a map this doesn't know. If a page that stays can't be read at all, no font is
 // touched: it might show any letter of any of them.
+//
+// A font that numbers its codes in the order the document first showed them (LibreOffice, cairo)
+// still tells something once it has forgotten: a code a page that stays shows too keeps its
+// number, and a low number on a later page says an earlier page showed that letter first. Such
+// fonts are counted, found as the app's FontCleanup finds them (tells, mayTellUnseen), for Redact
+// PDF to say so; nothing here numbers them again (the app's FontRenumbering does, where that is
+// certain, and then says nothing of those).
 import {
-  N, get, getDict, getArray, getName, getNumber, resolve, items, streamBytes, dictOf,
+  N, get, getDict, getArray, getName, getNumber, resolve, items, streamBytes, dictOf, nameOf,
   PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef, PDFName, PDFNumber,
 } from './objects.js';
 import { Name, Str, tokenize, contentStreams } from './content.js';
+import { STANDARD, MAC_ROMAN, WIN_ANSI, glyphToUnicode } from '../flatten/encodings.js';
 
 /** Every code of a font counts as shown: how its text is written isn't understood. */
 const ALL = Symbol('all');
@@ -34,6 +42,12 @@ class NotUnderstood extends Error {}
 
 const MAX_DEPTH = 32;
 const MAX_OPERATIONS = 3_000_000;
+
+/** How many codes must rise in the order first shown before a font is said to number them so (the app's MIN_ORDERED). */
+const MIN_ORDERED = 8;
+
+/** How many are enough when they count up one by one from 0 or 1 (the app's MIN_COUNTED). */
+const MIN_COUNTED = 3;
 
 // ---- Reading what pages show ----
 
@@ -103,6 +117,10 @@ class Reading {
     this.sizes = new Map();
     /** Font dictionary → a flag for each of its codes already in its Set (a page shows most of them again and again). */
     this.flags = new Map();
+    /** The place in the document of the page being read: its first index in the page list. */
+    this.place = 0;
+    /** Font dictionary → each code once, in the order first shown: [place, code, place, code, …]. */
+    this.firsts = new Map();
   }
 
   /** Notes that `font` is set: with a Type 3 font come its glyphs' own drawings, which may show text too. */
@@ -136,11 +154,14 @@ class Reading {
     }
     let flags = this.flags.get(font);
     if (!flags) this.flags.set(font, flags = new Uint8Array(size === 1 ? 0x100 : 0x10000));
+    let firsts = this.firsts.get(font);
+    if (!firsts) this.firsts.set(font, firsts = []);
     for (let i = 0; i < bytes.length; i += size) {
       const code = size === 1 ? bytes[i] : (bytes[i] << 8) | bytes[i + 1];
       if (flags[code]) continue;
       flags[code] = 1;
       codes.add(code);
+      firsts.push(this.place, code);
     }
   }
 
@@ -1510,12 +1531,369 @@ function emptyFont(font) {
   font.set(N('BaseFont'), N('Helvetica'));
 }
 
+// ---- What the order of a font's codes tells ----
+
+/**
+ * Whether a font's codes tell something of the pages that go though it forgets what only they
+ * showed (the app's FontCleanup.tellsOrder). LibreOffice, cairo and others give a font's letters
+ * their codes in the order the document first shows them: 1 for the first letter of page 1, 2 for
+ * the next new one, and so on. A code a page that stays shows too keeps its number, and a low
+ * number on a later page then says that an earlier page showed that letter first, and before or
+ * after which others.
+ *
+ * So it is when the codes shown with the font (`goneFirsts` on the pages that go, `keptFirsts` on
+ * those that stay, each [place, code, …] in the order first shown) rise in the very order the
+ * pages first show them, and a page that goes was the first to show a code that stays (`kept`):
+ * over at least MIN_ORDERED of them, or over MIN_COUNTED when they count up one by one from 0 or
+ * 1, as no text set with the letters' own codes does. Redact counts with the wider fontTells
+ * (below); this alone is what it falls back on for a font it can't read for that.
+ */
+export function tellsOrder(goneFirsts, keptFirsts, kept) {
+  // Each a page's place, a code and whether it is a page that goes; those of one page are all in
+  // one of the two lists, in the order shown, and the sort (stable) keeps that order.
+  const firsts = [];
+  for (let i = 0; i < goneFirsts.length; i += 2) firsts.push([goneFirsts[i], goneFirsts[i + 1], true]);
+  for (let i = 0; i < keptFirsts.length; i += 2) firsts.push([keptFirsts[i], keptFirsts[i + 1], false]);
+  firsts.sort((a, b) => a[0] - b[0]);
+  const seen = new Set();
+  let last = -1;
+  let count = 0;
+  let counted = true;
+  let told = false;
+  for (const [, code, going] of firsts) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    if (code <= last) return false;
+    if (count === 0 ? code > 1 : code !== last + 1) counted = false;
+    last = code;
+    count++;
+    if (going && kept.has(code)) told = true;
+  }
+  return told && (count >= MIN_ORDERED || (counted && count >= MIN_COUNTED));
+}
+
+/**
+ * What a reading found of `font`, as the app's FontCleanup.Codes: `all` when any code may have
+ * been shown with it, `set` the codes read (before that too), `firsts` each once in the order
+ * first shown, [place, code, …].
+ */
+function codesOf(reading, font) {
+  const firsts = reading.firsts.get(font) ?? [];
+  const set = new Set();
+  for (let i = 1; i < firsts.length; i += 2) set.add(firsts[i]);
+  return { all: reading.shown.get(font) === ALL, set, firsts };
+}
+
+/** Each code as the pages first show it, in their order: [place, code, whether a page that goes showed it]. */
+function firstsOf(gone, kept) {
+  const out = [];
+  if (!gone.all) for (let i = 0; i < gone.firsts.length; i += 2) out.push([gone.firsts[i], gone.firsts[i + 1], true]);
+  for (let i = 0; i < kept.firsts.length; i += 2) out.push([kept.firsts[i], kept.firsts[i + 1], false]);
+  // Those of one page are all in one of the two lists, in the order shown; the sort (stable) keeps that order.
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Whether a page that goes was the first to show one of a font's codes (the app's
+ * shownFirstThere): its codes may then say something of those pages by their order, kept or not.
+ * So it is where what the pages that go show isn't known.
+ */
+function shownFirstThere(gone, kept) {
+  if (gone.all) return true;
+  const seen = new Set();
+  for (const [, code, going] of firstsOf(gone, kept)) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    if (going) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the codes of `firsts`, each the first time shown, rise when numbered by `number` (a code
+ * it gives no number is passed over): MIN_ORDERED or more, or MIN_COUNTED or more that count up one
+ * by one from 0 or 1 (the app's rises).
+ */
+function rises(firsts, number) {
+  const seen = new Set();
+  let last = -1;
+  let count = 0;
+  let counted = true;
+  for (const [, code] of firsts) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    const n = number(code);
+    if (n == null) continue;
+    if (n <= last) return false;
+    if (count === 0 ? n > 1 : n !== last + 1) counted = false;
+    last = n;
+    count++;
+  }
+  return count >= MIN_ORDERED || (counted && count >= MIN_COUNTED);
+}
+
+// The white space of Java's \s, as the app's FontForgetting reads a map (JavaScript's \s has more).
+const MAP_SPACE = ' \\t\\n\\x0B\\f\\r';
+const MAP_HEX = `<([0-9A-Fa-f${MAP_SPACE}]*)>`;
+const MAP_CHAR = new RegExp(`${MAP_HEX}[${MAP_SPACE}]*${MAP_HEX}`, 'y');
+const MAP_RANGE = new RegExp(`${MAP_HEX}[${MAP_SPACE}]*${MAP_HEX}[${MAP_SPACE}]*(?:${MAP_HEX}|\\[([0-9A-Fa-f${MAP_SPACE}<>]*)\\])`, 'y');
+const MAP_SECTION = new RegExp(`(\\d+)([${MAP_SPACE}]+)begin(bfchar|bfrange)([\\s\\S]*?)end\\3`, 'g');
+const MAP_CODE_SPACE = new RegExp(`(\\d+)[${MAP_SPACE}]+begincodespacerange([\\s\\S]*?)endcodespacerange`, 'g');
+const MAP_WORDS = new Set(['begincmap', 'endcmap', 'begincodespacerange', 'endcodespacerange', 'beginbfchar', 'endbfchar', 'beginbfrange', 'endbfrange']);
+const isMapSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\x0B' || c === '\f' || c === '\r';
+const hexDigitsOf = (text) => text.replace(/[^0-9A-Fa-f]/g, '');
+
+/** A range's list of letters, `<...>` each as written; null when it is anything else. */
+function listedLetters(list) {
+  const out = [];
+  let i = 0;
+  for (;;) {
+    while (i < list.length && isMapSpace(list[i])) i++;
+    if (i === list.length) return out;
+    if (list[i] !== '<') return null;
+    const start = i++;
+    while (i < list.length && list[i] !== '>') {
+      const c = list[i++];
+      if (!/[0-9A-Fa-f]/.test(c) && !isMapSpace(c)) return null;
+    }
+    if (i === list.length) return null;
+    out.push(list.slice(start, ++i));
+  }
+}
+
+/**
+ * What a /ToUnicode map's `text` gives each code of `digits` hex digits (2 for a font of one byte a
+ * code, 4 for two): a Map from code to the letters (hex digits, upper case), in the order the map
+ * writes them; null when the map isn't fully understood (the app's FontForgetting.letters): anything
+ * but one range of codes that is every code of that size, and sections of bfchar and bfrange
+ * entries (a range that counts its letters up only within the last byte, or lists one for each
+ * code); another map built on (usecmap), a string of an odd number of digits, a code of another
+ * size, or a code given twice.
+ */
+export function mapLetters(text, digits) {
+  if (digits !== 2 && digits !== 4) return null;
+  if (/\busecmap\b/.test(text)) return null;
+  for (const [word] of text.matchAll(/\b(?:begin|end)[A-Za-z]+\b/g)) if (!MAP_WORDS.has(word)) return null;
+  // One range of codes, every code of the size.
+  const spaces = [...text.matchAll(MAP_CODE_SPACE)];
+  if (spaces.length !== 1 || spaces[0][1] !== '1') return null;
+  const range = spaces[0][2];
+  const bounds = (range.match(/<[^>]*>/g) ?? []).map(hexDigitsOf);
+  if (bounds.length !== 2 || bounds[0] !== '0'.repeat(digits) || bounds[1].toUpperCase() !== 'F'.repeat(digits)) return null;
+  if ([...range.replace(/<[^>]*>/g, '')].some((c) => !isMapSpace(c))) return null;
+  if ((text.match(/begincodespacerange/g) ?? []).length !== 1) return null;
+  const out = new Map();
+  const put = (code, letters) => {
+    if (!letters.length || letters.length % 2 || code > 0x7FFFFFFF || out.has(code)) return false;
+    out.set(code, letters.toUpperCase());
+    return true;
+  };
+  let count = 0;
+  for (const section of text.matchAll(MAP_SECTION)) {
+    count++;
+    const ranges = section[3] === 'bfrange';
+    const body = section[4];
+    const entry = ranges ? MAP_RANGE : MAP_CHAR;
+    let at = 0;
+    for (;;) {
+      while (at < body.length && isMapSpace(body[at])) at++;
+      if (at === body.length) break;
+      entry.lastIndex = at;
+      const m = entry.exec(body);
+      if (!m) return null;
+      at = entry.lastIndex;
+      if ((m[0].match(/<[^>]*>/g) ?? []).some((hex) => hexDigitsOf(hex).length % 2)) return null;
+      const low = hexDigitsOf(m[1]);
+      if (low.length !== digits) return null;
+      if (!ranges) {
+        if (!put(parseInt(low, 16), hexDigitsOf(m[2]))) return null;
+        continue;
+      }
+      const high = hexDigitsOf(m[2]);
+      if (high.length !== digits) return null;
+      const first = parseInt(low, 16);
+      const last = parseInt(high, 16);
+      if (last < first) return null;
+      if (m[4] !== undefined) {
+        const listed = listedLetters(m[4]);
+        if (!listed || listed.length !== last - first + 1) return null;
+        for (let k = 0; k < listed.length; k++) if (!put(first + k, hexDigitsOf(listed[k]))) return null;
+      } else {
+        // Counted up in its last byte, as withoutCodes reads it: no further than that byte goes.
+        const start = hexDigitsOf(m[3]);
+        if (start.length < 2) return null;
+        const byte = parseInt(start.slice(-2), 16);
+        if (byte + (last - first) > 0xFF) return null;
+        for (let k = 0; k <= last - first; k++) {
+          if (!put(first + k, start.slice(0, -2) + (byte + k).toString(16).padStart(2, '0'))) return null;
+        }
+      }
+    }
+  }
+  if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== count) return null;
+  return out;
+}
+
+/**
+ * Whether `font` is a TrueType font that names its letters by a Latin encoding, as cairo writes one
+ * (the app's FontRenumbering.named): an /Encoding, a descriptor whose flags say it isn't symbolic
+ * (nonsymbolic set, symbolic not), and a TrueType program (FontFile2) and no other.
+ */
+function namedTrueType(font) {
+  if (getName(font, 'Subtype') !== 'TrueType' || !font.has(N('Encoding'))) return false;
+  const descriptor = getDict(font, 'FontDescriptor');
+  if (!descriptor) return false;
+  if (['FontFile', 'FontFile2', 'FontFile3'].filter((key) => descriptor.has(N(key))).length !== 1) return false;
+  if (!(get(descriptor, 'FontFile2') instanceof PDFStream)) return false;
+  const flags = getNumber(descriptor, 'Flags');
+  return Number.isInteger(flags) && !(flags & 4) && !!(flags & 32);
+}
+
+/** Whether `font` is a Type 1 font (a Type 1 or CFF program) whose codes are those of an encoding it names, as cairo writes one (the app's typeOneByName). */
+function typeOneByName(font) {
+  const subtype = getName(font, 'Subtype');
+  return (subtype === 'Type1' || subtype === 'MMType1') && get(font, 'Encoding') instanceof PDFName;
+}
+
+const BASE_ENCODINGS = { StandardEncoding: STANDARD, WinAnsiEncoding: WIN_ANSI, MacRomanEncoding: MAC_ROMAN };
+
+/**
+ * The glyph each code of a named TrueType font (namedTrueType) leads to, as PDFBox's
+ * PDTrueTypeFont.codeToGID finds it for a font that isn't symbolic: the code's name by the font's
+ * encoding, looked up by its character in the program's Unicode table, else by its Mac Roman code
+ * in the (1, 0) table. Null where this doesn't know the encoding; a code it finds no glyph for
+ * gives null (the app's post table names aren't read here).
+ */
+function namedGlyphs(ctx, font, cache) {
+  const encoding = get(font, 'Encoding');
+  let base = null;
+  let differences = new Map();
+  if (encoding instanceof PDFName) base = BASE_ENCODINGS[nameOf(encoding)] ?? null;
+  else if (encoding instanceof PDFDict) {
+    // Without a base, PDFBox takes the standard one for a font that isn't symbolic.
+    const named = getName(encoding, 'BaseEncoding');
+    base = named === null ? STANDARD : BASE_ENCODINGS[named] ?? null;
+    differences = differencesOf(ctx, encoding);
+  }
+  if (!base || !differences) return null;
+  const program = cache.bytes(get(getDict(font, 'FontDescriptor'), 'FontFile2'));
+  const cmap = tableOf(program, 'cmap');
+  if (!cmap || cmap.length < 4) return null;
+  const view = new DataView(program.buffer, program.byteOffset, program.byteLength);
+  const end = cmap.offset + cmap.length;
+  let unicode = null;
+  let roman = null;
+  const count = view.getUint16(cmap.offset + 2);
+  for (let i = 0; i < count && cmap.offset + 12 + 8 * i <= end; i++) {
+    const record = cmap.offset + 4 + 8 * i;
+    const platform = view.getUint16(record);
+    const which = view.getUint16(record + 2);
+    const isUnicode = (platform === 3 && which === 1) || (platform === 0 && (which === 3 || which === 4));
+    const isRoman = platform === 1 && which === 0;
+    if (!isUnicode && !isRoman) continue;
+    const pairs = cmapPairs(view, cmap.offset + view.getUint32(record + 4), end);
+    if (!pairs) continue;
+    if (isUnicode) unicode = new Map(pairs);
+    else roman = new Map(pairs);
+  }
+  return (code) => {
+    const name = differences.has(code) ? nameOf(differences.get(code)) : base[code];
+    if (!name || name === '.notdef') return null;
+    let glyph = 0;
+    const character = unicode && glyphToUnicode(name);
+    if (character) glyph = unicode.get(character.codePointAt(0)) ?? 0;
+    if (!glyph && roman) {
+      const macCode = MAC_ROMAN.indexOf(name);
+      if (macCode >= 0) glyph = roman.get(macCode) ?? 0;
+    }
+    return glyph > 0 ? glyph : null;
+  };
+}
+
+/**
+ * Whether `font` still tells something of the pages that go by the order of its codes or glyphs,
+ * found as tellsOrder finds it but wider (the app's FontCleanup.tells). A page that goes was the
+ * first to show one of its codes (shownFirstThere), and the codes the pages show count up from 0 or
+ * 1 with none left out, MIN_COUNTED or more of them, in whatever order the pages show them (cairo
+ * writes a form's text after the page's); or they rise in the order first shown by one of three
+ * numberings: the code itself; the place of its entry in the /ToUnicode map as written (cairo
+ * writes a font that names its letters, whose codes are the letters' own, in the order of first
+ * use there); or, in such a TrueType font, the glyph it leads to. `gone` and `kept` as codesOf
+ * gives them. Throws where something of the font can't be read.
+ */
+function tells(ctx, font, gone, kept, cache) {
+  if (!shownFirstThere(gone, kept)) return false;
+  if (!gone.all) {
+    const all = new Set([...gone.set, ...kept.set]);
+    let first = Infinity;
+    let highest = -1;
+    for (const code of all) {
+      first = Math.min(first, code);
+      highest = Math.max(highest, code);
+    }
+    if ((first === 0 || first === 1) && highest - first + 1 === all.size && all.size >= MIN_COUNTED) return true;
+  }
+  const firsts = firstsOf(gone, kept);
+  if (rises(firsts, (code) => code)) return true;
+  const size = codeBytes(font);
+  const map = get(font, 'ToUnicode');
+  // A map that can't be read is no map, as the app's try/catch around it has it.
+  let entries = null;
+  try { entries = size && map instanceof PDFStream ? mapLetters(cache.text(map), 2 * size) : null; } catch { entries = null; }
+  if (entries) {
+    const placeOf = new Map();
+    [...entries.keys()].forEach((code, i) => placeOf.set(code, i));
+    if (rises(firsts, (code) => placeOf.get(code))) return true;
+  }
+  if (namedTrueType(font)) {
+    const glyphOf = namedGlyphs(ctx, font, cache);
+    if (glyphOf && rises(firsts, glyphOf)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a font that names its letters by a Latin encoding, a code of which a page that goes
+ * showed first, may tell the order where tells doesn't see it (the app's mayTellUnseen): cairo
+ * writes such a font's glyphs and /ToUnicode map in the order it first used each letter, but a
+ * group's letters after the page's, where the reading meets them at the group, so they don't rise.
+ * A TrueType one is taken so where its map lists no code the pages don't show, or what they show
+ * isn't known. A Type 1 one only where its map is also out of the order of its codes, as cairo's is
+ * (other writers list the codes in their order).
+ */
+function mayTellUnseen(font, gone, kept, cache) {
+  const named = namedTrueType(font);
+  if (!named && !typeOneByName(font)) return false;
+  if (named && (gone.all || kept.all)) return true;
+  const map = get(font, 'ToUnicode');
+  if (!(map instanceof PDFStream)) return false;
+  const entries = mapLetters(cache.text(map), 2);
+  if (!entries) return named;
+  const codes = [...entries.keys()];
+  if (!gone.all && !kept.all && !codes.every((code) => gone.set.has(code) || kept.set.has(code))) return false;
+  return named || codes.some((code, i) => i > 0 && code < codes[i - 1]);
+}
+
+/**
+ * Whether `font` still tells something of the pages that go by its order, as the app's
+ * FontCleanup counts it while it numbers fonts again (Redact): tells, or shownFirstThere and
+ * mayTellUnseen; tellsOrder alone where the font can't be read for that. Nothing here numbers it
+ * again, so each such font counts.
+ */
+function fontTells(ctx, font, gone, kept, cache) {
+  try {
+    return tells(ctx, font, gone, kept, cache) || (shownFirstThere(gone, kept) && mayTellUnseen(font, gone, kept, cache));
+  } catch {
+    return !gone.all && !kept.all && tellsOrder(gone.firsts, kept.firsts, kept.set);
+  }
+}
+
 // ---- The whole of it ----
 
 /**
  * Makes the document's fonts forget what only the pages that go show (`pictured`: their indices
- * in `nodes`): the pages about to become pictures in Redact PDF, the pages removed in Reorganize
- * PDF and Merge PDF. Called while those pages still have their content, resources and
+ * in `nodes`): the pages about to become pictures in Redact PDF (all of them with its everyPage),
+ * the pages removed in Reorganize PDF and Merge PDF. Called while those pages still have their content, resources and
  * annotations; Redact's pictures are drawn from another reading of the PDF, which this doesn't
  * change. Only the fonts' dictionaries are changed, with new streams, arrays and dictionaries put
  * in them: no stream's data is written into, so a stream whose data another document shares (a
@@ -1525,6 +1903,17 @@ function emptyFont(font) {
  * shown each of its codes: they keep only what they show themselves. For a part of a split,
  * whose fonts came whole with its pages, and none of whose pages goes.
  *
+ * With `telling` (Redact PDF), every page that stays and can reach one of the fonts is read, not
+ * only until nothing is left to forget, and the fonts that still tell something by the order of
+ * their codes or glyphs are counted (see fontTells), while they are as they were. A page that
+ * stays and can't be read counts as showing every code of the fonts it can reach (what was read
+ * of them still counts, as in the app), and no font is touched, as without it.
+ *
+ * The form's own list of fonts (/AcroForm /DR) is kept whole while a page stays; when every page
+ * goes (Redact PDF's everyPage), a font of it the pages showed text with is emptied like any
+ * other: no field is left on a page to be drawn with it (the app's FontCleanup builds that list
+ * from the pages that stay).
+ *
  * `tick` is awaited before each page is read and each font cut: it throws when the work is
  * cancelled, and lets the browser in now and then (cleanup.js's ticker), so that a long PDF
  * doesn't hold the screen still while its pages are read.
@@ -1532,17 +1921,25 @@ function emptyFont(font) {
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
  * @param {() => Promise<void>} [tick]
- * @param {{ everyFont?: boolean, cache?: FontCache }} [options] `cache`: one FontCache for all the parts of a split
- * @returns {Promise<void>}
+ * @param {{ everyFont?: boolean, cache?: FontCache, telling?: boolean }} [options] `cache`: one FontCache for all the parts of a split
+ * @returns {Promise<number>} with `telling`, how many fonts tell the order (0 otherwise)
  */
-export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE } = {}) {
+export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE, telling = false } = {}) {
   const { ctx, doc } = reader;
-  const going = new Set([...pictured].map((index) => nodes[index]));
+  // Each page's place in the document, its first in the list: a font may number its codes in the
+  // order the pages show them.
+  const places = new Map();
+  nodes.forEach((node, index) => {
+    if (!places.has(node)) places.set(node, index);
+  });
+  const byPlace = (list) => [...list].sort((a, b) => places.get(a) - places.get(b));
+  const going = new Set(byPlace(new Set([...pictured].map((index) => nodes[index]))));
 
   // What the pages that go show, and with which fonts.
   const hidden = new Reading(reader);
   for (const node of going) {
     await tick?.();
+    hidden.place = places.get(node);
     try {
       hidden.page(node);
     } catch {
@@ -1570,7 +1967,7 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
       for (const font of reached) hidden.shown.set(font, ALL);
     }
   }
-  if (!hidden.shown.size) return;
+  if (!hidden.shown.size) return 0;
 
   // What the pages that stay show with those fonts. A page that can't reach any of them isn't read.
   const wanted = new Set(hidden.shown.keys());
@@ -1584,20 +1981,43 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     const kept = staying.shown.get(font);
     return kept === ALL || (codes !== ALL && kept !== undefined && [...codes].every((code) => kept.has(code)));
   });
+  const unreadThere = [];
   for (const node of new Set(nodes)) {
     if (going.has(node)) continue;
     await tick?.();
     const resources = reader.resourcesOf(node);
     if (resources && !reaches.has(resources)) reaches.set(resources, reach(resources));
     if (!(resources && reaches.get(resources)) && !reach(get(node, 'Annots'))) continue;
+    staying.place = places.get(node);
     try {
       staying.page(node);
     } catch {
       // A page that stays can't be read: it might show any letter of any font.
-      return;
+      if (!telling) return 0;
+      unreadThere.push(node);
+      continue;
     }
-    if (nothingToForget()) return;
+    if (!telling && nothingToForget()) return 0;
   }
+  // Every font such a page can reach counts as showing every code, once all are read (as the
+  // app's everyFontOf): the order in which the others first showed its codes is still known.
+  for (const node of unreadThere) {
+    const reached = new Set();
+    fontsUnder(ctx, reader.resourcesOf(node), reached);
+    fontsUnder(ctx, get(node, 'Annots'), reached);
+    for (const font of reached) if (wanted.has(font)) staying.shown.set(font, ALL);
+  }
+  // The fonts that tell the order, found while they are as they were, as the app counts them
+  // while it numbers fonts again; none is numbered again here, so each counts. Not for a split's
+  // part, whose fonts were never shown in the order of another document's pages.
+  let tellers = 0;
+  if (telling && !everyFont) {
+    for (const font of hidden.shown.keys()) {
+      if (!staying.shown.has(font)) continue;
+      if (fontTells(ctx, font, codesOf(hidden, font), codesOf(staying, font), cache)) tellers++;
+    }
+  }
+  if (unreadThere.length) return tellers;
   // A form field's text is drawn by the viewer, with a font of the form's own list: those stay
   // whole. So do the fonts of the looks of a field, or of a comment that says how its text is
   // set (/DA, a free text comment's): a viewer draws such a look again when a value is typed in,
@@ -1608,7 +2028,7 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   const listed = (start) => walk(ctx, start, (object) => {
     whole.add(object);
   });
-  listed(get(getDict(doc.catalog, 'AcroForm'), 'DR'));
+  if (nodes.some((node) => !going.has(node))) listed(get(getDict(doc.catalog, 'AcroForm'), 'DR'));
   for (const node of nodes) {
     if (going.has(node)) continue;
     await tick?.();
@@ -1656,4 +2076,5 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
       if (widths !== 'whole') pruneCompositeWidths(ctx, font, dropped, usersOnce, widths === 'mean');
     }
   }
+  return tellers;
 }
