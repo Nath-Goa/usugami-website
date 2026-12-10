@@ -18,9 +18,9 @@ import {
 import fontkit from '@cantoo/fontkit';
 import { withPage, assert, saveOutput, root } from './harness.mjs';
 import * as R from '../site/app/js/engine/redact/boxes.js';
-import { PageTextBuilder, PageText, normalize } from '../site/app/js/engine/redact/page-text.js';
+import { PageTextBuilder, PageText, normalize, fold } from '../site/app/js/engine/redact/page-text.js';
 import { readingOrder } from '../site/app/js/engine/redact/bidi.js';
-import { sanitize, redactedName } from '../site/app/js/engine/redact/names.js';
+import { sanitize, redactedName, nameHolds } from '../site/app/js/engine/redact/names.js';
 
 const ENGINE = 'app/js/engine/redact.js';
 const near = (a, b, eps = 1e-5) => Math.abs(a - b) <= eps;
@@ -225,6 +225,53 @@ await test('words broken after a hyphen are found', () => {
   eq(text.find('5555'), [range(50, 57)], '5555');
 });
 
+await test('an address or number is found across a line break without a hyphen (RedactionTest, 4.1.0)', () => {
+  // A table cell too narrow for an email address, a web address or an account number breaks it at any character.
+  const b = new PageTextBuilder();
+  let g = 0;
+  const word = (w) => { for (const c of w) b.glyph(g++, c); };
+  word('jane.smith@exam'); b.lineBreak(); word('ple.com'); b.space();
+  word('DE8937'); b.lineBreak(); word('0400'); b.lineBreak(); word('4405'); b.space();
+  word('confi'); b.lineBreak(); word('dential'); b.space(); word('room'); b.lineBreak(); word('12b');
+  const text = b.build();
+  eq(text.text, 'jane.smith@exam ple.com DE8937 0400 4405 confi dential room 12b', 'text');
+  eq(text.find('jane.smith@example.com'), [range(0, 21)], 'an email address');
+  eq(text.find('DE8937 0400 4405'), [range(22, 35)], 'a number as written');
+  eq(text.find('DE893704004405'), [range(22, 35)], 'across both breaks');
+  assert(text.find('37040').length === 1, 'and a part of it');
+  eq(text.find('https://example.org/a'), [], 'nothing that is not there');
+  // A plain word doesn't run on: two words stay two.
+  eq(text.find('confidential'), [], 'a plain word');
+  assert(text.find('room12b').length === 1, 'a word with a digit runs on');
+  eq(text.find('dentialroom'), [], 'a plain word before a number is still a word of its own');
+  assert(text.find('room 12b').length === 1, 'room 12b');
+  // A web address in a reader's text as well (PageText is the reader's search too).
+  const web = new PageTextBuilder();
+  let w = 0;
+  for (const part of ['https://exam', 'ple.org/team/', 'ana-silva']) {
+    if (w) web.lineBreak();
+    for (const c of part) web.glyph(w++, c);
+  }
+  eq(web.build().find('example.org/team/ana-silva'), [range(8, 33)], 'a web address over two line ends');
+});
+
+await test('Arabic and Hebrew are found without their marks (RedactionTest, 4.1.0)', () => {
+  // أحمد with a hamza and vowel marks, and lengthened with a tatweel: found typed plainly, and the other way round.
+  const marked = pageText('أَحْمَـــد', ' ', 'שָׁלוֹם');
+  assert(marked.find('احمد').length === 1, 'typed plainly');
+  assert(marked.find('أحمد').length === 1, 'with its hamza');
+  assert(marked.find('שלום').length === 1, 'Hebrew without its points');
+  const plain = pageText('احمد', ' ', 'שלום');
+  assert(plain.find('أَحْمَد').length === 1, 'typed with its marks');
+  assert(plain.find('שָׁלוֹם').length === 1, 'typed with its points');
+  eq(fold('אָבֵּג'), 'אבג', 'points folded away');
+  // Alef with a madda finds alef; a tatweel alone is nothing.
+  assert(pageText('آمنة').find('امنة').length === 1, 'alef with a madda');
+  eq(normalize('ـــ'), '', 'a tatweel alone is nothing to find');
+  // Other letters stay apart: ب isn't ت.
+  eq(pageText('باب').find('تاب'), [], 'another letter');
+});
+
 await test('matches do not overlap', () => {
   eq(pageText('aaaa').find('aa'), [[0, 1], [2, 3]], 'aa');
 });
@@ -380,6 +427,19 @@ await test('file names', () => {
   eq(sanitize('  ..  ', 'Redacted'), 'Redacted', 'fallback');
   assert(new TextEncoder().encode(redactedName('é'.repeat(300) + '.pdf')).length <= 200, 'long names are cut');
   assert(redactedName('é'.repeat(300)).endsWith('_redacted'), 'but keep their suffix');
+});
+
+await test('a file name that holds what was searched for (RedactionTest.nameHolds)', () => {
+  assert(nameHolds('Smith_Jane_discharge_summary.pdf', 'Smith'), 'a word');
+  assert(nameHolds('john-smith statement.pdf', 'John Smith'), 'joined by a dash');
+  assert(nameHolds('JohnSmith.pdf', 'john smith'), 'run together');
+  assert(nameHolds('Smith_J_report.pdf', 'John Smith'), 'one word of the name is enough');
+  assert(nameHolds('ssn_123456789.pdf', '123-45-6789'), 'a number without its dashes');
+  assert(nameHolds('山田太郎_契約書.pdf', '山田太郎'), 'Japanese');
+  assert(!nameHolds('Annual report 2024.pdf', 'John Smith'), 'nothing of it');
+  assert(!nameHolds('Notes.pdf', 'No 5'), "a word of two letters by itself isn't looked for");
+  assert(!nameHolds('Report.pdf', '  '), 'blank');
+  assert(nameHolds('Jose_Lopez.pdf', 'José López'), 'accents fold as in Find text');
 });
 
 // ---- Fixtures ----
@@ -689,6 +749,36 @@ async function programsOf(bytes) {
   return out;
 }
 
+/**
+ * A TrueType program whose post table names its glyphs (version 2): glyph 0 .notdef, then
+ * `names` for glyphs 1, 2, … The tables are laid out again, each at a multiple of four.
+ */
+function withPostNames(program, names) {
+  const b = Buffer.from(program);
+  const count = b.readUInt16BE(4);
+  const tables = Array.from({ length: count }, (_, i) => ({ tag: b.subarray(12 + 16 * i, 16 + 16 * i).toString('latin1'), offset: b.readUInt32BE(20 + 16 * i), length: b.readUInt32BE(24 + 16 * i) }));
+  const glyphs = b.readUInt16BE(tables.find((t) => t.tag === 'maxp').offset + 4);
+  const post = tables.find((t) => t.tag === 'post');
+  const header = Buffer.from(b.subarray(post.offset, post.offset + 32));
+  header.writeUInt32BE(0x00020000, 0);
+  const indices = Buffer.alloc(2 + 2 * glyphs);
+  indices.writeUInt16BE(glyphs, 0);
+  for (let g = 1; g < glyphs; g++) indices.writeUInt16BE(258 + g - 1, 2 * g);
+  const strings = Buffer.concat(names.slice(0, glyphs - 1).map((n) => Buffer.concat([Buffer.from([n.length]), Buffer.from(n, 'latin1')])));
+  const data = (t) => (t === post ? Buffer.concat([header, indices, strings]) : b.subarray(t.offset, t.offset + t.length));
+  const parts = [Buffer.from(b.subarray(0, 12 + 16 * count))];
+  let at = 12 + 16 * count;
+  tables.forEach((t, i) => {
+    const bytes = data(t);
+    parts[0].writeUInt32BE(at, 20 + 16 * i);
+    parts[0].writeUInt32BE(bytes.length, 24 + 16 * i);
+    const padded = Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4)]);
+    parts.push(padded);
+    at += padded.length;
+  });
+  return new Uint8Array(Buffer.concat(parts));
+}
+
 /** Page `index` as pdf.js shows it at twice its size and as it copies out: the same for the same page. */
 async function sameAs(page, url, before, after, index) {
   const a = await look(page, url, before, index, { scale: 2 });
@@ -833,10 +923,14 @@ async function run(browser, { viewport } = {}) {
     await test('find text boxes every match and nothing else', async () => {
       const found = await call(page, url, 'findText', source, 'secret');
       const matches = [...new Set(found.map((f) => f.match))].map((m) => found.filter((f) => f.match === m));
-      // Page 1: SECRET, FORMSECRET (drawn inside a form) and the filled-in form field; page 2 and
-      // page 4 once each. One line each.
-      eq(matches.map((m) => m.length), [1, 1, 1, 1, 1], 'one line each');
-      eq(matches.map((m) => m[0].pageIndex), [0, 0, 0, 1, 3], 'pages');
+      // Page 1: SECRET, FORMSECRET (drawn inside a form) and the filled-in form field, and one
+      // box more, the smallest, for its sticky note "SECRET note" (the app's 4.1.0: a page with
+      // the word in its text is boxed for what else on it holds it too); page 2 and page 4 once
+      // each. One line each.
+      eq(matches.map((m) => m.length), [1, 1, 1, 1, 1, 1], 'one line each');
+      eq(matches.map((m) => m[0].pageIndex), [0, 0, 0, 0, 1, 3], 'pages');
+      const note = matches[3][0].box;
+      assert(near(note.right - note.left, R.MIN_SIZE, 1e-6) && near(note.bottom - note.top, R.MIN_SIZE, 1e-6), 'the box for the note is the smallest');
       const inside = (g, rect) => g.x >= rect.x && g.x <= rect.x + rect.width && g.y >= rect.y && g.y <= rect.y + rect.height;
       for (const g of glyphs) {
         const rects = found.filter((f) => f.pageIndex === g.page).map((f) => f.rect);
@@ -951,11 +1045,397 @@ async function run(browser, { viewport } = {}) {
       }
       const names = doc.catalog.lookup(PDFName.of('Names'));
       eq(names.keys().map((k) => k.asString()), ['/Dests'], 'only named destinations stay');
+      assert(!doc.context.trailerInfo.Info, 'no document information at all');
       const all = (await everything(redacted.bytes)).join('\n');
       assert(!all.includes('SECRETDEST'), 'the destination to the redacted page goes');
-      assert(all.includes('keep') && all.includes('zz'), 'those to page 3 stay');
+      // Those to page 3 stay, under names that say nothing (the app's test, since 4.1.0).
+      const tree = doc.catalog.lookup(PDFName.of('Names')).lookup(PDFName.of('Dests'));
+      const pairs = [];
+      for (const kid of tree.lookup(PDFName.of('Kids')).asArray().map((k) => doc.context.lookup(k))) {
+        const list = kid.lookup(PDFName.of('Names')).asArray();
+        for (let i = 0; i < list.length; i += 2) pairs.push([list[i].decodeText(), doc.context.lookup(list[i + 1]).get(0)]);
+      }
+      eq(pairs.map(([name]) => name), ['d0000001', 'd0000002'], 'the names that stay');
+      assert(pairs.every(([, target]) => target === doc.getPages()[2].ref), 'both lead to page 3');
       const acro = doc.catalog.lookup(PDFName.of('AcroForm'));
       assert(!acro.has(PDFName.of('SigFlags')), 'no signature flags');
+    });
+
+    // ---- What Redact PDF leaves less of since 4.1.0 (the app's RedactionDeviceTest) ----
+
+    const key = (n) => PDFName.of(n);
+    const keysOf = (dict) => dict.keys().map((k) => k.decodeText()).sort();
+    /** A page's own content and resources: text in Helvetica as /F1, and whatever else is listed. */
+    const content = (doc, p, text, resources) => {
+      const ctx = doc.context;
+      p.node.set(key('Contents'), ctx.register(ctx.stream(text)));
+      if (resources) p.node.set(key('Resources'), ctx.obj(resources));
+    };
+    const line = (text, y) => `BT /F1 14 Tf 72 ${y} Td (${text}) Tj ET`;
+
+    await test('layer names, page-label prefixes and print parts say nothing; the file gets a new /ID (layerNamesPageLabelPrefixesAndPrintPartsSayNothing)', async () => {
+      // Page 1 is redacted; page 2 stays, drawn on a layer the PDF lists, which starts hidden, and
+      // on one it doesn't list. The PDF also has the parts a print job is made of, with the name
+      // of whom each is for, and an /ID.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const layer = (text, extra = {}) => ctx.register(ctx.obj({ Type: 'OCG', Name: str(text), ...extra }));
+      const shown = layer('SECRET shown layer');
+      const hidden = layer('SECRET hidden layer', {
+        Intent: 'Design', Vendor: str('SECRET vendor note'),
+        Usage: { CreatorInfo: { Creator: str('SECRET maker') }, User: { Name: str('SECRET reader') }, Print: { PrintState: 'OFF' } },
+      });
+      const unlisted = layer('SECRET unlisted layer');
+      doc.catalog.set(key('OCProperties'), ctx.obj({
+        OCGs: [shown, hidden],
+        Note: str('SECRET note on the layers'),
+        D: { Name: str('SECRET view'), Creator: str('SECRET app'), Order: [shown, [str('SECRET heading'), hidden]], OFF: [hidden] },
+        Configs: [{ Name: str('SECRET other view'), ON: [hidden] }],
+      }));
+      const [first, second] = [0, 1].map(() => doc.addPage([595.28, 841.89]));
+      content(doc, first, `/OC /L1 BDC ${line('The agent SECRET met them.', 700)} EMC`, { Font: { F1: helv.ref }, Properties: { L1: shown } });
+      content(doc, second, `${line('Public page text stays.', 700)} /OC /L2 BDC ${line('A draft on a hidden layer', 660)} EMC /OC /L3 BDC ${line('On a layer the PDF does not list', 620)} EMC`,
+        { Font: { F1: helv.ref }, Properties: { L2: hidden, L3: unlisted } });
+      // Page 1 is "SECRET-1"; page 2 is "SECRET app. iv".
+      doc.catalog.set(key('PageLabels'), ctx.obj({ Kids: [{ Nums: [0, { S: 'D', P: str('SECRET-') }, 1, { S: 'r', P: str('SECRET app. '), St: 4 }] }] }));
+      const part = ctx.register(ctx.obj({ DPM: { Recipient: str('SECRET recipient') } }));
+      doc.catalog.set(key('DPartRoot'), ctx.obj({ DParts: [[part]] }));
+      second.node.set(key('DPart'), part);
+      const oldId = PDFHexString.of('0123456789ABCDEF0123456789ABCDEF');
+      ctx.trailerInfo.ID = ctx.obj([oldId, oldId]);
+      const bytes = await doc.save({ useObjectStreams: false });
+      const before = await everything(bytes);
+      for (const kept of ['SECRET hidden layer', 'SECRET unlisted layer', 'SECRET heading', 'SECRET other view', 'SECRET app. ', 'SECRET recipient']) {
+        assert(before.some((t) => t.includes(kept)), `the source has "${kept}"`);
+      }
+      const labels = (b) => page.evaluate(async ({ src, b64 }) => {
+        const { openPdfJs } = await import(src);
+        const pdf = await openPdfJs(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+        try {
+          return await pdf.getPageLabels();
+        } finally {
+          await pdf.loadingTask.destroy();
+        }
+      }, { src: new URL('app/js/lib/pdfjs.js', url).href, b64: Buffer.from(b).toString('base64') });
+      eq(await labels(bytes), ['SECRET-1', 'SECRET app. iv'], 'the pages are numbered so to begin with');
+
+      const input = { name: 'names.pdf', bytes };
+      const found = await call(page, url, 'findText', input, 'SECRET');
+      eq([...new Set(found.map((f) => f.pageIndex))], [0], "only the page's own text is found");
+      const result = await call(page, url, 'redactPdf', input, found);
+      await saveOutput('redact_names.pdf', result.bytes);
+      const leaks = leaksOf(await everything(result.bytes), 'secret');
+      assert(!leaks.length, `still in the file: ${leaks.map((l) => l.slice(0, 80))}`);
+      const raw = leaksOf(rawTexts(result.bytes), 'secret');
+      assert(!raw.length, `still in the file's bytes: ${raw.map((l) => l.slice(0, 200))}`);
+
+      const out = await load(result.bytes);
+      const oc = out.context;
+      assert(!out.catalog.has(key('DPartRoot')), 'no print parts');
+      assert(!out.getPages()[1].node.has(key('DPart')), 'page 2 is no print part');
+      // The layers still work: the two the PDF lists, the second hidden at first and not printed.
+      const layers = out.catalog.lookup(key('OCProperties'));
+      eq(keysOf(layers), ['Configs', 'D', 'OCGs'], 'what the layers keep');
+      const listed = layers.lookup(key('OCGs')).asArray().map((r) => oc.lookup(r));
+      eq(listed.map((l) => l.lookup(key('Name')).decodeText()), ['Layer 1', 'Layer 2'], 'the layers are named after nothing');
+      const hid = listed[1];
+      eq(keysOf(hid), ['Intent', 'Name', 'Type', 'Usage'], 'what a layer keeps');
+      eq(hid.lookup(key('Intent')).decodeText(), 'Design', 'its intent');
+      const usage = hid.lookup(key('Usage'));
+      eq(keysOf(usage), ['Print'], 'when it shows');
+      eq(usage.lookup(key('Print')).lookup(key('PrintState')).decodeText(), 'OFF', 'not printed');
+      const view = layers.lookup(key('D'));
+      eq(keysOf(view), ['OFF', 'Order'], 'what the way of showing them keeps');
+      assert(oc.lookup(view.lookup(key('OFF')).get(0)) === hid, 'the hidden layer starts hidden');
+      const order = view.lookup(key('Order'));
+      assert(oc.lookup(order.get(0)) === listed[0], 'the order keeps the first layer');
+      const group = oc.lookup(order.get(1));
+      eq(group.get(0).decodeText(), 'Group 1', 'the heading');
+      assert(oc.lookup(group.get(1)) === hid, 'the layer under it');
+      const other = oc.lookup(layers.lookup(key('Configs')).get(0));
+      eq(keysOf(other), ['ON'], 'the other way of showing them');
+      // Page 2 still draws on its layers, the one the PDF doesn't list too, under a new name.
+      const properties = out.getPages()[1].node.lookup(key('Resources')).lookup(key('Properties'));
+      const drawnOn = properties.values().map((v) => oc.lookup(v));
+      assert(drawnOn.includes(hid), 'page 2 draws on the hidden layer');
+      eq(drawnOn.map((l) => l.lookup(key('Name')).decodeText()).sort(), ['Layer 2', 'Layer 3'], 'page 2\'s layers');
+      // The pages are numbered as they were, without the words before the numbers: 1, then iv.
+      eq(await labels(result.bytes), ['1', 'iv'], 'the page labels');
+      // Only what leads to the PDF is left of the trailer, with a number of its own.
+      assert(!oc.trailerInfo.Info, 'no document information');
+      const id = oc.lookup(oc.trailerInfo.ID);
+      eq(id.size(), 2, 'an /ID of two parts');
+      for (let i = 0; i < 2; i++) assert(id.get(i).asString() !== oldId.asString(), `part ${i + 1} of the /ID is new`);
+      // Page 2 looks and copies out as it did (its hidden layer still hidden).
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 is as it was');
+      assert((await look(page, url, result.bytes, 1)).text.includes('Public page text stays.'), 'page 2 reads as before');
+    });
+
+    await test('what still led to what a redacted page held is emptied (whatStillLedToWhatARedactedPageHeldIsEmptied)', async () => {
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const fit = key('Fit');
+      const red = await doc.embedPng(png(40, 40, [255, 0, 0]));
+      const blue = await doc.embedPng(png(40, 40, [0, 0, 255]));
+      // One list for every page and the page tree, as LibreOffice writes it.
+      const shared = ctx.register(ctx.obj({ Font: { F1: helv.ref }, XObject: { ImS: red.ref, ImP: blue.ref } }));
+      const pages = [0, 1, 2].map(() => doc.addPage([595.28, 841.89]));
+      for (const p of pages) p.node.set(key('Resources'), shared);
+      const tree = doc.catalog.lookup(key('Pages'));
+      tree.set(key('Resources'), shared);
+      content(doc, pages[0], `${line('The agent SECRET met them.', 700)} q 100 0 0 100 72 500 cm /ImS Do Q`);
+      content(doc, pages[1], `${line('Public page text stays.', 700)} q 100 0 0 100 72 500 cm /ImP Do Q`);
+      content(doc, pages[2], line('A third page.', 700));
+      // Tags, and a link on page 2 that leads to one of them (a structure destination).
+      const tags = ctx.register(ctx.obj({ Type: 'StructTreeRoot' }));
+      const tag = ctx.register(ctx.obj({ Type: 'StructElem', S: 'P', P: tags, Pg: pages[0].ref, ActualText: str('SECRET in a tag') }));
+      ctx.lookup(tags).set(key('K'), ctx.obj([tag]));
+      doc.catalog.set(key('StructTreeRoot'), tags);
+      // Articles: one the catalog lists, one only an action on page 2 opens.
+      const article = (title) => {
+        const thread = ctx.register(ctx.obj({ Type: 'Thread', I: { Title: str(title) } }));
+        const bead = ctx.register(ctx.obj({ Type: 'Bead', T: thread, P: pages[0].ref, R: [0, 0, 100, 100] }));
+        ctx.lookup(bead).set(key('N'), bead);
+        ctx.lookup(bead).set(key('V'), bead);
+        ctx.lookup(thread).set(key('F'), bead);
+        return { thread, bead };
+      };
+      const listedArticle = article('SECRET article');
+      doc.catalog.set(key('Threads'), ctx.obj([listedArticle.thread]));
+      const opened = article('SECRET article an action opens');
+      // A page another app cut out of the PDF, which a link and a named destination still lead to.
+      const cut = ctx.register(ctx.obj({ Type: 'Page', MediaBox: [0, 0, 595, 842], Contents: ctx.register(ctx.stream('BT /F1 12 Tf 72 700 Td (SECRET on a page cut out) Tj ET')) }));
+      doc.catalog.set(key('Names'), ctx.obj({ Dests: { Names: [str('Cut SECRET heading'), [cut, fit], str('Third'), [pages[2].ref, fit]] } }));
+      const link = (y, entries) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, y, 300, y + 20], ...entries }));
+      const toTag = link(600, { A: { S: 'GoTo', D: [pages[2].ref, fit], SD: [tag, fit] } });
+      const toArticle = link(570, { A: { S: 'Thread', D: opened.thread, B: opened.bead } });
+      const toCut = link(540, { Dest: [cut, fit] });
+      const toWeb = link(510, { A: { S: 'URI', URI: str('https://example.org/terms') } });
+      // A link with keys of an app's own that still lead to the tags and to the catalog's article.
+      const ownKeys = link(480, { A: { S: 'Named', N: 'NextPage' }, AppTag: tags, AppArticle: listedArticle.thread });
+      doc.catalog.set(key('URI'), ctx.obj({ Base: str('https://intranet.example/SECRET/') }));
+      doc.catalog.set(key('SecretNote'), str('SECRET entry an app added'));
+      doc.catalog.set(key('Lang'), str('en-GB'));
+      // A field with a place on page 2; one with none on any page; and a signature the form doesn't list.
+      const placed = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str('city'), V: str('Public value'), DA: str('/Helv 12 Tf 0 g'), Rect: [72, 460, 300, 480] }));
+      const unplaced = ctx.register(ctx.obj({ FT: 'Tx', T: str('barcode'), V: str('SECRET worked out from other fields'), DV: str('SECRET default'), TU: str('SECRET tooltip'), DA: str('/Helv 12 Tf 0 g') }));
+      const signed = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Sig', T: str('signature'), V: { Type: 'Sig', Name: str('SECRET signer') }, Rect: [72, 420, 300, 440] }));
+      doc.catalog.set(key('AcroForm'), ctx.obj({ Fields: [placed, unplaced], DA: str('/Helv 12 Tf 0 g') }));
+      pages[1].node.set(key('Annots'), ctx.obj([toTag, toArticle, toCut, toWeb, placed, ownKeys, signed]));
+      const bytes = await doc.save({ useObjectStreams: false });
+      const before = await everything(bytes);
+      for (const kept of ['SECRET in a tag', 'SECRET article', 'SECRET article an action opens', 'Cut SECRET heading', 'https://intranet.example/SECRET/', 'SECRET entry an app added', 'SECRET on a page cut out',
+        'SECRET worked out from other fields', 'SECRET default', 'SECRET tooltip', 'SECRET signer']) {
+        assert(before.some((t) => t.includes(kept)), `the source has "${kept}"`);
+      }
+
+      const input = { name: 'leftovers.pdf', bytes };
+      const found = await call(page, url, 'findText', input, 'SECRET');
+      eq([...new Set(found.map((f) => f.pageIndex))], [0], "only the page's own text is found");
+      const result = await call(page, url, 'redactPdf', input, { boxes: found, searched: ['SECRET'] });
+      await saveOutput('redact_leftovers.pdf', result.bytes);
+      const leaks = leaksOf(await everything(result.bytes), 'secret');
+      assert(!leaks.length, `still in the file: ${leaks.map((l) => l.slice(0, 120))}`);
+      const raw = leaksOf(rawTexts(result.bytes), 'secret');
+      assert(!raw.length, `still in the file's bytes: ${raw.map((l) => l.slice(0, 200))}`);
+      const out = await load(result.bytes);
+      const oc = out.context;
+      const catalog = out.catalog;
+      assert(!catalog.has(key('URI')), 'the base of web links, which no link needs');
+      eq(catalog.lookup(key('Lang'))?.decodeText(), 'en-GB', 'the language stays');
+      assert(!catalog.lookup(key('Pages')).has(key('Resources')), "the page tree's own list, which no page takes anything from");
+      // Page 2 is as it was: its picture is whole, that of page 1 a single pixel.
+      const list = out.getPages()[1].node.lookup(key('Resources')).lookup(key('XObject'));
+      eq(list.lookup(key('ImS')).dict.lookup(key('Width')).asNumber(), 1, 'the picture only the redacted page drew');
+      eq(list.lookup(key('ImP')).dict.lookup(key('Width')).asNumber(), 40, 'the picture of the page that stays');
+      const annotations = out.getPages()[1].node.lookup(key('Annots')).asArray().map((r) => oc.lookup(r));
+      const [tagLink, articleLink, cutLink, webLink, field] = annotations;
+      const jump = tagLink.lookup(key('A'));
+      assert(!jump.has(key('SD')), 'the way to the tag goes');
+      assert(jump.lookup(key('D')).get(0) === out.getPages()[2].ref, 'the link still jumps to page 3');
+      eq(articleLink.lookup(key('A')).lookup(key('D')).keys().length, 0, 'the article the action opens is empty');
+      eq(oc.lookup(cutLink.lookup(key('Dest')).get(0)).keys().length, 0, 'the page cut out is empty');
+      eq(webLink.lookup(key('A')).lookup(key('URI')).decodeText(), 'https://example.org/terms', 'the web link stays');
+      const own = annotations[5];
+      eq(own.lookup(key('AppTag')).keys().length, 0, 'the tags an app\'s own key leads to are empty');
+      eq(own.lookup(key('AppArticle')).keys().length, 0, 'so is the article');
+      eq(own.lookup(key('A')).lookup(key('N')).decodeText(), 'NextPage', 'the link still does what it did');
+      // Of the named destinations, the one to a page of the PDF stays, under a name that says nothing.
+      const names = catalog.lookup(key('Names')).lookup(key('Dests')).lookup(key('Names')).asArray();
+      eq(names.filter((_, i) => i % 2 === 0).map((n) => n.decodeText()), ['d0000001'], 'the names that stay');
+      // The field on page 2 keeps its value; the one with no place keeps its name and kind only; the signature is unsigned.
+      eq(field.lookup(key('V')).decodeText(), 'Public value', 'the field on page 2 keeps its value');
+      // The field with no place holds the word Find text looked for, so it is taken out of the form.
+      eq(catalog.lookup(key('AcroForm')).lookup(key('Fields')).size(), 1, 'the field that held what was searched for is taken out');
+      assert(!annotations[6].has(key('V')), 'the signature the form doesn\'t list is unsigned');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 is drawn and reads as before');
+      // Redacted with the same boxes but nothing searched for, as the app's test does: the field with
+      // no place on any page stays listed, with its name and kind only.
+      const plain = await call(page, url, 'redactPdf', input, { boxes: found });
+      const plainLeaks = leaksOf(await everything(plain.bytes), 'secret');
+      assert(!plainLeaks.length, `nothing searched for, still in the file: ${plainLeaks.map((l) => l.slice(0, 120))}`);
+      const plainOut = await load(plain.bytes);
+      const fields = plainOut.catalog.lookup(key('AcroForm')).lookup(key('Fields')).asArray().map((r) => plainOut.context.lookup(r));
+      eq(fields.length, 2, 'both fields stay listed');
+      eq(keysOf(fields[1]), ['DA', 'FT', 'T'], 'the field with no place on any page keeps its name and kind only');
+      eq((await look(page, url, result.bytes, 2)).text, (await look(page, url, bytes, 2)).text, 'page 3 reads as before');
+    });
+
+    await test('what a page that stays said of a redacted one goes; links follow the new names (whatAPageThatStaysSaidOrKeptOfARedactedOneGoes)', async () => {
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const fit = key('Fit');
+      const pages = [0, 1, 2].map(() => doc.addPage([595.28, 841.89]));
+      const texts = ['The agent SECRET met them.', 'Public page text stays.', 'A third page.'];
+      pages.forEach((p, i) => content(doc, p, line(texts[i], 700), { Font: { F1: helv.ref } }));
+      const first = pages[0].ref;
+      // The names, in order; the last has lost what it named, as in a damaged list.
+      doc.catalog.set(key('Names'), ctx.obj({ Dests: { Names: [
+        str('Heading SECRET'), [first, 'XYZ', 72, 700, 0],
+        str('Numbered SECRET'), [0, fit],
+        str('Third'), [pages[2].ref, fit],
+        str('Zz SECRET stray'),
+      ] } }));
+      doc.catalog.set(key('Dests'), ctx.obj({ OldSECRET: [first, fit], OldThird: { D: [pages[2].ref, fit] } }));
+      const link = (y, entries) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, y, 300, y + 20], ...entries }));
+      const byName = link(600, { Dest: str('Heading SECRET') });
+      const byOldName = link(570, { A: { S: 'GoTo', D: 'OldSECRET' } });
+      const byNumber = link(540, { Dest: str('Numbered SECRET') });
+      const toPlace = link(510, { Dest: [first, 'XYZ', 72, 650, null] });
+      const toThird = link(480, { Dest: str('Third'), A: { S: 'GoTo', D: 'OldThird' } });
+      const elsewhere = link(450, { A: { S: 'GoToR', F: str('other.pdf'), D: str('Heading SECRET') } });
+      // A film in a comment of page 1, which a button on page 2 plays; and a file kept inside a jump into it.
+      const screen = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Screen', Rect: [72, 300, 300, 500], P: first }));
+      pages[0].node.set(key('Annots'), ctx.obj([screen]));
+      const film = ctx.obj({ Type: 'Rendition', S: 'MR', N: str('clip'), C: {
+        Type: 'MediaClip', S: 'MCD', CT: str('video/mp4'),
+        D: { Type: 'Filespec', F: str('clip.mp4'), EF: { F: ctx.register(ctx.stream('SECRET film')) } },
+      } });
+      const plays = link(420, { A: { S: 'Rendition', AN: screen, R: film, OP: 0 } });
+      const opens = link(390, { A: { S: 'GoToE', D: [0, fit], F: { Type: 'Filespec', F: str('inside.pdf'), EF: { F: ctx.register(ctx.stream('SECRET file kept inside')) } } } });
+      // A web link given as a part of an address: the base the catalog gives stays for it.
+      doc.catalog.set(key('URI'), ctx.obj({ Base: str('https://intranet.example/docs/') }));
+      const relative = link(360, { A: { S: 'URI', URI: str('terms.html') } });
+      // A form with no list of its fields: one shown on page 2, and one beside it with no place on any page.
+      const form = ctx.register(ctx.obj({ T: str('form1') }));
+      const shown = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str('city'), V: str('Public value'), Parent: form, Rect: [72, 330, 300, 350] }));
+      const unseen = ctx.register(ctx.obj({ FT: 'Tx', T: str('number'), V: str('SECRET number'), TU: str('SECRET tooltip'), Parent: form }));
+      ctx.lookup(form).set(key('Kids'), ctx.obj([shown, unseen]));
+      pages[1].node.set(key('Annots'), ctx.obj([byName, byOldName, byNumber, toPlace, toThird, elsewhere, plays, opens, relative, shown]));
+      const bytes = await doc.save({ useObjectStreams: false });
+      const before = await everything(bytes);
+      for (const kept of ['Heading SECRET', 'Numbered SECRET', 'Zz SECRET stray', 'OldSECRET', 'SECRET film', 'SECRET file kept inside', 'Third', 'SECRET number', 'SECRET tooltip']) {
+        assert(before.some((t) => t.includes(kept)), `the source has "${kept}"`);
+      }
+      // Find text finds the name of the place in another PDF a link of page 2 jumps to (4.1.0), and
+      // boxes that page for it; a jump by a name of this PDF's own (GoTo) isn't looked at.
+      eq([...new Set((await call(page, url, 'findText', { name: 'named.pdf', bytes }, 'SECRET')).map((f) => f.pageIndex))], [0, 1], 'the pages Find text boxes');
+      eq((await call(page, url, 'findText', { name: 'named.pdf', bytes }, 'OldSECRET')).length, 0, 'a name of this PDF\'s own');
+      // A box drawn by hand on page 1 only: page 2 stays.
+      const result = await call(page, url, 'redactPdf', { name: 'named.pdf', bytes }, { 0: [{ left: 0.05, top: 0.1, right: 0.95, bottom: 0.3 }] });
+      await saveOutput('redact_named.pdf', result.bytes);
+      const out = await load(result.bytes);
+      const oc = out.context;
+      const firstOut = out.getPages()[0].ref;
+      const annotations = out.getPages()[1].node.lookup(key('Annots')).asArray().map((r) => oc.lookup(r));
+      eq(annotations.length, 10, 'every link and the field stay');
+      const whole = (destination, what) => {
+        assert(destination.get(0) === firstOut, `${what} still jumps to page 1`);
+        eq(destination.get(1).decodeText?.(), 'XYZ', `${what} leads to the page, not to a place on it`);
+        eq([2, 3, 4].map((i) => String(destination.get(i))), ['null', 'null', 'null'], `${what} leads to the page, not to a place on it`);
+      };
+      const [l0, l1, l2, l3, l4, l5, l6, l7, l8] = annotations;
+      whole(l0.lookup(key('Dest')), 'the link by a name');
+      whole(l1.lookup(key('A')).lookup(key('D')), 'the jump by an older name');
+      whole(l2.lookup(key('Dest')), 'the link by a name whose page is a number');
+      whole(l3.lookup(key('Dest')), 'the link to a place');
+      // What stays is named after nothing: one name in the tree, one in the older list, and the link jumps by both.
+      const names = out.catalog.lookup(key('Names')).lookup(key('Dests')).lookup(key('Names')).asArray();
+      eq(names.length, 2, 'one name in the tree');
+      eq(names[0].decodeText(), 'd0000001', 'its new name');
+      assert(oc.lookup(names[1]).get(0) === out.getPages()[2].ref, 'it leads to page 3');
+      eq(l4.lookup(key('Dest')).decodeText(), 'd0000001', 'the link follows it');
+      eq(keysOf(out.catalog.lookup(key('Dests'))), ['d0000002'], 'one name in the older list');
+      eq(l4.lookup(key('A')).lookup(key('D')).decodeText(), 'd0000002', 'the jump follows it');
+      eq(l5.lookup(key('A')).lookup(key('D')).decodeText(), 'Heading SECRET', 'a jump into another PDF names a place there');
+      assert(!l6.lookup(key('A')).has(key('R')), 'the film of a comment that went');
+      const inside = l7.lookup(key('A')).lookup(key('F'));
+      assert(!inside.has(key('EF')), 'the file kept inside the action');
+      eq(inside.lookup(key('F')).decodeText(), 'inside.pdf', 'its name stays');
+      eq(out.catalog.lookup(key('URI'))?.lookup(key('Base'))?.decodeText(), 'https://intranet.example/docs/', 'the base a link still needs');
+      eq(l8.lookup(key('A')).lookup(key('URI')).decodeText(), 'terms.html', 'that link');
+      // The field page 2 shows is whole; the one beside it keeps its name and its kind.
+      const shownOut = annotations[9];
+      eq(shownOut.lookup(key('V')).decodeText(), 'Public value', 'the field page 2 shows keeps its value');
+      const kids = shownOut.lookup(key('Parent')).lookup(key('Kids')).asArray().map((r) => oc.lookup(r));
+      eq(kids.length, 2, 'both fields stay under the form');
+      eq(keysOf(kids[1]), ['FT', 'Parent', 'T'], 'the field with no place on any page keeps its name and kind only');
+      // Only the name of the place in the other PDF is left, which this one says nothing of.
+      const all = await everything(result.bytes);
+      const leaks = leaksOf(all, 'secret').filter((t) => t !== 'Heading SECRET');
+      assert(!leaks.length, `still in the file: ${leaks.map((l) => l.slice(0, 120))}`);
+      assert(!all.some((t) => t.includes('Third')), 'the old names of the places that stay');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 is drawn and reads as before');
+    });
+
+    await test('with no form, a field only a widget of a page that stays leads to loses what Find text looked for, and a signature its signer (4.1.0)', async () => {
+      // No /AcroForm. Page 2 has a widget of field P, whose other kid names the searched word and
+      // has a widget on no page (its page was deleted before); and a signature field only as a
+      // widget of page 2 (the app's Redaction.kt 4.1.0: fieldRoots, and the unlisted signature).
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const pages = [0, 1, 2].map(() => doc.addPage([595.28, 841.89]));
+      const texts = ['Report on Kowalczyk', 'Second page', 'Third page'];
+      pages.forEach((p, i) => content(doc, p, line(texts[i], 700), { Font: { F1: helv.ref } }));
+      const parent = ctx.register(ctx.obj({ FT: 'Tx', T: str('form1') }));
+      const shown = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', T: str('a'), V: str('Public value'), Parent: parent, Rect: [72, 460, 300, 480] }));
+      const lost = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [72, 400, 300, 420] }));
+      const named = ctx.register(ctx.obj({ T: str('Kowalczyk copy'), V: str('kept elsewhere'), Parent: parent, Kids: [lost] }));
+      ctx.lookup(lost).set(key('Parent'), named);
+      ctx.lookup(parent).set(key('Kids'), ctx.obj([shown, named]));
+      const signed = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Sig', T: str('signature'), Rect: [72, 420, 300, 440],
+        V: { Type: 'Sig', Name: str('SECRET signer'), Reason: str('SECRET reason'), Location: str('SECRET place') }, Lock: { Type: 'SigFieldLock', Action: 'All' } }));
+      pages[1].node.set(key('Annots'), ctx.obj([shown, signed]));
+      const bytes = await doc.save({ useObjectStreams: false });
+      const before = await everything(bytes);
+      for (const kept of ['Kowalczyk copy', 'SECRET signer']) assert(before.some((t) => t.includes(kept)), `the source has "${kept}"`);
+      const input = { name: 'unlisted.pdf', bytes };
+      const found = await call(page, url, 'findText', input, 'Kowalczyk');
+      eq([...new Set(found.map((f) => f.pageIndex))], [0], 'page 1 is boxed');
+      const result = await call(page, url, 'redactPdf', input, { boxes: found, searched: ['Kowalczyk'] });
+      const leaks = leaksOf(await everything(result.bytes), 'kowalczyk');
+      assert(!leaks.length, `the searched word is still in the file: ${leaks}`);
+      const signer = leaksOf(await everything(result.bytes), 'secret');
+      assert(!signer.length, `what the signature says of its signer is still in the file: ${signer}`);
+      const out = await load(result.bytes);
+      const oc = out.context;
+      const [shownOut, signedOut] = out.getPages()[1].node.lookup(key('Annots')).asArray().map((r) => oc.lookup(r));
+      eq(shownOut.lookup(key('V')).decodeText(), 'Public value', 'the field page 2 shows keeps its value');
+      eq(shownOut.lookup(key('Parent')).lookup(key('Kids')).size(), 1, 'the field that held the word is taken out of the form');
+      assert(!signedOut.has(key('V')) && !signedOut.has(key('Lock')), 'the signature is unsigned');
+      eq(signedOut.lookup(key('T')).decodeText(), 'signature', 'the signature field stays');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 is drawn and reads as before');
+    });
+
+    await test('a file name that holds what was searched for gives Redacted_PDF, unless a name is typed', async () => {
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      doc.addPage([300, 200]).drawText('Jane Smith', { x: 20, y: 100, size: 14, font: helv });
+      const input = { name: 'Smith_Jane_report.pdf', bytes: await doc.save() };
+      const boxes = { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] };
+      const named = async (hooks) => {
+        const r = await call(page, url, 'redactPdf', input, { boxes, ...hooks });
+        return [r.name, r.nameChanged];
+      };
+      eq(await named({ searched: ['smith'] }), ['Redacted_PDF.pdf', true], 'searched, no name given');
+      eq(await named({ searched: ['smith'], name: 'Smith_Jane_report_redacted' }), ['Redacted_PDF.pdf', true], 'searched, the name suggested');
+      eq(await named({ searched: ['Smith'], name: 'Smith for the court' }), ['Smith for the court.pdf', false], 'a name typed');
+      eq(await named({ searched: ['Jones'] }), ['Smith_Jane_report_redacted.pdf', false], 'searched for what the name lacks');
+      eq(await named({}), ['Smith_Jane_report_redacted.pdf', false], 'nothing searched');
     });
 
     await test('pages keeping what a box hides out of sight become pictures too', async () => {
@@ -1171,9 +1651,12 @@ async function run(browser, { viewport } = {}) {
       const lines = boxList(found).map(R.acrossPage);
       const whole = await call(page, url, 'redactPdf', source, { boxes: lines.map((b) => ({ pageIndex: b.page, box: b })) });
       const frames = await call(page, url, 'pageFrames', source);
+      // The smallest box, which Find text puts at page 1's sticky note (4.1.0), stays as it is.
+      const mark = (b) => b.right - b.left <= R.MIN_SIZE * 1.01 && b.bottom - b.top <= R.MIN_SIZE * 1.01;
+      eq(lines.filter(mark).map((b) => b.page), [0], 'the smallest box at page 1\'s note stays the smallest');
       for (const i of [0, 1, 3]) {
         const [w, h] = R.pixelSize(frames[i].shownWidth, frames[i].shownHeight);
-        const mine = lines.filter((b) => b.page === i);
+        const mine = lines.filter((b) => b.page === i && !mark(b));
         for (const b of mine) {
           if (b.down) eq([b.top, b.bottom], [0, 1], `page ${i + 1}: top to bottom`);
           else eq([b.left, b.right], [0, 1], `page ${i + 1}: left to right`);
@@ -1505,6 +1988,295 @@ async function run(browser, { viewport } = {}) {
       eq((await cut(map, [0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22])).text, `${head}1 beginbfchar\n<01> <FFFD>\nendbfchar\n\nendcmap`, 'a map that would be left without any entry');
     });
 
+    await test('pages whose scans share a table of shapes become pictures too (pagesWhoseScansShareATableOfShapesBecomePicturesToo)', async () => {
+      // Scans can share a table of letter shapes (/JBIG2Globals), which holds those of every page
+      // that uses it. Page 1 has the box; page 2's scan uses its table; page 3 has no scan; page
+      // 4's scan has a copy of the table (the same bytes in an object of its own, as the parts of
+      // a split PDF merged again have); page 5's scan has a table of another scan. The scans are
+      // listed and not drawn: nothing has to read them, and they stay in the file all the same.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const tableOf = (shapes) => ctx.register(ctx.stream(shapes));
+      const shared = tableOf('SHAPES OF EVERY PAGE');
+      const scan = (table) => ctx.register(ctx.stream(new Uint8Array(8), {
+        Type: 'XObject', Subtype: 'Image', Width: 8, Height: 8, BitsPerComponent: 1, ColorSpace: 'DeviceGray',
+        Filter: 'JBIG2Decode', DecodeParms: { JBIG2Globals: table },
+      }));
+      const tables = [shared, shared, null, tableOf('SHAPES OF EVERY PAGE'), tableOf('SHAPES OF ANOTHER SCAN')];
+      ['Top SECRET', 'Second page', 'Third page', 'Fourth page', 'Fifth page'].forEach((text, i) => {
+        const p = doc.addPage([595, 842]);
+        p.node.set(key('Resources'), ctx.obj({ Font: { F1: helv.ref }, ...(tables[i] ? { XObject: { Scan: scan(tables[i]) } } : {}) }));
+        p.node.set(key('Contents'), ctx.register(ctx.stream(line(text, 700))));
+      });
+      const bytes = await doc.save({ useObjectStreams: false });
+      const result = await call(page, url, 'redactPdf', { name: 'shapes.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.7, bottom: 0.2 }] });
+      await saveOutput('redact_shapes.pdf', result.bytes);
+      eq(result.picturedPages, [0, 1, 3], 'the pages sharing the table, or a copy of it, are pictures');
+      for (const [index, text] of [[1, ''], [2, 'Third page'], [3, ''], [4, 'Fifth page']]) {
+        eq((await look(page, url, result.bytes, index)).text.trim(), text, `page ${index + 1}'s text`);
+      }
+      const out = await load(result.bytes);
+      const left = [];
+      for (const [, obj] of out.context.enumerateIndirectObjects()) {
+        const table = obj instanceof PDFStream ? obj.dict.lookup(key('DecodeParms'))?.lookup?.(key('JBIG2Globals')) : null;
+        if (table instanceof PDFRawStream) left.push(decoded(table).toString('latin1'));
+      }
+      eq(left, ['SHAPES OF ANOTHER SCAN'], 'only the scan with a table of its own is left');
+    });
+
+    await test('a field a box covers, with a copy of it no page shows, makes that copy\'s page a picture', async () => {
+      // A form can repeat one field on several pages (a name typed once). Page 1's copy is under
+      // the box; page 2's is hidden, page 3's lies outside what the page shows, page 4 has none:
+      // the field would keep its value in the file for the copies of pages 2 and 3, with nothing
+      // to draw a box on. With a copy page 5 shows, the value is there to see and to box.
+      const made = async (shown) => {
+        const doc = await PDFDocument.create({ updateMetadata: false });
+        const ctx = doc.context;
+        const helv = await doc.embedFont(StandardFonts.Helvetica);
+        const pages = [];
+        for (let i = 0; i < (shown ? 5 : 4); i++) {
+          const p = doc.addPage([595, 842]);
+          p.node.set(key('Resources'), ctx.obj({ Font: { F1: helv.ref } }));
+          p.node.set(key('Contents'), ctx.register(ctx.stream(line(`Page ${i + 1}`, 760))));
+          pages.push(p);
+        }
+        const field = ctx.register(ctx.obj({ FT: 'Tx', T: str('name'), V: str('Jane SECRET Doe'), DA: str('/Helv 12 Tf 0 g') }));
+        const widget = (p, rect, flags) => {
+          const w = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Parent: field, Rect: rect, F: flags, P: p.ref }));
+          p.node.set(key('Annots'), ctx.obj([w]));
+          return w;
+        };
+        const kids = [
+          widget(pages[0], [72, 700, 300, 720], 4),
+          widget(pages[1], [72, 700, 300, 720], 4 | 2),
+          widget(pages[2], [700, 700, 900, 720], 4),
+        ];
+        if (shown) kids.push(widget(pages[4], [72, 700, 300, 720], 4));
+        ctx.lookup(field).set(key('Kids'), ctx.obj(kids));
+        doc.catalog.set(key('AcroForm'), ctx.obj({ Fields: [field], DA: str('/Helv 12 Tf 0 g'), DR: { Font: { Helv: helv.ref } } }));
+        return doc.save({ useObjectStreams: false });
+      };
+      const overField = { 0: [{ left: 0.1, top: 0.12, right: 0.55, bottom: 0.18 }] };
+      const hidden = await call(page, url, 'redactPdf', { name: 'copies.pdf', bytes: await made(false) }, overField);
+      eq(hidden.picturedPages, [0, 1, 2], 'the pages with the hidden copy and the copy off the page are pictures too');
+      assert(!leaksOf(await everything(hidden.bytes), 'secret').length, 'the value is gone from the file');
+      eq((await look(page, url, hidden.bytes, 3)).text.trim(), 'Page 4', 'the page without a copy stays');
+      const shown = await call(page, url, 'redactPdf', { name: 'copies.pdf', bytes: await made(true) }, overField);
+      eq(shown.picturedPages, [0], 'with a copy a page without boxes shows, no other page becomes a picture');
+    });
+
+    await test('of a form\'s list only the fonts its fields are written in count (theFontAFieldIsDrawnWithStaysWhole, aFontNoPageThatStaysShowsTextWithIsEmptied)', async () => {
+      // As ReportLab lists fonts: page 1 shows a name in a font of its own, page 2 only Helvetica,
+      // and has a field. The form's own list has the font too, without /Type (LibreOffice lists
+      // every font of the PDF there).
+      const made = async (style, withPlain = false) => {
+        const doc = await PDFDocument.create({ updateMetadata: false });
+        doc.registerFontkit(fontkit);
+        const ctx = doc.context;
+        const helv = await doc.embedFont(StandardFonts.Helvetica);
+        // Courier, not embedded: every letter 600 wide.
+        const extra = withPlain ? { FX: ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Courier', Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126, Widths: Array(95).fill(600) })) } : {};
+        const own = await doc.embedFont(await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf', import.meta.url)), { subset: true });
+        const shared = ctx.register(ctx.obj({ Font: { F1: helv.ref, F2: own.ref, ...extra } }));
+        const pageOf = (text) => {
+          const p = doc.addPage([595, 842]);
+          p.node.set(key('Resources'), shared);
+          p.node.set(key('Contents'), ctx.register(ctx.stream(text)));
+          return p;
+        };
+        pageOf(`BT /F1 12 Tf 72 760 Td (Account holder:) Tj ET BT /F2 16 Tf 72 720 Td ${own.encodeText('Wolfgang Tifflinger')} Tj ET${extra.FX ? ' BT /FX 16 Tf 72 680 Td (SECRET) Tj ET' : ''}`);
+        const second = pageOf('BT /F1 12 Tf 72 760 Td (Name:) Tj ET');
+        const field = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str('name'), DA: str(style), Rect: [120, 695, 320, 715], P: second.ref }));
+        second.node.set(key('Annots'), ctx.obj([field]));
+        await doc.flush();
+        const untyped = ctx.obj({});
+        for (const [k, v] of ctx.lookup(own.ref).entries()) if (k.decodeText() !== 'Type') untyped.set(k, v);
+        ctx.assign(own.ref, untyped);
+        doc.catalog.set(key('AcroForm'), ctx.obj({ Fields: [field], DR: { Font: { F2: own.ref, Helv: helv.ref, ...extra } } }));
+        return { bytes: await doc.save(), ref: own.ref };
+      };
+      const ownOf = async (bytes) => {
+        const doc = await load(bytes);
+        return doc.getPages()[1].node.Resources().lookup(key('Font')).lookup(key('F2'));
+      };
+      const boxOne = { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] };
+      // The font no field is written in: emptied like any other.
+      const listed = await made('/Helv 12 Tf 0 g');
+      const listedOut = await call(page, url, 'redactPdf', { name: 'form-listed-font.pdf', bytes: listed.bytes }, boxOne);
+      const emptied = await ownOf(listedOut.bytes);
+      assert(!emptied.has(key('ToUnicode')) && !emptied.has(key('DescendantFonts')), 'a font the form lists and no field is written in keeps no program and no map');
+      eq((await programsOf(listedOut.bytes)).length, 0, 'no font program is left');
+      assert(await sameAs(page, url, listed.bytes, listedOut.bytes, 1), 'page 2 looks and copies out as before');
+      // The font the field is written in: whole.
+      const named = await made('/F2 12 Tf 0 g');
+      const namedOut = await call(page, url, 'redactPdf', { name: 'form-font.pdf', bytes: named.bytes }, boxOne);
+      const [before] = await programsOf(named.bytes);
+      const [after] = await programsOf(namedOut.bytes);
+      assert(after && after.bytes.equals(before.bytes), 'the font the field is written in keeps its program');
+      assert(decoded((await ownOf(namedOut.bytes)).lookup(key('ToUnicode'))).equals(decoded((await ownOf(named.bytes)).lookup(key('ToUnicode')))), 'and its map');
+      // Chrome's viewer writes a letter the field's font hasn't with any font of the form's list
+      // that isn't embedded: such a font stays whole while a page that stays has a field.
+      const withPlain = await made('/Helv 12 Tf 0 g', true);
+      const plainOut = await call(page, url, 'redactPdf', { name: 'form-plain-font.pdf', bytes: withPlain.bytes }, boxOne);
+      const widths = (await load(plainOut.bytes)).getPages()[1].node.Resources().lookup(key('Font')).lookup(key('FX')).lookup(key('Widths'))?.asArray().map((w) => w.asNumber()) ?? [];
+      eq(widths.filter((w) => w === 600).length, 95, 'a font of the form\'s list that isn\'t embedded keeps every width');
+    });
+
+    await test('a LibreOffice form\'s one list: the redacted page\'s picture, gradient and marked-content note go', async () => {
+      // LibreOffice gives a PDF with a form control one list for everything: every page's, the
+      // page tree's and the form's. Page 1 draws a red picture, paints a gradient mesh and marks
+      // content with a note; page 2 its own picture, gradient and note, and has the field. Counted
+      // as the form's, all the list holds stayed whole (the app's whatStillLedToWhatARedactedPageHeldIsEmptied).
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const red = await doc.embedPng(png(40, 40, [255, 0, 0]));
+      const blue = await doc.embedPng(png(40, 40, [0, 0, 255]));
+      // A mesh of one red triangle (flag, x, y, r, g, b a byte each).
+      const mesh = ctx.register(ctx.stream(Uint8Array.from([0, 0, 0, 255, 0, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 255, 0, 0]), {
+        ShadingType: 4, ColorSpace: 'DeviceRGB', BitsPerCoordinate: 8, BitsPerComponent: 8, BitsPerFlag: 8,
+        Decode: [300, 400, 300, 400, 0, 1, 0, 1, 0, 1], Note: str('SECRET mesh of a drawing'),
+      }));
+      const axial = ctx.obj({
+        ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [300, 0, 400, 0],
+        Function: { FunctionType: 2, Domain: [0, 1], C0: [1, 1, 1], C1: [0, 0, 1], N: 1 },
+      });
+      const shared = ctx.register(ctx.obj({
+        Font: { F1: helv.ref, Helv: helv.ref },
+        XObject: { ImS: red.ref, ImP: blue.ref },
+        Shading: { ShS: mesh, ShP: axial },
+        Properties: { MCs: { ActualText: str('SECRET said by marked content') }, MCp: { ActualText: str('public marked content') } },
+      }));
+      const pages = [0, 1, 2].map(() => doc.addPage([595, 842]));
+      for (const p of pages) p.node.set(key('Resources'), shared);
+      doc.catalog.lookup(key('Pages')).set(key('Resources'), shared);
+      const draw = (p, text, im, sh, mc) => p.node.set(key('Contents'), ctx.register(ctx.stream(`${line(text, 700)} q 100 0 0 100 72 500 cm /${im} Do Q q 300 300 100 100 re W n /${sh} sh Q /Span /${mc} BDC EMC`)));
+      draw(pages[0], 'The agent met them.', 'ImS', 'ShS', 'MCs');
+      draw(pages[1], 'Public page text stays.', 'ImP', 'ShP', 'MCp');
+      pages[2].node.set(key('Contents'), ctx.register(ctx.stream(line('A third page.', 700))));
+      const field = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str('city'), V: str('Public value'), DA: str('/Helv 12 Tf 0 g'), Rect: [72, 460, 300, 480], P: pages[1].ref }));
+      pages[1].node.set(key('Annots'), ctx.obj([field]));
+      doc.catalog.set(key('AcroForm'), ctx.obj({ Fields: [field], DR: shared, DA: str('/Helv 12 Tf 0 g') }));
+      const bytes = await doc.save({ useObjectStreams: false });
+      for (const kept of ['SECRET mesh of a drawing', 'SECRET said by marked content']) assert((await everything(bytes)).some((t) => t.includes(kept)), `the source has "${kept}"`);
+      const result = await call(page, url, 'redactPdf', { name: 'libreoffice-form.pdf', bytes }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
+      await saveOutput('redact_libreoffice_form.pdf', result.bytes);
+      const leaks = leaksOf(await everything(result.bytes), 'secret');
+      assert(!leaks.length, `still in the file: ${leaks.map((l) => l.slice(0, 120))}`);
+      const out = await load(result.bytes);
+      const list = out.getPages()[1].node.lookup(key('Resources'));
+      const of = (kind, name) => list.lookup(key(kind)).lookup(key(name));
+      eq(of('XObject', 'ImS').dict.lookup(key('Width')).asNumber(), 1, 'the picture only the redacted page drew is a single pixel');
+      eq(of('XObject', 'ImP').dict.lookup(key('Width')).asNumber(), 40, 'the picture of the page that stays is whole');
+      eq(of('Shading', 'ShS').dict.keys().filter((k) => !['Length', 'Filter'].includes(k.decodeText())).length, 0, 'the gradient only the redacted page painted with is empty');
+      assert(of('Shading', 'ShP').has(key('Function')), 'the gradient of the page that stays is whole');
+      eq(of('Properties', 'MCs').keys().length, 0, 'what marked content of the redacted page said is gone');
+      eq(of('Properties', 'MCp').lookup(key('ActualText')).decodeText(), 'public marked content', 'that of the page that stays is whole');
+      assert(!(await anImageIsRed(page, url, result.bytes)), 'no picture left in the file is red');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 is drawn and reads as before');
+    });
+
+    await test('a page that stays and cannot be read keeps whole only the fonts it can reach; BX and EX are read (aPageThatCannotBeReadKeepsOnlyTheFontsItCanReachWhole)', async () => {
+      // Page 1 goes, and shows text with two fonts. Page 2 shares the first and can be read (between
+      // BX and EX a viewer passes over what it doesn't know: the two themselves are read); page 3
+      // has only the second and an operator the PDF format hasn't. Page 3 might show any letter of
+      // that font, which stays whole; it can't reach the font pages 1 and 2 share, which forgets
+      // what only page 1 showed (and stayed whole when one unread page kept every font).
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      doc.registerFontkit(fontkit);
+      const ctx = doc.context;
+      const ttf = await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf', import.meta.url));
+      const font = await doc.embedFont(ttf, { subset: true });
+      const other = await doc.embedFont(ttf, { subset: true });
+      const pageOf = (fonts, text) => {
+        const p = doc.addPage([595, 842]);
+        p.node.set(key('Resources'), ctx.obj({ Font: fonts }));
+        p.node.set(key('Contents'), ctx.register(ctx.stream(text)));
+      };
+      pageOf({ F1: font.ref, F7: other.ref }, `BT /F1 20 Tf 72 700 Td ${font.encodeText('Wolfgang Tifflinger')} Tj /F7 20 Tf 0 -40 Td ${other.encodeText('jazz')} Tj ET`);
+      pageOf({ F1: font.ref }, `BX EX BT /F1 20 Tf 72 700 Td ${font.encodeText('gnome')} Tj ET`);
+      pageOf({ F7: other.ref }, `BT /F7 20 Tf 72 700 Td ${other.encodeText('quiz')} Tj ET 1 2 3 unknownop`);
+      const bytes = await doc.save();
+      const fontAt = async (b, index, name) => (await load(b)).getPages()[index].node.Resources().lookup(key('Font')).lookup(key(name));
+      const programOf = (f) => decoded(f.lookup(key('DescendantFonts')).lookup(0).lookup(key('FontDescriptor')).lookup(key('FontFile2')));
+      const result = await call(page, url, 'redactPdf', { name: 'unread-elsewhere.pdf', bytes }, { 0: [{ left: 0, top: 0, right: 1, bottom: 1 }] });
+      const lettersOf = (f) => {
+        const text = decoded(f.lookup(key('ToUnicode'))).toString('latin1');
+        const letters = [];
+        for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+          for (const m of block[1].matchAll(/<[0-9A-Fa-f]+>\s*<([0-9A-Fa-f]+)>/g)) letters.push(String.fromCharCode(parseInt(m[1], 16)));
+        }
+        for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+          for (const m of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+            for (let c = parseInt(m[1], 16); c <= parseInt(m[2], 16); c++) letters.push(String.fromCharCode(parseInt(m[3], 16) + c - parseInt(m[1], 16)));
+          }
+        }
+        return [...new Set(letters)].filter((c) => c.trim()).sort().join('');
+      };
+      eq(lettersOf(await fontAt(result.bytes, 1, 'F1')), 'egmno', 'the font the pages share spells what page 2 shows, no more');
+      assert(decoded((await fontAt(result.bytes, 2, 'F7')).lookup(key('ToUnicode'))).equals(decoded((await fontAt(bytes, 2, 'F7')).lookup(key('ToUnicode')))), 'the font of the page that can\'t be read keeps its map');
+      assert(programOf(await fontAt(result.bytes, 2, 'F7')).equals(programOf(await fontAt(bytes, 2, 'F7'))), 'and its program');
+      assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out as before');
+      assert(await sameAs(page, url, bytes, result.bytes, 2), 'page 3 looks and copies out as before');
+    });
+
+    await test('a font that forgets letters loses /CharSet and /CIDSet, and its program the widths and names of the glyphs blanked', async () => {
+      // LibreOffice's letter (page 1 山田太郎 様, page 2 太郎), its one-byte TrueType font given a
+      // /CharSet and a post table that names its glyphs (version 2), as other makers write them.
+      const letter = await load(await readFile(join(root, 'tests', 'fixtures', 'redact', 'libreoffice-letter.pdf')));
+      const lctx = letter.context;
+      let descriptorRef;
+      for (const [ref, obj] of lctx.enumerateIndirectObjects()) if (obj instanceof PDFDict && obj.lookup(key('Type'))?.asString?.() === '/FontDescriptor') descriptorRef = ref;
+      const descriptor = lctx.lookup(descriptorRef);
+      const program = decoded(descriptor.lookup(key('FontFile2')));
+      const named = withPostNames(program, ['yama', 'ta', 'futo', 'rou', 'space', 'sama']);
+      descriptor.set(key('FontFile2'), lctx.register(lctx.flateStream(named, { Length1: named.length })));
+      descriptor.set(key('CharSet'), str('/yama/ta/futo/rou/space/sama'));
+      const bytes = await letter.save();
+      const found = await call(page, url, 'findText', { name: 'letter.pdf', bytes }, '山田太郎');
+      const result = await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes }, found);
+      const out = await load(result.bytes);
+      let cut;
+      for (const [, obj] of out.context.enumerateIndirectObjects()) if (obj instanceof PDFDict && obj.lookup(key('Type'))?.asString?.() === '/FontDescriptor') cut = obj;
+      assert(!cut.has(key('CharSet')), 'the list of every glyph by name goes');
+      const after = decoded(cut.lookup(key('FontFile2')));
+      const tables = (b) => Object.fromEntries(Array.from({ length: b.readUInt16BE(4) }, (_, i) => [b.subarray(12 + 16 * i, 16 + 16 * i).toString('latin1'), b.readUInt32BE(20 + 16 * i)]));
+      eq(after.readUInt32BE(tables(after).post), 0x00030000, 'the post table names no glyph');
+      const metrics = (b) => {
+        const t = tables(b);
+        const count = b.readUInt16BE(t.maxp + 4);
+        const long = b.readInt16BE(t.head + 50);
+        const start = (g) => (long ? b.readUInt32BE(t.loca + 4 * g) : 2 * b.readUInt16BE(t.loca + 2 * g));
+        return Array.from({ length: count }, (_, g) => ({ outlined: start(g + 1) > start(g), advance: b.readUInt16BE(t.hmtx + 4 * g), bearing: b.readInt16BE(t.hmtx + 4 * g + 2) }));
+      };
+      const was = metrics(Buffer.from(named));
+      const now = metrics(after);
+      const blanked = was.map((m, g) => m.outlined && !now[g].outlined);
+      eq(blanked.filter(Boolean).length, 3, 'the glyphs of 山, 田 and 様 are blank');
+      was.forEach((m, g) => {
+        if (blanked[g]) eq([now[g].advance, now[g].bearing], [0, 0], `glyph ${g}: its width and side bearing are gone`);
+        else eq([now[g].advance, now[g].bearing], [m.advance, m.bearing], `glyph ${g}: its width and side bearing stay`);
+      });
+      assert(await sameAs(page, url, bytes, result.bytes, 1), "the letter's page 2 looks and copies out as before");
+
+      // A composite font with a /CIDSet, as PDFBox and others write one cut down.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      doc.registerFontkit(fontkit);
+      const font = await doc.embedFont(await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf', import.meta.url)), { subset: true });
+      doc.addPage([595, 842]).drawText('Wolfgang Tifflinger', { x: 72, y: 700, size: 20, font });
+      doc.addPage([595, 842]).drawText('gnome', { x: 72, y: 700, size: 20, font });
+      await doc.flush();
+      const cidDescriptor = doc.context.lookup(font.ref).lookup(key('DescendantFonts')).lookup(0).lookup(key('FontDescriptor'));
+      cidDescriptor.set(key('CIDSet'), doc.context.register(doc.context.flateStream(new Uint8Array(32).fill(0xFF))));
+      const composite = await doc.save();
+      const cidResult = await call(page, url, 'redactPdf', { name: 'cidset.pdf', bytes: composite }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
+      const cidFont = (await load(cidResult.bytes)).getPages()[1].node.Resources().lookup(key('Font')).entries()[0][1];
+      const cutDescriptor = (await load(cidResult.bytes)).context.lookup(cidFont).lookup(key('DescendantFonts')).lookup(0).lookup(key('FontDescriptor'));
+      assert(!cutDescriptor.has(key('CIDSet')), 'the list of every glyph by CID goes');
+      assert(await sameAs(page, url, composite, cidResult.bytes, 1), 'page 2 looks and copies out as before');
+    });
+
     await test('find text finds what comments say', async () => {
       const doc = await PDFDocument.create({ updateMetadata: false });
       const ctx = doc.context;
@@ -1558,6 +2330,79 @@ async function run(browser, { viewport } = {}) {
       const result = await call(page, url, 'redactPdf', input, [...smith, ...silva], { searched: ['smith', 'ana silva'] });
       const all = await everything(result.bytes);
       assert(!leaksOf(all, 'smith').length && !leaksOf(all, 'silva').length, `gone: ${[...leaksOf(all, 'smith'), ...leaksOf(all, 'silva')]}`);
+    });
+
+    await test('find text boxes what a page holds besides its text (findTextBoxesWhatAPageHoldsBesidesItsText, 4.1.0)', async () => {
+      // Page 1 has "Lee" inside "sleeve", a note by Lee Wong and a link whose script mails
+      // lee.wong@…: one box more, the smallest, so that taking the box off "sleeve" still redacts
+      // the page. Page 2's field holds "Lee Wong 1975" and its look is bars, as a barcode's is: it
+      // is boxed whole. Page 3's field spells its value: the box of its text only. Then, beyond the
+      // app's test: page 4's button says "Lee pressed" only when pressed (a small box), and page 5's
+      // fields keep their values as a stream and as rich text, their looks never drawn again; page
+      // 6 has only a link whose script names lee.wong. Page 7's comment and field write their rich
+      // text with HTML's names for letters (&eacute;), which the app's Html.fromHtml reads.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const pages = [0, 1, 2, 3, 4, 5, 6].map(() => doc.addPage([595, 842]));
+      write(pages[0], 0, helv, 'A mark on the sleeve.', 72, 700);
+      const note = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [500, 700, 520, 720], Contents: str('Check this'), T: str('Lee Wong') }));
+      const script = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 600, 300, 620], A: { S: 'JavaScript', JS: str('this.mailDoc({cTo: "lee.wong@example.org"});') } }));
+      pages[0].node.set(PDFName.of('Annots'), ctx.obj([note, script]));
+      const resources = ctx.obj({ Font: { Helv: helv.ref } });
+      const look = (content) => ctx.register(ctx.stream(content, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 228, 20], Resources: resources }));
+      const field = (title, entries, content) => ctx.register(ctx.obj({
+        Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str(title), DA: str('/Helv 12 Tf 0 g'), F: 4, Rect: [72, 460, 300, 480], AP: { N: look(content) }, ...entries,
+      }));
+      const bars = field('code', { V: str('Lee Wong 1975') }, '0 g 2 2 6 16 re 12 2 3 16 re 20 2 8 16 re f');
+      const spelt = field('name', { V: str('Lee Chang') }, 'BT /Helv 12 Tf 2 5 Td (Lee Chang) Tj ET');
+      const button = ctx.register(ctx.obj({
+        Type: 'Annot', Subtype: 'Widget', FT: 'Btn', Ff: 65536, T: str('send'), F: 4, Rect: [72, 460, 300, 480],
+        MK: { CA: str('Push'), AC: str('Lee pressed') }, AP: { N: look('BT /Helv 12 Tf 2 5 Td (Push) Tj ET') },
+      }));
+      const streamed = field('notes', { V: ctx.register(ctx.stream('Lee Stream kept as a stream')) }, 'BT /Helv 12 Tf 2 5 Td (Old notes) Tj ET');
+      const rich = ctx.register(ctx.obj({
+        Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str('rich'), DA: str('/Helv 12 Tf 0 g'), F: 4, Rect: [72, 300, 300, 320], Ff: 33554432,
+        RV: str('<body><p>Lee <b>Rich</b> text</p></body>'), AP: { N: look('BT /Helv 12 Tf 2 5 Td (Other) Tj ET') },
+      }));
+      pages[1].node.set(PDFName.of('Annots'), ctx.obj([bars]));
+      pages[2].node.set(PDFName.of('Annots'), ctx.obj([spelt]));
+      pages[3].node.set(PDFName.of('Annots'), ctx.obj([button]));
+      pages[4].node.set(PDFName.of('Annots'), ctx.obj([streamed, rich]));
+      // Page 6: only a link whose script, kept as a stream, mails lee.wong@…
+      pages[5].node.set(PDFName.of('Annots'), ctx.obj([ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 600, 300, 620], A: { S: 'JavaScript', JS: ctx.register(ctx.stream('this.mailDoc({cTo: "lee.wong@example.org"});')) } }))]));
+      // Page 7: a comment by its rich text only, and a field by its rich text value only.
+      const named = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FreeText', Rect: [72, 600, 300, 640], Contents: str('A note'), DA: str('/Helv 12 Tf 0 g'),
+        RC: str('<body><p>Jos&eacute; Ram&iacute;rez&nbsp;&ndash; &frac12;</p></body>') }));
+      const richNamed = ctx.register(ctx.obj({
+        Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: str('who'), DA: str('/Helv 12 Tf 0 g'), F: 4, Rect: [72, 300, 300, 320], Ff: 33554432,
+        RV: str('<body><p>Zo&euml; Brown</p></body>'), AP: { N: look('BT /Helv 12 Tf 2 5 Td (Other) Tj ET') },
+      }));
+      pages[6].node.set(PDFName.of('Annots'), ctx.obj([named, richNamed]));
+      doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [bars, spelt, button, streamed, rich, richNamed], DA: str('/Helv 12 Tf 0 g'), DR: resources }));
+      const input = { name: 'besides.pdf', bytes: await doc.save({ useObjectStreams: false }) };
+      const found = await call(page, url, 'findText', input, 'Lee');
+      const matches = [...new Set(found.map((f) => f.match))].map((m) => found.filter((f) => f.match === m));
+      eq(matches.map((m) => m[0].pageIndex), [0, 0, 1, 2, 3, 4, 4, 5], 'the word in the text, one box more for page 1, the barcode, the name as text, the button, the two fields, the script');
+      const size = (m) => [m[0].box.right - m[0].box.left, m[0].box.bottom - m[0].box.top];
+      const smallest = (m) => size(m).every((v) => near(v, R.MIN_SIZE, 1e-6));
+      assert(matches[1].length === 1 && smallest(matches[1]), `one more box on page 1, the smallest: ${JSON.stringify(size(matches[1]))}`);
+      for (const [i, what] of [[2, 'the barcode'], [5, 'the value kept as a stream'], [6, 'the value kept as rich text']]) {
+        const [w, h] = size(matches[i]);
+        assert(near(w, 228 / 595, 0.01) && near(h, 20 / 842, 0.005), `${what} is boxed whole: ${w * 595} × ${h * 842}`);
+      }
+      assert(size(matches[3])[0] < 100 / 595, `the name is boxed as text, inside its field: ${JSON.stringify(matches[3][0].box)}`);
+      assert(smallest(matches[4]) && smallest(matches[7]), 'the button and the script get the smallest box');
+      // The box over "sleeve" is taken off: page 1 is redacted all the same.
+      const result = await call(page, url, 'redactPdf', input, found.filter((f) => f.match !== matches[0][0].match));
+      eq(result.redactedPages, [0, 1, 2, 3, 4, 5], 'every page redacted');
+      const all = await everything(result.bytes);
+      const leaks = all.filter((t) => ['Lee Wong', 'lee.wong', 'Lee Chang', 'Lee pressed', 'Lee Stream', 'Rich'].some((w) => t.includes(w)));
+      assert(!leaks.length, `still in the file: ${leaks.map((l) => l.slice(0, 80))}`);
+      // HTML's names for letters are read in rich text: the comment, and the field boxed whole.
+      for (const [query, what] of [['José Ramírez', 'the comment'], ['Jose', 'the comment, without the accent'], ['Ramírez – ½', 'the comment, its dash and half'], ['Zoë Brown', 'the field']]) {
+        eq([...new Set((await call(page, url, 'findText', input, query)).map((f) => f.pageIndex))], [6], `${what} is found`);
+      }
     });
 
     await test('a field or comment of a redacted page stays for nothing that still names it', async () => {
@@ -1827,6 +2672,71 @@ async function run(browser, { viewport } = {}) {
       // 山田: three times on page 1 (twice on a line, once down the page: two boxes), once on page 2.
       eq(await unread('山田'), { count: 5, unread: [1] }, 'page 2 has a glyph that reads as nothing');
       eq(await unread('  '), { count: 0, unread: [] }, 'nothing looked for');
+    });
+
+    await test('text drawn where Find text does not read names its page: outside a text object, in a tiling pattern, in a soft mask (4.1.0)', async () => {
+      // As the app's sharedPatternsAndSoftMasksOfARedactedPageGo draws them: a pattern whose cell
+      // writes SECRET, a soft mask whose group does; and a Tj after ET, as a hand-made PDF has.
+      const doc = await PDFDocument.create({ updateMetadata: false });
+      const ctx = doc.context;
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const fonts = ctx.obj({ F1: helv.ref });
+      const cell = (content) => ctx.register(ctx.stream(content, {
+        Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 120, 30], XStep: 120, YStep: 30, Resources: { Font: fonts },
+      }));
+      // A mask's group may have no /Group entry of its own (G3, G4): pdf.js then reads it as a plain form.
+      const mask = (content, group = { Group: { S: 'Transparency' } }) => ctx.obj({ Type: 'ExtGState', SMask: { S: 'Luminosity', G: ctx.register(ctx.stream(content, {
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], ...group, Resources: { Font: fonts },
+      })) } });
+      const form = ctx.register(ctx.stream('BT /F1 14 Tf 50 500 Td (Public form) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Resources: { Font: fonts } }));
+      const resources = ctx.obj({
+        Font: fonts,
+        XObject: { Fx: form },
+        Pattern: { P1: cell('BT /F1 12 Tf 2 10 Td (SECRET) Tj ET'), P2: cell('0 0 1 rg 0 0 60 15 re f') },
+        ExtGState: {
+          G1: mask('BT /F1 30 Tf 60 300 Td (SECRET) Tj ET'), G2: mask('1 g 0 0 300 300 re f'),
+          G3: mask('BT /F1 30 Tf 60 300 Td (SECRET) Tj ET', {}), G4: mask('1 g 0 0 300 300 re f', {}),
+        },
+      });
+      const pageOf = (content) => {
+        const p = doc.addPage([595, 842]);
+        p.node.set(PDFName.of('Resources'), resources);
+        p.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(content)));
+      };
+      const plain = 'BT /F1 14 Tf 50 700 Td (Public) Tj ET';
+      pageOf(`${plain} (SECRET) Tj`);
+      pageOf(`q /Pattern cs /P1 scn 50 600 360 120 re f Q ${plain}`);
+      pageOf(`q /G1 gs 0 g 50 200 400 200 re f Q ${plain}`);
+      // A pattern and soft masks that draw no text (one just after a form that does), and text in a
+      // text object, as most PDFs have.
+      pageOf(`q /Pattern cs /P2 scn 50 600 360 120 re f Q q /G2 gs 0 g 50 200 400 200 re f Q /Fx Do q /G4 gs 0 g 50 100 400 50 re f Q ${plain} BT /F1 14 Tf 50 650 Td (SECRET) Tj ET`);
+      // A soft mask whose group writes SECRET and has no /Group entry.
+      pageOf(`q /G3 gs 0 g 50 200 400 200 re f Q ${plain}`);
+      const bytes = await doc.save();
+      const search = (query) => page.evaluate(async ({ src, b64, query }) => {
+        const { findText } = await import(src);
+        const hits = await findText({ bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }, query);
+        return { pages: hits.map((h) => h.pageIndex), unread: hits.unread };
+      }, { src: new URL(ENGINE, url).href, b64: Buffer.from(bytes).toString('base64'), query });
+      const secret = await search('secret');
+      eq(secret.unread, [0, 1, 2, 4], 'the pages with text where Find text does not read are named; the fourth is not');
+      // pdf.js hands over the text after ET and the soft mask's with the page's drawing: those are
+      // found where it draws them (the app finds neither); a pattern's cell it keeps apart.
+      eq(secret.pages, [0, 2, 3, 4], 'found after ET, in the soft masks and in the fourth page\'s text; not in the pattern\'s cell');
+      // Whatever is looked for: the page is one to look through by hand.
+      eq((await search('public')).unread, [0, 1, 2, 4], 'also when looking for another word');
+      // The reader's search names them too (Find text in the reader, 4.1.0).
+      const reader = await page.evaluate(async ({ lib, search: src, b64 }) => {
+        const { openPdfJs } = await import(lib);
+        const { findOnPages } = await import(src);
+        const pdf = await openPdfJs(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+        try {
+          return (await findOnPages(pdf, 'public', { first: 0, last: pdf.numPages - 1 })).unread;
+        } finally {
+          await pdf.loadingTask.destroy();
+        }
+      }, { lib: new URL('app/js/lib/pdfjs.js', url).href, search: new URL('app/js/engine/reader/search.js', url).href, b64: Buffer.from(bytes).toString('base64') });
+      eq(reader, [0, 1, 2, 4], 'in the reader');
     });
 
     await test('vowel signs and tone marks set on their letters stay in the text', async () => {
@@ -2263,9 +3173,10 @@ async function run(browser, { viewport } = {}) {
     await test('adding found boxes skips those already there', async () => {
       const hits = await call(page, url, 'findText', source, 'secret');
       const first = await call(page, url, 'addFound', [], hits);
-      eq([first.added, first.matches, first.pages], [5, 5, [0, 1, 3]], 'first search');
+      // Five matches in the text, and the smallest box at page 1's sticky note (4.1.0).
+      eq([first.added, first.matches, first.pages], [6, 6, [0, 1, 3]], 'first search');
       const again = await call(page, url, 'addFound', first.boxes, hits);
-      eq([again.added, again.boxes.length], [0, 5], 'searched again');
+      eq([again.added, again.boxes.length], [0, 6], 'searched again');
       const many = await call(page, url, 'addFound', Array.from({ length: R.MAX_BOXES }, (_, i) => R.makeBox(0, 0, 0, 0.01, 0.01 + i * 1e-4)), hits);
       assert(many.tooMany && many.added === 0, 'too many');
     });

@@ -12,6 +12,7 @@ export default {
   redact_too_many: 'O Usugami permite até {1} caixas.',
   redact_find_failed: 'Não foi possível buscar neste PDF.',
   redact_font_order: 'Uma fonte deste PDF numera suas letras na ordem em que o documento as usou pela primeira vez. Essa ordem continua no PDF salvo e pode revelar algumas das primeiras letras das páginas censuradas. Para descartar isso, censure o PDF de novo com "Salvar cada página como imagem" ativado.',
+  redact_name_changed: 'O nome do arquivo continha o que você buscou, então o PDF censurado se chama {1}.',
   redact_find_unread: { one: 'A busca de texto não consegue ler parte do texto da página {1}. Confira essa página por conta própria e desenhe caixas onde for preciso.', many: 'A busca de texto não consegue ler parte do texto das páginas {1}. Confira essas páginas por conta própria e desenhe caixas onde for preciso.', other: 'A busca de texto não consegue ler parte do texto das páginas {1}. Confira essas páginas por conta própria e desenhe caixas onde for preciso.' },
   redact_find_unread_all: 'A busca de texto não consegue ler parte do texto deste PDF. Confira cada página por conta própria e desenhe caixas onde for preciso.',
   redact_found: { one: '{1} resultado encontrado e marcado com uma caixa. Confira antes de salvar.', many: '{1} resultados encontrados e marcados com caixas. Confira antes de salvar.', other: '{1} resultados encontrados e marcados com caixas. Confira antes de salvar.' },

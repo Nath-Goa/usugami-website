@@ -236,7 +236,7 @@ for (let type = p.next(); type !== END_DOCUMENT; type = p.next()) {
 All of `core/EpubFormats.kt`:
 
 ```js
-HtmlEntities.all.get('eacute')                       // 'é' (a Map of HTML 4's 253 names)
+HtmlEntities.all.get('eacute')                       // 'é' (a Map of HTML 4's 253 names; it lives in engine/html-entities.js, which Redact PDF's rich text reading imports too, and epub-formats.js re-exports it)
 EpubPaths.resolve('OEBPS/text/ch1.xhtml', '../img/a%20b.png#x')   // ['OEBPS/img/a b.png', 'x']; null for http:, mailto:, data:
 EpubPaths.decode('%C3%A9')                           // 'é' ("+" stays a plus)
 EpubProtection.isProtected(rights, algorithms)       // DRM unless only font obfuscation

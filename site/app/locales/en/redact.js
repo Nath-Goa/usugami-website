@@ -17,6 +17,9 @@ export default {
   // the document first used them (PDFs from LibreOffice do). The pages without boxes keep those
   // numbers, which is how they still tell something of the pages with boxes.
   redact_font_order: 'A font in this PDF numbers its letters in the order the document first used them. That order is still in the saved PDF and can tell some of the first letters of the pages you redacted. To rule that out, redact the PDF again with "Save every page as a picture" turned on.',
+  // Shown once a redacted PDF is made, when the PDF's own name held what Find text looked for and
+  // no other name was typed. {1} is the name it gets instead, Redacted_PDF.
+  redact_name_changed: "The file's name held what you searched for, so the redacted PDF is named {1}.",
   // Under Find text, once a search met text it can't read (a font that doesn't say which letters
   // its shapes stand for). Counts the pages, so never 0; {1} lists them as page lists are typed,
   // such as "3" or "2, 5-7".

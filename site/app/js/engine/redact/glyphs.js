@@ -92,7 +92,8 @@ async function loadFonts(page, opList) {
  * the ascent), origin, end, up (one em up, as a vector), along (one unit along the line, as a
  * vector), spaceWidth, height (text extraction's glyph height), chars, font (pdf.js's font
  * object, or null), fontSize (Tf's size) }],
- * everything in the page's own coordinates (PDF user space).
+ * everything in the page's own coordinates (PDF user space). The list has `drawnUnread: true` when
+ * the page shows text outside a text object, in a tiling pattern's cell or in a soft mask's group.
  */
 export async function pageGlyphs(page) {
   const opList = await page.getOperatorList({ intent: 'display', annotationMode: AnnotationMode.ENABLE });
@@ -218,10 +219,36 @@ export async function pageGlyphs(page) {
     else st.y -= x;
   };
 
+  // Text a viewer draws where text extraction doesn't read (the app's Finder.processOperator,
+  // 4.1.0): shown outside a text object, in the cell of a tiling pattern the page paints with, or
+  // in the group of a soft mask it sets. pdf.js hands over the first and the last with the page's
+  // own drawing, and they are found here where it draws them; a pattern's cell it keeps apart,
+  // unread. All three put the page among those to look through by hand (see unreadable).
+  // A soft mask whose group (/G) has no /Group entry of its own comes as a form like any other, with
+  // nothing to say it is a mask's: it is the form that ended just before the graphics state that
+  // sets the mask (pdf.js reads /G while it reads the gs).
+  let inText = false;
+  /** For each group begun and not yet ended, whether it is a soft mask's. */
+  const groups = [];
+  let masks = 0;
+  let drawnUnread = false;
+  /** For each form begun and not yet ended, whether it has shown text so far. */
+  const forms = [];
+  /** Whether the form that ended last showed text, while nothing but its ends came after it. */
+  let formWithText = false;
+
   const { fnArray, argsArray } = opList;
   for (let i = 0; i < fnArray.length; i++) {
     const args = argsArray[i] ?? [];
-    switch (fnArray[i]) {
+    const fn = fnArray[i];
+    switch (fn) {
+      case OPS.setFillColorN:
+      case OPS.setStrokeColorN:
+        if (args[0] === 'TilingPattern' && patternShowsText(args[2])) drawnUnread = true;
+        break;
+      case OPS.endText:
+        inText = false;
+        break;
       case OPS.save:
         stack.push({ ...st });
         break;
@@ -233,15 +260,26 @@ export async function pageGlyphs(page) {
         break;
       case OPS.paintFormXObjectBegin:
         stack.push({ ...st });
+        forms.push(false);
         if (args[0]) st.ctm = multiply(st.ctm, Array.from(args[0]));
         break;
-      case OPS.paintFormXObjectEnd:
+      case OPS.paintFormXObjectEnd: {
+        if (stack.length) st = stack.pop();
+        formWithText = forms.pop() ?? false;
+        if (formWithText && forms.length) forms[forms.length - 1] = true;
+        break;
+      }
       case OPS.endGroup:
         if (stack.length) st = stack.pop();
+        if (groups.pop()) masks--;
         break;
-      case OPS.beginGroup:
+      case OPS.beginGroup: {
         stack.push({ ...st });
+        const mask = !!args[0]?.smask;
+        groups.push(mask);
+        if (mask) masks++;
         break;
+      }
       case OPS.beginAnnotation: {
         // Drawn from the page's own coordinates, whatever state the page's content left.
         annotationDepths.push(stack.length);
@@ -258,6 +296,7 @@ export async function pageGlyphs(page) {
         break;
       }
       case OPS.beginText:
+        inText = true;
         st.textMatrix = null;
         st.x = st.lineX = 0;
         st.y = st.lineY = 0;
@@ -298,16 +337,51 @@ export async function pageGlyphs(page) {
         setFont(args[0], args[1]);
         break;
       case OPS.setGState:
-        for (const [key, value] of args[0] ?? []) if (key === 'Font' && Array.isArray(value)) setFont(value[0], value[1]);
+        for (const [key, value] of args[0] ?? []) {
+          if (key === 'Font' && Array.isArray(value)) setFont(value[0], value[1]);
+          // A soft mask set: its group, read just before, is the form that ended last.
+          else if (key === 'SMask' && value === true && formWithText) drawnUnread = true;
+        }
         break;
       case OPS.showText:
+        if (showsGlyphs(args[0])) {
+          if (!inText || masks > 0) drawnUnread = true;
+          if (forms.length) forms[forms.length - 1] = true;
+        }
         showText(args[0] ?? []);
         break;
       default:
         break;
     }
+    // Only the end of what a form was marked as, and what pdf.js waits for, may come between a
+    // mask's group and the graphics state that sets it.
+    if (fn !== OPS.paintFormXObjectEnd && fn !== OPS.endMarkedContent && fn !== OPS.dependency) formWithText = false;
   }
+  if (drawnUnread) glyphs.drawnUnread = true;
   return glyphs;
+}
+
+/** Whether a text-showing operator's glyphs (pdf.js's list of glyphs and spacings) show any. */
+const showsGlyphs = (items) => Array.isArray(items) && items.some((g) => g && typeof g === 'object');
+
+/** How deep patterns drawn in patterns are looked into: deeper, one counts as showing text. */
+const MAX_NESTED_TEXT = 16;
+
+/**
+ * Whether a tiling pattern's cell (pdf.js's operator list of it) shows text, in itself or in a
+ * pattern it paints with (the app's Finder.drawsText). What pdf.js can't read of it, it leaves out.
+ */
+function patternShowsText(ir, depth = 0) {
+  if (depth > MAX_NESTED_TEXT) return true;
+  const fns = ir?.fnArray;
+  const all = ir?.argsArray;
+  if (!fns) return false;
+  for (let i = 0; i < fns.length; i++) {
+    const args = all?.[i] ?? [];
+    if (fns[i] === OPS.showText && showsGlyphs(args[0])) return true;
+    if ((fns[i] === OPS.setFillColorN || fns[i] === OPS.setStrokeColorN) && args[0] === 'TilingPattern' && patternShowsText(args[2], depth + 1)) return true;
+  }
+  return false;
 }
 
 // ---- Reading glyphs as text ----
@@ -643,10 +717,11 @@ const NO_LETTER = /\uFFFD|(?![\t\n\u000B\f\r\u001C-\u001F])[\u0000-\u001F\u007F-
  * at all, as U+FFFD, or as a control code, which is what pdf.js gives for a glyph whose font
  * doesn't say which letter it stands for. Find text can't find what such glyphs spell, so their
  * page is one to look through by hand. A glyph that reads as the wrong letters can't be told:
- * the app knows a font without a list of its letters when it sees one, pdf.js doesn't say.
+ * the app knows a font without a list of its letters when it sees one, pdf.js doesn't say. So is
+ * a page with text drawn where text extraction doesn't read (`drawnUnread`, see pageGlyphs).
  */
 export function unreadable(glyphs) {
-  return glyphs.some((g) => !g.unicode.length || NO_LETTER.test(g.unicode));
+  return glyphs.drawnUnread === true || glyphs.some((g) => !g.unicode.length || NO_LETTER.test(g.unicode));
 }
 
 /**

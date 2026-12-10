@@ -3,7 +3,8 @@
 // lines is a single space, so a phrase is found across a line break. Letter-spaced text, such as a
 // name in a heading set in S P A C E D capitals, is read with a gap between each two letters, and a
 // word that breaks after a hyphen at the end of a line with a line break after the hyphen: a match
-// may cross those (see Builder.gap and Builder.lineBreak).
+// may cross those (see Builder.gap and Builder.lineBreak). So may an email address, a web address
+// or a number cross a plain line break (see PageText.find).
 //
 // Chinese and Japanese are written without spaces between words and break a line at any
 // character, so a match may cross any break beside one of their characters, a space too (山田　太郎
@@ -28,12 +29,28 @@ const UNSTROKED = 'lLoOdDhHtT';
 const WHITESPACE = /[\t\n\u000B\f\r\u001C-\u001F]|(?![\u{A0}\u{2007}\u{202F}])[\p{Zs}\p{Zl}\p{Zp}]/u;
 const FORMAT_OR_CONTROL = /[\p{Cf}\u0000-\u001F\u007F-\u009F]/u;
 
+/** The stroke that lengthens an Arabic word to fill its line (tatweel, kashida). */
+const TATWEEL = 0x640;
+const NON_SPACING_MARK = /\p{Mn}/u;
+
+/**
+ * Whether the character with `code` is a Hebrew point or accent, or an Arabic vowel mark, hamza or
+ * madda above or below, or Quranic mark (the app's PageText.semiticMark).
+ */
+function semiticMark(c, code) {
+  return ((code >= 0x591 && code <= 0x5C7) || (code >= 0x610 && code <= 0x61A) || (code >= 0x64B && code <= 0x65F) ||
+    code === 0x670 || (code >= 0x6D6 && code <= 0x6ED)) && NON_SPACING_MARK.test(c);
+}
+
 /**
  * `text` as Find text compares it: compatibility forms split up (the ligature ﬁ becomes f and i),
  * Latin, Greek and Cyrillic accents dropped, invisible format characters dropped, every kind of
  * space a plain one, typographic apostrophes, quotes, hyphens and dashes the plain ones a phone's
  * keyboard types, letters with a stroke the plain letter (Walesa finds Wałęsa), and ß, œ and æ the
- * two letters they are often typed as (Strasse finds Straße).
+ * two letters they are often typed as (Strasse finds Straße). Arabic and Hebrew are compared
+ * without their vowel marks and points, and Arabic without the stroke that lengthens a word to
+ * fill its line (tatweel): a name is typed plainly, and alef finds alef with a hamza or a madda,
+ * which are marks once the letter is split up (the app's 4.1.0).
  */
 export function fold(text) {
   // An acute accent on its own would split into a space and the accent that goes on a letter.
@@ -44,6 +61,7 @@ export function fold(text) {
     const c = split[i];
     const code = c.charCodeAt(0);
     if (code >= 0x300 && code <= 0x36F) continue;
+    if (code === TATWEEL || semiticMark(c, code)) continue;
     if (WHITESPACE.test(c)) { out += ' '; continue; }
     if (FORMAT_OR_CONTROL.test(c)) continue;
     if (APOSTROPHES.includes(c)) { out += "'"; continue; }
@@ -222,26 +240,51 @@ export class PageTextBuilder {
       else crossed = false;
       inWord[k] = crossed ? 1 : 0;
     }
-    return new PageText(text, Int32Array.from(owners), inWord);
+    // A line break with no space before it and no hyphen: a long address or number may run on past it (see PageText.find).
+    const lines = new Uint8Array(length);
+    for (let k = 0; k < length; k++) lines[k] = chars[k] === ' ' && kinds[k] === LINE ? 1 : 0;
+    return new PageText(text, Int32Array.from(owners), inWord, lines);
   }
 }
 
+/** What a word that isn't letters alone has besides digits (see PageText.find). */
+const RUNS_ON = '@._/:=&?#%+~';
+const DIGIT = /\p{Nd}/u;
+
 export class PageText {
-  constructor(text, owners, inWord) {
+  constructor(text, owners, inWord, lines = new Uint8Array(text.length)) {
     this.text = text;
     this.owners = owners;
     this.inWord = inWord;
+    this.lines = lines;
   }
 
-  /** For each place `query` is found, in order, the glyphs it covers, in reading order. */
+  /**
+   * For each place `query` is found, in order, the glyphs it covers, in reading order.
+   *
+   * A word of `query` that isn't made of letters alone (it has a digit, or one of @ . _ / : = & ?
+   * # % + ~: an email address, a web address, an account number) may run on over a line break
+   * without a hyphen: a table cell too narrow for one breaks it at any character (the app's
+   * 4.1.0). A plain word doesn't: "dential end" is two words.
+   */
   find(query) {
     const wanted = normalize(query);
     if (!wanted.length) return [];
+    // For each letter of the query, whether its word may run on over a line break.
+    const runsOn = new Uint8Array(wanted.length);
+    for (let from = 0; from < wanted.length;) {
+      let to = wanted.indexOf(' ', from);
+      if (to < 0) to = wanted.length;
+      let runs = false;
+      for (let k = from; k < to && !runs; k++) runs = DIGIT.test(wanted[k]) || RUNS_ON.includes(wanted[k]);
+      if (runs) runsOn.fill(1, from, to);
+      from = to + 1;
+    }
     const { text, owners } = this;
     const found = [];
     let i = 0;
     while (i < text.length) {
-      let end = this.#matchAt(i, wanted);
+      let end = this.#matchAt(i, wanted, runsOn);
       if (end < 0) {
         i++;
         continue;
@@ -252,7 +295,7 @@ export class PageText {
       let crossed = end - i > wanted.length;
       let start = i + 1;
       while (crossed && start < end) {
-        const next = this.#matchAt(start, wanted);
+        const next = this.#matchAt(start, wanted, runsOn);
         if (next > end) {
           end = next;
           crossed = next - start > wanted.length;
@@ -278,14 +321,17 @@ export class PageText {
    * between two lone letters, a line break after a hyphen and that hyphen, a break beside a
    * Chinese or Japanese character and a line break between two Korean letters (see Builder.gap,
    * Builder.lineBreak and Builder.build) may come between two of its letters where it has none
-   * of them.
+   * of them; so may a line break inside a word of it that `runsOn` says may run on.
    */
-  #matchAt(start, wanted) {
-    const { text, inWord } = this;
+  #matchAt(start, wanted, runsOn) {
+    const { text, inWord, lines } = this;
     let k = start;
     for (let j = 0; j < wanted.length; j++) {
       const c = wanted[j];
-      if (j > 0) while (k < text.length && inWord[k] && !sameChar(text[k], c)) k++;
+      if (j > 0) {
+        const across = runsOn[j] && runsOn[j - 1];
+        while (k < text.length && (inWord[k] || (across && lines[k])) && !sameChar(text[k], c)) k++;
+      }
       if (k === text.length || !sameChar(text[k], c)) return -1;
       k++;
     }

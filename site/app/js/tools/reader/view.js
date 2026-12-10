@@ -848,7 +848,10 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
   let searchId = 0;
   let searchAbort = null;
   let lastMoves = 0;
-  const findField = textField({ placeholder: t('reader_find_hint'), compact: true, autocomplete: 'off', onEnter: () => runSearch() });
+  // As Redact PDF's Find text: what is looked for (a name, often) goes to no spelling service.
+  const findField = textField({ placeholder: t('reader_find_hint'), compact: true, autocomplete: 'off', spellcheck: false, onEnter: () => runSearch() });
+  findField.input.setAttribute('autocorrect', 'off');
+  findField.input.setAttribute('autocapitalize', 'off');
   findField.classList.add('reader-find-field');
   findField.input.setAttribute('aria-label', t('reader_find_hint'));
   findField.input.setAttribute('enterkeyhint', 'search');

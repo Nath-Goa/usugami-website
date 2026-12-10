@@ -97,7 +97,8 @@ site/app/
     flatten.js            Flatten PDF; flatten/ holds its parts: form fields and their fonts and
                           encodings, annotations and where their appearances go, the page tree
     redact.js             Redact PDF; redact/ holds its parts: boxes, Find text's glyphs and page text,
-                          pages as pictures, hidden content and other leaks, fonts, names
+                          pages as pictures, hidden content and other leaks, fonts, names (the
+                          file's, of layers and places), what still leads to what went
     stamps.js             page numbers, watermark; stamps-layout.js is their part without pdf-lib
                           (where they go, the choices), all a screen needs until a PDF is made
     edit.js               Edit PDF's engine (Annotate saves with it); edit/ holds its items and

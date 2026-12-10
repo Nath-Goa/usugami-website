@@ -15,8 +15,8 @@
 // A page that stays must look, and copy out, exactly as before. Whatever isn't fully understood
 // here is therefore left whole: an operator or an operand that isn't as the PDF format has it, a
 // resource a name doesn't lead to, text shown where it isn't clear with which font, a font kind,
-// an encoding or a map this doesn't know. If a page that stays can't be read at all, no font is
-// touched: it might show any letter of any of them.
+// an encoding or a map this doesn't know. If a page that stays can't be read at all, no font it
+// can reach is touched: it might show any letter of any of them.
 //
 // A font that numbers its codes in the order the document first showed them (LibreOffice, cairo)
 // still tells something once it has forgotten: a code a page that stays shows too keeps its
@@ -26,7 +26,7 @@
 // certain, and then says nothing of those).
 import {
   N, get, getDict, getArray, getName, getNumber, resolve, items, streamBytes, dictOf, nameOf,
-  PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef, PDFName, PDFNumber,
+  PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef, PDFName, PDFNumber, PDFString, PDFHexString,
 } from './objects.js';
 import { Name, Str, tokenize, contentStreams } from './content.js';
 import { STANDARD, MAC_ROMAN, WIN_ANSI, glyphToUnicode } from '../flatten/encodings.js';
@@ -62,6 +62,14 @@ const OPERANDS = {
   MP: 'N', n: '', q: '', Q: '', re: 'nnnn', RG: 'nnn', rg: 'nnn', ri: 'N', s: '', S: '', sh: 'N', 'T*': '', Tc: 'n', Td: 'nn', TD: 'nn', Tf: 'Nn',
   Tj: 's', TJ: 'a', TL: 'n', Tm: 'nnnnnn', Tr: 'n', Ts: 'n', Tw: 'n', Tz: 'n', v: 'nnnn', w: 'n', W: '', 'W*': '', y: 'nnnn', "'": 's', '"': 'nns',
 };
+
+/**
+ * The two operators that mark a stretch a viewer may not know every operator of (BX, EX): they
+ * draw nothing. Acrobat 4 and 5 put shadings in one. Read as such for Redact PDF (`stretches`, the
+ * app's FontCleanup since 4.1.0); Reorganize, Merge and Split still take them for content they
+ * can't read.
+ */
+const STRETCH = new Set(['BX', 'EX']);
 
 const isKind = (value, kind) => (kind === 'n' ? typeof value === 'number'
   : kind === 'N' ? value instanceof Name
@@ -107,8 +115,10 @@ function codeBytes(font) {
 
 /** Reads content streams as a viewer runs them, and keeps which codes are shown with which font. */
 class Reading {
-  constructor(reader) {
+  /** `stretches`: BX and EX are read, as drawing nothing (see STRETCH). */
+  constructor(reader, { stretches = false } = {}) {
     this.reader = reader;
+    this.stretches = stretches;
     /** Font dictionary → the codes shown with it (a Set), or ALL. A font set but never shown has an empty Set. */
     this.shown = new Map();
     this.budget = MAX_OPERATIONS;
@@ -188,7 +198,7 @@ class Reading {
       return value;
     };
     for (const { op, args } of ops) {
-      if (!wellFormed(op, args)) throw new NotUnderstood();
+      if (!wellFormed(op, args) && !(this.stretches && STRETCH.has(op) && !args.length)) throw new NotUnderstood();
       switch (op) {
         case 'q':
           saved.push(font);
@@ -345,9 +355,10 @@ const isFont = (object) => object instanceof PDFDict && getName(object, 'Type') 
  * its text with it, and to pass that name over was to take the font for one no page that stays
  * can reach, and empty it under the page. Following them reaches more at most (a field's other
  * widgets), which only means a page more is read, or a font more left whole.
+ *
+ * `seen`, shared by several walks, keeps each from going again where another went.
  */
-function walk(ctx, start, visit, pages = false) {
-  const seen = new Set();
+function walk(ctx, start, visit, pages = false, seen = new Set()) {
   const first = resolve(ctx, start);
   const pending = [first];
   while (pending.length) {
@@ -370,6 +381,30 @@ function walk(ctx, start, visit, pages = false) {
     }
   }
   return false;
+}
+
+/**
+ * The names of the fonts `styles` set (each a /DA: a few operators that end with the font's name
+ * and size before Tf), as a Set; null if one of them is no text (the app's FontCleanup.fontsNamed).
+ */
+function fontsNamed(styles) {
+  const names = new Set();
+  for (const style of styles) {
+    if (style == null) continue;
+    if (!(style instanceof PDFString || style instanceof PDFHexString)) return null;
+    for (const { op, args } of tokenize(style.asBytes())) {
+      if (op === 'Tf') for (const arg of args) if (arg instanceof Name) names.add(arg.name);
+    }
+  }
+  return names;
+}
+
+/** Whether `font`, or the font a composite one is made of, comes with its program. */
+function embedded(ctx, font) {
+  return [font, ...items(ctx, get(font, 'DescendantFonts'))].some((part) => {
+    const descriptor = getDict(part, 'FontDescriptor');
+    return descriptor != null && ['FontFile', 'FontFile2', 'FontFile3'].some((key) => descriptor.has(N(key)));
+  });
 }
 
 /** Adds to `into` the fonts reachable from `start`. */
@@ -1013,12 +1048,13 @@ function spaceOf(ctx, font, size, cache) {
 /**
  * A TrueType font program with the glyphs `blank(gid)` says to blank made empty (no outline),
  * or null when the program isn't fully understood. `needed` are the glyphs that must stay as
- * they are: with them stay the glyphs they are put together from. Everything else in the
- * program is as it was: only the glyph data and where each glyph starts (glyf, loca) are written
- * again, and the tables' places and checksums with them. With `names` (a composite font, which
- * needs neither), the blanked glyphs' characters and names go too: the cmap table is written
- * without them (see cmapWithout), and a post table that names the glyphs is cut to the form
- * that names none (version 3).
+ * they are: with them stay the glyphs they are put together from. The glyph data and where each
+ * glyph starts (glyf, loca) are written again, and the tables' places and checksums with them. A
+ * blanked glyph's numbers in the tables that list some for each glyph go too, set to 0 where they
+ * stand (see metricsWithout), and a post table that names the glyphs is cut to the form that names
+ * none (version 3): a name says which letter the blanked glyph was. With `names` (a composite
+ * font, whose codes don't go through it), the blanked glyphs' characters go too: the cmap table is
+ * written without them (see cmapWithout). Everything else in the program is as it was.
  */
 export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -1099,19 +1135,23 @@ export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
   }
 
   const fresh = new Map([[glyf, newGlyf], [loca, newLoca]]);
+  const gone = (gid) => gid >= 0 && gid < glyphs && lengths[gid] === 0 && starts[gid + 1] > starts[gid];
+  // The numbers the program lists for each glyph (its width and side bearing, its widths at set
+  // sizes) and the names it gives them would still tell the blanked glyphs apart (the app's
+  // FontForgetting.metricsWithout and postWithoutNames, 4.1.0).
+  for (const [t, data] of metricsWithout(bytes, view, table, glyphs, gone)) fresh.set(t, data);
+  const post = table('post');
+  if (post && post.length >= 32 && view.getUint32(post.offset) !== 0x00030000) {
+    const plain = bytes.slice(post.offset, post.offset + 32);
+    new DataView(plain.buffer).setUint32(0, 0x00030000);
+    fresh.set(post, plain);
+  }
   if (names) {
-    const gone = (gid) => gid < glyphs && lengths[gid] === 0 && starts[gid + 1] > starts[gid];
     const cmap = table('cmap');
     if (cmap) {
       // A table in a form this doesn't read stays as it is: the glyphs are blanked all the same.
       const without = cmapWithout(bytes.subarray(cmap.offset, cmap.offset + cmap.length), gone);
       if (without) fresh.set(cmap, without);
-    }
-    const post = table('post');
-    if (post && post.length >= 32 && view.getUint32(post.offset) !== 0x00030000) {
-      const plain = bytes.slice(post.offset, post.offset + 32);
-      new DataView(plain.buffer).setUint32(0, 0x00030000);
-      fresh.set(post, plain);
     }
   }
 
@@ -1144,6 +1184,65 @@ export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
   });
   outView.setUint32(headAt + 8, (0xB1B0AFBA - sum(0, total)) >>> 0);
   return out;
+}
+
+/**
+ * The tables of a TrueType program (`bytes`, read through `view`; `table(tag)` its entry) that
+ * list numbers for each of its `glyphs` glyphs (hmtx, vmtx, hdmx, LTSH), each with the numbers of
+ * the glyphs `gone` set to 0 and as long as it was: [[entry, data], …], only those that change by
+ * it (the app's FontForgetting.metricsWithout). Glyphs past the last full entry of hmtx or vmtx
+ * share that entry's width: it stays while a glyph that isn't gone takes it. A table whose size
+ * isn't what its header says is left as it is.
+ */
+function metricsWithout(bytes, view, table, glyphs, gone) {
+  const fresh = [];
+  const data = (t) => bytes.slice(t.offset, t.offset + t.length);
+  const changed = (t, out) => {
+    for (let i = 0; i < out.length; i++) if (out[i] !== bytes[t.offset + i]) return true;
+    return false;
+  };
+  // hmtx and vmtx: a width and a side bearing for each of the first glyphs (as many as hhea and
+  // vhea say), a bearing alone for the rest.
+  for (const [headerTag, tag] of [['hhea', 'hmtx'], ['vhea', 'vmtx']]) {
+    const header = table(headerTag);
+    const metrics = table(tag);
+    if (!header || !metrics || header.length < 36) continue;
+    const full = view.getUint16(header.offset + 34);
+    if (full < 1 || full > glyphs || metrics.length < 4 * full + 2 * (glyphs - full)) continue;
+    const out = data(metrics);
+    const put = new DataView(out.buffer);
+    let shared = false;
+    for (let gid = full; gid < glyphs; gid++) if (!gone(gid)) shared = true;
+    for (let gid = 0; gid < glyphs; gid++) {
+      if (!gone(gid)) continue;
+      if (gid >= full) {
+        put.setUint16(4 * full + 2 * (gid - full), 0);
+      } else {
+        if (gid < full - 1 || !shared) put.setUint16(4 * gid, 0);
+        put.setUint16(4 * gid + 2, 0);
+      }
+    }
+    if (changed(metrics, out)) fresh.push([metrics, out]);
+  }
+  // hdmx: records of one size each, a width for each glyph after two bytes of the record's own.
+  const hdmx = table('hdmx');
+  if (hdmx && hdmx.length >= 8 && view.getUint16(hdmx.offset) === 0) {
+    const records = view.getInt16(hdmx.offset + 2);
+    const size = view.getUint32(hdmx.offset + 4);
+    if (records >= 0 && size >= glyphs + 2 && 8 + records * size <= hdmx.length) {
+      const out = data(hdmx);
+      for (let record = 0; record < records; record++) for (let gid = 0; gid < glyphs; gid++) if (gone(gid)) out[8 + record * size + 2 + gid] = 0;
+      if (changed(hdmx, out)) fresh.push([hdmx, out]);
+    }
+  }
+  // LTSH: one byte for each glyph.
+  const ltsh = table('LTSH');
+  if (ltsh && ltsh.length >= 4 + glyphs && view.getUint16(ltsh.offset) === 0 && view.getUint16(ltsh.offset + 2) === glyphs) {
+    const out = data(ltsh);
+    for (let gid = 0; gid < glyphs; gid++) if (gone(gid)) out[4 + gid] = 0;
+    if (changed(ltsh, out)) fresh.push([ltsh, out]);
+  }
+  return fresh;
 }
 
 /** The characters a cmap subtable (format 0, 4, 6 or 12) leads to glyphs: [[code, glyph], ...], or null. */
@@ -1462,7 +1561,7 @@ function pruneProgram(reader, font, kept, spaces, dropped, users, cache) {
  * on its descendant font, which only this font may use). Where the CIDs are the glyph numbers of
  * the font as its maker sells it (PDFBox cuts fonts down so), the CIDs the map leads to a glyph
  * name the letters, as /W does (see pruneCompositeWidths). No page that stays shows a CID dropped.
- * /CIDSet, which a font cut down may have too, stays as it is.
+ * /CIDSet, which a font cut down may have too, goes with /CharSet (see forgetFonts).
  *
  * Only for a font with its own TrueType program: pdf.js draws one without it with a font of its
  * own, and then also leads codes to glyphs by the CIDs the map lists, so one it no longer lists
@@ -1905,14 +2004,26 @@ function fontTells(ctx, font, gone, kept, cache) {
  *
  * With `telling` (Redact PDF), every page that stays and can reach one of the fonts is read, not
  * only until nothing is left to forget, and the fonts that still tell something by the order of
- * their codes or glyphs are counted (see fontTells), while they are as they were. A page that
- * stays and can't be read counts as showing every code of the fonts it can reach (what was read
- * of them still counts, as in the app), and no font is touched, as without it.
+ * their codes or glyphs are counted (see fontTells), while they are as they were.
+ *
+ * A page that stays and can't be read counts as showing every code of the fonts it can reach
+ * (what was read of them still counts, as in the app): those stay whole, and the others are cut
+ * all the same, with `telling` or without (the app's FontCleanup, 4.1.0).
  *
  * The form's own list of fonts (/AcroForm /DR) is kept whole while a page stays; when every page
  * goes (Redact PDF's everyPage), a font of it the pages showed text with is emptied like any
  * other: no field is left on a page to be drawn with it (the app's FontCleanup builds that list
  * from the pages that stay).
+ *
+ * With `namedFieldFonts` (Redact PDF, as the app's FontCleanup has it since 4.1.0), of the lists a
+ * viewer draws a field's text with (the form's, a field's and those above it, its looks') only the
+ * fonts the field's /DA names stay whole, for each field or comment with /DA on a page that stays
+ * (all a list holds where a /DA isn't text); and, while such a page has a field, every font of
+ * the form's list that isn't embedded (Chrome's viewer writes a letter the field's font hasn't
+ * with any of them). Without it (Reorganize, Merge and Split) all those lists hold stays whole.
+ *
+ * With `stretches` (Redact PDF, as the app's FontCleanup since 4.1.0), content marked as one a
+ * viewer may not know every operator of (BX and EX) counts as read; without it, as unreadable.
  *
  * `tick` is awaited before each page is read and each font cut: it throws when the work is
  * cancelled, and lets the browser in now and then (cleanup.js's ticker), so that a long PDF
@@ -1921,10 +2032,10 @@ function fontTells(ctx, font, gone, kept, cache) {
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
  * @param {() => Promise<void>} [tick]
- * @param {{ everyFont?: boolean, cache?: FontCache, telling?: boolean }} [options] `cache`: one FontCache for all the parts of a split
+ * @param {{ everyFont?: boolean, cache?: FontCache, telling?: boolean, namedFieldFonts?: boolean, stretches?: boolean }} [options] `cache`: one FontCache for all the parts of a split
  * @returns {Promise<number>} with `telling`, how many fonts tell the order (0 otherwise)
  */
-export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE, telling = false } = {}) {
+export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE, telling = false, namedFieldFonts = false, stretches = false } = {}) {
   const { ctx, doc } = reader;
   // Each page's place in the document, its first in the list: a font may number its codes in the
   // order the pages show them.
@@ -1936,7 +2047,7 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   const going = new Set(byPlace(new Set([...pictured].map((index) => nodes[index]))));
 
   // What the pages that go show, and with which fonts.
-  const hidden = new Reading(reader);
+  const hidden = new Reading(reader, { stretches });
   for (const node of going) {
     await tick?.();
     hidden.place = places.get(node);
@@ -1973,7 +2084,7 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   const wanted = new Set(hidden.shown.keys());
   const reaches = new Map();
   const reach = (start) => walk(ctx, start, (object) => wanted.has(object));
-  const staying = new Reading(reader);
+  const staying = new Reading(reader, { stretches });
   // Whether the pages that stay, as far as they are read, show every code those that go show of
   // each font: then no font loses anything, and the pages after needn't be read. (A page removed
   // from a long PDF seldom shows a letter no other page does.)
@@ -1992,20 +2103,25 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     try {
       staying.page(node);
     } catch {
-      // A page that stays can't be read: it might show any letter of any font.
-      if (!telling) return 0;
+      // A page that stays can't be read: it might show any letter of any font it can reach, and
+      // those stay whole. The fonts it can't reach are cut all the same: one such page no longer
+      // keeps every font of the PDF as it was (the app's FontCleanup, 4.1.0).
       unreadThere.push(node);
       continue;
     }
     if (!telling && nothingToForget()) return 0;
   }
   // Every font such a page can reach counts as showing every code, once all are read (as the
-  // app's everyFontOf): the order in which the others first showed its codes is still known.
+  // app's everyFontOf): the order in which the others first showed its codes is still known. A
+  // font a page that goes set counts as one, also without /Type (a viewer needs none to draw with
+  // it). One walk for them all: the widgets of a form all lead to the whole tree of its fields.
+  const walked = new Set();
   for (const node of unreadThere) {
-    const reached = new Set();
-    fontsUnder(ctx, reader.resourcesOf(node), reached);
-    fontsUnder(ctx, get(node, 'Annots'), reached);
-    for (const font of reached) if (wanted.has(font)) staying.shown.set(font, ALL);
+    for (const start of [reader.resourcesOf(node), get(node, 'Annots')]) {
+      walk(ctx, start, (object) => {
+        if (wanted.has(object)) staying.shown.set(object, ALL);
+      }, false, walked);
+    }
   }
   // The fonts that tell the order, found while they are as they were, as the app counts them
   // while it numbers fonts again; none is numbered again here, so each counts. Not for a split's
@@ -2017,7 +2133,6 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
       if (fontTells(ctx, font, codesOf(hidden, font), codesOf(staying, font), cache)) tellers++;
     }
   }
-  if (unreadThere.length) return tellers;
   // A form field's text is drawn by the viewer, with a font of the form's own list: those stay
   // whole. So do the fonts of the looks of a field, or of a comment that says how its text is
   // set (/DA, a free text comment's): a viewer draws such a look again when a value is typed in,
@@ -2025,19 +2140,66 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   // own list too (pdf.js does, and pdf-lib puts a field's font only there), for any letter typed.
   // All those lists hold counts, a font without /Type too (PDFBox and pdf.js need none).
   const whole = new Set();
+  const listedSeen = new Set();
   const listed = (start) => walk(ctx, start, (object) => {
     whole.add(object);
-  });
-  if (nodes.some((node) => !going.has(node))) listed(get(getDict(doc.catalog, 'AcroForm'), 'DR'));
-  for (const node of nodes) {
-    if (going.has(node)) continue;
-    await tick?.();
-    for (const annotation of items(ctx, get(node, 'Annots'))) {
-      if (annotation instanceof PDFDict && (getName(annotation, 'Subtype') === 'Widget' || annotation.has(N('DA')))) {
-        for (const look of looksOf(ctx, annotation)) listed(get(look.dict, 'Resources'));
+  }, false, listedSeen);
+  if (namedFieldFonts) {
+    // Redact PDF (the app's FontCleanup, 4.1.0): only the fonts named. LibreOffice gives the form,
+    // each field and each look the list of every font of the PDF, and to keep all a list holds
+    // whole was to let no font forget anything. Only for what is on a page that stays; where a
+    // /DA can't be read, all the lists hold stays whole.
+    const form = getDict(doc.catalog, 'AcroForm');
+    let fields = false;
+    for (const node of nodes) {
+      if (going.has(node)) continue;
+      await tick?.();
+      for (const annotation of items(ctx, get(node, 'Annots'))) {
+        if (!(annotation instanceof PDFDict)) continue;
+        const widget = getName(annotation, 'Subtype') === 'Widget';
+        if (!widget && !annotation.has(N('DA'))) continue;
+        if (widget) fields = true;
+        const lists = looksOf(ctx, annotation).map((look) => get(look.dict, 'Resources'));
+        const styles = [];
+        for (let field = annotation, depth = 0; field instanceof PDFDict && depth < MAX_DEPTH; field = get(field, 'Parent'), depth++) {
+          lists.push(get(field, 'DR'));
+          styles.push(get(field, 'DA'));
+        }
+        lists.push(get(form, 'DR'));
+        styles.push(get(form, 'DA'));
+        const names = fontsNamed(styles);
+        for (const list of lists) {
+          if (names === null) {
+            listed(list);
+            continue;
+          }
+          const fonts = getDict(list, 'Font');
+          if (fonts) for (const name of names) listed(get(fonts, name));
+        }
       }
-      for (let field = annotation, depth = 0; field instanceof PDFDict && depth < 32; field = get(field, 'Parent'), depth++) {
-        listed(get(field, 'DR'));
+    }
+    // Chrome's viewer (PDFium) writes a letter the field's own font hasn't with any font of the
+    // form's list that isn't embedded and has the letter, whatever its name: those stay whole too
+    // while a page that stays has a field. The embedded ones it doesn't take that way.
+    if (fields) {
+      const fonts = getDict(get(form, 'DR'), 'Font');
+      for (const [, value] of fonts?.entries() ?? []) {
+        const font = resolve(ctx, value);
+        if (font instanceof PDFDict && !embedded(ctx, font)) whole.add(font);
+      }
+    }
+  } else {
+    if (nodes.some((node) => !going.has(node))) listed(get(getDict(doc.catalog, 'AcroForm'), 'DR'));
+    for (const node of nodes) {
+      if (going.has(node)) continue;
+      await tick?.();
+      for (const annotation of items(ctx, get(node, 'Annots'))) {
+        if (annotation instanceof PDFDict && (getName(annotation, 'Subtype') === 'Widget' || annotation.has(N('DA')))) {
+          for (const look of looksOf(ctx, annotation)) listed(get(look.dict, 'Resources'));
+        }
+        for (let field = annotation, depth = 0; field instanceof PDFDict && depth < 32; field = get(field, 'Parent'), depth++) {
+          listed(get(field, 'DR'));
+        }
       }
     }
   }
@@ -2064,6 +2226,15 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     // The map forgets code 32's letter where 32 stays only for PDFBox's width of the space.
     const unmapping = unmapped && forgotten(32) ? (code) => code === 32 || dropped(code) : dropped;
     if (codes !== ALL && ![...codes].some(dropped) && unmapping === dropped) continue;
+    // The lists of every glyph the font program has, by name (/CharSet) or by CID (/CIDSet),
+    // would still name those dropped now. No viewer needs either (the app's forgetCodes, 4.1.0).
+    const descendants = items(ctx, get(font, 'DescendantFonts'));
+    const holder = descendants.length === 1 && descendants[0] instanceof PDFDict ? descendants[0] : font;
+    const descriptor = get(holder, 'FontDescriptor');
+    if (descriptor instanceof PDFDict) {
+      descriptor.delete(N('CharSet'));
+      descriptor.delete(N('CIDSet'));
+    }
     const type3 = getName(font, 'Subtype') === 'Type3';
     if (type3) pruneCharProcs(ctx, font, kept, spaces, dropped);
     else pruneProgram(reader, font, kept, spaces, dropped, usersOnce, cache);

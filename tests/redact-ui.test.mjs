@@ -358,6 +358,9 @@ await test('the screen before and after choosing a PDF (phone)', async () => {
     eq(await page.textContent('.redact-find .ui-field-support'), strings.redact_find_hint, 'its hint');
     eq(await page.getAttribute('.redact-find-button', 'aria-label'), strings.redact_find_action, 'Find button');
     assert(await page.isDisabled('.redact-find-button'), 'Find is off while the field is empty');
+    // What is typed is what is to be hidden: no spelling check or corrections (the app's autoCorrectEnabled = false).
+    eq(await page.$eval('.redact-find input', (i) => [i.spellcheck, i.getAttribute('autocorrect'), i.getAttribute('autocapitalize'), i.getAttribute('autocomplete')]),
+      [false, 'off', 'off', 'off'], 'Find text checks no spelling and corrects nothing');
     const titles = await page.$$eval('.redact-title', (n) => n.map((x) => x.textContent));
     eq(titles, [strings.redact_page, strings.redact_mark, strings.redact_more], 'headings');
     eq(await page.$$eval('.redact-strip [role=radio]', (n) => n.map((x) => [x.getAttribute('aria-label'), x.getAttribute('aria-checked')])),
@@ -975,6 +978,31 @@ await test('a font that numbers its letters by first use: a note of the result, 
     await page.waitForSelector('.redact-page .ui-empty');
     eq(await page.evaluate((t) => [...document.body.children].some((n) => n.innerText?.includes(t)), strings.redact_font_order), false, 'gone after Start over');
   }, { viewport: { width: 320, height: 568 } });
+});
+
+await test('a file name that holds what Find text looked for is not passed on, unless a name is typed (Redacted_PDF)', async () => {
+  await withPage(async (page, url) => {
+    // The app's case: the PDF is named after the very person whose name is taken out.
+    await openHanded(page, url, sample.bytes, 'Doe_Jane_statement.pdf');
+    await waitReady(page);
+    await find(page, 'jane doe');
+    await snack(page, plural(strings.redact_found, 2));
+    eq(await page.inputValue('.redact-tail input'), 'Doe_Jane_statement_redacted', 'the name suggested');
+    const said = fill(strings.redact_name_changed, 'Redacted_PDF');
+    await page.click('.ui-bottombar button:has-text("' + strings.pdf_redact_action + '")');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    // Said to a screen reader once, as the PDF first shows, and kept on the result.
+    await page.waitForFunction((t) => document.getElementById('announcer')?.textContent === t, said, { timeout: 5000 });
+    eq(await page.$$eval('.ui-result-note p', (n) => n.map((x) => x.textContent)), [said], 'the note');
+    eq(await page.textContent('.ui-result-name'), 'Redacted_PDF.pdf', 'named after nothing');
+    // A name typed by hand is used as it is, even holding the name.
+    await page.click('.ui-result .ui-topbar-nav');
+    await page.waitForSelector('.redact-sheet.is-ready');
+    await page.fill('.redact-tail input', 'Doe file for the press');
+    const out = await redactAndDownload(page);
+    eq(out.name, 'Doe file for the press.pdf', 'the name typed');
+    eq(await page.$$eval('.ui-result-note', (n) => n.length), 0, 'no note');
+  });
 });
 
 await test('result step, Back, Start over, leaving and removing the PDF', async () => {

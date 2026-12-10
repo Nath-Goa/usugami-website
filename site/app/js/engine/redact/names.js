@@ -1,5 +1,7 @@
 // The redacted PDF's name, as the app makes it (FileNames.sanitize and withSuffix): "Report.pdf"
-// becomes "Report_redacted.pdf"; a long name is cut, not its "_redacted".
+// becomes "Report_redacted.pdf"; a long name is cut, not its "_redacted". A name that holds what
+// Find text looked for isn't passed on (nameHolds): the PDF is then named Redacted_PDF.
+import { normalize } from './page-text.js';
 
 const MAX_UTF8_BYTES = 200;
 const ILLEGAL = /[\\/:*?"<>|\u0000-\u001F\u007F]/g;
@@ -70,4 +72,30 @@ export function baseName(fileName) {
 /** The name Redact PDF suggests for `fileName`'s result, without ".pdf": "Report_redacted". */
 export function redactedName(fileName) {
   return withSuffix(baseName(fileName || 'Usugami'), '_redacted', 'Usugami');
+}
+
+/** The redacted PDF's name when the file's own name holds what Find text looked for (the app's REDACTED_NAME). */
+export const REDACTED_NAME = 'Redacted_PDF';
+
+/** The words of `text` as nameHolds compares them: folded as Find text folds, small letters, letters and digits only. */
+function words(text) {
+  const folded = normalize(String(text ?? '')).toLowerCase();
+  let out = '';
+  // Unit by unit, as the app reads them (half a surrogate pair is no letter).
+  for (let i = 0; i < folded.length; i++) out += /^[\p{L}\p{Nd}]$/u.test(folded[i]) ? folded[i] : ' ';
+  return out.split(' ').filter((w) => w.length);
+}
+
+/**
+ * Whether the file name `name` holds `term`, a text Find text looked for (the app's
+ * Redaction.nameHolds): all of it, however its words are joined there (John_Smith, john-smith,
+ * JohnSmith), or one of its words of three letters or more (Smith_J_report for "John Smith"). The
+ * redacted PDF is then not named after the file it was made from. A short word may be found inside
+ * another: the worse that does is a plainer name than needed.
+ */
+export function nameHolds(name, term) {
+  const wanted = words(term);
+  if (!wanted.length) return false;
+  const held = words(name).join('');
+  return held.includes(wanted.join('')) || wanted.some((w) => w.length >= 3 && held.includes(w));
 }

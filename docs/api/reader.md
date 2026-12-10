@@ -179,7 +179,10 @@ down and, zoomed in, a quarter of the screen in from the left, each time it is m
 px bar across the top of the pages shows the pages searched. Messages: "Nothing found. …", "Showing
 the first 2000 matches. …" (the search stops there), "The text on 2 pages couldn't be read, …",
 "Couldn't search this PDF." (Redact PDF's). On a touch screen Enter puts the keyboard away (the field
-loses the focus); with a keyboard and mouse the focus stays in the field. Closing the bar (its arrow,
+loses the focus); with a keyboard and mouse the focus stays in the field. As Redact PDF's Find text
+field, it has no spelling check, corrections or capitals put in (`spellcheck=false`,
+`autocorrect="off"`, `autocapitalize="off"`, a web extra: the app's reader field has none of these
+set), and the browser keeps no list of what was typed (`autocomplete="off"`). Closing the bar (its arrow,
 Back, Escape with the focus anywhere in the reader) stops the search and clears the matches, and the
 focus goes back to Find text. Ctrl+F opens it (a web extra).
 
@@ -275,7 +278,10 @@ bottom }`, fractions of the page as shown), `current`, `searching`, `pagesDone`,
 `search.js`: `searchable(query)`, and `findOnPages(pdf, query, { first, last }, { signal })` →
 `{ matches, unread }`: Redact PDF's text reading (`engine/redact/glyphs.js`'s `pageGlyphs`,
 `findOnPage`, `unreadable`), on the pages only, as the app's `Redactor.findOnPages`: what comments
-and form fields say isn't marked (the reader marks what the pages show).
+and form fields say isn't marked (the reader marks what the pages show). So it finds what Find text
+in Redact PDF finds on the pages, and names the same pages as unread (see redact.md: since the
+app's 4.1.0, an address or number that runs on over a line's end, Arabic and Hebrew without their
+marks, and the pages with text drawn outside a text object, in a tiling pattern or a soft mask).
 
 ## Where the web differs from the app, on purpose
 

@@ -1,7 +1,7 @@
 // Small helpers for reading a PDF's objects with pdf-lib, the way the app reads them with PDFBox:
 // references resolved, strings decoded, nothing thrown for objects of an unexpected kind.
 import {
-  PDFName, PDFRef, PDFDict, PDFArray, PDFStream, PDFRawStream, PDFString, PDFHexString, PDFNumber,
+  PDFName, PDFRef, PDFDict, PDFArray, PDFStream, PDFRawStream, PDFString, PDFHexString, PDFNumber, PDFNull,
   decodePDFRawStream,
 } from '../../lib/pdf-lib.js';
 
@@ -142,4 +142,4 @@ export function pageView(ctx, node) {
 }
 
 
-export { PDFName, PDFRef, PDFDict, PDFArray, PDFStream, PDFRawStream, PDFString, PDFHexString, PDFNumber };
+export { PDFName, PDFRef, PDFDict, PDFArray, PDFStream, PDFRawStream, PDFString, PDFHexString, PDFNumber, PDFNull };

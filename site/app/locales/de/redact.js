@@ -12,6 +12,7 @@ export default {
   redact_too_many: 'Usugami erlaubt bis zu {1} Kästen.',
   redact_find_failed: 'Dieses PDF konnte nicht durchsucht werden.',
   redact_font_order: 'Eine Schrift in diesem PDF nummeriert ihre Buchstaben in der Reihenfolge, in der das Dokument sie zuerst verwendet hat. Diese Reihenfolge steht weiterhin im gespeicherten PDF und kann einige der ersten Buchstaben der geschwärzten Seiten verraten. Um das auszuschließen, schwärze das PDF noch einmal und schalte dabei „Jede Seite als Bild speichern“ ein.',
+  redact_name_changed: 'Der Dateiname enthielt, wonach du gesucht hast. Das geschwärzte PDF heißt deshalb {1}.',
   redact_find_unread: { one: 'Die Textsuche kann einen Teil des Textes auf Seite {1} nicht lesen. Prüfe diese Seite selbst und zeichne Kästen, wo nötig.', other: 'Die Textsuche kann einen Teil des Textes auf den Seiten {1} nicht lesen. Prüfe diese Seiten selbst und zeichne Kästen, wo nötig.' },
   redact_find_unread_all: 'Die Textsuche kann einen Teil des Textes in diesem PDF nicht lesen. Prüfe jede Seite selbst und zeichne Kästen, wo nötig.',
   redact_found: { one: '{1} Treffer gefunden und mit einem Kasten markiert. Prüfe ihn vor dem Speichern.', other: '{1} Treffer gefunden und mit Kästen markiert. Prüfe sie vor dem Speichern.' },

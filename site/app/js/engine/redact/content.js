@@ -7,7 +7,7 @@ import {
   PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef,
 } from './objects.js';
 import { mapped, intersection, multiply, IDENTITY } from './boxes.js';
-import { keptUses, KeptReading } from '../cleanup.js';
+import { keptUses, KeptReading, formFonts, isPropertyList } from '../cleanup.js';
 
 // ---- Tokens ----
 
@@ -567,38 +567,64 @@ export function drawnBy(reader, node, into) {
 }
 
 /**
- * Empties, in place, each of `drawn` that none of `users` (the pages that stay) nor the form's
- * default resources might still draw. `tick` is awaited before each page is read (cleanup.js's
- * ticker): it throws when the work is cancelled, and lets the browser in now and then.
+ * Adds to `into` the shadings and the named lists of marked content (see collect, `marks`) in the
+ * resources a page is drawn with, and in those of all they hold: what a page that goes may have
+ * drawn or said with them (the app's XObjectCleanup.listedBy, 4.1.0). Which of them it did isn't
+ * read; all count, the more to empty if no page that stays names it (see emptyUnused).
+ */
+export function listedBy(reader, node, into) {
+  const found = new Set();
+  collect(reader.ctx, reader.resourcesOf(node), found, true);
+  for (const item of found) if (item instanceof PDFDict || (item instanceof PDFStream && item.dict.has(N('ShadingType')))) into.add(item);
+}
+
+/**
+ * Empties, in place, each of `drawn` that none of `users` (the pages that stay) nor a font of the
+ * form's default resources might still draw. `tick` is awaited before each page is read
+ * (cleanup.js's ticker): it throws when the work is cancelled, and lets the browser in now and then.
+ *
+ * Of the form's default resources (/DR) a viewer takes the font a field is written in, nothing
+ * else: the pictures that list holds aren't drawn through it. LibreOffice gives a PDF with a form
+ * control one list for everything, every page's and the form's, so counting all it holds kept
+ * every picture of the PDF whole, those only redacted pages showed too. Only what the glyphs of a
+ * Type 3 font in that list draw counts (cleanup.js's formFonts; the app's emptyUnused, 4.1.0).
+ * A shading or a named list of marked content `drawn` holds (see listedBy) that no page that stays
+ * names is emptied too.
  */
 export async function emptyUnused(reader, drawn, users, tick) {
   if (!drawn.size) return;
   const { ctx, doc } = reader;
   const used = new Set();
-  const reading = new KeptReading();
+  const reading = new KeptReading({ marks: true });
   for (const node of users) {
     await tick?.();
     // What it names and reads, as the page tools count it (cleanup.js).
     keptUses(ctx, node, drawn, reading, used);
   }
-  collect(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), used);
+  formFonts(ctx, get(getDict(doc.catalog, 'AcroForm'), 'DR'), used, true);
   // What an image drawn there needs to look as it does: its soft mask, its mask, its alternates.
   for (const x of [...used]) {
     if (x instanceof PDFStream && getName(x.dict, 'Subtype') === 'Image') collect(ctx, x, used);
   }
-  const unused = [...drawn].filter((x) => x instanceof PDFStream && !used.has(x));
+  const unused = [...drawn].filter((x) => !used.has(x));
   if (!unused.length) return;
   const refs = new Map();
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) refs.set(obj, ref);
   for (const x of unused) {
-    const ref = refs.get(x);
-    if (ref) ctx.assign(ref, emptied(ctx, x));
+    if (x instanceof PDFStream) {
+      const ref = refs.get(x);
+      if (ref) ctx.assign(ref, emptied(ctx, x));
+    } else if (x instanceof PDFDict && (x.has(N('ShadingType')) || isPropertyList(ctx, x))) {
+      // A shading or what marked content says: nothing of it stays.
+      for (const key of x.keys()) x.delete(key);
+    }
   }
 }
 
-/** An image, form or pattern made to draw nothing: a white pixel, or no content. */
+/** An image, form or pattern made to draw nothing: a white pixel, or no content; a shading that is a stream, nothing at all. */
 function emptied(ctx, stream) {
   const dict = stream.dict;
+  if (dict.has(N('ShadingType'))) return PDFRawStream.of(ctx.obj({}), new Uint8Array(0));
   const image = getName(dict, 'Subtype') === 'Image';
   const pattern = get(dict, 'PatternType') !== undefined;
   const keep = image ? ['Type', 'Subtype']
@@ -632,9 +658,11 @@ const NAME_LISTS = new Set(['/XObject', '/Pattern', '/ExtGState', '/Font', '/Sha
  * following links up to pages (Parent, P). In a list of resources those two are names like any
  * other (a picture named /P): there they are followed, or the picture would be taken for one the
  * page doesn't draw, and emptied under it. (The app's XObjectCleanup.collect passes them over
- * there too.)
+ * there too.) With `marks`, every shading counts too (a mesh is a drawing by itself), and every
+ * named list of what marked content says of itself (an entry of /Properties: its text, or the
+ * metadata of a placed graphic), but a layer (the app's collect, 4.1.0).
  */
-export function collect(ctx, start, into) {
+export function collect(ctx, start, into, marks = false) {
   const seen = new Set();
   // The lists of names read whole, their /P and /Parent too.
   const whole = new Set();
@@ -656,11 +684,18 @@ export function collect(ctx, start, into) {
         const subtype = getName(dict, 'Subtype');
         if (subtype === 'Image' || subtype === 'Form' || dict.has(N('PatternType'))) into.add(item);
       }
+      if (marks && !again && dict.has(N('ShadingType'))) into.add(item);
       for (const [key, value] of dict.entries()) {
         const k = key.asString();
         const up = k === '/Parent' || k === '/P';
         if (up ? !names : again) continue;
         const v = value instanceof PDFRef ? ctx.lookup(value) : value;
+        if (marks && k === '/Properties' && !names && v instanceof PDFDict) {
+          for (const [, entry] of v.entries()) {
+            const list = resolve(ctx, entry);
+            if (isPropertyList(ctx, list)) into.add(list);
+          }
+        }
         if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) pending.push([v, NAME_LISTS.has(k)]);
       }
     } else if (!again && item instanceof PDFArray) {

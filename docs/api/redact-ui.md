@@ -140,6 +140,12 @@ tests.
   snackbar) after the result; at 280 characters a snackbar here covered Open, Save to Downloads,
   Save as and Print on a short phone for 10 s and couldn't be put away, so the web keeps it on the
   result to read at leisure. It goes with the result: Back to the boxes, Start over.
+- When the PDF's own name holds what Find text looked for (`Smith_Jane_report.pdf`, searched for
+  "Smith": the engine's `nameHolds`) and the file name is still the one suggested, the PDF is named
+  `Redacted_PDF.pdf` instead (the engine's `nameChanged`, the app's `runRedact`), and the result
+  says `redact_name_changed` ("…is named Redacted_PDF.") in a note the same way, above the font-order
+  note when there are both, read out with it. A name typed by hand is used as it is. The app says
+  it in a message as Redact PDF starts; here the progress dialog would cover a snackbar.
 - `hasUnsavedWork()` is true while there are boxes, or while the result showing isn't saved.
 
 ## Handle
@@ -193,7 +199,7 @@ redact_box_chosen redact_add_box redact_remove_all redact_remove_all_title redac
 redact_move_left redact_move_up redact_move_down redact_move_right redact_width redact_height
 redact_narrower redact_wider redact_shorter redact_taller redact_delete_box redact_next_box
 redact_more redact_whole_lines redact_whole_lines_hint redact_every_page redact_every_page_hint
-redact_font_order`.
+redact_font_order redact_name_changed`.
 Web only: `web_redact_box` ("Box {1} of {2}"), `web_redact_keys_hint`, `web_redact_zoom`,
 `web_redact_zoom_in`, `web_redact_zoom_out`, `web_redact_zoom_fit` (the zoom level is a percentage in
 the language's own format, from `formatNumber`).
@@ -221,6 +227,13 @@ A page the browser can't draw says `redact_page_failed` on the page itself, and 
   button, beside the boxes being buttons Tab reaches.
 - Find text and Redact show how far they have got (the app's bars run without end), and a search
   can be stopped (Cancel in place of the search button; the app has no way to stop one).
+- The app's Find text field corrects nothing (`autoCorrectEnabled = false`) and asks the keyboard not
+  to learn the words typed into it (`IME_FLAG_NO_PERSONALIZED_LEARNING`, 4.1.0). The first is done
+  here too: the field has `spellcheck=false`, `autocorrect="off"` and `autocapitalize="off"`, so the
+  browser checks no spelling (Chrome's enhanced spell check would send the words to a spelling
+  service) and suggests nothing, and `autocomplete="off"`, so it keeps no list of what was typed. The
+  second a web page cannot ask of the phone's keyboard (Chrome asks it only in an incognito tab): the
+  keyboard's own learning is as the user has set it. The reader's search field is set the same way.
 
 ## Tests
 
@@ -231,7 +244,8 @@ edge to edge while the box stays as drawn, the saved line black at both edges, e
 picture; both kept back from the result, off for the next PDF chosen and after Start over); the
 font-order note once the PDF is made (LibreOffice's letter, at 320 x 568: a note of the result under
 the PDF with every button below it, read out once, no snackbar), none with every page a picture,
-nothing left after Start over; drawing by touch (real touch events), slips,
+nothing left after Start over; a PDF named after the name Find text looked for saved as
+`Redacted_PDF.pdf` with its note read out, and a name typed by hand kept, without one; drawing by touch (real touch events), slips,
 taps, reach and Add box; drawing with the mouse on turned and cropped pages, moving and resizing by
 dragging, stopping at the edge; the box buttons and the keyboard; the app's quick-tap cases (and a
 real double tap and double click on Delete box); Find text (capitals, accents, repeats, another page,

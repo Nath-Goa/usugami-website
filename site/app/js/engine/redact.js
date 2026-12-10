@@ -17,18 +17,18 @@
 // Korean as they are written, and also finds it in what comments, links and form fields say
 // where no page shows it. It names the pages with text it couldn't read.
 import { openPdfJs } from '../lib/pdfjs.js';
-import { loadPdf, savePdf, wasUnmarked } from './pdf-common.js';
+import { loadPdf, savePdf, wasUnmarked, pruneUnreferenced } from './pdf-common.js';
 import { UserError, PasswordError, CancelledError, checkCancelled } from '../core/errors.js';
 import { yieldToUI } from '../core/dom.js';
 import { pageGlyphs, findOnPage, pageTextOf, unreadable } from './redact/glyphs.js';
 import { findInComments, removeLeaks } from './redact/leaks.js';
-import { ContentReader, drawnBy, emptyUnused } from './redact/content.js';
+import { ContentReader, drawnBy, listedBy, emptyUnused } from './redact/content.js';
 import { keepingHidden } from './redact/hidden.js';
 import { forgetFonts } from './redact/fonts.js';
 import { renderRedacted, renderShown, encodePicture, replaceWithPicture, releaseCanvas } from './redact/picture.js';
 import { pageView, get, items, PDFDict } from './redact/objects.js';
 import { normalize } from './redact/page-text.js';
-import { sanitize, redactedName } from './redact/names.js';
+import { sanitize, redactedName, baseName, nameHolds, REDACTED_NAME } from './redact/names.js';
 import { repairPageTree, ticker } from './cleanup.js';
 import {
   PageFrame, clamp, same, boxToRect, rectToBox, makeBox, MAX_BOXES,
@@ -39,7 +39,7 @@ export {
   makeBox, between, clamp, acrossPage, moved, resized, withCorner, defaultBox, pixelSize, pixelBounds,
   hit, findBox, same, pack, unpack, boxToRect, rectToBox, PageFrame, pageList,
 } from './redact/boxes.js';
-export { redactedName } from './redact/names.js';
+export { redactedName, nameHolds, REDACTED_NAME } from './redact/names.js';
 export { normalize as normalizeQuery } from './redact/page-text.js';
 
 /** Opens `input` with pdf.js; PasswordError when its password is missing or wrong. */
@@ -174,13 +174,16 @@ export async function renderPreview(pdf, pageIndex, cssWidth, { signal, pixelRat
  * page's own, unturned coordinates (PDF user space); `box` is the same as fractions of the page as
  * shown ({ page, left, top, right, bottom }); `match` numbers the matches (one match may have
  * several lines), for "Found 3 matches". A comment, link or form field whose text has `query`
- * where no page shows it gets a small box, so that its page is redacted and it goes. Text that is
- * a picture (a scan) has nothing to find. Throws PasswordError, or UserError('redact_find_failed').
+ * where no page shows it gets a small box, so that its page is redacted and it goes, one for each
+ * page whose text has it too; a field whose value has it and whose look doesn't show it as text
+ * (a barcode, a password) is boxed whole (see redact/leaks.js' findInComments). Text that is a
+ * picture (a scan) has nothing to find. Throws PasswordError, or UserError('redact_find_failed').
  *
  * The list also has `unread`: the pages (zero-based, in order) with text it couldn't read, which
  * the screen names so that they are looked through by hand (the app's TextSearch.unread): a page
- * with a glyph that reads as no letters (see redact/glyphs.js' unreadable), or one pdf.js can't
- * read at all. Whatever was found on the other pages is given all the same.
+ * with a glyph that reads as no letters, or with text drawn where text extraction doesn't read
+ * (see redact/glyphs.js' unreadable), or one pdf.js can't read at all. Whatever was found on the
+ * other pages is given all the same.
  *
  * @param {{ name?: string, bytes: Uint8Array, password?: string, viewBytes?: Uint8Array, viewPassword?: string }} input
  *   a FileItem, or a PdfSource (its viewBytes are what pdf.js reads)
@@ -245,13 +248,14 @@ export async function findText(input, query, hooks = {}) {
   if (reading) {
     try {
       const { doc, nodes } = reading;
-      const pages = new Set(inText.map((m) => m[0].page));
       const frameAt = (i) => frames[i] ?? (() => {
         const { view, rotate } = pageView(doc.context, nodes[i]);
         return PageFrame.fromView(view, rotate);
       })();
       const commentFrames = nodes.map((_, i) => frameAt(i));
-      inComments = findInComments(doc, commentFrames, query, pages, () => checkCancelled(signal), nodes)
+      // A page with matches in its text gets one more box, the smallest, for what else on it holds
+      // the query (the app's 4.1.0): those over its text may be taken off again.
+      inComments = findInComments(doc, commentFrames, query, inText, () => checkCancelled(signal), nodes)
         .filter((m) => m[0].page < frames.length);
     } catch (e) {
       if (e instanceof CancelledError) throw e;
@@ -327,7 +331,10 @@ function toBox(frame, page, item) {
 /**
  * Redacts `input`: each page with boxes becomes a picture of itself with the boxes solid black,
  * and what else could leak the hidden content is removed. Returns the OutputFile
- * { name, bytes, type: 'application/pdf', pageCount, redactedPages, picturedPages, fontsTelling }.
+ * { name, bytes, type: 'application/pdf', pageCount, redactedPages, picturedPages, fontsTelling,
+ * nameChanged }. `nameChanged`: the input's name held what Find text looked for (`searched`, see
+ * names.js' nameHolds) and no name of one's own was given, so the PDF is named Redacted_PDF.pdf
+ * instead of after it (the app's runRedact; the screen says redact_name_changed).
  * `fontsTelling`: how many fonts the pages that stay share with those now pictures still number
  * their codes, map entries or glyphs in the order the document first showed them, an order that
  * tells something of the pictures' text (found as the app's FontCleanup finds them, tells and
@@ -338,7 +345,8 @@ function toBox(frame, page, item) {
  * shown ({ left, top, right, bottom }); or a list of findText's entries. It may also be
  * { boxes, searched, name, everyPage }, with `searched` (what Find text looked for: form fields
  * holding it that no page shows go too), `name` (the new PDF's name, without .pdf;
- * "<name>_redacted" by default) and `everyPage` (the app's Redactor.redact everyPage: every page
+ * "<name>_redacted" by default, also when given as that: then Redacted_PDF where the input's name
+ * holds what was searched) and `everyPage` (the app's Redactor.redact everyPage: every page
  * becomes a picture at the same 200 dpi, the pages without boxes too, so no font, text, link or
  * form field of the PDF stays; the fonts the pages showed text with are emptied, also one the
  * form still lists). Those three may be given in `hooks` instead.
@@ -354,7 +362,13 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
   const searched = [...(options.searched ?? hooks.searched ?? [])].map(String);
   const wanted = options.name ?? hooks.name;
   const everyPage = (options.everyPage ?? hooks.everyPage) === true;
-  const name = `${sanitize(wanted ?? redactedName(input.name ?? ''), 'Redacted')}.pdf`;
+  // The name the PDF came with may hold the very words Find text was told to take out
+  // (Smith_Jane_report.pdf). Unless a name of one's own was typed, the redacted PDF isn't named
+  // after it then (the app's runRedact), and `nameChanged` says so, for the screen to tell.
+  const suggested = redactedName(input.name ?? '');
+  const unchanged = wanted == null || sanitize(wanted, 'Usugami') === suggested;
+  const nameChanged = unchanged && searched.some((term) => nameHolds(baseName(input.name ?? ''), term));
+  const name = `${nameChanged ? REDACTED_NAME : sanitize(wanted ?? suggested, 'Redacted')}.pdf`;
   const check = () => checkCancelled(signal);
   check();
 
@@ -424,12 +438,17 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
       if (byPage.has(index)) redactedPages.add(node);
       for (const a of items(doc.context, get(node, 'Annots'))) if (a instanceof PDFDict) removedAnnotations.add(a);
       drawnBy(reader, node, drawnThere);
+      // And the shadings and what marked content says in its lists, emptied where no page that
+      // stays names them (the app's XObjectCleanup.listedBy).
+      listedBy(reader, node, drawnThere);
     }
     // The fonts forget what only these pages show, while the pages still say what that is. Also
     // when every page becomes a picture: a font they showed text with can stay in the file through
     // the form's own list (/AcroForm /DR), and is emptied then. Those that still tell something by
     // the order of their codes are counted.
-    const fontsTelling = await forgetFonts(reader, nodes, new Set(pictured), ticker(signal), { telling: true });
+    // Of the lists a field is written with, only the fonts its /DA names stay whole, and BX and EX
+    // count as read (the app's FontCleanup, 4.1.0).
+    const fontsTelling = await forgetFonts(reader, nodes, new Set(pictured), ticker(signal), { telling: true, namedFieldFonts: true, stretches: true });
     await yieldToUI();
 
     let done = 1;
@@ -464,14 +483,15 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
     }
 
     // Images and forms that only the pages now pictures drew must not stay behind, as they would
-    // where pages share one list of resources: they are emptied in place.
+    // where pages share one list of resources: they are emptied in place. So are the shadings and
+    // the named lists of marked content those pages had and no page that stays names.
     const isPictured = new Set(pictured);
     const stay = nodes.filter((_, i) => !isPictured.has(i));
     await emptyUnused(reader, drawnThere, stay, ticker(signal));
     check();
     removeLeaks(doc, redactedPages, removedAnnotations, searched, nodes);
     check();
-    const bytes = await savePdf(doc);
+    const bytes = await saveWithoutInfo(doc);
     check();
     onProgress?.(total, total);
     return {
@@ -482,10 +502,22 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
       redactedPages: [...byPage.keys()].sort((a, b) => a - b),
       picturedPages: pictured,
       fontsTelling,
+      nameChanged,
     };
   } finally {
     await closeView(pdf);
   }
+}
+
+/**
+ * Saves the redacted `doc` as pdf-common's savePdf does (without a password and without objects
+ * nothing refers to any more), but with no document information at all: removeLeaks took it out,
+ * as the app does, and savePdf would put a new one in to name Usugami as the producer.
+ */
+async function saveWithoutInfo(doc) {
+  doc.context.trailerInfo.Info = undefined;
+  pruneUnreferenced(doc);
+  return doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
 }
 
 /** Each page's text as Find text reads it (from what the preview shows), for checks: [text, ...]. */

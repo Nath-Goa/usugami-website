@@ -377,10 +377,20 @@ export async function mount(ctx) {
     s.result = out;
     showResultScreen();
     ctx.pushStep('result');
-    // A font whose letters are numbered in the order the document first used them still tells
-    // something of the redacted pages: the result says so in a note (showResultScreen), read out
-    // once here, as the PDF first shows (not when the same result shows again).
-    if (out.fontsTelling > 0) announce(t('redact_font_order'));
+    // The file's name held what Find text looked for, so the PDF is named Redacted_PDF; and a font
+    // whose letters are numbered in the order the document first used them still tells something
+    // of the redacted pages: the result says each in a note (showResultScreen), read out once
+    // here, as the PDF first shows (not when the same result shows again).
+    const notes = resultNotes(out);
+    if (notes) announce(notes.join(' '));
+  }
+
+  /** What the result says under the PDF (the app's messages after Redact PDF), or null. */
+  function resultNotes(out) {
+    const notes = [];
+    if (out.nameChanged) notes.push(t('redact_name_changed', E.REDACTED_NAME));
+    if (out.fontsTelling > 0) notes.push(t('redact_font_order'));
+    return notes.length ? notes : null;
   }
 
   // ---- The result screen, a step of this screen ----
@@ -393,9 +403,9 @@ export async function mount(ctx) {
     resultEl = showResult(ctx.root, {
       files: [s.result],
       passwordRemoved: !!s.source?.password,
-      // The app says it in a message after the result; here a note of the result's own, under the
-      // PDF and above its buttons, to read at leisure and covering nothing.
-      notes: s.result.fontsTelling > 0 ? [t('redact_font_order')] : null,
+      // The app says these in messages; here notes of the result's own, under the PDF and above
+      // its buttons, to read at leisure and covering nothing.
+      notes: resultNotes(s.result),
       onBack: () => {
         putAwayResult();
         showEditor();
@@ -496,12 +506,17 @@ export async function mount(ctx) {
       label: t('redact_find'),
       helper: t('redact_find_hint'),
       autocomplete: 'off',
+      // What is typed here is what is to be hidden: no spelling check or corrections, which may
+      // send it to a spelling service or a keyboard's dictionary (the app's autoCorrectEnabled = false).
+      spellcheck: false,
       onInput: (v) => {
         s.query = v;
         updateFind();
       },
       onEnter: () => find(),
     });
+    findField.input.setAttribute('autocorrect', 'off');
+    findField.input.setAttribute('autocapitalize', 'off');
     findField.input.setAttribute('enterkeyhint', 'search');
     findField.classList.add('redact-find');
     const findButton = iconButton({ icon: 'search', label: t('redact_find_action'), onClick: () => find(), cls: 'redact-find-button' });

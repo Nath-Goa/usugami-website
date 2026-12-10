@@ -1033,12 +1033,24 @@ const isForm = (ctx, stream) => isName(ctx, stream.dict.get(nm('Subtype')), 'For
 const NAME_LISTS = new Set(['XObject', 'Pattern', 'ExtGState', 'Font', 'Shading', 'ColorSpace', 'Properties', 'CharProcs'].map(nm));
 
 /**
+ * Whether `item`, an entry of /Properties, is a list of what marked content says of itself: not a
+ * layer, nor what says which layers show (the app's XObjectCleanup.isPropertyList).
+ */
+export function isPropertyList(ctx, item) {
+  return item instanceof PDFDict && !isName(ctx, item.get(nm('Type')), 'OCG') && !isName(ctx, item.get(nm('Type')), 'OCMD');
+}
+
+/**
  * Adds to `into` every image, form and (tiling) pattern stream reachable from `start`, not
  * following links up to pages (/Parent, /P). In a list of resources those two are names like any
  * other (a picture named /P): there they are followed. (The app's XObjectCleanup.collect skips
  * them there too, and so takes such a picture for one no page draws.)
+ *
+ * With `marks` (Redact PDF, as the app's collect has it since 4.1.0), every shading counts too (a
+ * mesh is a drawing by itself), and every named list of what marked content says of itself (an
+ * entry of /Properties: its text, or the metadata of a placed graphic), but a layer.
  */
-export function collect(ctx, start, into) {
+export function collect(ctx, start, into, marks = false) {
   const seen = new Set();
   // The lists of names read whole, their /P and /Parent too.
   const whole = new Set();
@@ -1056,11 +1068,18 @@ export function collect(ctx, start, into) {
       if (isImage(ctx, item) || isForm(ctx, item) || item.dict.has(nm('PatternType'))) into.add(item);
     }
     const dict = entriesHolder(item);
+    if (marks && !again && dict?.has(nm('ShadingType'))) into.add(item);
     if (dict) {
       for (const [key, value] of dict.entries()) {
         const up = key === nm('Parent') || key === nm('P');
         if (up ? !names : again) continue;
         const v = resolve(ctx, value);
+        if (marks && key === nm('Properties') && !names && v instanceof PDFDict) {
+          for (const [, entry] of v.entries()) {
+            const list = resolve(ctx, entry);
+            if (isPropertyList(ctx, list)) into.add(list);
+          }
+        }
         if (v instanceof PDFDict || v instanceof PDFStream || v instanceof PDFArray) pending.push([v, NAME_LISTS.has(key)]);
       }
     } else if (!again && item instanceof PDFArray) {
@@ -1167,12 +1186,12 @@ export function drawnBy(ctx, page, into) {
  * can't draw them, and its content needn't be read. `known` keeps the answer for resources shared
  * by several pages.
  */
-export function mayDraw(ctx, page, xobjects, known) {
+export function mayDraw(ctx, page, xobjects, known, marks = false) {
   const resources = resourcesOf(ctx, page);
   if (!resources) return false;
   if (!known.has(resources)) {
     let any = false;
-    for (const x of collect(ctx, resources, new Set())) if (xobjects.has(x)) { any = true; break; }
+    for (const x of collect(ctx, resources, new Set(), marks)) if (xobjects.has(x)) { any = true; break; }
     known.set(resources, any);
   }
   return known.get(resources);
@@ -1194,10 +1213,11 @@ export function mayDraw(ctx, page, xobjects, known) {
  */
 function usedBy(ctx, page, into, reading) {
   const reader = readNames(ctx, page, reading);
+  const marks = reading?.marks ?? false;
   if (!reader) {
-    collect(ctx, resourcesOf(ctx, page), into);
+    collect(ctx, resourcesOf(ctx, page), into, marks);
     // Each look by itself: a state of a check box can be named /P, which isn't a link up there.
-    for (const look of pageLooks(ctx, page)) collect(ctx, look, into);
+    for (const look of pageLooks(ctx, page)) collect(ctx, look, into, marks);
     return;
   }
   const resources = resourcesOf(ctx, page);
@@ -1219,7 +1239,7 @@ function usedBy(ctx, page, into, reading) {
             if (reading) reading.reader = null;
           }
         }
-        collect(ctx, value, into);
+        collect(ctx, value, into, marks);
       }
     }
   }
@@ -1242,9 +1262,11 @@ function pageLooks(ctx, page) {
  * left half read mustn't count as read.
  */
 export class KeptReading {
-  constructor() {
+  /** `marks`: shadings and what marked content says count too (see collect), for Redact PDF. */
+  constructor({ marks = false } = {}) {
     this.reaches = new Map();
     this.reader = null;
+    this.marks = marks;
   }
 }
 
@@ -1255,8 +1277,8 @@ export class KeptReading {
  * PDF too.
  */
 export function keptUses(ctx, page, drawn, reading, into) {
-  const reach = (look) => [...collect(ctx, look, new Set())].some((x) => drawn.has(x));
-  if (mayDraw(ctx, page, drawn, reading.reaches) || pageLooks(ctx, page).some(reach)) usedBy(ctx, page, into, reading);
+  const reach = (look) => [...collect(ctx, look, new Set(), reading.marks)].some((x) => drawn.has(x));
+  if (mayDraw(ctx, page, drawn, reading.reaches, reading.marks) || pageLooks(ctx, page).some(reach)) usedBy(ctx, page, into, reading);
 }
 
 /** The streams an annotation is drawn with: its appearances, in every state, and a button's icons. */
@@ -1300,6 +1322,30 @@ export async function emptyUnused(doc, drawn, users, tick) {
   // What an image drawn there needs to look as it does: its soft mask, its mask, its alternates.
   for (const x of [...used]) if (x instanceof PDFStream && isImage(ctx, x)) collect(ctx, x, used);
   for (const x of drawn) if (!used.has(x) && x instanceof PDFRawStream) empty(ctx, x);
+}
+
+/**
+ * Adds to `into` what the glyphs of each Type 3 font in `resources`' list of fonts draw (for the
+ * form's default resources, /DR: a field may be written in such a font; the app's
+ * XObjectCleanup.formFonts, 4.1.0). Each glyph is read, with the font's own resources before
+ * `resources`, so that of a list every page shares only what the glyphs name counts. A font whose
+ * glyphs can't be read counts with all it reaches (see collect, with `marks`).
+ */
+export function formFonts(ctx, resources, into, marks = false) {
+  const fonts = dictOf(ctx, dictOf(ctx, resources)?.get(nm('Font')));
+  for (const [, value] of fonts?.entries() ?? []) {
+    const font = dictOf(ctx, value);
+    if (!font || !isName(ctx, font.get(nm('Subtype')), 'Type3')) continue;
+    // A reader of its own for each font: one that failed half way mustn't be trusted for the next.
+    const reader = new NamedResources(ctx);
+    try {
+      reader.font(font, [dictOf(ctx, resources)], 1);
+      for (const x of reader.drawn) into.add(x);
+    } catch {
+      collect(ctx, font, into, marks);
+    }
+  }
+  return into;
 }
 
 const IMAGE_KEEP = new Set(['Type', 'Subtype']);
@@ -1362,6 +1408,9 @@ export const NAMED_KINDS = ['XObject', 'Pattern', 'ExtGState'];
 /** More content behind one page than this many streams is taken for unreadable. */
 const MAX_NAMED_STREAMS = 20000;
 
+/** The operators whose names NamedResources looks up. */
+const NAMING = new Set(['Do', 'scn', 'SCN', 'gs', 'Tf', 'sh', 'BDC', 'DP']);
+
 /**
  * Reads a page's content, and all the content that draws (forms, the cells of tiling patterns,
  * soft masks, the glyphs of Type 3 fonts), noting which names each list of resources is asked
@@ -1415,11 +1464,18 @@ class NamedResources {
     for (const resources of chain) this.kindsOf(resources);
     const notes = {};
     scanContent(bytes, (op, operands) => {
-      if (op !== 'Do' && op !== 'scn' && op !== 'SCN' && op !== 'gs' && op !== 'Tf') return;
+      if (!NAMING.has(op)) return;
       // Every name before the operator counts, should there be more than the one it takes.
       for (const name of operands) {
         if (!(name instanceof PDFName)) continue;
-        if (op === 'Do') {
+        if (op === 'sh') {
+          // A shading and a named list of marked content count as drawn whatever they are:
+          // neither is read further (the app's NamedResources, 4.1.0).
+          this.mark(this.use(chain, 'Shading', name));
+        } else if (op === 'BDC' || op === 'DP') {
+          // The tag of marked content is a name too, and no resource: looked up all the same, it only keeps more.
+          this.mark(this.use(chain, 'Properties', name));
+        } else if (op === 'Do') {
           const xobject = streamOf(ctx, this.use(chain, 'XObject', name));
           if (xobject && isForm(ctx, xobject)) this.show(xobject, chain, depth + 1);
         } else if (op === 'gs') {
@@ -1430,12 +1486,19 @@ class NamedResources {
         } else {
           // A tiling pattern's cell is content; a shading pattern may set a graphics state.
           const pattern = this.use(chain, 'Pattern', name);
+          // A shading pattern paints with its shading.
+          this.mark(resolve(ctx, entriesHolder(pattern)?.get(nm('Shading'))));
           if (pattern instanceof PDFStream) this.show(pattern, chain, depth + 1);
           else if (pattern instanceof PDFDict) this.state(dictOf(ctx, pattern.get(nm('ExtGState'))), chain, depth);
         }
       }
     }, notes);
     if (notes.unclosed) throw new Error('Content cut short');
+  }
+
+  /** Notes a shading or a named list of marked content as drawn. */
+  mark(value) {
+    if (value instanceof PDFDict || value instanceof PDFStream) this.drawn.add(value);
   }
 
   /** Reads `stream`'s content, drawn with `own` resources (its own, if not given) before those of `chain`. */

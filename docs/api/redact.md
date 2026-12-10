@@ -6,8 +6,14 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
 
 - **Find text** boxes a word or phrase on every page: capitals and accents don't matter, every gap
   between words or lines is one space (a phrase is found across a line break), letter-spaced words
-  (`J A N E  D O E`) and words broken after a hyphen at a line's end are found, typographic quotes,
-  dashes and ligatures match what a keyboard types, right-to-left text drawn left to right is read
+  (`J A N E  D O E`) and words broken after a hyphen at a line's end are found, and so is a word of
+  the query that isn't letters alone (it has a digit or one of `@ . _ / : = & ? # % + ~`: an email
+  address, a web address, an account number) where it runs on over a line's end without a hyphen,
+  as a narrow table cell breaks one at any character (a plain word still ends at its line's end:
+  "dential end" is two words). Typographic quotes, dashes and ligatures match what a keyboard
+  types; Arabic and Hebrew are compared without their vowel marks and points, Arabic without the
+  stroke that stretches a word (tatweel), and alef finds alef with a hamza or a madda (the app's
+  `PageText.fold` and `find` of 4.1.0). Right-to-left text drawn left to right is read
   in reading order. Chinese, Japanese and Korean are found as they are written (the app's core
   PageText): a word wrapped onto the next line at any character, a name with or without its space,
   writing down the page, full-width letters by plain ones. Text on a line that isn't level (a scan
@@ -17,14 +23,36 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   than one upright box blacking out everything around it. It
   reads the glyphs pdf.js draws, page content and annotation appearances (filled-in fields, stamps)
   alike, glyph by glyph, so boxes hug each line of a match. It also finds the query in what
-  comments say (their text, author, subject), where links and buttons lead, and in form fields
-  that hold it where no page shows it: those get a box so their page is redacted. The pages with
-  text it couldn't read come with what it found (`unread`), for the screen to name.
+  comments say (their text, author, subject, rich text: `/RC`, whose character references are read
+  by number and by all of HTML 4's names, `&eacute;` as `é`, as the app's `Html.fromHtml` reads
+  them), where links and buttons lead (a web or email
+  address, a file), the scripts they run, the words a button shows only when it is pressed or
+  pointed at (`/MK /AC`, `/RC`), the name of the place in another PDF a link jumps to (a `/D` of
+  any action but `GoTo`) or the file inside this one it opens, and in form fields that hold it
+  where no page shows it: those get a box so their page is redacted (`leaks.js`
+  `findInComments`, the app's `Redactor.findInComments` of 4.1.0). A comment gets a box over it, a
+  link, a button or a field the smallest box at its corner. A page whose text has the query gets
+  one smallest box more for all of these it has, however many: its boxes over the text may be
+  taken off again (a name found inside another word, "Lee" in "sleeve"), and the comment by that
+  name would stay. A field whose value has the query (`/V`, also kept as a stream, or `/RV`, its
+  rich text) and whose look doesn't show it as text (a barcode made from other fields, a password
+  shown as dots, a look never drawn again after the value changed) is boxed whole, whether or not
+  the page's text has the query; one whose look does show it gets only the box over its text. The
+  pages with text it couldn't read come with what it found (`unread`), for the screen to name.
 - **Redact** replaces each page with boxes by a picture of itself at 200 dpi (at most 12 million
   pixels), drawn as viewers show it, with the boxes painted solid black. Pages without boxes stay
   exactly as they were, unless they keep, out of sight, part of what a box hides (they draw the same
   content stream, or an image or form a box covers part of, without showing that part): those become
-  pictures too, without boxes. A page object the page tree lists twice (two pages on the screen)
+  pictures too, without boxes. So do, as in the app's 4.1.0 (`Redactor.keepingHidden`): a page with
+  a copy of a form field that has a value (`/V` or `/RV`) and that a box covers where a page shows
+  it, when that copy is hidden (`/F` hidden or no view) or lies outside what its page shows (the
+  field would keep its value in the file with nothing to draw a box on; not when a page without
+  boxes shows the field, where it is there to box); and a page whose scans share a table of letter
+  shapes (`/JBIG2Globals`) with a scan a redacted page can draw, or have a copy of that table (the
+  same filter and bytes in an object of its own, as the parts of a split PDF merged again bring),
+  found in its resources, all they lead to and its annotations' looks, drawn or only listed: which
+  shapes are whose can't be told without reading the scans, and the table stays while one scan
+  uses it. A page object the page tree lists twice (two pages on the screen)
   gets the boxes drawn on either. Images, forms, patterns and soft masks only pictured pages drew are
   emptied even where shared resources still list them, also when a page that stays paints with a
   pattern, sets a soft mask, writes in a Type 3 font or shows a comment whose resources are that
@@ -32,11 +60,20 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   what it names and draws counts (cleanup.js `keptUses`, the app's `d8c3e358`). What the pages
   that stay draw through that list (a Type 3 font's glyphs, a pattern's cell) is read once for all
   of them, not again for each page, and the browser gets its turn between pages, so a long
-  LibreOffice PDF neither freezes the page nor holds off Cancel. And fonts forget
-  what only those pages showed (see Fonts). Then the document details (Info, XMP),
-  bookmarks, tags (structure tree), attached files, JavaScript (name tree and open action),
-  application data (PieceInfo), article threads, the redacted pages' comments and form fields, named
-  destinations to redacted pages, and what digital signatures say of their signers are removed.
+  LibreOffice PDF neither freezes the page nor holds off Cancel. Of the form's own list
+  (`/AcroForm /DR`) only what the glyphs of a Type 3 font in it draw counts (cleanup.js
+  `formFonts`, the app's `XObjectCleanup.formFonts`): LibreOffice gives a PDF with a form control one
+  list for everything, every page's and the form's, and counted whole it kept every picture of the
+  PDF. The shadings and the named lists of what marked content says (an entry of `/Properties`
+  that isn't a layer: its `/ActualText`, a placed graphic's metadata) in the resources of the pages
+  that become pictures, and all they lead to, are emptied too where no page that stays names them
+  (`content.js` `listedBy`, the app's `XObjectCleanup.listedBy`): a shading that is a stream becomes
+  an empty one, the others empty dictionaries. And fonts forget
+  what only those pages showed (see Fonts). Then what else could still hold it goes (see What
+  else goes): the document details and the file's /ID, all of the catalog that isn't needed to
+  show the pages, bookmarks, tags, attached files, JavaScript, article threads, the redacted pages'
+  comments and form fields, named destinations to redacted pages, and what digital signatures say
+  of their signers; the names of layers, page labels and places say nothing any more.
   A comment or field that goes is emptied where it is, and a field is found from its widget up
   (not only through `/AcroForm /Fields`), so nothing on a page that stays keeps it in the file: a
   button that resets or hides the fields it lists, a sibling's `/Parent`, a widget on no page.
@@ -72,6 +109,73 @@ same way. So an old mark is neither found nor kept in the pictures (the result s
 mark the setting asks for), and a page tree that loops, miscounts, has a page without its type or a
 lone page in its place is redacted like any other.
 
+**What else goes** (`redact/leaks.js` `removeLeaks`, with `redact/name-cleanup.js` and
+`redact/leftovers.js`: the app's `Redactor.removeLeaks`, `NameCleanup` and `Leftovers` of 4.1.0):
+
+- **The trailer**: no document information at all (no `/Info`: the new PDF is saved without the
+  `Producer: Usugami` that pdf-common's `savePdf` writes), and a new, random `/ID` (16 random
+  bytes, twice), so the redacted PDF can't be matched to the original by it. pdf-lib keeps no other
+  entry of a trailer it reads.
+- **The catalog** keeps only what is needed to show the pages (`KEPT_CATALOG_KEYS`): `/Type`,
+  `/Version`, `/Extensions`, `/Pages`, `/PageLabels`, `/Names` (with `/Dests` alone), `/Dests`,
+  `/ViewerPreferences`, `/PageLayout`, `/PageMode` (not `UseOutlines` nor `UseAttachments`),
+  `/OpenAction` (a destination given as an array; an action or a destination by its name goes),
+  `/AcroForm`, `/Lang`, `/OutputIntents`, `/OCProperties`, and `/URI` while a web link that stays
+  gives only a part of an address (no scheme, as `terms.html`). Everything else goes, an entry an
+  app added for itself too: the XMP metadata, bookmarks, tags, articles, attached files and
+  scripts, private data, `/DSS` and `/Perms`, and the parts a PDF for printing is made of
+  (`/DPartRoot`, one for each person it is sent to, with what is known of each; a page that stays
+  loses its `/DPart`). Where another app cut pages out by pointing the catalog at a node further
+  down the page tree, what the pages take from above (size, turn, resources) is set on that node,
+  and the rest of the old tree goes.
+- **Names** (`name-cleanup.js`): every layer is named `Layer 1`, `Layer 2`… in the order the PDF
+  lists them, the layers no list has too (found wherever the PDF holds them), and keeps only
+  `/Type`, `/Name`, `/Intent` and `/Usage` (of which only when it shows: `/Export`, `/Zoom`,
+  `/Print`, `/View`, `/Language`, `/PageElement`); `/OCProperties` keeps `/OCGs`, `/D` and
+  `/Configs`, each way of showing them only which are on, off or locked and how they are listed
+  (`/BaseState /ON /OFF /Intent /Order /AS /ListMode /RBGroups /Locked`), the headings of their lists
+  becoming `Group 1`, `Group 2`…; the layers switch on and off as before. A page label loses its
+  prefix (`/P`: "Smith-3" is 3). The named destinations that stay are named `d0000001`,
+  `d0000002`… (those of the name tree in its order, with each node's `/Limits` set again, then
+  those of the older `/Dests`), and the links and jumps on pages that stay that named them by the
+  old names jump by the new ones. A link from another document that jumped to a place by its old
+  name opens the PDF at its first page instead.
+- **What a page that stays still leads to** (`leftovers.js` `sweep`, once everything else is
+  done, through all the catalog still leads to): a link or jump to a redacted page by the name of a
+  place there (a name that went), or to a place on such a page (`/XYZ` with a spot, `/FitH` with a
+  height), leads to the page itself (`[page /XYZ null null null]`); one by a name no list has
+  loses that destination (a PDF another app split kept them, without the list). A destination of
+  the name tree or the older list that names a page that isn't one of the PDF's (another app cut it
+  out) goes as a redacted page's does, and one that gives its page as a number is read as that
+  page; a list with a stray name at its end loses it. A page that isn't one of the PDF's pages, nor
+  of the tree that lists them (cut out, or hidden as a template) is emptied where something still
+  leads to it. A link's structure destination (`/SD`, to a tag) goes; the article an action opens
+  (`/S /Thread`) is emptied with its parts; the film or sound an action plays in a comment that went
+  (`/R`, `/AN`, `/TI`, `/TA`), a file kept inside an action that opens or jumps into it (`/EF`,
+  `/RF`), the files attached to a picture, a form or a pattern (`/AF`) and those attached to a
+  marked part of a page's content (an entry of `/Properties` that is a list of files, a named
+  list's `/MCAF`) go.
+- **Tags and articles** are emptied where they are (`emptyTags`, `emptyThreads`): every element of
+  the tags down its `/K` (only what says it is one, or has a kind and a parent; not the pages,
+  pictures and comments they are about), and each article with its title and parts, so that
+  whatever else still leads to them (LaTeX writes links to tags; an app's own key) finds nothing.
+- **The page tree's resources**: a node of the page tree that no page that stays takes its
+  resources from loses its `/Resources` (LibreOffice puts the one list of everything there too).
+- **Form fields no page shows** (as the app's `removeLeaks` of 4.1.0): the fields are walked from
+  the form's own list (`/AcroForm /Fields`) and from the top field above each widget that list
+  doesn't lead to (`fieldRoots`): a PDF whose pages were copied from another often has no list, or
+  no form at all, and a field with no place on any page is then reached only from a widget of a
+  page that stays, up (`/Parent`) and down again (`/Kids`). Of those, a field with no widget on a
+  page that holds what Find text looked for is taken out and emptied, and every other field with no
+  widget on a page keeps only its name, its kind and how it is set (`BARE_FIELD_KEYS`: `/Type`,
+  `/Subtype`, `/T`, `/FT`, `/Ff`, `/Parent`, `/Kids`, `/DA`, `/Q`, `/MaxLen`, `/Rect`, `/F`),
+  losing its value, default value, tooltip, choices and the rest: such a field (a value worked out
+  from other fields, a copy for a barcode) may hold what a redacted page showed, and no page shows
+  it for a box to be drawn over. Not a field a widget of a page that stays belongs to, nor the
+  page tree a broken widget names, nor what is no field (a font or a stream a damaged list names).
+  A signature field loses its signature (`/V`, with the signer's name, reason and place) and what
+  it locks (`/Lock`, `/SV`) whether the form lists it or it is only a widget of a page that stays.
+
 **Fonts** (`redact/fonts.js`, one call from `redactPdf`; Reorganize PDF, Merge PDF's page mode and
 Split PDF call it too, see organize.md; the app does the same in `data/FontCleanup.kt`). A font a
 redacted page shared with a page that stays would keep its `/ToUnicode` map, widths and glyphs for
@@ -92,7 +196,10 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   `/W` (where its glyphs keep the numbers the font has as sold, as Word's do, /W named the letters
   through the font anyone can get) and in a `/CIDToGIDMap` stream, whose entries for those CIDs
   lead to glyph 0 (only with the font's own TrueType program, and where some CID still leads to a
-  glyph: pdf.js reads a map that leads none anywhere as no map; `/CIDSet` stays). In a Type 1
+  glyph: pdf.js reads a map that leads none anywhere as no map). Its descriptor (a composite
+  font's descendant's) loses `/CharSet` and `/CIDSet`, the lists of every glyph the program has
+  by name or by CID, which would still name those dropped; no viewer needs either (the app's
+  `forgetCodes`, 4.1.0). In a Type 1
   font the width pdf.js takes for its space stays (the first of codes 32, 0x2212, `1`, `i`, `I`
   whose width isn't 0, `Font._spaceWidth`): where it has no program, or can't read it, pdf.js
   draws a code the encoding gives no glyph name and whose width is 0 that wide. Widths stay
@@ -107,14 +214,19 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   it is symbolic), so their list stays whole. And
   their glyphs are blanked where a code leads to its
   glyph beyond doubt: a composite font with `Identity-H`/`-V` and TrueType outlines (`CIDFontType2`,
-  `/CIDToGIDMap` `Identity` or a stream; the program's own `cmap` and `post` tables lose the blanked
-  glyphs' characters and names too), a one-byte TrueType font that is symbolic, has no `/Encoding`
+  `/CIDToGIDMap` `Identity` or a stream; the program's own `cmap` table loses the blanked
+  glyphs' characters too), a one-byte TrueType font that is symbolic, has no `/Encoding`
   and whose program has a single (1, 0) `cmap` table (as LibreOffice and ReportLab make them), and
   a Type 3 font whose `/Differences` name every code that stays. The TrueType program is written
-  again with the same tables, `glyf` and `loca` anew, checksums set;
+  again with the same tables, `glyf` and `loca` anew, checksums set; a blanked glyph's numbers go
+  from the tables that list some for each glyph (its width and side bearing in `hmtx` and `vmtx`,
+  where a glyph that stays past the last full entry doesn't still take that entry's width; its
+  widths at set sizes in `hdmx`; its byte in `LTSH`), set to 0 where they stand, and a `post` table
+  that names the glyphs is cut to the form that names none (version 3), as the app's
+  `FontForgetting.metricsWithout` and `postWithoutNames` (4.1.0) do;
 - every other kind keeps its program byte for byte (Type 1, CFF/`FontFile3`, TrueType fonts with a
   named or Unicode encoding): only its map, widths and differences are cut. A composite font's
-  `/W2` (vertical metrics) and the widths in a program's `hmtx` are left.
+  `/W2` (vertical metrics) is left.
 - the codes that give a font's space are never forgotten, even where only the pages that go show
   one: viewers and text extraction size the gaps between words by the space's width. They are the
   codes the map gives a space, those `/Differences` names `space`, and those PDFBox (the app's
@@ -127,15 +239,27 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   them would change that average; where the map isn't understood, they stay whole.
 
 A page that stays must look and copy out exactly as before, so anything not fully understood leaves
-fonts whole: an operator with operands the PDF format doesn't give it, a resource name that leads
+fonts whole: an operator with operands the PDF format doesn't give it (`BX` and `EX`, which mark a
+stretch a viewer may not know every operator of and draw nothing, are read, as the app's
+FontCleanup reads them since 4.1.0: Acrobat 4 and 5 put shadings in one; Reorganize, Merge and
+Split still take them for content they can't read, see Differences), a resource name that leads
 nowhere, text shown in a pattern's or soft mask's own drawing without a font set there, a CMap
 other than `Identity`, a map with `usecmap`, a range that counts past its last byte or a string of
 an odd number of digits (pdf.js drops the last one where the format adds a 0), a descriptor
-or program two fonts share, a font in the form's `/DR` or a field's, or in the own list of a look
-of a field or of a comment with `/DA`, with `/Type /Font` or without (viewers draw a field's text
-again with those when a value is typed in or the form has `/NeedAppearances`, and pdf.js and
-pdf-lib take the look's; PDFBox and pdf.js need no `/Type`). If a
-page that stays and can reach one of the fonts can't be read, no font is touched. The form's
+or program two fonts share, and the font a field, or a comment with `/DA`, is written in on a page
+that stays: the one its `/DA` (or its parents', or the form's) names, in the form's `/DR`, a
+field's, or the own list of one of its looks, with `/Type /Font` or without (viewers draw a field's
+text again with it when a value is typed in or the form has `/NeedAppearances`, and pdf.js and
+pdf-lib take the look's; PDFBox and pdf.js need no `/Type`). Only the font `/DA` names, as the
+app's FontCleanup since 4.1.0 (`namedFieldFonts`): LibreOffice gives the form, each field and each
+look the list of every font of the PDF, and keeping all a list held whole let no font forget
+anything. Where `/DA` can't be read, all those lists hold stays whole; Reorganize, Merge and Split
+keep all they hold whole as before. While a page that stays has a field, every font of the form's
+`/DR` that isn't embedded (no `/FontFile`, `/FontFile2` or `/FontFile3`) stays whole too: Chrome's
+viewer (PDFium) writes a letter the field's own font hasn't with any such font that has it. A
+page that stays and can't be read keeps whole the fonts it can reach (through its resources and
+its annotations, as below); the fonts it can't reach are cut all the same, as the app does since
+4.1.0 (before, one such page kept every font of the PDF as it was). The form's
 own list (`/AcroForm /DR`) counts only while a page stays: when every page becomes a picture
 (`everyPage`, or a box on every page), a font of it the pages showed text with is emptied like any
 other (the app's FontCleanup builds that list from the pages that stay). Whether a page
@@ -178,7 +302,7 @@ can't fix (Type 1, CFF and Type 3 fonts, and any other shape). A page that stays
 counts as showing every code of the fonts it can reach, once all are read; what was read of them
 still counts, as in the app.
 
-`await forgetFonts(reader, nodes, going, tick, { everyFont, cache, telling })` → the number of fonts
+`await forgetFonts(reader, nodes, going, tick, { everyFont, cache, telling, namedFieldFonts, stretches })` → the number of fonts
 that tell the order with `telling` (Redact), else 0: `reader` a `ContentReader`
 of the document, `nodes` the page dictionaries, `going` the places in `nodes` of the pages that go
 (the redacted pages that become pictures, the pages Reorganize and Merge leave out), `tick` an
@@ -191,7 +315,9 @@ annotations. It changes only the fonts' dictionaries, putting new streams, array
 in them: no stream's data is written into. With `everyFont`, every font the pages that stay can
 reach counts as if a page that went had shown each of its codes, so they keep only what those
 pages show: for a part of a split, whose fonts came whole and none of whose pages goes. `cache`
-(a `FontCache`) is shared by the parts of one split (see organize.md).
+(a `FontCache`) is shared by the parts of one split (see organize.md). Redact passes
+`namedFieldFonts` (of the lists a field is written with, only the font its `/DA` names stays whole,
+and the form's fonts that aren't embedded) and `stretches` (`BX` and `EX` are read).
 
 ## Boxes and coordinates
 
@@ -224,8 +350,13 @@ the other with it.
   `match`).
 - The array also has `unread`: the zero-based indices, in order, of the pages with text it couldn't
   read (the app's `TextSearch.unread`): a glyph that reads as nothing, as U+FFFD or as a control
-  code, which is what pdf.js gives where a font doesn't say which letter a glyph stands for, or a
-  page pdf.js can't read at all. The screen names them (`redact_find_unread`, with `pageList`).
+  code, which is what pdf.js gives where a font doesn't say which letter a glyph stands for, a
+  page that shows text where text extraction doesn't read (outside a text object, as only a
+  damaged or hand-made PDF does; in the cell of a tiling pattern it paints with, or one such a
+  pattern paints with; in the group of a soft mask it sets: `glyphs.js` `pageGlyphs` marks the
+  glyphs `drawnUnread`, the app's `Finder.processOperator` of 4.1.0), or a page pdf.js can't read
+  at all. The screen names them (`redact_find_unread`, with `pageList`). The reader's search
+  (`engine/reader/search.js`) names the same pages.
 - Throws `PasswordError` (`wrong` true when a password was given), `UserError('redact_find_failed')`,
   `CancelledError`.
 
@@ -263,15 +394,19 @@ else { boxes = r.boxes; searched.push(query); snackbar(tp('redact_found', r.matc
     cleared). Form fields that hold it and that no page that stays shows are removed too.
   - `name`: the file name typed (without `.pdf`); default `redactedName(input.name)`
     (`Report.pdf` → `Report_redacted`). It is made safe as the app does (`Redacted` when blank).
+    When it is that default (or not given) and the input's name holds one of `searched`
+    (`nameHolds(baseName(input.name), term)`), the PDF is named `Redacted_PDF.pdf` instead and
+    `nameChanged` is true (the app's `runRedact`); a name typed by hand is used as it is.
   - `everyPage`: Save every page as a picture (see above); `true` only, anything else is off.
 - Boxes are cut to their page and made at least `MIN_SIZE`; boxes on pages past the end are ignored.
   At least one box must remain, else it throws a `RangeError` (the screen's button is off then).
 - Returns `{ name: 'Report_redacted.pdf', bytes, type: 'application/pdf', pageCount, redactedPages,
-  picturedPages, fontsTelling }`: `redactedPages` are the pages with boxes, `picturedPages` those plus
+  picturedPages, fontsTelling, nameChanged }`: `redactedPages` are the pages with boxes, `picturedPages` those plus
   the pages that became pictures because they kept hidden content out of sight (every page with
   `everyPage`), `fontsTelling` how many fonts still number their letters in the order the document
   first used them (see Fonts; 0 for most PDFs, and with `everyPage`): above 0, the screen says
-  `redact_font_order`.
+  `redact_font_order`; `nameChanged` whether the PDF is named `Redacted_PDF` because its name held
+  what was searched (the screen then says `redact_name_changed` with `REDACTED_NAME`).
 - Throws `PasswordError`, `UserError('pdf_import_failed')`, `UserError('redact_page_failed')`,
   `CancelledError`. The result has no password (as in the app).
 
@@ -279,9 +414,12 @@ else { boxes = r.boxes; searched.push(query); snackbar(tp('redact_found', r.matc
 const saved = wholeLines ? boxes.map(acrossPage) : boxes;
 const out = await redactPdf(source, saved.map((b) => ({ pageIndex: b.page, box: b })),
   { signal, onProgress, searched, name: fileNameField.value, everyPage });
-const fontNote = out.fontsTelling > 0 ? t('redact_font_order') : null;
-showResult(root, { files: [out], notes: fontNote ? [fontNote] : null });
-if (fontNote) announce(fontNote);
+const notes = [
+  ...(out.nameChanged ? [t('redact_name_changed', REDACTED_NAME)] : []),
+  ...(out.fontsTelling > 0 ? [t('redact_font_order')] : []),
+];
+showResult(root, { files: [out], notes: notes.length ? notes : null });
+if (notes.length) announce(notes.join(' '));
 ```
 
 ### `pageFrames(source) → Promise<Frame[]>`
@@ -327,9 +465,10 @@ All take and return boxes; none change their arguments.
 | `PageFrame` | Class: `new PageFrame(left, bottom, width, height, rotation)`, `toShown(x, y)`, `toPage(x, y)`, `shownWidth`, `shownHeight`, `matrix` |
 | `pageList(pages, most = 8)` | Zero-based pages as a notice lists them: `"3"`, `"2, 5-7"`, the first `most` and `"…"` |
 | `redactedName(fileName)` | Default file name: `withSuffix(base, '_redacted', 'Usugami')` |
+| `nameHolds(name, term)` | Whether the file name holds `term` (the app's `Redaction.nameHolds`): folded as Find text folds, each run of letters and digits a word, all of it however its words are joined (`John_Smith`, `JohnSmith`), or one of its words of 3 letters or more |
 | `normalizeQuery(query)` | The query as compared (folded, trimmed, single spaces); blank means nothing to find |
 
-Constants: `DPI` 200, `MAX_PIXELS` 12 000 000, `MIN_SIZE` 0.005, `STEP` 0.005, `MAX_BOXES` 2000,
+Constants: `REDACTED_NAME` `'Redacted_PDF'`, `DPI` 200, `MAX_PIXELS` 12 000 000, `MIN_SIZE` 0.005, `STEP` 0.005, `MAX_BOXES` 2000,
 `TEXT_MARGIN` 0.15.
 
 The app's screen also drops a drawn box smaller than 6 dp either way (a slip), keeps the boxes, the
@@ -358,7 +497,9 @@ pages {1}. Check those pages yourself and draw boxes where needed."; {1} is `pag
 yourself and draw boxes where needed."), when every page is unread, and `redact_font_order` ("A font
 in this PDF numbers its letters in the order the document first used them. That order is still in
 the saved PDF and can tell some of the first letters of the pages you redacted. To rule that out,
-redact the PDF again with "Save every page as a picture" turned on."), when `fontsTelling` is above 0.
+redact the PDF again with "Save every page as a picture" turned on."), when `fontsTelling` is above 0,
+and `redact_name_changed` ("The file's name held what you searched for, so the redacted PDF is
+named {1}."; {1} is `REDACTED_NAME`), when `nameChanged`.
 
 ## Helpers under `engine/redact/` (internal)
 
@@ -369,7 +510,10 @@ its `readingLines` also gives the reader's text selection its lines),
 `hidden.js` (pages keeping hidden content out of sight), `leaks.js` (comment search, leak removal),
 `fonts.js` (what fonts must forget: reading which codes pages show, cutting `/ToUnicode`, blanking
 glyphs), `picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, page replacement),
-`names.js`, `objects.js` (pdf-lib helpers).
+`leftovers.js` (what something that stays still leads to: tags, articles, pages cut out, the
+page tree's resources), `name-cleanup.js` (layers, page labels and named destinations), `names.js`
+(the file name), `objects.js` (pdf-lib helpers). Rich text's named characters (`&eacute;`) come from
+`engine/html-entities.js`, the table EPUB to PDF reads too.
 
 ## Differences from the app
 
@@ -397,8 +541,11 @@ glyphs), `picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, pa
 - An accent merged into its letter stays in the letter's text when it counts in a search (Thai
   and Indic vowel signs and tone marks), as PDFBox's `mergeDiacritic` keeps it; a mark that takes
   no room and is set at its letter's end (or a little past it) is merged too, where PDFBox leaves
-  it to chance. Hebrew points and Arabic vowel marks merged into a letter are left out (the app
-  keeps them), so the word typed without them is found; typed with them it isn't.
+  it to chance. The marks of right-to-left scripts merged into a letter are left out (the app
+  keeps them in the letter's text): Find text drops Hebrew points and Arabic vowel marks, hamza and
+  madda as the app does, typed or on the page, so a search finds the same; only the marks of the
+  other such scripts (Syriac, Thaana, N'Ko, the extended Arabic marks the app's `fold` doesn't
+  drop) are matched here as if absent where the app matches them as written.
 - Vertical writing needs no joining of letters here (the app's `carriesOn` and
   `Redaction.follows`): pdf.js gives a vertical font's glyphs their direction, so a column is a
   line already. Letters set one by one down the page with a horizontal font (Chromium's vertical
@@ -406,8 +553,19 @@ glyphs), `picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, pa
 - `unread` has the pages with a glyph that reads as nothing, as U+FFFD or as a control code, and
   those pdf.js can't read. The app also knows a composite font without a list of its letters;
   pdf.js reads such glyphs as other letters without saying so, and those pages aren't named.
-- The comments and fields that go are emptied in place and a field is found from its removed
-  widget up; the app prunes through `/AcroForm /Fields` and cuts `/IRT`, `/Parent` and `/Popup`.
+- Text shown outside a text object or in a soft mask's group is drawn by pdf.js with the rest of
+  the page, and handed over with it: Find text finds it here, where pdf.js draws it (and where the
+  redacted picture is drawn from), and names its page all the same, as the app does, which finds
+  neither. A tiling pattern's cell pdf.js keeps apart: it isn't read, as in the app. Whether a
+  cell shows text is told from what pdf.js draws of it (the cell, the forms and soft masks it
+  draws, the patterns it paints with); the app also counts what the cell's resources only list,
+  and a cell it can't read. A soft mask's group is told the same way, from what pdf.js draws of it:
+  with a `/Group` entry pdf.js marks it as the mask's, and without one it is the form pdf.js reads
+  just before the graphics state that sets the mask. A mask whose group's resources only list a
+  form that shows text, which the group never draws, doesn't name its page here; the app's
+  `drawsText` counts what the resources list and names it. pdf.js hands over nothing of what a
+  stream only lists, and the reader's search, which names the same pages, has only pdf.js's reading
+  of the PDF. That text is never drawn, so nothing of it shows on the page or in its picture.
 - Fonts forget what only redacted pages showed (see Fonts), as the app's FontCleanup (ported from
   here) does; the app also numbers again a font that numbers its letters by first use, where that is
   certain (FontRenumbering), and tells only of those it couldn't. Here none is numbered again, and
@@ -417,7 +575,15 @@ glyphs), `picture.js` (rendering, black boxes, PNG-predictor deflate or JPEG, pa
   from its post table's glyph names, which PDFBox reads last), so a font whose codes lead to their
   glyphs only through that table, with no usable character table and no map in the order of first
   use, isn't counted; its map's order and `mayTellUnseen` still count it as the app does.
-- The saved PDF has an Info dictionary with only `Producer: Usugami` (pdf-common's `savePdf` sets
-  it); the app removes Info entirely. Nothing of the original Info stays.
+- With Usugami's mark switched on, the result screen saves the PDF again with the mark
+  (page-mark.js, through pdf-common's `savePdf`), which gives it a document information of
+  `Producer: Usugami` alone; the app's mark adds none. Nothing of the original Info stays either way.
 - A page with an unreadable content stream that shares resources with a redacted page keeps those
   resources (it might draw them), exactly as in the app.
+- A copy of a scan's table of letter shapes (`/JBIG2Globals`) is told by its filter and its bytes
+  as stored compared one by one; the app compares a SHA-256 of them (the same tables either way).
+- Reorganize, Merge and Split take content with `BX` and `EX` for content they can't read, and keep
+  every font of the lists a field is written with whole (the app's FontCleanup, which its page
+  tools share, reads `BX` and `EX` and keeps only the fonts `/DA` names since 4.1.0): their tests
+  (organize.test.mjs, `fontsStayWholeWhenAPageKeptCantBeRead` and `aFontOfAFormsListStaysWholeWithoutType`)
+  hold them to that, so only Redact PDF has the app's 4.1.0 rules here.

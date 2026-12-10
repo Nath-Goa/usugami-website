@@ -1,12 +1,17 @@
 // What else in a PDF could give away what Redact PDF hides (the app's Redactor.removeLeaks and
-// findInComments): the document's details, bookmarks, tags, attached files, scripts, form fields,
-// and what comments, links and fields say where no page shows it.
+// findInComments): the document's details and number, bookmarks, tags, attached files, scripts,
+// form fields, names of layers and places, and what comments, links and fields say where no page
+// shows it.
 import {
   N, get, getDict, getArray, getName, getString, getNumber, resolve, items, textOf, nameOf, numbers,
-  streamBytes, PDFDict, PDFArray, PDFStream, PDFName, PDFString, PDFHexString,
+  streamBytes, PDFDict, PDFArray, PDFStream, PDFName, PDFString, PDFHexString, PDFRef, PDFNumber,
 } from './objects.js';
 import { between, clamp, makeBox, addressForms } from './boxes.js';
 import { normalize, containsIgnoringCase } from './page-text.js';
+import { emptyTags, emptyThreads, Renamed, sweep, pageTree, dropUnusedTreeResources } from './leftovers.js';
+import { forgetNames, renameDestinations } from './name-cleanup.js';
+// HTML 4's named character references, which EPUB to PDF reads too.
+import { HtmlEntities } from '../html-entities.js';
 
 /**
  * The pages' dictionaries in order: `nodes` when given (the page tree as mended, which pdf-lib's
@@ -24,17 +29,49 @@ const MARKUP = new Set(['Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Ink'
 /** A file specification's names: /F, /UF and the older ones for each system. */
 const FILE_NAMES = ['F', 'UF', 'DOS', 'Mac', 'Unix'];
 
-const REMOVED_CATALOG_KEYS = [
-  'Metadata', 'Outlines', 'StructTreeRoot', 'MarkInfo', 'AA', 'PieceInfo', 'Threads', 'SpiderInfo', 'AF',
-  'Collection', 'Perms', 'Legal',
-  // The signers' certificates and what vouches for them.
-  'DSS',
-];
+/**
+ * All the catalog keeps (the app's KEPT_CATALOG_KEYS): the pages and how a viewer opens and shows
+ * them, the named destinations, the form, the layers and the page labels (both without their words,
+ * see name-cleanup.js), the language, the colours the PDF is meant for, and the base of its web
+ * links while a link that stays needs it (see leftovers.js' sweep). Everything else goes, an entry
+ * an app added for itself too: the XMP metadata, the bookmarks, the tags, the articles, attached
+ * files and scripts, applications' private data, what signatures need (/DSS, /Perms), and the
+ * parts a PDF for printing is made of, one for each person it is sent to, with what is known of
+ * each (/DPartRoot).
+ */
+const KEPT_CATALOG_KEYS = new Set([
+  'Type', 'Version', 'Extensions', 'Pages', 'PageLabels', 'Names', 'Dests', 'ViewerPreferences', 'PageLayout', 'PageMode',
+  'OpenAction', 'AcroForm', 'Lang', 'OutputIntents', 'OCProperties', 'URI',
+]);
+
+/** What a page takes from the nodes of the page tree above it when it has none of its own. */
+const INHERITED_PAGE_KEYS = ['Resources', 'MediaBox', 'CropBox', 'Rotate'];
 
 /** A signature field's signature and what it locks. */
 const SIGNATURE_KEYS = ['V', 'Lock', 'SV'];
 
-const REMOVED_PAGE_KEYS = ['Metadata', 'PieceInfo', 'AA', 'StructParents', 'B', 'AF'];
+/**
+ * What a form field with no place on any page keeps (the app's BARE_FIELD_KEYS): its name, its
+ * kind and how it is set, and where it is in the form.
+ */
+const BARE_FIELD_KEYS = new Set(['Type', 'Subtype', 'T', 'FT', 'Ff', 'Parent', 'Kids', 'DA', 'Q', 'MaxLen', 'Rect', 'F']);
+
+const REMOVED_PAGE_KEYS = ['Metadata', 'PieceInfo', 'AA', 'StructParents', 'B', 'AF', 'DPart'];
+
+/** The bytes of each half of a new /ID. */
+const ID_BYTES = 16;
+
+/**
+ * A new /ID for the trailer: 16 random bytes, twice (the app's DocumentInfo.randomId), so that the
+ * redacted PDF can't be matched to the original by it.
+ */
+function randomId(ctx) {
+  const bytes = crypto.getRandomValues(new Uint8Array(ID_BYTES));
+  let hex = '';
+  for (const b of bytes) hex += b.toString(16).padStart(2, '0').toUpperCase();
+  const id = PDFHexString.of(hex);
+  return ctx.obj([id, id]);
+}
 
 /** The kinds of annotation (/Subtype) the PDF format names. */
 const ANNOTATION_SUBTYPES = new Set([
@@ -76,10 +113,31 @@ function fieldOf(widget) {
   return out;
 }
 
-/** A field's value as text: a text, a choice (a name) or the choices of a list. */
+/** How much of a text kept as a stream is read (a field's long value, a script): its start. */
+const MAX_TEXT_STREAM = 256 * 1024;
+
+/** The text a stream holds, read as a text string of a PDF is (PDFBox's COSString); of a very long one, its start. */
+function streamText(stream) {
+  let bytes;
+  try {
+    bytes = streamBytes(stream);
+  } catch {
+    return null;
+  }
+  if (bytes.length > MAX_TEXT_STREAM) bytes = bytes.subarray(0, MAX_TEXT_STREAM);
+  let hex = '';
+  for (const b of bytes) hex += b < 16 ? `0${b.toString(16)}` : b.toString(16);
+  return textOf(PDFHexString.of(hex));
+}
+
+/** A field's value as text: a text (a long one may be kept as a stream), a choice (a name) or the choices of a list. */
 function texts(ctx, value) {
   if (value instanceof PDFString || value instanceof PDFHexString) return [textOf(value) ?? ''];
   if (value instanceof PDFName) return [nameOf(value)];
+  if (value instanceof PDFStream) {
+    const text = streamText(value);
+    return text === null ? [] : [text];
+  }
   if (value instanceof PDFArray) {
     return items(ctx, value).flatMap((item) => (item instanceof PDFArray ? [] : texts(ctx, item)));
   }
@@ -102,8 +160,34 @@ function labels(ctx, field) {
     ...texts(ctx, get(field, 'DV')), ...options(ctx, get(field, 'Opt'))];
 }
 
-/** All a form field holds as text: its labels and its value. */
-const fieldTexts = (ctx, field) => [...labels(ctx, field), ...texts(ctx, get(field, 'V'))];
+/** A field's value (/V) as text, and its value with its formatting (/RV), as plain text. */
+function values(ctx, field) {
+  const rich = richText(field, 'RV');
+  return [...texts(ctx, get(field, 'V')), ...(rich === null ? [] : [rich])];
+}
+
+/**
+ * The text typed into a field as its value: its values but a name, which says only which box is
+ * ticked or which button chosen.
+ */
+function typed(ctx, field) {
+  const value = get(field, 'V');
+  const rich = richText(field, 'RV');
+  return [...(value instanceof PDFName ? [] : texts(ctx, value)), ...(rich === null ? [] : [rich])];
+}
+
+/** All a form field holds as text: its labels and its values. */
+const fieldTexts = (ctx, field) => [...labels(ctx, field), ...values(ctx, field)];
+
+/**
+ * The words a button shows as it is, when the pointer is over it and when it is pressed (/MK /CA,
+ * /RC, /AC): only the first is on the page.
+ */
+function captions(widget) {
+  const look = getDict(widget, 'MK');
+  if (!look) return [];
+  return ['CA', 'RC', 'AC'].map((k) => getString(look, k)).filter((t) => t !== null);
+}
 
 const flagsOf = (dict) => getNumber(dict, 'F', 0) | 0;
 
@@ -131,13 +215,53 @@ function walkFields(ctx, kids, onPages, offPage, seen = new Set(), depth = 0) {
 }
 
 /**
+ * The top field above each of `widgets` that the form's own list (/AcroForm /Fields) doesn't lead
+ * to (the app's fieldRoots): the fields are walked from these as well as from the list. A PDF whose
+ * pages were copied from another often has no list at all, and a field with no place on any page
+ * is then reached only from a widget of a page, up (/Parent) and down again (/Kids).
+ */
+function fieldRoots(doc, widgets) {
+  const ctx = doc.context;
+  const roots = [];
+  const reached = new Set();
+  const fields = get(getDict(doc.catalog, 'AcroForm'), 'Fields');
+  if (fields instanceof PDFArray) collectFields(ctx, fields, reached, new Set());
+  // The page tree, which a broken widget may name as its field: none of it is one.
+  const tree = pageTree(ctx, doc.catalog.get(N('Pages')));
+  for (const widget of widgets) {
+    if (!(widget instanceof PDFDict) || getName(widget, 'Subtype') !== 'Widget') continue;
+    const above = [];
+    for (const field of fieldOf(widget).slice(1)) {
+      if (tree.has(field)) break;
+      above.push(field);
+    }
+    const top = above[above.length - 1];
+    if (!top || above.some((f) => reached.has(f))) continue;
+    roots.push(top);
+    reached.add(top);
+    const kids = get(top, 'Kids');
+    if (kids instanceof PDFArray) collectFields(ctx, kids, reached, new Set([top]));
+  }
+  return ctx.obj(roots);
+}
+
+/**
  * The form fields whose own text has `has` where no page shows it, for their widgets on pages to
  * be boxed (fields), and the pages to box for those none of whose widgets is on a page
- * (elsewhere: the one a widget names, or the first). `nodes` are the pages' dictionaries.
+ * (elsewhere: the one a widget names, or the first). `nodes` are the pages' dictionaries. A
+ * field's names (/T, /TM), tooltip (/TU), default value (/DV) and choices (/Opt) never show; its
+ * value (/V, /RV, also of the fields above it) doesn't where its widget is hidden, nor at all when
+ * none of its widgets is on a page.
+ *
+ * `valued` are the fields whose value has it as text and whose widget isn't hidden: the page shows
+ * the value, as a rule, but not always as text that can be found there (see findInComments). A
+ * value that is a name (a ticked box, a chosen button) isn't looked at there: it is no text anyone
+ * typed.
  */
 function fieldsHolding(doc, nodes, has, check) {
   const ctx = doc.context;
   const holders = new Set();
+  const valued = new Set();
   const onPages = new Set();
   const pageOf = new Map();
   nodes.forEach((node, index) => {
@@ -148,16 +272,20 @@ function fieldsHolding(doc, nodes, has, check) {
       onPages.add(widget);
       const hidden = (flagsOf(widget) & (HIDDEN | NO_VIEW)) !== 0;
       for (const field of fieldOf(widget)) {
-        if (labels(ctx, field).some(has) || (hidden && texts(ctx, get(field, 'V')).some(has))) holders.add(field);
+        if (labels(ctx, field).some(has) || (hidden && values(ctx, field).some(has))) holders.add(field);
+        else if (!hidden && typed(ctx, field).some(has)) valued.add(field);
       }
     }
   });
   const elsewhere = [];
   const fields = get(getDict(doc.catalog, 'AcroForm'), 'Fields');
-  walkFields(ctx, fields, onPages, (field, page) => {
-    if (fieldTexts(ctx, field).some(has)) elsewhere.push(page ? pageOf.get(page) ?? 0 : 0);
-  });
-  return { fields: holders, elsewhere };
+  const walked = new Set();
+  for (const roots of [fields, fieldRoots(doc, onPages)]) {
+    walkFields(ctx, roots, onPages, (field, page) => {
+      if (fieldTexts(ctx, field).some(has)) elsewhere.push(page ? pageOf.get(page) ?? 0 : 0);
+    }, walked);
+  }
+  return { fields: holders, valued, elsewhere };
 }
 
 /** Adds to `into` the names a file specification gives. */
@@ -173,9 +301,12 @@ function fileNames(spec, into) {
 /**
  * The web and email addresses and files an annotation leads to, each also as a person reads it:
  * a link's, a button's, also when it is clicked, pressed or left (/AA, and a widget's field's
- * own), those that follow (/Next), and a link's former one (/PA).
+ * own), those that follow (/Next), and a link's former one (/PA). With them, as the app's 4.1.0:
+ * the scripts its actions run, the name of the place in another PDF one jumps to (or the title of
+ * an article, an attached file's name), and what names the file inside this one it opens.
  */
 function addresses(ctx, annotation) {
+  const scripts = [];
   const pending = [get(annotation, 'A'), get(annotation, 'PA')];
   const triggered = getName(annotation, 'Subtype') === 'Widget' ? fieldOf(annotation) : [annotation];
   for (const holder of triggered) {
@@ -203,17 +334,37 @@ function addresses(ctx, annotation) {
         const v = getString(win, key);
         if (v !== null) found.push(v);
       }
+      // A script, which may send the form to an address or hold a list of names.
+      const js = get(action, 'JS');
+      if (js instanceof PDFString || js instanceof PDFHexString || js instanceof PDFStream) scripts.push(...texts(ctx, js));
+      // The name of a place in another PDF, or the title of an article; an attached file's name.
+      // (The names of this PDF's own places all go when it is redacted, see name-cleanup.js.)
+      const place = get(action, 'D');
+      if (getName(action, 'S') !== 'GoTo' && (place instanceof PDFString || place instanceof PDFHexString || place instanceof PDFName)) {
+        found.push(...texts(ctx, place));
+      }
+      const target = getDict(action, 'T');
+      if (target) for (const key of ['N', 'P', 'A']) {
+        const v = getString(target, key);
+        if (v !== null) found.push(v);
+      }
       pending.push(get(action, 'Next'));
     }
   }
-  return found.flatMap(addressForms);
+  return [...found.flatMap(addressForms), ...scripts];
 }
 
+/** The references XML has and HTML's no-break space, also written in capitals (&AMP;). */
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u{A0}' };
 
-/** A comment's rich text (/RC, XHTML), as plain text. */
-function richText(annotation) {
-  const rich = get(annotation, 'RC');
+/**
+ * A comment's rich text (/RC, XHTML; a field's value is under /RV), as plain text. Its character
+ * references are read as the app's Html.fromHtml reads them: by number, and by all of HTML 4's
+ * names (&eacute;, &rsquo;...), which rich text written by hand or by a lenient app may use though
+ * XML knows only five.
+ */
+function richText(annotation, key = 'RC') {
+  const rich = get(annotation, key);
   let xhtml = textOf(rich);
   if (xhtml === null && rich instanceof PDFStream) {
     try {
@@ -227,38 +378,57 @@ function richText(annotation) {
     .replace(/<(br|p|div|li|tr|td|h[1-6]|body|ol|ul|table)\b[^>]*>/gi, '\n')
     .replace(/<\/(p|div|li|tr|td|h[1-6]|ol|ul|table)\s*>/gi, '\n')
     .replace(/<[^>]*>/g, '')
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m, e) => {
       if (e[0] === '#') {
         const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
         return Number.isFinite(code) && code <= 0x10FFFF ? String.fromCodePoint(code) : m;
       }
-      return ENTITIES[e.toLowerCase()] ?? m;
+      return HtmlEntities.all.get(e) ?? ENTITIES[e.toLowerCase()] ?? m;
     });
 }
 
 /**
- * A box over each comment on the document's pages, but those in `skip`, whose text has `query`:
- * what it says, its author or its subject. The box covers the comment as the page shows it, so
- * that page becomes a picture and the comment goes. A comment that marks the page's own content
- * (a highlight, a drawing), and links, buttons and fields that hold the text where no page shows
- * it, get the smallest box, at their corner. Only when nothing else has `query` is a page boxed
- * for a field none of whose widgets is on a page. Returns [[box], ...] (fractions of the shown page).
- * `nodes`: the pages' dictionaries in order (default: pdf-lib's pages).
+ * A box over each comment on the document's pages whose text has `query`: what it says, its
+ * author or its subject, which viewers list though the page doesn't show them. The box covers the
+ * comment as the page shows it, so that page becomes a picture and the comment goes. A comment
+ * that marks the page's own content (a highlight, a drawing) gets the smallest box, at its corner.
+ *
+ * So do links and buttons whose web or email address, the file they open, their script, a
+ * button's caption (also the one it shows only when pressed) or the name of the place in another
+ * PDF they jump to has `query`, and form fields that hold it where no page shows it (see
+ * fieldsHolding). The value of a field the page shows is on the page, where it is found as its
+ * text (`inText`, what Find text found there). Where it isn't (a barcode made of the values of
+ * other fields, a password shown as dots, a look that was never drawn again after the value
+ * changed), the field is boxed whole: its look may say the same in another way.
+ *
+ * A page with the text on it (`inText`) gets one smallest box for all of these it has, however
+ * many: its boxes over the text may be ones the user takes off again (a name found inside another
+ * word), and the comment by that name would then stay, with nothing to show for it. Only when
+ * nothing else has `query` is a page boxed for a field none of whose widgets is on a page. As the
+ * app's Redactor.findInComments of 4.1.0. Returns [[box], ...] (fractions of the shown page).
+ * `inText`: the matches found in the pages' text, [[box, ...], ...]. `nodes`: the pages'
+ * dictionaries in order (default: pdf-lib's pages).
  */
-export function findInComments(doc, frames, query, skip, check, nodes) {
+export function findInComments(doc, frames, query, inText, check, nodes) {
   const ctx = doc.context;
   const wanted = normalize(query);
   if (!wanted.length) return [];
   const has = (text) => containsIgnoringCase(normalize(text), wanted);
   const pages = pageNodesOf(doc, nodes);
   const holding = fieldsHolding(doc, pages, has, check);
+  const textBoxes = new Map();
+  for (const b of inText.flat()) {
+    if (!textBoxes.has(b.page)) textBoxes.set(b.page, []);
+    textBoxes.get(b.page).push(b);
+  }
   const found = [];
   pages.forEach((node, index) => {
-    if (skip.has(index)) return;
     check?.();
     const annotations = get(node, 'Annots');
     if (!(annotations instanceof PDFArray)) return;
     const frame = frames[index];
+    const onText = textBoxes.get(index);
+    let marked = false;
     for (const annotation of items(ctx, annotations)) {
       if (!(annotation instanceof PDFDict)) continue;
       const subtype = getName(annotation, 'Subtype');
@@ -266,9 +436,10 @@ export function findInComments(doc, frames, query, skip, check, nodes) {
       const rich = widget ? null : richText(annotation);
       const says = !widget && [...['Contents', 'T', 'Subj'].map((k) => getString(annotation, k)), rich]
         .some((t) => t !== null && has(t));
-      const leads = addresses(ctx, annotation).some(has);
+      const leads = addresses(ctx, annotation).some(has) || (widget && captions(annotation).some(has));
       const holds = widget && fieldOf(annotation).some((f) => holding.fields.has(f));
-      if (!says && !leads && !holds) continue;
+      const shows = widget && !holds && fieldOf(annotation).some((f) => holding.valued.has(f));
+      if (!says && !leads && !holds && !shows) continue;
       // A pop-up's window may be anywhere: it is boxed where its comment is.
       const parent = get(annotation, 'Parent');
       const placed = subtype === 'Popup' && parent instanceof PDFDict ? parent : annotation;
@@ -276,13 +447,23 @@ export function findInComments(doc, frames, query, skip, check, nodes) {
       const [x0, y0] = frame.toShown(rect[0], rect[1]);
       const [x1, y1] = frame.toShown(rect[2], rect[3]);
       const box = between(index, x0 / frame.shownWidth, 1 - y0 / frame.shownHeight, x1 / frame.shownWidth, 1 - y1 / frame.shownHeight);
+      // The value a field shows is boxed whole, but where it was found as the page's text, and is boxed there.
+      const valued = shows && !(onText ?? []).some((t) => t.left < box.right && box.left < t.right && t.top < box.bottom && box.top < t.bottom);
+      if (!says && !leads && !holds && !valued) continue;
       // What the page shows there needn't hold the text: it isn't blacked out.
-      const small = !says || MARKUP.has(getName(placed, 'Subtype'));
+      const small = !valued && (!says || MARKUP.has(getName(placed, 'Subtype')));
+      if (onText && !valued) {
+        // One for the page, which has its boxes over the text.
+        if (marked) continue;
+        marked = true;
+        found.push([clamp({ ...box, right: box.left, bottom: box.top })]);
+        continue;
+      }
       // Off the page, it is boxed at the nearest edge, so the page is still redacted.
       found.push([clamp(small ? { ...box, right: box.left, bottom: box.top } : box)]);
     }
   });
-  if (!found.length && !skip.size && holding.elsewhere.length) {
+  if (!found.length && !inText.length && holding.elsewhere.length) {
     found.push([clamp(makeBox(holding.elsewhere[0], 0, 0, 0, 0))]);
   }
   return found;
@@ -300,9 +481,9 @@ function fieldType(field) {
 }
 
 /**
- * Removes from a name tree the entries `drop` says to, in every node, and the nodes left empty;
- * the first and last names each node keeps in its /Limits are set again. Returns whether `node`
- * is left empty.
+ * Removes from a name tree the entries `drop` says to (given each name and what it names), in
+ * every node, and the nodes left empty; the first and last names each node keeps in its /Limits
+ * are set again. Returns whether `node` is left empty.
  */
 function pruneNameTree(ctx, node, seen, drop, root = true) {
   if (seen.has(node)) return false;
@@ -311,15 +492,18 @@ function pruneNameTree(ctx, node, seen, drop, root = true) {
   let last = null;
   const pairs = getArray(node, 'Names');
   if (pairs) {
+    // A name left without what it names, at the end of a damaged list, goes: the pairs are read
+    // from the front, as a viewer reads them.
+    if (pairs.size() % 2 === 1) pairs.remove(pairs.size() - 1);
     for (let i = pairs.size() - 2; i >= 0; i -= 2) {
-      if (drop(pairs.get(i + 1))) {
+      if (drop(resolve(ctx, pairs.get(i)), pairs.get(i + 1))) {
         pairs.remove(i + 1);
         pairs.remove(i);
       }
     }
     if (pairs.size() >= 2) {
       first = pairs.get(0);
-      last = pairs.get(pairs.size() - 2 - (pairs.size() % 2));
+      last = pairs.get(pairs.size() - 2);
     }
   }
   const kids = getArray(node, 'Kids');
@@ -441,43 +625,119 @@ function withBareFields(ctx, removed, placed, owners, tree) {
  * Removes what could still hold the hidden content once the redacted pages are pictures: the
  * document's information and XMP metadata, bookmarks, tags, form fields whose only places were on
  * redacted pages (and those holding what was `searched` that no page that stays shows), what
- * digital signatures say of their signers, named destinations to redacted pages, attached files,
- * JavaScript, applications' private data, article threads, pages' metadata and actions, and the
- * pop-ups of annotations that were removed. The annotations and fields that go are emptied where
- * they are, so that nothing that still refers to one keeps what it held. The pages without boxes
- * otherwise stay as they were.
+ * fields no page shows hold (they keep their names and kinds), what digital signatures say of
+ * their signers (also where only a widget leads to the field), named destinations to redacted
+ * pages, attached files, JavaScript, applications' private data, article threads, pages' metadata
+ * and actions, and the pop-ups of annotations that were removed. Of the catalog and the trailer only what is needed to
+ * show the pages stays (KEPT_CATALOG_KEYS), and the PDF's own number (/ID) is a new, random one.
+ * Layers, page labels and the named destinations that stay say nothing in words (name-cleanup.js),
+ * and the links on pages that stay follow them. The annotations and fields that go are emptied
+ * where they are, so that nothing that still refers to one keeps what it held; so are the tags,
+ * the articles and a page another app cut out that something still leads to (leftovers.js). A
+ * list of resources on the page tree that no page that stays takes anything from goes. The pages
+ * without boxes otherwise stay as they were.
  * `nodes`: the pages' dictionaries in order (default: pdf-lib's pages).
  */
 export function removeLeaks(doc, redactedPages, removedAnnotations, searched, nodes) {
   const ctx = doc.context;
   const pages = pageNodesOf(doc, nodes);
+  // Of the trailer only what leads to the PDF itself stays: the document information goes, and so
+  // does the PDF's own number (/ID), by which the redacted PDF could be told to come from the
+  // original. It gets a random one. (pdf-lib keeps no other entry of a trailer it reads.)
   ctx.trailerInfo.Info = undefined;
+  ctx.trailerInfo.ID = randomId(ctx);
   const catalog = doc.catalog;
-  for (const key of REMOVED_CATALOG_KEYS) catalog.delete(N(key));
+  // The tags and the articles are emptied where they are: a link on a page that stays can lead to them still.
+  emptyTags(ctx, catalog.get(N('StructTreeRoot')));
+  emptyThreads(ctx, catalog.get(N('Threads')));
+  for (const key of catalog.keys()) if (!KEPT_CATALOG_KEYS.has(nameOf(key))) catalog.delete(key);
   const pageMode = getName(catalog, 'PageMode');
   if (pageMode === 'UseOutlines' || pageMode === 'UseAttachments') catalog.delete(N('PageMode'));
-  // A destination stays; an action (perhaps JavaScript) goes.
-  if (get(catalog, 'OpenAction') instanceof PDFDict) catalog.delete(N('OpenAction'));
+  // A destination stays; an action (perhaps JavaScript) goes, and so does a destination by its name.
+  if (!(get(catalog, 'OpenAction') instanceof PDFArray)) catalog.delete(N('OpenAction'));
+  // The pages may hang under a node that isn't the catalog's (another app cut pages out by
+  // pointing the catalog further down): what they take from above (size, turn, resources) is set
+  // on the catalog's node, which then has nothing above it. The rest of the old tree goes.
+  const root = getDict(catalog, 'Pages');
+  if (root) {
+    let above = getDict(root, 'Parent');
+    for (let depth = 0; above && depth < 64; depth++) {
+      for (const key of INHERITED_PAGE_KEYS) {
+        const value = above.get(N(key));
+        if (!root.has(N(key)) && value !== undefined) root.set(N(key), value);
+      }
+      above = getDict(above, 'Parent');
+    }
+    root.delete(N('Parent'));
+  }
+  forgetNames(doc);
 
-  const leadsToRedactedPage = (destination) => {
-    const d = resolve(ctx, destination);
-    const target = d instanceof PDFArray ? d : d instanceof PDFDict ? get(d, 'D') : null;
-    return target instanceof PDFArray && target.size() > 0 && redactedPages.has(resolve(ctx, target.get(0)));
+  // The pages, and the tree that lists them: a destination that names a page as its target and
+  // leads to none of these leads to a page another app cut out, which goes (see leftovers.js' sweep).
+  const listed = pageTree(ctx, catalog.get(N('Pages')));
+  for (const node of pages) listed.add(node);
+  // Each page's reference, for a destination that gives the page as its number.
+  let refs = null;
+  const refOf = (node) => {
+    if (!refs) {
+      refs = new Map();
+      for (const [ref, obj] of ctx.enumerateIndirectObjects()) refs.set(obj, ref);
+    }
+    return refs.get(node);
   };
+  // The page a destination leads to (as it is written there, a reference mostly), where it says
+  // one. A few apps give the page as its number.
+  const targetOf = (destination) => {
+    const d = resolve(ctx, destination);
+    const parts = d instanceof PDFArray ? d : d instanceof PDFDict ? get(d, 'D') : null;
+    if (!(parts instanceof PDFArray) || parts.size() === 0) return null;
+    const page = parts.get(0);
+    const number = resolve(ctx, page);
+    if (number instanceof PDFNumber) {
+      const node = pages[number.asNumber()];
+      return node ? refOf(node) ?? null : null;
+    }
+    return page ?? null;
+  };
+  // Whether a destination leads to a page that went: a page now a picture, or one another app cut out.
+  const leadsToRedactedPage = (destination) => {
+    const page = resolve(ctx, targetOf(destination));
+    return redactedPages.has(page) || (page instanceof PDFDict && !listed.has(page));
+  };
+  // The page, as a reference, a destination that goes led to, if that is one of the redacted pages.
+  const redactedTarget = (destination) => {
+    const page = targetOf(destination);
+    return page instanceof PDFRef && redactedPages.has(resolve(ctx, page)) ? page : null;
+  };
+  // The names of the destinations that go, each with the page it led to, if that is still one: a
+  // link on a page that stays may jump to one by its name, which can repeat a heading of the
+  // redacted page. It then jumps to the page itself (see leftovers.js' sweep).
+  const renamed = new Renamed(ctx, redactedPages);
   // Only named destinations stay of the name trees: attached files and scripts go.
   const names = getDict(catalog, 'Names');
   const destsRaw = names ? names.get(N('Dests')) : undefined;
   const dests = resolve(ctx, destsRaw);
   if (dests instanceof PDFDict) {
-    pruneNameTree(ctx, dests, new Set(), leadsToRedactedPage);
+    pruneNameTree(ctx, dests, new Set(), (name, destination) => {
+      const goes = leadsToRedactedPage(destination);
+      const text = textOf(name);
+      if (goes && text !== null) renamed.strings.set(text, redactedTarget(destination));
+      return goes;
+    });
     catalog.set(N('Names'), ctx.obj({ Dests: destsRaw }));
   } else {
     catalog.delete(N('Names'));
   }
   const oldDests = getDict(catalog, 'Dests');
   if (oldDests) {
-    for (const [key, value] of [...oldDests.entries()]) if (leadsToRedactedPage(value)) oldDests.delete(key);
+    for (const [key, value] of [...oldDests.entries()]) {
+      if (!leadsToRedactedPage(value)) continue;
+      renamed.names.set(nameOf(key), redactedTarget(value));
+      oldDests.delete(key);
+    }
   }
+  // Those that stay are named after nothing any more: a name is often the heading's own words.
+  renameDestinations(ctx, catalog, renamed);
 
   // What goes: the annotations of the pages now pictures (but one a page that stays lists too),
   // and the fields left with no place on a page. A field that a widget of a page that stays
@@ -499,14 +759,33 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
   }
   const gone = withBareFields(ctx, [...removedAnnotations].filter((a) => !placed.has(a) && !owners.has(a)), placed, owners, tree);
 
+  // The fields are walked from the form's own list and from the top field above each widget the
+  // list doesn't lead to (see fieldRoots): a field with no place on any page may be reached only
+  // through a widget of a page that stays. A form may have no list at all, or there may be no form.
+  const unlisted = fieldRoots(doc, [...placed, ...removedAnnotations]);
   const form = getDict(catalog, 'AcroForm');
+  const fields = form ? getArray(form, 'Fields') : null;
+  if (form) form.delete(N('XFA'));
+  if (fields) pruneFields(ctx, fields, gone, new Set());
+  const walked = new Set();
+  for (const roots of [fields, unlisted]) {
+    if (!roots) continue;
+    for (const field of dropFieldsHolding(doc, pages, roots, searched)) if (!placed.has(field) && !owners.has(field)) gone.add(field);
+    // A field with no place on any page is shown by none, and no box could be drawn over it: it
+    // may hold what a redacted page showed (a value worked out from other fields, a copy for a
+    // barcode). It keeps its name and its kind, and loses what it holds. What only a widget's
+    // /Parent led to must be a field or a widget to be one (see annotationOrField); a damaged
+    // list may name what is no field (a font, a stream), which stays as it is.
+    walkFields(ctx, roots, placed, (field) => {
+      const type = getName(field, 'Type');
+      const fieldLike = type === null || type === 'Annot';
+      // A field above others may have nothing but them (/Kids): in the form's own list it counts as one.
+      const bareParent = roots === fields && !field.has(N('Subtype')) && !field.has(N('S')) && get(field, 'Kids') instanceof PDFArray;
+      if (owners.has(field) || tree.has(field) || !fieldLike || !(annotationOrField(field) || bareParent)) return;
+      for (const key of field.keys()) if (!BARE_FIELD_KEYS.has(nameOf(key))) field.delete(key);
+    }, walked);
+  }
   if (form) {
-    form.delete(N('XFA'));
-    const fields = getArray(form, 'Fields');
-    if (fields) {
-      pruneFields(ctx, fields, gone, new Set());
-      for (const field of dropFieldsHolding(doc, pages, fields, searched)) if (!placed.has(field) && !owners.has(field)) gone.add(field);
-    }
     if (!fields || fields.size() === 0) {
       catalog.delete(N('AcroForm'));
     } else {
@@ -520,6 +799,12 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
       for (const field of remaining) if (fieldType(field) === 'Sig') for (const key of SIGNATURE_KEYS) field.delete(N(key));
       form.delete(N('SigFlags'));
     }
+  }
+  // A signature field the form doesn't list (a PDF may have no form at all, and the field only as
+  // a widget on a page) no longer matches either: what it says of its signer goes as well.
+  for (const annotation of placed) {
+    if (getName(annotation, 'Subtype') !== 'Widget') continue;
+    for (const field of fieldOf(annotation)) if (!tree.has(field) && fieldType(field) === 'Sig') for (const key of SIGNATURE_KEYS) field.delete(N(key));
   }
 
   // Attached files go from the pages that stay too; then nothing there may still lead to an
@@ -563,4 +848,12 @@ export function removeLeaks(doc, redactedPages, removedAnnotations, searched, no
   for (const dict of [...gone, ...popups]) {
     if (dict instanceof PDFDict && !shown.has(dict) && annotationOrField(dict)) for (const key of dict.keys()) dict.delete(key);
   }
+
+  // A list of resources on the page tree is for the pages below that have none of their own.
+  // LibreOffice puts the one list of everything there too: with every page a picture, or each
+  // with a list of its own, it would keep in the file what nothing draws any more.
+  dropUnusedTreeResources(listed, kept);
+  // Last, through all that is left: what still leads to something that went (see leftovers.js'
+  // sweep). The base of the PDF's web links stays only while a link that stays needs it.
+  if (!sweep(ctx, catalog, listed, renamed)) catalog.delete(N('URI'));
 }

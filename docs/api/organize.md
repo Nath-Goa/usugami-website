@@ -34,7 +34,8 @@ What every engine here does, as the app does:
   (`/W` and `/CIDToGIDMap` for a composite font) and `/Differences`, and its glyphs where a code
   leads to its glyph beyond doubt; the codes that give its space stay. Whatever isn't
   fully understood leaves the fonts whole, so a page kept looks and copies
-  out exactly as before. (The app does the same, in `data/FontCleanup.kt`.)
+  out exactly as before; a page kept that can't be read keeps whole the fonts it can reach, and
+  the others are cut all the same. (The app does the same, in `data/FontCleanup.kt`.)
 - Pages kept keep their bookmarks, links (also those between pages kept), form fields, comments
   and labels (the page numbers viewers show, such as "iv").
 - A PDF keeps at least one page.
@@ -351,7 +352,12 @@ Lower-level pieces, for engines that also remove or copy pages:
   still all there then. organize.js passes a function that calls engine/redact/fonts.js's
   `forgetFonts`, so that cleanup.js, which every tool loads to open a PDF, needn't load it.
 - `drawnBy(ctx, page, set)`, `emptyUnused(doc, drawn, keptPageDicts, tick)`,
-  `drawnOnly(ctx, page, resources)`, `collect(ctx, start, set)`: XObjectCleanup's helpers.
+  `drawnOnly(ctx, page, resources)`, `collect(ctx, start, set, marks = false)`: XObjectCleanup's
+  helpers. With `marks` (Redact PDF), `collect` also gives the shadings and the named lists of
+  marked content (`isPropertyList(ctx, item)`: an entry of `/Properties` that isn't a layer), and a
+  `new KeptReading({ marks: true })` counts those a page names (`sh`, `BDC`, `DP`, a shading
+  pattern's shading) as used. `formFonts(ctx, resources, into, marks)` adds what the glyphs of
+  each Type 3 font of a list draw (for the form's `/DR`, of which Redact counts nothing else).
   `collect` doesn't follow `/P` and `/Parent` (they lead up to pages), except in a list of
   resources, where they are names like `/Im1`. For a page that stays, `emptyUnused` counts what
   it may still draw with `keptUses(ctx, page, drawn, reading, into)` (Redact PDF's `emptyUnused`
