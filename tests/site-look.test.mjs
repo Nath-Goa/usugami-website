@@ -220,12 +220,22 @@ async function pixel(page, x, y) {
  * that, and the ground higher up (nothing clips them and nothing else is drawn there).
  */
 async function checkScanSheets(page, theme, where) {
-  const r = await page.evaluate(() => {
+  // Measured again until two frames agree: pictures above the card finishing their load, or its
+  // reveal, move it a little on a busy machine, and the spots are taken from where it is.
+  const measure = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
     const card = document.querySelector('.feature-scan');
     card.scrollIntoView({ block: 'center', behavior: 'instant' });
     const b = card.getBoundingClientRect();
-    return { left: b.left, right: b.right, top: b.top };
-  });
+    done({ left: b.left, right: b.right, top: b.top });
+  }))));
+  let r = await measure();
+  for (let i = 0; i < 25; i++) {
+    const again = await measure();
+    const still = again.top === r.top && again.left === r.left && again.right === r.right;
+    r = again;
+    if (still) break;
+    await page.waitForTimeout(100);
+  }
   const near = (rgb, name) => rgb.every((v, i) => Math.abs(v - token(theme, name)[i]) <= 3);
   const x = Math.round(r.right - 24);
   const spots = [

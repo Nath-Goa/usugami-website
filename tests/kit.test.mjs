@@ -1311,6 +1311,9 @@ const domOrder = (page) => page.evaluate(() => [...grid.querySelectorAll('.ui-pa
 const modelOrder = (page) => page.evaluate(() => window.order.slice());
 
 async function tileCenter(page, i) {
+  // Tiles that were moved last glide into place first (longer on a busy machine): measured only
+  // once nothing in the grid is still moving, else a drag starts on the wrong page.
+  await page.waitForFunction(() => !grid.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity), null, { timeout: 5000 }).catch(() => {});
   return page.evaluate((i) => {
     const r = grid.querySelectorAll('.ui-page-tile')[i].getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
