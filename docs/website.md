@@ -29,11 +29,12 @@ The content comes from the Android app's repository: `README.md` (features, edit
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
 version) and `fastlane/metadata/android/en-US/`. When those change (a new release, a new size, a
 new edition, a new install note, a policy update), change the pages to match. Things that date:
-the latest version and its date on Download (4.1.0, 9 December 2026, the date its CHANGELOG.md
+the latest version and its date on Download (4.2.0, 11 December 2026, the date its CHANGELOG.md
 gives), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 5.0 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of December 2026"), and the policies' effective dates (the
-Android app's 9 December 2026, the web part's 9 December 2026). With the app's repository next
+Android app's 9 December 2026, the web part's 9 December 2026: they change with the policy, not with
+every release, and 4.2.0 left `PRIVACY.md` as it was). With the app's repository next
 to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
 languages and the whole policy with it, so it fails on the maintainer's PC until the pages follow
 a change there.
@@ -579,14 +580,16 @@ and notices, has the one-tap `fdroidrepos://` link with the repository fingerpri
 by-hand steps (Settings → Repositories → +), gives the F-Droid address and fingerprint, what the
 repository serves (Usugami OCR, without Translate PDF) and the signing certificate, and every
 `<pre>` either wraps (`select-all`) or is focusable and named; what the pages say of the Android
-app is the app's 4.1.0: the editions' sizes (about 19, 5.0 and 16 MB on Download, Home's edition
+app is the app's 4.2.0: the editions' sizes (about 19, 5.0 and 16 MB on Download, Home's edition
 cards and its hero note), Usugami.apk's internet permission and why (Home, Download, Privacy),
 "no internet permission" only in sentences about Usugami Lite or Usugami OCR (or in their edition
 cards), ARM phones for Usugami.apk and Usugami OCR, the seven languages, Translate PDF's parts on
 Home and Download (Usugami.apk only, the 40 MB pack, no internet after it, scanned pages, what the
 translator can change, the system log) and on no tool page, PDF to EPUB's and PDF to Word's
-cards on Home ("Only in the Android app, in all three editions.") and on no tool page, the
-version and its date on Download,
+cards on Home ("Only in the Android app, in all three editions.", and the web, e-mail and phone
+links they keep as links since 4.2.0, with the app's limits on them) and on no tool page, Redact PDF's
+page saying that Black out the whole line follows the writing under every box and leaves a box's thickness as drawn (so a box lower than its line leaves the rest of the line readable), the version and its
+date on Download,
 and the policy's effective date and Translate PDF section, in both lists of sections; and no page
 says what 4.0.0 made untrue (the old sizes, "Four languages", a 30 MB pack, Usugami-ocr.apk
 "bigger than Usugami.apk", "works on most phones"). With the app's repository next to this one

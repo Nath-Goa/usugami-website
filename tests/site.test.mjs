@@ -17,7 +17,7 @@
 // tools/build-tool-pages.mjs makes them (Home linking to each tool's, and a page about one kind of
 // file following its tool's), the mistakes in tools/tool-pages.mjs and in Home's cards the script
 // refuses, Home's features in the web app's sections and order (core/tools.js's SECTIONS, with a
-// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.1.0; with ../pdfer,
+// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.2.0; with ../pdfer,
 // compared with its README, version, changelog, languages and PRIVACY.md), and a Privacy page that
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
@@ -991,7 +991,7 @@ function checkHomeSections(main) {
 }
 
 /**
- * What the pages say of the Android app is what the app says of itself (4.1.0): the editions'
+ * What the pages say of the Android app is what the app says of itself (4.2.0): the editions'
  * sizes, Usugami.apk's internet permission and why, ARM phones, the seven languages, Translate PDF
  * on Home and Download only, PDF to EPUB and PDF to Word on Home only, the version, and the
  * privacy policy (all of PRIVACY.md, with its effective date). Old facts that 4.0.0 made untrue
@@ -1089,6 +1089,26 @@ function checkAppFacts(pages, part) {
     }
   }
   check(!Object.values(TOOL_PAGES).some((t) => /pdf[- ]to[- ](?:epub|word)/i.test(`${t.id} ${t.slug} ${t.name}`)), 'tool pages: PDF to EPUB and PDF to Word have no tool page (they are not in the web app)');
+  // Android 4.2.0: PDF to EPUB and PDF to Word keep a PDF’s web, e-mail and phone links as links, with
+  // the app’s limits (its README, PDF to EPUB and PDF to Word, and CHANGELOG [4.2.0]).
+  for (const [id, name, words] of [
+    ['pdf-to-epub', 'PDF to EPUB', ['becomes a real link in the e-book', 'Links that jump to another place in the PDF keep their words as plain text (the bookmarks still make the table of contents)']],
+    ['pdf-to-word', 'PDF to Word', ['becomes a blue, underlined hyperlink in Word’s Hyperlink style', 'and so do links that jump to another place in the PDF']],
+  ]) {
+    const card = pageText(part(pages.home, new RegExp(`<article class="card feature feature-android" aria-labelledby="f-${id}">[\\s\\S]*?</article>`)));
+    for (const w of ['A PDF’s link to a web page, an e-mail address or a phone number', 'on the words it covers', 'Links on pages read with text recognition stay plain text', 'Usugami never opens a link itself', ...words]) {
+      check(card.includes(w), `home: the ${name} card should say "${w}" (Android 4.2.0 keeps web, e-mail and phone links as links)`);
+    }
+    // The app has no note about links: a sentence that names links must not also say that notes say what was left out.
+    check(!/links[^.]*notes say what was/i.test(card), `home: the ${name} card says in one sentence that links are left out and that notes say what was (the app has no note about links)`);
+  }
+  // Redact PDF: Black out the whole line follows the page’s lines (Android 4.2.0, the app’s README), as the web app does.
+  if (pages['redact-pdf']) {
+    const redact = mainText(pages['redact-pdf']);
+    for (const w of ['whoever drew it', 'from the top edge to the bottom for writing in columns', 'both ways for a box on a heading and a column', 'as thick as you drew it', 'a box lower than its line leaves the part of the line above or below it readable', 'a box narrower than its column leaves the rest of that column readable']) {
+      check(redact.includes(w), `redact-pdf: Black out the whole line should say "${w}" (Android 4.2.0 follows the writing under every box)`);
+    }
+  }
   check(!/title: 'tool_pdf_to_(?:epub|word)'/.test(readFileSync(join(root, 'site', 'app', 'js', 'core', 'tools.js'), 'utf8')), 'the web app has PDF to EPUB or PDF to Word now: make its card on Home a linked one, and give it a tool page');
 
   // Usugami is on Google Play (the owner said so on 1 December 2026, with Usugami 4.0.3): Download
@@ -1142,7 +1162,7 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.1.0' && latest?.[2] === '9 December 2026', `download: should say "The latest version is 4.1.0, from 9 December 2026" (says ${latest?.[0]})`);
+  check(latest?.[1] === '4.2.0' && latest?.[2] === '11 December 2026', `download: should say "The latest version is 4.2.0, from 11 December 2026" (says ${latest?.[0]})`);
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];
