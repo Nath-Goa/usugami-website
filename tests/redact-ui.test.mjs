@@ -88,6 +88,23 @@ async function samplePdf({ pages = 4, password } = {}) {
   return { bytes: await doc.save(), words };
 }
 
+/**
+ * Writing down the page (Black out the whole line), A4 upright: a column written top to bottom
+ * (text turned a quarter clockwise), crossed by a line across, and a heading. `at` gives a box over
+ * the column alone and one over the column where the line crosses it, as fractions of the page.
+ */
+async function columnsPdf() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const [W, H] = [595, 842];
+  const p = doc.addPage([W, H]);
+  p.drawText('Public heading across the page', { x: 72, y: 780, size: 14, font });
+  p.drawText('NAME WRITTEN DOWN THE PAGE', { x: 420, y: 740, size: 14, font, rotate: degrees(-90) });
+  p.drawText('A line across that crosses the column', { x: 300, y: 640, size: 14, font });
+  const at = (x0, y0, x1, y1) => R.between(0, x0 / W, 1 - y1 / H, x1 / W, 1 - y0 / H);
+  return { bytes: await doc.save(), at: { column: at(414, 680, 438, 705), both: at(404, 628, 446, 662) } };
+}
+
 // ---- Driving the screen ----
 
 async function openApp(page, url) {
@@ -1660,6 +1677,101 @@ await test('"Has boxes" describes the pages that have boxes and is not read as t
     eq(ax.text, 0, 'still no text of its own after the strip');
     eq(ax.radios, [['Page 1', ''], ['Page 2', ''], ['Page 3', strings.redact_page_marked], ['Page 4', '']], 'only the page with a box is described by it');
   }, { viewport: PHONE });
+});
+
+await test('Black out the whole line from the page\'s lines: down a column drawn by hand, both ways where a line crosses it; read once, for the PDF', async () => {
+  await withPage(async (page, url) => {
+    const columns = await columnsPdf();
+    await openWithPicker(page, url, columns.bytes, 'Columns.pdf');
+    const linesRead = () => handle(page, (r) => r.linesRead());
+    // Polled in the page, as waitReady does (waitForFunction takes a promise for true).
+    const linesKnown = (pages) => page.evaluate(async (want) => {
+      const { currentHandle } = await import('./js/core/router.js');
+      const started = Date.now();
+      while (!want.every((i) => currentHandle().redact.state().lines.includes(i))) {
+        if (Date.now() - started > 20000) throw new Error(`the lines of pages ${want} were never read`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }, pages);
+    // A box drawn by hand over the column; the switch off: no page is read.
+    await drawOver(page, columns.at.column, { margin: 0 });
+    const [column] = (await state(page)).boxes;
+    assert(!column.down, 'drawn by hand: no direction of its own');
+    await page.waitForTimeout(300);
+    eq(await linesRead(), 0, 'nothing read while the switch is off');
+    // The switch on and Redact PDF pressed at once (RedactionDeviceTest.wholeLinesWaitForThePagesLinesAndGoWithThePdf):
+    // the page's lines are wanted and not read, so Find text and Redact PDF wait, their buttons off
+    // and Find text's bar showing, and nothing is saved on a guess (the app's finding).
+    await page.fill('.redact-find input', 'NAME');
+    const early = await page.evaluate(async () => {
+      const { currentHandle } = await import('./js/core/router.js');
+      document.querySelector('.redact-more .ui-switch-row').click();
+      const run = document.querySelector('.ui-bottombar button');
+      run.click();
+      const s = currentHandle().redact.state();
+      return {
+        reading: s.readingLines, processing: s.processing, dialog: !!document.querySelector('dialog[open]'),
+        run: run.disabled, find: document.querySelector('.redact-find-button').disabled, bar: !document.querySelector('.redact-find-progress').hidden,
+      };
+    });
+    eq(early, { reading: true, processing: false, dialog: false, run: true, find: true, bar: true }, 'lines wanted: Find text and Redact PDF wait, Redact doing nothing');
+    await linesKnown([0]);
+    await page.waitForFunction(() => !document.querySelector('.ui-bottombar button').disabled);
+    eq(await page.evaluate(() => [document.querySelector('.redact-find-button').disabled, document.querySelector('.redact-find-progress').hidden]), [false, true], 'the lines read: Find text is back, its bar gone');
+    // Then Redact saves the box from the top of the page to the bottom (4.1.0 saved it from left to right).
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    const first = await handle(page, (r) => r.savedBoxes());
+    eq(first.length, 1, 'one band');
+    eq([first[0].left, first[0].top, first[0].right, first[0].bottom], [column.left, 0, column.right, 1], 'saved from the top of the page to the bottom, as wide as drawn');
+    eq(await linesRead(), 1, 'the page with the box read once');
+    // Back to the boxes: a box over the column where the line crosses it is both bands.
+    await page.click('.ui-result .ui-topbar-nav');
+    await page.waitForSelector('.redact-sheet.is-ready');
+    await handle(page, (r, b) => r.addBox(b), columns.at.both);
+    const both = (await state(page)).boxes[1];
+    // The preview's dark is what is saved: the same bands, and the second of a box's two left out
+    // where it crosses the first, so it is dark once there.
+    const preview = async () => {
+      const sheet = await page.locator('.redact-sheet').boundingBox();
+      return page.$$eval('.redact-band', (bands, r) => bands.map((b) => {
+        const x = b.getBoundingClientRect();
+        return { left: (x.left - r.x) / r.width, top: (x.top - r.y) / r.height, right: (x.right - r.x) / r.width, bottom: (x.bottom - r.y) / r.height, clip: b.style.clipPath };
+      }), sheet);
+    };
+    const shown = await preview();
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    const saved = await handle(page, (r) => r.savedBoxes());
+    eq(saved.map((b) => [b.left, b.top, b.right, b.bottom]), [[column.left, 0, column.right, 1], [0, both.top, 1, both.bottom], [both.left, 0, both.right, 1]], 'saved: the column\'s band, then both bands of the box on both');
+    eq(shown.length, saved.length, 'as many bands in the preview as saved');
+    shown.forEach((band, k) => {
+      for (const side of ['left', 'top', 'right', 'bottom']) near(band[side], saved[k][side], 0.004, `preview band ${k + 1} ${side}`);
+    });
+    eq(shown.map((b) => !!b.clip && b.clip !== 'none'), [false, false, true], 'only the second band of the box on both leaves out the crossing');
+    eq(await linesRead(), 1, 'Redact pressed twice, another box on the page: still read once');
+    // The switch off and on again: nothing read again.
+    await page.click('.ui-result .ui-topbar-nav');
+    await page.waitForSelector('.redact-sheet.is-ready');
+    await page.click('.redact-more .ui-switch-row >> nth=0');
+    eq(await page.$$eval('.redact-band', (n) => n.length), 0, 'off: no bands');
+    await page.click('.redact-more .ui-switch-row >> nth=0');
+    eq((await preview()).length, 3, 'on again: the bands, at once');
+    eq(await linesRead(), 1, 'switched off and on: still read once');
+    // Another PDF starts with no lines read.
+    await page.click('.ui-file-card .ui-icon-btn');
+    await page.waitForSelector('dialog[open] .ui-dialog-title');
+    await page.click('dialog[open] button:has-text("' + common.discard + '")');
+    await page.waitForSelector('.redact-page .ui-empty');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.redact-page .ui-empty')]);
+    await chooser.setFiles({ name: 'Columns again.pdf', mimeType: 'application/pdf', buffer: Buffer.from(columns.bytes) });
+    await waitReady(page);
+    eq([(await state(page)).lines, await linesRead()], [[], 0], 'the next PDF: no lines, none read');
+    await handle(page, (r, b) => r.addBox(b), columns.at.column);
+    await page.click('.redact-more .ui-switch-row >> nth=0');
+    await linesKnown([0]);
+    eq(await linesRead(), 1, 'its page read for it');
+  }, { viewport: DESKTOP });
 });
 
 await test('320 px wide: nothing scrolls sideways', async () => {

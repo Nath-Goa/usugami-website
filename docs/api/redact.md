@@ -89,8 +89,35 @@ The engine behind Redact PDF, ported from the app's `data/Redaction.kt` (Redacto
   them), so nothing the PDF was made of stays: no font, text, link or form field of a page, no
   shared picture. The fonts the pages showed text with are emptied (see Fonts), also one the form
   still lists in `/AcroForm /DR` for a field no page shows. Off, nothing of this changes.
-- **Black out the whole line** is the screen's: it hands `redactPdf` each box along its whole line
-  (`acrossPage`, see Box helpers), as the app's view model does just before saving.
+- **Black out the whole line** is the screen's: it hands `redactPdf` each box along every whole line
+  it lies on (`saved` and `wholeLines`, see Box helpers), as the app's view model does just before
+  saving (Android 4.2.0). Which way a box goes comes from the lines of text of its page, read once
+  a page with Find text's reader (`readPageLines`): across the page (left edge to right) for a box
+  on a line across or on no line running down; down it (top edge to bottom) for a box on a line
+  that runs down (writing in columns, a page turned on its side), drawn by hand or by Find text;
+  both, two boxes, for a box on lines running both ways. Where a page's lines aren't known (a scan
+  without text, a page that can't be read, no text under the box) it goes across, or down for Find
+  text's box down the page, as 4.1.0 did. Where the lines are known it can hide less than 4.1.0: a
+  box drawn over a column gets only its band down, where 4.1.0 stretched it across the page (the
+  app's CHANGELOG says so). The limits, as the app's CHANGELOG (4.2.0, Changed) states them:
+  - A line runs down only when it is neither across the page nor level, so a narrow letter raised
+    off a level line (a note's number) is on its line across, for a box drawn by hand and for one
+    Find text makes (4.2.0, Fixed: 4.1.0's Find text boxed such a number as a line down the page).
+    On a line that isn't level left to right (a turned page, a column) the web and the app can
+    class such a number differently: see Differences from the app.
+  - Slanted writing (a watermark) counts as running down when it is steeper than 45 degrees and as
+    running across when flatter; its band is upright either way.
+  - On a page with text that couldn't be placed or read as letters, every box keeps its band across
+    and also gets one down where it lies on a line that runs down.
+  - A page with more than 2,048 pieces of lines, some of them running down, gives every box on it
+    both bands. A box that only just covers a line running the other way gets both bands too.
+  - A band is as thick as its box. The smallest box (Find text's mark at the corner of a comment, a
+    link or a field) is never stretched. A box Find text put on a line down the page (`down`) keeps
+    its band down wherever it is moved.
+  - The screen reads the lines only while the switch is on, only for the pages with a box, once per
+    PDF, and forgets them with the PDF; Find text and Redact PDF wait while the lines of a page with
+    a box are being read (see redact-ui.md). The boxes kept are as in 4.1.0: no new switch, no new
+    string.
 
 Everything runs in the page (main thread), yielding to the browser with core/dom.js's `yieldToUI()`
 between pages and inside long encodes, so the screen paints and takes input; files are never
@@ -403,8 +430,21 @@ box turned by its /Rotate), measured from its top-left corner, as on a screen. T
 `RedactBox`; draw a box over a preview at `left × previewWidth`, `top × previewHeight`. A box Find
 text put over a line that runs down the page as shown (writing in columns, or a page turned on its
 side) also has `down: true` (the app's `RedactBox.down`): along its whole line it goes from the top
-edge to the bottom one (`acrossPage`). `moved`, `resized`, `withCorner`, `clamp` and `pack` keep it;
-a box that isn't one has no `down` at all.
+edge to the bottom one wherever it is moved (`wholeLines`). `moved`, `resized`, `withCorner`, `clamp`
+and `pack` keep it; a box that isn't one has no `down` at all. A box drawn by hand gets no `down`:
+which way its lines run is found from its page's lines each time (`PageLines`), so the boxes kept
+and packed are as in 4.1.0.
+
+A **PageLines** (the app's core `PageLines`) is what Black out the whole line knows of one page:
+the pieces of its lines (fractions of the page as shown, no margin) and whether each runs down
+the page. It is made once a page (`PageLines.of`, by `readPageLines`) and asked each time a box is
+drawn, saved or moved (`under(box)`: `ACROSS`, `DOWN`, both or 0). A page where nothing runs down
+keeps no pieces (`PageLines.PLAIN`, or with `ACROSS` always set where some of its text couldn't be
+read); a page with more than `MAX_PIECES` (2048) pieces, some running down, keeps none and counts
+every box as lying on both kinds. A line runs down the page when its glyphs are neither across
+it nor level (`runsDown`: a raised note number on a level line, whose advance may look steep,
+has a level baseline and is on its line across; for one on a line that isn't level left to right
+see Differences from the app).
 
 A **rect** is `{ x, y, width, height }` in the page's own, unturned coordinates (PDF user space,
 points, y up; `(x, y)` is the lower-left corner).
@@ -468,7 +508,8 @@ else { boxes = r.boxes; searched.push(query); snackbar(tp('redact_found', r.matc
     false` (in this form only; not a choice of the screen's) numbers no font again: every font that
     tells is left as forgetting alone leaves it and counted (see Numbering fonts again), for
     measuring what numbering again costs and for the tests.
-  The boxes are blacked out as given: for Black out the whole line, give them through `acrossPage`.
+  The boxes are blacked out as given: for Black out the whole line, give them through `saved` (with
+  the lines `readPageLines` read of their pages).
 - `hooks`: `{ onProgress?(done, total), signal?, searched?: string[], name?: string, everyPage?: boolean }`.
   - `searched`: what Find text looked for in this PDF (as typed, every query kept since the boxes were
     cleared). Form fields that hold it and that no page that stays shows are removed too.
@@ -492,8 +533,9 @@ else { boxes = r.boxes; searched.push(query); snackbar(tp('redact_found', r.matc
   `CancelledError`. The result has no password (as in the app).
 
 ```js
-const saved = wholeLines ? boxes.map(acrossPage) : boxes;
-const out = await redactPdf(source, saved.map((b) => ({ pageIndex: b.page, box: b })),
+const lines = wholeLines ? await readPageLines(await source.pdfjs(), unreadPages(boxes, new Map()), { signal }) : new Map();
+const toSave = saved(boxes, wholeLines, lines);
+const out = await redactPdf(source, toSave.map((b) => ({ pageIndex: b.page, box: b })),
   { signal, onProgress, searched, name: fileNameField.value, everyPage });
 const notes = [
   ...(out.nameChanged ? [t('redact_name_changed', REDACTED_NAME)] : []),
@@ -517,6 +559,31 @@ Boxes drawn over it cover exactly what they will hide. The page is cleaned up on
 (`page.cleanup()`, deferred by pdf.js while another drawing of it is under way), so pdf.js doesn't
 keep its decoded images until the PDF is closed; drawing it again reads it again.
 
+### `readPageLines(source, pages, hooks?) → Promise<Map<number, PageLines>>`
+
+The lines of text of `pages` (zero-based page indices) for Black out the whole line, the app's
+`Redactor.lines`: read with Find text's own reader (`glyphs.js`' `lineGlyphs`: pdf.js's glyphs,
+page content and annotation looks, on the page as shown, in the order Find text reads them), so a
+page gives the lines Find text would find on it. Only those pages are read, one after another,
+the browser getting its turn between pages (`yieldToUI`), as Find text does.
+
+- `source`: a pdf.js document (the screen passes the preview's, `await pdfSource.pdfjs()`: the same
+  view Find text reads, opened with its password) or an input (its view is opened, as findText
+  opens it, and closed again).
+- `hooks`: `{ onProgress?(done, total), signal?: AbortSignal }` (one step per page).
+- Returns a Map with every page asked for. A page that can't be read, is past the end or shows no
+  text that runs down gets `PageLines.PLAIN` (a box there goes across, as in 4.1.0); every page
+  does when the PDF can't be opened. A page some of whose glyphs read as no letters or have no
+  place on the page, or that shows text where text extraction doesn't read (outside a text object,
+  in a tiling pattern's cell or a soft mask's group: `drawnUnread`, see pageGlyphs), is `allRead`
+  false: every box there keeps its band across besides any down (the app's `index !in unread`).
+- Throws only `CancelledError`.
+
+```js
+const lines = await readPageLines(await source.pdfjs(), [1, 4], { signal });
+wholeLines(box, lines.get(box.page)); // [box across], [box down], or [across, down]
+```
+
 ### `readPageTexts(input) → Promise<string[]>`
 
 Each page's text as Find text reads it (folded: accents dropped, spaces single), from the input's
@@ -534,7 +601,11 @@ All take and return boxes; none change their arguments.
 | `moved(box, dx, dy)` | Moved, same size, stopping at the edges (arrow buttons: `±STEP`) |
 | `resized(box, dw, dh)` | Wider/taller around its centre, at least `MIN_SIZE` (size buttons: `±STEP`) |
 | `withCorner(box, right, bottom)` | Bottom-right corner dragged; top-left stays |
-| `acrossPage(box)` | The box along its whole line, as thick as it was (Black out the whole line, the app's `Redaction.acrossPage`): from the left edge of the page as shown to the right one, or for a box `down` from the top edge to the bottom one; a box of the smallest size (at most `MIN_SIZE` × 1.01 both ways, Find text's mark at a comment, link or field) stays as it is. The one place the rule is written: the screen's preview and the boxes it saves take it from here |
+| `wholeLines(box, lines)` | The box along every whole line it lies on, as thick as it was (Black out the whole line, the app's `Redaction.wholeLines`), with `lines` the PageLines of its page (null: not known): `[across]` (left edge to right) for a box on a line across or on none, or where the lines aren't known; `[down]` (top edge to bottom) for a box on a line that runs down, or a box `down`; `[across, down]` for a box on lines running both ways. A box of the smallest size (at most `MIN_SIZE` × 1.01 both ways, Find text's mark at a comment, link or field) stays as it is: `[box]`. The one place the rule is written: the screen's preview and the boxes it saves take it from here |
+| `saved(boxes, whole, lines)` | The boxes to save (the app's `Redaction.saved`): `boxes` as they are, or with `whole` each through `wholeLines` with `lines.get(box.page)` (`lines` a Map from page to PageLines) |
+| `unreadPages(boxes, lines)` | The pages (a Set) of `boxes` whose lines aren't in the Map `lines` though a box there needs them: every page with a box but the smallest marks (the app's `Redaction.unreadPages`) |
+| `PageLines` | Class (see Boxes and coordinates): `PageLines.of(glyphs, shownWidth, shownHeight, allRead)`, `under(box)`, `size`, `PageLines.PLAIN`; `ACROSS` 1, `DOWN` 2; `MAX_PIECES` 2048 and `LEVEL_SLOPE` 0.18 (boxes.js only) |
+| `linePieces(glyphs)`, `runsDown(glyph)` | Glyphs (`{ left, top, right, bottom, across, level? }`, points on the page as shown) in reading order as pieces of lines (the app's `Redaction.lines`, which Find text's boxes also use), and whether a glyph's line runs down the page (boxes.js only) |
 | `defaultBox(page, shownWidth, shownHeight, offset)` | "Add box": 2 inches wide, a line tall, centred, lower for each box already on the page (`offset`) |
 | `hit(boxes, page, x, y, reachX, reachY)` | Index of the box tapped (smallest wins), counting `reach` around each; −1 for none |
 | `findBox(boxes, index, was)` | Where box `was` (at `index` when touched) is now; −1 once changed or deleted |
@@ -586,7 +657,8 @@ named {1}."; {1} is `REDACTED_NAME`), when `nameChanged`.
 
 `boxes.js` (geometry), `page-text.js` (folding and matching), `bidi.js` (reading order),
 `glyphs.js` (glyph positions from pdf.js's operator list; lines and words as PDFBox reads them;
-its `readingLines` also gives the reader's text selection its lines),
+its `readingLines` also gives the reader's text selection its lines, and `lineGlyphs` Black out
+the whole line its glyphs),
 `content.js` (content stream tokenizer, image/form placements, emptying unused XObjects),
 `hidden.js` (pages keeping hidden content out of sight), `leaks.js` (comment search, leak removal),
 `fonts.js` (what fonts must forget: reading which codes pages show, cutting `/ToUnicode`, blanking
@@ -673,3 +745,31 @@ page tree's resources), `name-cleanup.js` (layers, page labels and named destina
   tools share, reads `BX` and `EX` and keeps only the fonts `/DA` names since 4.1.0): their tests
   (organize.test.mjs, `fontsStayWholeWhenAPageKeptCantBeRead` and `aFontOfAFormsListStaysWholeWithoutType`)
   hold them to that, so only Redact PDF has the app's 4.1.0 rules here.
+- Black out the whole line reads a page's lines with this reader, the app with PDFBox, so the same
+  page can give other lines: the glyphs' places differ as for Find text (pdf.js's advances, fonts'
+  boxes from `/FontBBox`, a line's direction to half a degree, not PDFBox's quarter turn); vertical
+  writing is a column already (no joining of letters, see above), so a column's pieces may be longer or shorter
+  than the app's; a page is `allRead` false where a glyph reads as nothing, U+FFFD or a control
+  code, or can't be placed, or where text is drawn where text extraction doesn't read (as the app;
+  told as for Find text, see above), but not for a composite font without a list of its letters
+  or a form pdf.js can't read, which the app counts and pdf.js doesn't say (such a page's boxes can
+  lack the band across that the app adds; a box on a line down there still gets its band down). A
+  page pdf.js can't read gets `PLAIN` on its own; the app reads the pages wanted in one pass and
+  gives `PLAIN` to every page of it when the pass fails (here the other pages keep their lines:
+  each is read on its own, so the screen stays usable between pages, and one page's failure
+  changes nothing of another's).
+- A note number raised with a text rise (`Ts`) by more than its advance, on a line that isn't
+  level left to right, is classed differently. Here a glyph's `across` comes from its real
+  advance, raised by the rise like its start, so the number goes with its line: down on a page
+  turned a quarter (/Rotate 90 or 270) or in Western text turned into a column, across on a page
+  upside down (/Rotate 180). PDFBox raises the advance's start and not its end, and the app takes
+  `across` from that advance (its `level`, from the baseline, which the web computes the same way,
+  saves only a line level left to right), so it takes the number for running across on a page
+  turned a quarter and down on one upside down. What that changes: a box tight on the number gets
+  the band along its line here and the other one in the app (which leaves the rest of the number's
+  line readable there); a box round it, which also lies on its line, gets only the band along the
+  line here and both bands in the app (strips of other lines that the app blacks out stay readable
+  here); Find text's box over it is `down` here on a page turned a quarter and not upside down,
+  the app's the other way round (on such a page 4.2.0's Fixed note holds here, not in the app).
+  The web keeps the CHANGELOG's rule, the line's own direction; tests/redact.test.mjs pins it (the
+  turned page of `columnsPdf`). The app could take `across` from the baseline in `glyphBox`.

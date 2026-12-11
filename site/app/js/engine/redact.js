@@ -10,8 +10,9 @@
 // redacted pages, and what fonts still say of the letters only those pages showed. A font that
 // numbers its letters in the order the document first showed them is numbered again where that
 // is understood beyond doubt; one that still tells something by the order of its codes is counted
-// (fontsTelling), for the screen to say so. The boxes come as they are to be saved: Black out the whole line is the screen's
-// (acrossPage, exported here, turns a box into its whole line).
+// (fontsTelling), for the screen to say so. The boxes come as they are to be saved: Black out the
+// whole line is the screen's (readPageLines reads the lines of the pages with boxes, once each;
+// saved, exported here, turns the boxes into their whole lines with them).
 //
 // Find text boxes a word or phrase on every page, ignoring case and accents, across line breaks,
 // letter-spaced and broken after a hyphen, on lines that aren't level, in Chinese, Japanese and
@@ -21,7 +22,7 @@ import { openPdfJs } from '../lib/pdfjs.js';
 import { loadPdf, savePdf, wasUnmarked, pruneUnreferenced } from './pdf-common.js';
 import { UserError, PasswordError, CancelledError, checkCancelled } from '../core/errors.js';
 import { yieldToUI } from '../core/dom.js';
-import { pageGlyphs, findOnPage, pageTextOf, unreadable } from './redact/glyphs.js';
+import { pageGlyphs, findOnPage, pageTextOf, unreadable, lineGlyphs } from './redact/glyphs.js';
 import { findInComments, removeLeaks } from './redact/leaks.js';
 import { ContentReader, drawnBy, listedBy, emptyUnused } from './redact/content.js';
 import { keepingHidden } from './redact/hidden.js';
@@ -32,13 +33,14 @@ import { normalize } from './redact/page-text.js';
 import { sanitize, redactedName, baseName, nameHolds, REDACTED_NAME } from './redact/names.js';
 import { repairPageTree, ticker } from './cleanup.js';
 import {
-  PageFrame, clamp, same, boxToRect, rectToBox, makeBox, MAX_BOXES,
+  PageFrame, PageLines, clamp, same, boxToRect, rectToBox, makeBox, MAX_BOXES,
 } from './redact/boxes.js';
 
 export {
   DPI, MAX_PIXELS, MIN_SIZE, STEP, MAX_BOXES, TEXT_MARGIN,
-  makeBox, between, clamp, acrossPage, moved, resized, withCorner, defaultBox, pixelSize, pixelBounds,
+  makeBox, between, clamp, moved, resized, withCorner, defaultBox, pixelSize, pixelBounds,
   hit, findBox, same, pack, unpack, boxToRect, rectToBox, PageFrame, pageList,
+  PageLines, wholeLines, saved, unreadPages, ACROSS, DOWN,
 } from './redact/boxes.js';
 export { redactedName, nameHolds, REDACTED_NAME } from './redact/names.js';
 export { normalize as normalizeQuery } from './redact/page-text.js';
@@ -534,6 +536,64 @@ async function saveWithoutInfo(doc) {
   doc.context.trailerInfo.Info = undefined;
   pruneUnreferenced(doc);
   return doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
+}
+
+/**
+ * The lines of text on `pages` (zero-based) as they are shown, for Black out the whole line (the
+ * app's Redactor.lines): a Map from each page asked for to its PageLines (boxes.js), read with Find
+ * text's reader (glyphs.js' lineGlyphs) from what the preview shows, one page after another, the
+ * browser getting its turn between pages. Only those pages are read. A page that can't be read, is
+ * past the end or shows no text gets PageLines.PLAIN: a box there is stretched across the page, as
+ * it always was; so does every page when the PDF can't be opened. Nothing is thrown but
+ * CancelledError.
+ *
+ * @param {object} source a pdf.js document (PdfSource.pdfjs(): the screen's, as the preview reads
+ *   it) or an input { bytes, password } or PdfSource (its view is opened, and closed again)
+ * @param {Iterable<number>} pages
+ * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [hooks]
+ * @returns {Promise<Map<number, PageLines>>}
+ */
+export async function readPageLines(source, pages, hooks = {}) {
+  const { onProgress, signal } = hooks;
+  const wanted = [...new Set(pages)].filter((i) => Number.isInteger(i)).sort((a, b) => a - b);
+  const out = new Map(wanted.map((i) => [i, PageLines.PLAIN]));
+  checkCancelled(signal);
+  if (!wanted.length) return out;
+  const own = !(source && typeof source.getPage === 'function');
+  let pdf;
+  try {
+    pdf = own ? await openView(await shownOf(source), 'redact_find_failed') : source;
+  } catch {
+    checkCancelled(signal);
+    return out;
+  }
+  try {
+    let done = 0;
+    for (const i of wanted) {
+      checkCancelled(signal);
+      if (i >= 0 && i < pdf.numPages) {
+        let page = null;
+        try {
+          page = await pdf.getPage(i + 1);
+          const frame = frameOf(page);
+          const glyphs = await pageGlyphs(page);
+          checkCancelled(signal);
+          const { boxes, allRead } = lineGlyphs(glyphs, frame);
+          out.set(i, PageLines.of(boxes, frame.shownWidth, frame.shownHeight, allRead));
+        } catch (e) {
+          if (e instanceof CancelledError) throw e;
+          // A page that can't be read keeps PLAIN: its boxes go across, as they always did.
+        } finally {
+          page?.cleanup();
+        }
+      }
+      onProgress?.(++done, wanted.length);
+      await yieldToUI();
+    }
+  } finally {
+    if (own) await closeView(pdf);
+  }
+  return out;
 }
 
 /** Each page's text as Find text reads it (from what the preview shows), for checks: [text, ...]. */

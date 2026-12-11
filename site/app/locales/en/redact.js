@@ -67,9 +67,9 @@ export default {
   // Heading over two switches of Redact PDF that hide more than the boxes alone.
   redact_more: 'Hide more',
   // A switch: every box is saved from the left edge of its page to the right edge, as high as it
-  // was drawn, so the whole line it is on is blacked out (a box Find text put on writing that runs
-  // down the page goes from the top edge to the bottom one instead). The hint must say that the
-  // other words of the line are hidden too.
+  // was drawn, so the whole line it is on is blacked out (a box on writing that runs down the page,
+  // whoever drew it, goes from the top edge to the bottom one instead, and one on writing running
+  // both ways goes both ways). The hint must say that the other words of the line are hidden too.
   redact_whole_lines: 'Black out the whole line',
   redact_whole_lines_hint: 'Each box is stretched to both edges of the page, so the other words on its line are hidden too. That way nobody can guess the hidden words from the size of the box.',
   // A switch: the pages without boxes are saved as pictures too. Its name is quoted in redact_font_order.

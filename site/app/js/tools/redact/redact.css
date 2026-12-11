@@ -198,8 +198,10 @@
   inset: 0;
 }
 
-/* Black out the whole line: each box's dark along its line, edge to edge of the page, under the
-   box's outline (the box itself is then see-through, so the dark isn't doubled there). */
+/* Black out the whole line: each box's dark along the lines it lies on, edge to edge of the page
+   (across, down, or both: the second band of a box then has a clip-path that leaves out where it
+   crosses the first), under the box's outline (the box itself is then see-through, so the dark
+   isn't doubled there). */
 .redact-bands {
   pointer-events: none;
 }

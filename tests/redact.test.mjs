@@ -14,6 +14,7 @@ import {
   PDFDocument, StandardFonts, rgb, degrees, PDFName, PDFString, PDFHexString, PDFDict, PDFArray,
   PDFRawStream, PDFStream, PDFRef, PDFNumber, decodePDFRawStream,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject, setCharacterSpacing,
+  beginText, endText, setFontAndSize, moveText, setTextRise, showText,
 } from '@cantoo/pdf-lib';
 import fontkit from '@cantoo/fontkit';
 import { withPage, assert, saveOutput, root } from './harness.mjs';
@@ -145,26 +146,106 @@ await test('boxes survive being packed into numbers', () => {
   assert(!R.same(boxes[0], { ...boxes[0], page: 1 }), 'other page');
 });
 
-await test('a box along its whole line: across the page, or down it for writing that runs down (acrossPage)', () => {
-  // Across: from the left edge of the page as shown to the right one, as thick as drawn.
-  const drawn = R.makeBox(2, 0.3, 0.4, 0.5, 0.43);
-  assertBox(box(2, 0, 0.4, 1, 0.43), R.acrossPage(drawn), 'across');
-  assert(drawn.left === R.makeBox(2, 0.3, 0.4, 0.5, 0.43).left, 'the box itself stays as drawn');
-  // A box Find text put over a line that runs down the page goes from the top edge to the bottom.
-  const g = (l, t, r, bt, across) => ({ left: l, top: t, right: r, bottom: bt, across });
-  const [column] = R.boxesFor(1, [0, 1, 2].map((i) => g(300, 200 + 10 * i, 312, 210 + 10 * i, false)), 600, 800);
-  assert(column.down === true, 'a match down the page is a box down');
-  const [row] = R.boxesFor(1, [g(100, 100, 110, 112, true), g(110, 100, 120, 112, true)], 600, 800);
+// Black out the whole line, from the lines of a box's page (the app's RedactionTest:
+// withoutLinesABoxIsStretchedAsBefore, aBoxIsBlackedOutAlongEveryLineItLiesOn,
+// aRaisedLetterOnALevelLineIsOnALineAcrossNotDown, pagesWithBoxesWaitForTheirLines,
+// aRaisedNoteNumberIsBoxedAsOnALineAcrossNotDown).
+const glyph = (l, t, r, bt, across, level) => ({ left: l, top: t, right: r, bottom: bt, across, ...(level === undefined ? {} : { level }) });
+const acrossOf = (b) => ({ ...b, left: 0, right: 1 });
+const downOf = (b) => ({ ...b, top: 0, bottom: 1 });
+function assertBoxes(expected, actual, message) {
+  assert(expected.length === actual.length, `${message}: ${JSON.stringify(actual)}`);
+  expected.forEach((e, i) => {
+    assertBox(e, actual[i], `${message} ${i + 1}`);
+    assert(!!e.down === !!actual[i].down, `${message} ${i + 1}: down`);
+  });
+}
+
+await test('without lines a box is stretched as before: across, or down for Find text\'s box down the page', () => {
+  for (const lines of [null, R.PageLines.PLAIN]) {
+    const drawn = R.makeBox(3, 0.4, 0.2, 0.55, 0.25);
+    assertBoxes([box(3, 0, 0.2, 1, 0.25)], R.wholeLines(drawn, lines), 'across');
+    assert(drawn.left === R.makeBox(3, 0.4, 0.2, 0.55, 0.25).left, 'the box itself stays as drawn');
+    assertBoxes([box(0, 0, 0, 1, 1)], R.wholeLines(box(0, 0, 0, 1, 1), lines), 'already across the page');
+    // A box Find text put over a line that runs down the page goes from its top to its bottom.
+    const [column] = R.boxesFor(1, [0, 1, 2].map((i) => glyph(300, 200 + 10 * i, 312, 210 + 10 * i, false)), 600, 800);
+    assert(column.down === true, 'a match down the page is a box down');
+    assertBoxes([downOf(column)], R.wholeLines(column, lines), 'down');
+    // The smallest box, which Find text puts at a comment, link or field, hides no words: it stays.
+    const mark = R.clamp(R.makeBox(2, 0.3, 0.4, 0.3, 0.4));
+    eq(R.wholeLines(mark, lines), [mark], 'the smallest box');
+    eq(R.wholeLines({ ...mark, down: true }, lines), [{ ...mark, down: true }], 'the smallest box down');
+  }
+  // Moved, resized, sized by its corner and packed, Find text's box down the page stays one down.
+  const [column] = R.boxesFor(1, [0, 1, 2].map((i) => glyph(300, 200 + 10 * i, 312, 210 + 10 * i, false)), 600, 800);
+  const [row] = R.boxesFor(1, [glyph(100, 100, 110, 112, true), glyph(110, 100, 120, 112, true)], 600, 800);
   assert(!('down' in row), 'a match across the page is not');
-  assertBox({ ...column, top: 0, bottom: 1 }, R.acrossPage(column), 'down');
-  // Moved, resized, sized by its corner and packed, it stays one down.
   for (const [name, b] of [['moved', R.moved(column, 0.01, 0)], ['resized', R.resized(column, 0.01, 0.01)], ['corner', R.withCorner(column, 0.9, 0.9)],
     ['unpacked', R.unpack(R.pack([row, column]))[1]]]) assert(b.down === true, `${name}: still down`);
   assert(!('down' in R.unpack(R.pack([row, column]))[0]), 'the other unpacked: not down');
-  // The smallest box, which Find text puts at a comment, link or field, hides no words: it stays.
-  const mark = R.clamp(R.makeBox(0, 0.2, 0.2, 0.2, 0.2));
-  eq(R.acrossPage(mark), mark, 'the smallest box');
-  eq(R.acrossPage({ ...mark, down: true }), { ...mark, down: true }, 'the smallest box down');
+});
+
+await test('a box is blacked out along every line it lies on: across, down, or both', () => {
+  // A page 600 × 800 points: a heading across it, then two columns written down it, 12 points wide.
+  const heading = Array.from({ length: 20 }, (_, i) => glyph(100 + 10 * i, 50, 110 + 10 * i, 62, true));
+  const column = (left) => Array.from({ length: 30 }, (_, i) => glyph(left, 100 + 12 * i, left + 12, 112 + 12 * i, false));
+  const glyphs = [...heading, ...column(400), ...column(370)];
+  const lines = R.PageLines.of(glyphs, 600, 800, true);
+  const at = (l, t, r, b, down) => R.makeBox(0, l / 600, t / 800, r / 600, b / 800, down);
+  const onColumn = at(398, 200, 414, 250);
+  assertBoxes([downOf(onColumn)], R.wholeLines(onColumn, lines), 'drawn over a column: top to bottom');
+  const onHeading = at(150, 48, 200, 64);
+  assertBoxes([acrossOf(onHeading)], R.wholeLines(onHeading, lines), 'over the heading: across');
+  const onBoth = at(280, 55, 405, 150);
+  assertBoxes([acrossOf(onBoth), downOf(onBoth)], R.wholeLines(onBoth, lines), 'over both: both');
+  const beside = at(60, 700, 120, 720);
+  assertBoxes([acrossOf(beside)], R.wholeLines(beside, lines), 'over no text: across');
+  const touching = at(388, 200, 400, 250);
+  assertBoxes([acrossOf(touching)], R.wholeLines(touching, lines), 'only touching a column: across');
+  const moved = at(150, 48, 200, 64, true);
+  assertBoxes([acrossOf(moved), downOf(moved)], R.wholeLines(moved, lines), 'Find text\'s box down, moved onto the heading: both');
+  // Some text of the page had no place: every box keeps its band across too.
+  const unread = R.PageLines.of(glyphs, 600, 800, false);
+  assertBoxes([acrossOf(onColumn), downOf(onColumn)], R.wholeLines(onColumn, unread), 'unread page, over a column');
+  assertBoxes([acrossOf(beside)], R.wholeLines(beside, unread), 'unread page, over no text');
+  // More pieces of lines than are kept: every box there goes both ways.
+  const grid = Array.from({ length: R.MAX_PIECES + 1 }, (_, i) => glyph(10 + 14 * (i % 40), 10 + 14 * Math.floor(i / 40), 14 + 14 * (i % 40), 14 + 14 * Math.floor(i / 40), false));
+  assertBoxes([acrossOf(beside), downOf(beside)], R.wholeLines(beside, R.PageLines.of(grid, 600, 800, true)), 'too many pieces');
+  // A page where nothing runs down keeps nothing.
+  assert(R.PageLines.of(heading, 600, 800, true) === R.PageLines.PLAIN, 'across only: PLAIN');
+  eq(R.PageLines.of(heading, 600, 800, false).under(beside), R.ACROSS, 'across only, unread: across');
+  assert(R.PageLines.of([], 600, 800, true) === R.PageLines.PLAIN, 'no text: PLAIN');
+});
+
+await test('a raised note number is on its line across, not down', () => {
+  // Its advance may look steep (not across) but its baseline is level.
+  const line = Array.from({ length: 20 }, (_, i) => glyph(100 + 10 * i, 50, 110 + 10 * i, 62, true));
+  const raised = glyph(300, 44, 303, 52, false, true);
+  const onPage = [...line.slice(0, 10), raised, ...line.slice(10)];
+  assert(R.PageLines.of(onPage, 600, 800, true) === R.PageLines.PLAIN, 'nothing runs down');
+  const column = Array.from({ length: 30 }, (_, i) => glyph(400, 100 + 12 * i, 412, 112 + 12 * i, false));
+  const lines = R.PageLines.of([...onPage, ...column], 600, 800, true);
+  const over = R.makeBox(0, 296 / 600, 42 / 800, 306 / 600, 54 / 800);
+  assertBoxes([acrossOf(over)], R.wholeLines(over, lines), 'over the raised number: across only');
+  const onColumn = R.makeBox(0, 398 / 600, 200 / 800, 414 / 600, 250 / 800);
+  assertBoxes([downOf(onColumn)], R.wholeLines(onColumn, lines), 'over the column: down');
+  // Find text's box over it isn't one down either.
+  const found = R.boxesFor(0, [glyph(100, 96, 104, 106, false, true)], 600, 800);
+  assert(found.length === 1 && !found[0].down, 'Find text\'s box over a raised number is not down');
+  // On a page where nothing else runs down, it is blacked out along its line across.
+  assertBoxes([acrossOf(found[0])], R.wholeLines(found[0], R.PageLines.of([glyph(100, 96, 104, 106, false, true)], 600, 800, true)), 'Find text\'s box over it, whole: across');
+});
+
+await test('pages with boxes wait for their lines; saved boxes are along them only with the switch on', () => {
+  const drawn = R.makeBox(0, 0.1, 0.1, 0.3, 0.15);
+  const mark = R.clamp(R.makeBox(1, 0.3, 0.4, 0.3, 0.4));
+  const read = R.makeBox(2, 0.1, 0.1, 0.3, 0.15);
+  const boxes = [drawn, mark, read];
+  // A mark stays as it is, so its page needn't be read.
+  eq([...R.unreadPages(boxes, new Map([[2, R.PageLines.PLAIN]]))], [0], 'page 1 still to read');
+  eq([...R.unreadPages(boxes, new Map([[0, R.PageLines.PLAIN], [2, R.PageLines.PLAIN]]))], [], 'all read');
+  assert(R.saved(boxes, false, new Map()) === boxes, 'off: as drawn');
+  assertBoxes([acrossOf(drawn), mark, acrossOf(read)], R.saved(boxes, true, new Map([[0, R.PageLines.PLAIN], [2, R.PageLines.PLAIN]])), 'on: along their lines');
 });
 
 function pageText(...words) {
@@ -376,8 +457,10 @@ await test('a match gets one box per line', () => {
 
 await test('a line at a slant gets a box for each few of its glyphs', () => {
   // 20 glyphs up a line at 45 degrees, each box 12 points square, 6 along and 6 up from the one before.
-  const glyphs = Array.from({ length: 20 }, (_, i) => ({ left: 100 + 6 * i, top: 400 - 6 * i, right: 112 + 6 * i, bottom: 412 - 6 * i, across: true }));
+  const glyphs = Array.from({ length: 20 }, (_, i) => ({ left: 100 + 6 * i, top: 400 - 6 * i, right: 112 + 6 * i, bottom: 412 - 6 * i, across: true, level: false }));
   const boxes = R.boxesFor(0, glyphs, 600, 800);
+  // At 45 degrees it counts as across (steeper is down): none is a box down the page.
+  assert(boxes.every((b) => !b.down), 'not boxes down');
   for (const [i, glyph] of glyphs.entries()) {
     assert(boxes.some((b) => b.left * 600 <= glyph.left && b.top * 800 <= glyph.top && b.right * 600 >= glyph.right && b.bottom * 800 >= glyph.bottom), `glyph ${i + 1} is boxed`);
   }
@@ -491,6 +574,93 @@ function write(page, pageIndex, font, text, x, y, size = 14) {
 }
 
 const str = (s) => PDFString.of(s);
+
+/**
+ * Writing down the page and across it (for Black out the whole line), A4 upright: a heading; a
+ * column written top to bottom (text turned a quarter clockwise), crossed by a line across; a
+ * line with a raised note number (set with a text rise); and a page 2 that is a scan (a picture,
+ * no text). `at` gives boxes over each, as fractions of the page as shown.
+ */
+async function columnsPdf() {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const helv = await doc.embedFont(StandardFonts.Helvetica);
+  const W = 595.28;
+  const H = 841.89;
+  const page = doc.addPage([W, H]);
+  page.drawText('Public heading across the page', { x: 72, y: 780, size: 14, font: helv });
+  page.drawText('NAME WRITTEN DOWN THE PAGE', { x: 420, y: 740, size: 14, font: helv, rotate: degrees(-90) });
+  page.drawText('A line across that crosses the column', { x: 300, y: 640, size: 14, font: helv });
+  page.drawText('See the note', { x: 72, y: 300, size: 14, font: helv });
+  const noteX = 72 + helv.widthOfTextAtSize('See the note', 14);
+  const key = page.node.newFontDictionary(helv.name, helv.ref);
+  page.pushOperators(beginText(), setFontAndSize(key, 8), moveText(noteX, 300), setTextRise(6), showText(helv.encodeText('1')), setTextRise(0), endText());
+  const scan = doc.addPage([W, H]);
+  scan.drawImage(await doc.embedPng(png(60, 80, (x, y) => ((x + y) % 7 ? [250, 250, 250] : [20, 20, 20]))), { x: 0, y: 0, width: W, height: H });
+  // Page 3: the column again, and a word shown after ET, where text extraction doesn't read (the
+  // app's Finder lists such a page as unread, so its lines are not all known).
+  const hidden = doc.addPage([W, H]);
+  hidden.drawText('NAME WRITTEN DOWN THE PAGE', { x: 420, y: 740, size: 14, font: helv, rotate: degrees(-90) });
+  const hiddenKey = hidden.node.newFontDictionary(helv.name, helv.ref);
+  hidden.pushOperators(setFontAndSize(hiddenKey, 14), showText(helv.encodeText('X')));
+  // Page 4: slanted writing, a watermark steeper than 45 degrees (60) and one flatter (30).
+  const slant = doc.addPage([W, H]);
+  slant.drawText('STEEP WATERMARK TEXT', { x: 100, y: 150, size: 14, font: helv, rotate: degrees(60) });
+  slant.drawText('FLAT WATERMARK TEXT', { x: 300, y: 500, size: 14, font: helv, rotate: degrees(30) });
+  // A small box round the point `d` along a line at `deg` from (x, y), 5 points above its baseline.
+  const along = (x, y, deg, d) => {
+    const r = (deg * Math.PI) / 180;
+    return [x + d * Math.cos(r) - 5 * Math.sin(r), y + d * Math.sin(r) + 5 * Math.cos(r)];
+  };
+  const [sx, sy] = along(100, 150, 60, 60);
+  const [fx, fy] = along(300, 500, 30, 60);
+  // Page 5: page 1's line with its raised note number, on a page turned clockwise (/Rotate 90), so
+  // the line runs down the page as shown. The rise (6) is more than the number's advance (4.45),
+  // which PDFBox leaves out of the advance's end, so the app takes that number for one running
+  // across (see docs/api/redact.md, Differences); here it goes with its line.
+  const turned = doc.addPage([W, H]);
+  turned.setRotation(degrees(90));
+  turned.drawText('See the note', { x: 72, y: 300, size: 14, font: helv });
+  const turnedKey = turned.node.newFontDictionary(helv.name, helv.ref);
+  turned.pushOperators(beginText(), setFontAndSize(turnedKey, 8), moveText(noteX, 300), setTextRise(6), showText(helv.encodeText('1')), setTextRise(0), endText());
+  // Boxes (user space: x0, y0 at the bottom, x1, y1) as fractions of the shown page.
+  const at = (page, x0, y0, x1, y1) => R.between(page, x0 / W, 1 - y1 / H, x1 / W, 1 - y0 / H);
+  // The same on a page turned clockwise: user space's bottom edge is the shown page's left one.
+  const atTurned = (page, x0, y0, x1, y1) => R.between(page, y0 / H, x0 / W, y1 / H, x1 / W);
+  return {
+    bytes: await doc.save(),
+    at: {
+      onColumn: at(0, 412, 680, 440, 700),
+      onCrossing: at(0, 320, 635, 360, 656),
+      onBoth: at(0, 400, 630, 445, 660),
+      raised: at(0, noteX - 1, 302, noteX + 6, 315),
+      beside: at(0, 72, 100, 150, 120),
+      mark: R.clamp(at(0, 425, 690, 425, 690)),
+      scan: at(1, 100, 400, 300, 430),
+      unreadColumn: at(2, 412, 680, 440, 700),
+      unreadBeside: at(2, 72, 100, 150, 120),
+      steep: at(3, sx - 5, sy - 5, sx + 5, sy + 5),
+      flat: at(3, fx - 5, fy - 5, fx + 5, fy + 5),
+      raisedTurned: atTurned(4, noteX - 1, 302, noteX + 6, 315),
+    },
+  };
+}
+
+/**
+ * Reads the lines of the pages of `boxes` with the engine in the page (readPageLines), and gives
+ * what Black out the whole line makes of each box with them (wholeLines), and which pages had no
+ * lines to go by (PageLines.PLAIN).
+ */
+async function wholeLinesIn(page, url, input, boxes) {
+  return page.evaluate(async ({ src, b64, password, boxes }) => {
+    const mod = await import(src);
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const lines = await mod.readPageLines({ name: 'lines.pdf', bytes, password }, boxes.map((b) => b.page));
+    return {
+      saved: boxes.map((b) => mod.wholeLines(b, lines.get(b.page) ?? null)),
+      plain: [...lines].filter(([, l]) => l === mod.PageLines.PLAIN).map(([i]) => i).sort((a, b) => a - b),
+    };
+  }, { src: new URL(ENGINE, url).href, b64: Buffer.from(input.bytes).toString('base64'), password: input.password, boxes });
+}
 
 /**
  * Four pages, the word SECRET (in red) on all but page 3, and the same word hidden in every place
@@ -1648,7 +1818,7 @@ async function run(browser, { viewport } = {}) {
       const onPage = (i) => found.filter((f) => f.pageIndex === i).map((f) => f.box);
       assert(onPage(1).length === 1 && onPage(1)[0].down === true, 'the turned page\'s match runs down the page');
       assert([0, 3].every((i) => onPage(i).every((b) => !b.down)), 'the others run across it');
-      const lines = boxList(found).map(R.acrossPage);
+      const lines = boxList(found).flatMap((b) => R.wholeLines(b, null));
       const whole = await call(page, url, 'redactPdf', source, { boxes: lines.map((b) => ({ pageIndex: b.page, box: b })) });
       const frames = await call(page, url, 'pageFrames', source);
       // The smallest box, which Find text puts at page 1's sticky note (4.1.0), stays as it is.
@@ -1670,6 +1840,64 @@ async function run(browser, { viewport } = {}) {
       // "Lunch at Café", 40 points lower, isn't all black there.
       const lunch = await look(page, url, whole.bytes, 0, { exact: R.pixelSize(frames[0].shownWidth, frames[0].shownHeight), boxes: [R.makeBox(0, 0.1, (841.89 - 668) / 841.89, 0.3, (841.89 - 652) / 841.89)] });
       assert(!lunch.black[0], 'the next line still shows');
+    });
+
+    await test('whole lines from the page\'s lines: by hand down a column or a turned page, across, both, a raised number, a scan, a mark', async () => {
+      // A box drawn by hand over the turned page's line (it runs down the page as shown): top to bottom.
+      const turned = found.find((f) => f.pageIndex === 1).box;
+      const byHand = R.makeBox(1, turned.left, turned.top, turned.right, turned.bottom);
+      const onTurned = await wholeLinesIn(page, url, source, [byHand, ...boxList(found).filter((b) => b.page === 0)]);
+      assertBoxes([downOf(byHand)], onTurned.saved[0], 'by hand on the turned page');
+      // Upright page 1, nothing running down: each box across, as before.
+      // (but the smallest box, at the sticky note, which stays as it is).
+      const pageOne = boxList(found).filter((b) => b.page === 0);
+      const isMark = (b) => b.right - b.left <= R.MIN_SIZE * 1.01 && b.bottom - b.top <= R.MIN_SIZE * 1.01;
+      eq(pageOne.filter(isMark).length, 1, 'page 1 has the note\'s mark');
+      onTurned.saved.slice(1).forEach((s, k) => eq(s.map((b) => [b.left, b.right]), isMark(pageOne[k]) ? [[pageOne[k].left, pageOne[k].right]] : [[0, 1]], `page 1, box ${k + 1}: across only, or the mark as it is`));
+      eq(onTurned.plain, [0], 'page 1 has nothing running down');
+      // Saved (RedactionDeviceTest.aHandDrawnBoxOnATurnedPageIsBlackedOutDownItsLine): black along the
+      // whole line down the turned page, not across it, and nothing red left of its one SECRET.
+      const handSaved = await call(page, url, 'redactPdf', source, { boxes: onTurned.saved[0].map((b) => ({ pageIndex: b.page, box: b })) });
+      const turnedFrame = (await call(page, url, 'pageFrames', source))[1];
+      const turnedShot = await look(page, url, handSaved.bytes, 1, { exact: R.pixelSize(turnedFrame.shownWidth, turnedFrame.shownHeight), boxes: [downOf(byHand), acrossOf(byHand)] });
+      eq(turnedShot.black, [true, false], 'the turned page: black down its line, not across it');
+      eq(turnedShot.red, 0, 'no red left on the turned page');
+
+      const { bytes, at } = await columnsPdf();
+      await saveOutput('redact_columns.pdf', bytes);
+      const names = Object.keys(at);
+      const r = await wholeLinesIn(page, url, { bytes }, names.map((n) => at[n]));
+      const of = Object.fromEntries(names.map((n, i) => [n, r.saved[i]]));
+      assertBoxes([downOf(at.onColumn)], of.onColumn, 'drawn over the column: top to bottom only');
+      assertBoxes([acrossOf(at.onCrossing)], of.onCrossing, 'over the line across: left to right only');
+      assertBoxes([acrossOf(at.onBoth), downOf(at.onBoth)], of.onBoth, 'over the column and the line crossing it: both bands');
+      assertBoxes([acrossOf(at.raised)], of.raised, 'over the raised note number: left to right only');
+      assertBoxes([acrossOf(at.beside)], of.beside, 'over no text: left to right');
+      eq(of.mark, [at.mark], 'the smallest mark, on the column: as it is');
+      assertBoxes([acrossOf(at.scan)], of.scan, 'on a scan: left to right');
+      eq(r.plain, [1], 'the scan has no lines to go by');
+      // A page with text shown where text extraction doesn't read: every box keeps its band across,
+      // and gets one down where it lies on a line down (the app's `allRead`, `index !in unread`).
+      assertBoxes([acrossOf(at.unreadColumn), downOf(at.unreadColumn)], of.unreadColumn, 'page with unread text, over the column: both bands');
+      assertBoxes([acrossOf(at.unreadBeside)], of.unreadBeside, 'page with unread text, over no text: left to right');
+      // Slanted writing counts as running down when steeper than 45 degrees, across when flatter.
+      assertBoxes([downOf(at.steep)], of.steep, 'on a watermark at 60 degrees: top to bottom');
+      assertBoxes([acrossOf(at.flat)], of.flat, 'on a watermark at 30 degrees: left to right');
+      // The raised note number on a turned page goes with its line, down the page (the app, whose
+      // advance leaves the rise out, adds a band across here: see redact.md, Differences).
+      assertBoxes([downOf(at.raisedTurned)], of.raisedTurned, 'over the raised note number on a turned page: top to bottom only');
+      // A page past the end, or a PDF that can't be read: no lines, nothing thrown, as 4.1.0.
+      const none = await wholeLinesIn(page, url, { bytes: new TextEncoder().encode('not a PDF') }, [at.onColumn]);
+      assertBoxes([acrossOf(at.onColumn)], none.saved[0], 'unreadable PDF: across');
+      eq(none.plain, [0], 'unreadable PDF: PLAIN');
+      eq((await wholeLinesIn(page, url, { bytes }, [{ ...at.onColumn, page: 7 }])).plain, [7], 'a page past the end: PLAIN');
+      // A PDF with a password: its lines are read with it (the view Find text reads); without it
+      // there are none to go by, and nothing is thrown.
+      const lockedDoc = await PDFDocument.load(bytes, { updateMetadata: false });
+      lockedDoc.encrypt({ userPassword: 'test123', ownerPassword: 'owner456' });
+      const locked = await lockedDoc.save();
+      assertBoxes([downOf(at.onColumn)], (await wholeLinesIn(page, url, { bytes: locked, password: 'test123' }, [at.onColumn])).saved[0], 'with its password: top to bottom');
+      eq((await wholeLinesIn(page, url, { bytes: locked }, [at.onColumn])).plain, [0], 'without it: PLAIN');
     });
 
     await test('every page a picture: no page keeps a font, text, link or field; without it the pages without boxes stay', async () => {

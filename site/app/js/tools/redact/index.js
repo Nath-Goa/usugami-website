@@ -2,7 +2,8 @@
 // PdfToolsViewModel.kt. Choose a PDF; type a word or phrase in Find text to box it on every page,
 // or drag on a page to draw a box over what to hide; tap a box to move, resize or delete it (also
 // with buttons, or the keyboard), or add one with Add box; under Hide more, two switches: Black out
-// the whole line (each box saved from edge to edge of its page) and Save every page as a picture;
+// the whole line (each box saved from edge to edge of its page, along the lines it lies on) and
+// Save every page as a picture;
 // then Redact PDF makes the new PDF, in which the pages with boxes are pictures with the boxes
 // solid black (engine/redact.js).
 //
@@ -10,9 +11,13 @@
 // model keeps them, and every button acts on them as they are when it is pressed, not as the
 // screen last showed them: two quick presses of Delete box delete one box, two of Move right move
 // it twice, and Redact PDF reads the switches as they are then. The boxes stay as drawn: Black out
-// the whole line stretches them only as they are handed to the engine. Like the boxes, the
-// switches belong to the PDF: off again whenever Redact PDF starts for another PDF (another PDF
-// chosen, the PDF removed, Start over, the tool left), kept for the same one (back from the result).
+// the whole line stretches them only as they are drawn and handed to the engine (engine saved and
+// wholeLines), from the lines of their pages, read once a page while the switch is on and only for
+// the pages with boxes (the app's redactLines); Find text and Redact PDF wait, their buttons off and
+// Find text's bar showing, while those of a page with a box are being read. Like
+// the boxes, the switches and the lines read belong to the PDF: off again, and forgotten, whenever
+// Redact PDF starts for another PDF (another PDF chosen, the PDF removed, Start over, the tool
+// left), kept for the same one (back from the result).
 import { h, clear, ensureCss, announce } from '../../core/dom.js';
 import { icon } from '../../core/icons.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
@@ -50,6 +55,9 @@ export async function mount(ctx) {
     // Hide more (the app's redactWholeLines and redactEveryPage): off to begin with, for each PDF.
     wholeLines: false,
     everyPage: false,
+    // The lines of text of the pages with boxes, read while Black out the whole line is on (the
+    // app's redactLines): page → the engine's PageLines. They go with the PDF.
+    lines: new Map(),
     query: '',
     fileName: '',
     opening: false,
@@ -64,6 +72,12 @@ export async function mount(ctx) {
   let openToken = 0;
   let findController = null;
   let runController = null;
+  /** Reading the lines of the pages with boxes (readLines): { controller }, or null. */
+  let linesJob = null;
+  /** How many pages' lines have been read for this PDF (for tests: each page is read once). */
+  let linesRead = 0;
+  /** The boxes Redact PDF last handed to the engine (for tests: what was saved, against the preview). */
+  let lastSaved = null;
   let resultEl = null;
   let showing = 'editor';
   let editorScroll = 0;
@@ -219,9 +233,11 @@ export async function mount(ctx) {
     s.unread = [];
     s.page = 0;
     s.selected = -1;
-    // The switches belong to the PDF they were set for (the app's clearRedaction).
+    // The switches belong to the PDF they were set for, and the lines read to its pages (the app's
+    // clearRedaction).
     s.wholeLines = false;
     s.everyPage = false;
+    forgetLines();
     s.query = '';
     s.fileName = E.redactedName(source.name);
     buildLoaded(pdf);
@@ -254,6 +270,7 @@ export async function mount(ctx) {
     s.selected = -1;
     s.wholeLines = false;
     s.everyPage = false;
+    forgetLines();
     s.query = '';
     s.fileName = '';
     renderBody();
@@ -275,7 +292,7 @@ export async function mount(ctx) {
 
   async function find() {
     const query = s.query;
-    if (!s.source || !query.trim() || s.finding || s.processing) return;
+    if (!s.source || !query.trim() || s.finding || s.processing || readingLines()) return;
     const source = s.source;
     // The keyboard goes away on a phone, so the page and the message under it show.
     if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) ui?.findField.input.blur();
@@ -335,6 +352,88 @@ export async function mount(ctx) {
     updateRun();
   }
 
+  // ---- The lines of the pages with boxes (Black out the whole line) ----
+
+  /** The pages with boxes whose lines are wanted and not read: none while Black out the whole line is off. */
+  function wantedLines() {
+    if (!E || !s.wholeLines || !s.source) return new Set();
+    return E.unreadPages(s.boxes.filter(inRange), s.lines);
+  }
+
+  /**
+   * Whether the lines of a page with a box are wanted and not read yet: Find text and Redact PDF
+   * wait meanwhile, Find text showing its bar, so that what is saved is always what the preview
+   * shows (the app's finding, which is true while its searching is or its lines are wanted).
+   */
+  function readingLines() {
+    return wantedLines().size > 0;
+  }
+
+  /** Stops reading lines (nothing is wanted any more, or the PDF goes). */
+  function stopLines() {
+    linesJob?.controller.abort();
+    linesJob = null;
+  }
+
+  /** The PDF goes: its lines with it, so another PDF starts with none read. */
+  function forgetLines() {
+    stopLines();
+    s.lines = new Map();
+    linesRead = 0;
+  }
+
+  /**
+   * Reads the lines of the pages with boxes that want them (wantedLines), each page once for the
+   * PDF, from the pdf.js document the preview draws (the view Find text reads, with its password),
+   * the page showing first, one page at a time with the browser getting its turn between them
+   * (engine readPageLines). Boxes added meanwhile are read after. A page whose lines can't be read
+   * gets none (PageLines.PLAIN): its boxes go across, as they always did. It stops once nothing is
+   * wanted any more (the switch turned off, the boxes gone); the pages read stay read.
+   */
+  function readLines() {
+    const wanted = wantedLines();
+    if (!wanted.size) {
+      if (linesJob) stopLines();
+      return;
+    }
+    if (linesJob) return;
+    const source = s.source;
+    const job = { controller: new AbortController() };
+    linesJob = job;
+    const { signal } = job.controller;
+    (async () => {
+      try {
+        const pdf = await source.pdfjs();
+        for (;;) {
+          if (signal.aborted || s.source !== source) break;
+          const pages = wantedLines();
+          if (!pages.size) break;
+          const next = pages.has(s.page) ? s.page : Math.min(...pages);
+          const read = await E.readPageLines(pdf, [next], { signal });
+          if (signal.aborted || s.source !== source) break;
+          for (const [i, lines] of read) s.lines.set(i, lines);
+          linesRead += read.size;
+          if (!unmounted) {
+            ui?.editor.update();
+            updateFind();
+            updateRun();
+          }
+        }
+      } catch {
+        // Cancelled, or the PDF closed: if it is still this PDF, its pages are taken as having no
+        // lines to go by, so nothing waits for ever.
+        if (!signal.aborted && s.source === source) for (const i of wantedLines()) s.lines.set(i, E.PageLines.PLAIN);
+      } finally {
+        if (linesJob === job) linesJob = null;
+        if (!unmounted && s.source === source) {
+          ui?.editor.update();
+          updateFind();
+          updateRun();
+        }
+      }
+    })();
+  }
+
   // ---- Redact PDF ----
 
   async function run() {
@@ -342,8 +441,12 @@ export async function mount(ctx) {
     if (!source || s.finding || s.processing || s.opening) return;
     const drawn = s.boxes.filter(inRange);
     if (!drawn.length) return;
-    // As the switches are now: each box along its whole line, every page a picture.
-    const boxes = s.wholeLines ? drawn.map((box) => E.acrossPage(box)) : drawn;
+    // As the switches are now: each box along its whole lines, every page a picture.
+    const wholeLines = s.wholeLines;
+    // Never on a guess: the lines of every page with a box are known, those the preview drew from
+    // (the button is off until then, as Find text is).
+    if (wholeLines && E.unreadPages(drawn, s.lines).size) return;
+    const boxes = E.saved(drawn, wholeLines, s.lines);
     const everyPage = s.everyPage;
     s.processing = true;
     updateRun();
@@ -353,6 +456,7 @@ export async function mount(ctx) {
     let out = null;
     let failure = null;
     try {
+      lastSaved = boxes;
       out = await E.redactPdf(source, boxes.map((box) => ({ pageIndex: box.page, box })), {
         signal: controller.signal,
         onProgress: (done, total) => dialog.update(total ? done / total : null),
@@ -723,6 +827,8 @@ export async function mount(ctx) {
   // ---- Keeping the screen up to date ----
 
   function changed({ page: pageChanged = false } = {}) {
+    // A box on a page whose lines aren't read yet wants them; with none wanted, the reading stops.
+    readLines();
     if (!ui || unmounted) {
       updateRun();
       return;
@@ -736,6 +842,7 @@ export async function mount(ctx) {
     const chosen = s.boxes[s.selected]?.page === s.page ? s.boxes[s.selected] : null;
     ui.controls.update(chosen);
     updateActions();
+    updateFind();
     updateRun();
   }
 
@@ -753,11 +860,16 @@ export async function mount(ctx) {
     if (!ui) return;
     const stopHadFocus = document.activeElement === ui.stopButton;
     const findHadFocus = document.activeElement === ui.findButton;
-    ui.findButton.disabled = !s.source || s.finding || !s.query.trim();
+    // While the lines of a page with a box are read, Find text waits, its bar under it, as for a
+    // search (only a search can be stopped).
+    const reading = !s.finding && readingLines();
+    const busy = s.finding || reading;
+    if (reading && ui.findBusy.hidden) ui.findProgress.setValue(null);
+    ui.findButton.disabled = !s.source || busy || !s.query.trim();
     ui.findButton.hidden = s.finding;
     ui.stopButton.hidden = !s.finding;
-    ui.findBusy.hidden = !s.finding;
-    ui.findField.setHelper(s.finding ? '' : t('redact_find_hint'));
+    ui.findBusy.hidden = !busy;
+    ui.findField.setHelper(busy ? '' : t('redact_find_hint'));
     // The focus stays on the button that takes the other's place.
     if (findHadFocus && s.finding) ui.stopButton.focus({ preventScroll: true });
     else if (stopHadFocus && !s.finding) (ui.findButton.disabled ? ui.findField.input : ui.findButton).focus({ preventScroll: true });
@@ -780,7 +892,7 @@ export async function mount(ctx) {
   }
 
   function updateRun() {
-    runButton.disabled = !(s.source && s.boxes.some(inRange) && !s.finding && !s.processing && !s.opening);
+    runButton.disabled = !(s.source && s.boxes.some(inRange) && !s.finding && !readingLines() && !s.processing && !s.opening);
   }
 
   function hasUnsavedWork() {
@@ -802,6 +914,7 @@ export async function mount(ctx) {
       openToken++;
       findController?.abort();
       runController?.abort();
+      stopLines();
       putAwayResult();
       destroyLoaded();
       s.source?.close();
@@ -822,7 +935,7 @@ export async function mount(ctx) {
     redact: {
       state: () => ({
         boxes: s.boxes.map((b) => ({ ...b })), page: s.page, selected: s.selected, searched: [...s.searched], unread: [...s.unread],
-        wholeLines: s.wholeLines, everyPage: s.everyPage,
+        wholeLines: s.wholeLines, everyPage: s.everyPage, lines: [...s.lines.keys()].sort((a, b) => a - b), readingLines: readingLines(),
         finding: s.finding, processing: s.processing, fileName: s.fileName, pageCount: s.source?.pageCount ?? 0,
       }),
       addBox: (box) => addBox(box),
@@ -831,6 +944,8 @@ export async function mount(ctx) {
       clearBoxes: () => clearBoxes(),
       ready: () => !!ui?.editor.isReady(),
       result: () => s.result,
+      linesRead: () => linesRead,
+      savedBoxes: () => lastSaved?.map((b) => ({ ...b })) ?? null,
       zoom: () => ui?.editor.zoom() ?? 1,
       setZoom: (z) => ui?.editor.setZoom(z),
     },

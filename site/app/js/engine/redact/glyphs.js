@@ -4,7 +4,7 @@
 // Then, as the app's PDFBox text stripper does, the glyphs are read into lines and words, and a
 // gap where the PDF has no space is told from the spacing of letter-spaced text.
 import { pdfjsLib } from '../../lib/pdfjs.js';
-import { multiply, IDENTITY, boxesFor } from './boxes.js';
+import { multiply, IDENTITY, boxesFor, LEVEL_SLOPE } from './boxes.js';
 import { PageTextBuilder, fold } from './page-text.js';
 import { readingOrder, mirror } from './bidi.js';
 
@@ -91,7 +91,7 @@ async function loadFonts(page, opList) {
  * [{ unicode, points (four corners, user space: start and end at the descent, start and end at
  * the ascent), origin, end, up (one em up, as a vector), along (one unit along the line, as a
  * vector), spaceWidth, height (text extraction's glyph height), chars, font (pdf.js's font
- * object, or null), fontSize (Tf's size) }],
+ * object, or null), fontSize (Tf's size), vertical (written down its line with a vertical font) }],
  * everything in the page's own coordinates (PDF user space). The list has `drawnUnread: true` when
  * the page shows text outside a text object, in a tiling pattern's cell or in a soft mask's group.
  */
@@ -212,6 +212,7 @@ export async function pageGlyphs(page) {
         // Text extraction starts its average letter width afresh where the font or size changes.
         font,
         fontSize,
+        vertical,
       });
       x += advance;
     }
@@ -442,11 +443,12 @@ function onShownPage(glyphs, frame) {
     const dx = end[0] - origin[0];
     const dy = end[1] - origin[1];
     const across = dx !== 0 || dy !== 0 ? Math.abs(dx) >= Math.abs(dy) : Math.abs(up[1]) >= Math.abs(up[0]);
+    const level = levelOf(g, origin, across, dx, dy, shown);
     const em = Math.hypot(up[0], up[1]);
     out.push({
       unicode: g.unicode,
       chars: g.chars,
-      box: { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys), across },
+      box: { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys), across, level },
       x: origin[0],
       y: origin[1],
       dir,
@@ -460,6 +462,26 @@ function onShownPage(glyphs, frame) {
     });
   }
   return out;
+}
+
+/** Whether a line running dx, dy on the page as shown (y down) runs left to right within LEVEL_SLOPE of level (the app's isLevel). */
+const isLevel = (dx, dy) => dx > 0 && Math.abs(dy) <= LEVEL_SLOPE * dx;
+
+/**
+ * Whether glyph `g`'s line runs left to right and level on the page as shown (the app's
+ * Redactor.glyphBox `level`), from its baseline (`along`, one unit along it from its origin: not
+ * from its advance, so a slanted "up", as synthetic italics have, doesn't count), or without one
+ * from its advance. A glyph of a vertical font is level when its line runs across the page. With
+ * `across`, this tells a line that runs down the page (boxes.js' runsDown).
+ */
+function levelOf(g, origin, across, dx, dy, shown) {
+  if (g.vertical) return across;
+  const ahead = g.along ? shown([g.origin[0] + g.along[0], g.origin[1] + g.along[1]]) : null;
+  const bx = ahead ? ahead[0] - origin[0] : NaN;
+  const by = ahead ? ahead[1] - origin[1] : NaN;
+  if (Number.isFinite(bx) && Number.isFinite(by) && (bx !== 0 || by !== 0)) return isLevel(bx, by);
+  if (dx !== 0 || dy !== 0) return across && isLevel(dx, dy);
+  return across;
 }
 
 /**
@@ -731,6 +753,20 @@ export function unreadable(glyphs) {
  */
 export function readingLines(glyphs, frame) {
   return lines(kept(withoutUnseenSpaces(onShownPage(glyphs, frame))));
+}
+
+/**
+ * The glyphs of a page as Black out the whole line reads its lines (the app's Redactor.lines, which
+ * reads them as Find text does): { boxes, allRead }. `boxes` are the glyphs' boxes on the page as
+ * shown ({ left, top, right, bottom, across, level }, points from its top-left corner), in the order
+ * Find text reads them in drawing order (for PageLines.of); `allRead` is false when a glyph had no
+ * place on the page or reads as no letters (see unreadable): where that text is, and which way it
+ * runs, isn't known.
+ */
+export function lineGlyphs(glyphs, frame) {
+  const shown = onShownPage(glyphs, frame);
+  const { order } = readText(kept(withoutUnseenSpaces(shown)));
+  return { boxes: order.map((g) => g.box), allRead: shown.length === glyphs.length && !unreadable(glyphs) };
 }
 
 /** The page's text as Find text reads it in drawing order (for tests and checks). */

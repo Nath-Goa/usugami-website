@@ -6,10 +6,11 @@
 // and arrow keys resize it, Delete removes it), and the page zooms: buttons on wide screens, Ctrl
 // and the mouse wheel, + and -, or two fingers on a touch screen.
 //
-// With Black out the whole line on (state().wholeLines), the dark of each box goes along its whole
-// line, from edge to edge of the page, as the saved box will (engine acrossPage, the app's
-// drawBox); the box's outline, frame and handle stay where it was drawn, which is what is moved
-// and sized.
+// With Black out the whole line on (state().wholeLines), the dark of each box goes along the whole
+// lines it lies on, from edge to edge of the page, as the saved box will (engine wholeLines, with
+// the lines of the page read so far, state().lines; the app's drawBox): across, down, or both for a
+// box on lines running both ways, dark once where the two cross. The box's outline, frame and
+// handle stay where it was drawn, which is what is moved and sized.
 //
 // The editor keeps no boxes of its own: it reads them from state() and reports what the user did.
 import { h } from '../../core/dom.js';
@@ -55,7 +56,7 @@ function scrollbarSize() {
  *
  * @param {object} o
  * @param {object} o.engine        engine/redact.js (renderPreview and the box helpers)
- * @param {() => { boxes: object[], page: number, selected: number }} o.state
+ * @param {() => { boxes: object[], page: number, selected: number, wholeLines: boolean, lines: Map<number, object> }} o.state
  * @param {(index: number) => void} o.onSelect     a box tapped (-1: none)
  * @param {(box: object) => void} o.onAdd          a box drawn
  * @param {(index: number, was: object, box: object) => void} o.onChange   a box moved or resized by dragging
@@ -299,6 +300,20 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
     node.style.height = `${(box.bottom - box.top) * 100}%`;
   }
 
+  /**
+   * A clip-path for `band` that leaves out where `under` (a band of the same box, drawn before it)
+   * covers it: the whole band, then that part again, the even-odd rule making it a hole.
+   */
+  function crossing(band, under) {
+    const w = band.right - band.left;
+    const ht = band.bottom - band.top;
+    if (!(w > 0 && ht > 0)) return '';
+    const x = (v) => `${Math.min(100, Math.max(0, ((v - band.left) / w) * 100))}%`;
+    const y = (v) => `${Math.min(100, Math.max(0, ((v - band.top) / ht) * 100))}%`;
+    const [l, t, r, b] = [x(under.left), y(under.top), x(under.right), y(under.bottom)];
+    return `polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${l} ${t}, ${r} ${t}, ${r} ${b}, ${l} ${b}, ${l} ${t})`;
+  }
+
   function boxButton() {
     const b = h('button', { type: 'button', class: 'redact-box', 'aria-describedby': describedBy || null });
     b.addEventListener('focus', () => {
@@ -316,7 +331,7 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
   /** Draws the boxes of the page showing as they are now, or as a drag has them. */
   function update() {
     if (destroyed) return;
-    const { boxes, selected, wholeLines } = state();
+    const { boxes, selected, wholeLines, lines } = state();
     const ready = isReady();
     if (rendered) rendered.canvas.hidden = !ready;
     failedText.hidden = failed !== page;
@@ -366,15 +381,27 @@ export function createEditor({ engine: E, state, onSelect, onAdd, onChange, onKe
       draftEl.hidden = true;
     }
     draftEl.classList.toggle('is-whole', !!wholeLines);
-    // Black out the whole line: each box's dark along its line, as it will be saved.
-    const across = wholeLines ? dark.map((box) => E.acrossPage(box)) : [];
-    while (bands.length > across.length) bands.pop().remove();
-    while (bands.length < across.length) {
+    // Black out the whole line: each box's dark along its lines, as it will be saved. A box on lines
+    // running both ways is two bands; the second leaves out where it crosses the first, so the two
+    // make one shape, dark once there (the app's Path union).
+    const pageLines = lines?.get(page) ?? null;
+    const whole = [];
+    if (wholeLines) {
+      for (const box of dark) {
+        const parts = E.wholeLines(box, pageLines);
+        parts.forEach((band, k) => whole.push({ band, under: k > 0 ? parts[0] : null }));
+      }
+    }
+    while (bands.length > whole.length) bands.pop().remove();
+    while (bands.length < whole.length) {
       const band = h('div', { class: 'redact-band' });
       bands.push(band);
       bandsEl.append(band);
     }
-    across.forEach((box, k) => place(bands[k], box));
+    whole.forEach(({ band, under }, k) => {
+      place(bands[k], band);
+      bands[k].style.clipPath = under ? crossing(band, under) : '';
+    });
     sheet.classList.toggle('is-ready', ready);
   }
 

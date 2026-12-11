@@ -3,7 +3,8 @@
 // /Rotate, with left and right measured from its left edge and top and bottom from its top edge,
 // as on a screen. The preview and the saved picture both work from these, whatever size each is
 // drawn at. A box Find text put over writing that runs down the page as shown is marked `down`;
-// acrossPage stretches a box along its whole line (Black out the whole line).
+// wholeLines stretches a box along every whole line it lies on (Black out the whole line), from
+// the lines of its page (PageLines, read once a page).
 
 /** Redacted pages are drawn at this resolution, where even small print stays easy to read… */
 export const DPI = 200;
@@ -59,20 +60,177 @@ export function clamp(box) {
   return makeBox(box.page, left, top, left + width, top + height, box.down);
 }
 
+/** A line that runs across the page, from left to right or the other way (PageLines.under). */
+export const ACROSS = 1;
+/** A line that runs down the page, or up it (PageLines.under). */
+export const DOWN = 2;
+/** A page with more pieces of lines than this, some running down it, keeps none: every box there lies on both kinds. */
+export const MAX_PIECES = 2048;
+
+/** Whether a glyph runs within 0.18 of level, left to right (the app's LEVEL_SLOPE), as dx, dy on the page as shown (y down). */
+export const LEVEL_SLOPE = 0.18;
+
 /**
- * `box` along its whole line, as thick as it was: what is saved when Black out the whole line is
- * on (the app's Redaction.acrossPage). From the left edge of its page to the right one, or for a
- * box `down` (a line that runs down the page as shown) from the top edge to the bottom one. The
- * page is the page as shown, so a page turned by /Rotate or cut by its crop box is stretched to
- * the edges a viewer shows. A box of the smallest size stays as it is: Find text puts one at the
- * corner of a comment, a link or a field that holds what it looked for, which hides no words.
- * The one place the rule is written: the preview's dark (tools/redact/editor.js) and the boxes
- * saved (tools/redact/index.js) both take it from here.
+ * Whether glyph `g` ({ across, level }) is on a line that runs down the page, for Black out the whole
+ * line (the app's GlyphBox.runsDown): not across it, and not level either. A narrow letter raised
+ * off its line (a note's number) may look steep, but its baseline is level: it is on a line across.
+ * A glyph without `level` is level when it is across, as the app's default.
  */
-export function acrossPage(box) {
+export const runsDown = (g) => !g.across && !(g.level ?? g.across);
+
+/**
+ * `glyphs` ({ left, top, right, bottom, across, level? } in points from the shown page's top-left
+ * corner, y down), in the order they are read, as pieces of lines (the app's Redaction.lines): a
+ * glyph that carries on the line of the one before it (sameLine) joins its piece, unless that would
+ * make the piece thicker than half as much again as its tallest glyph's box: along a line at a
+ * slant the box over its glyphs grows thicker with each one. Each piece is { left, top, right,
+ * bottom, across, runsDown }, from its first glyph's way.
+ */
+export function linePieces(glyphs) {
+  const pieces = [];
+  let piece = null;
+  for (const g of glyphs) {
+    const size = Math.max(g.right - g.left, g.bottom - g.top);
+    if (piece && sameLine(piece.last, g)) {
+      const width = Math.max(g.right, piece.right) - Math.min(g.left, piece.left);
+      const height = Math.max(g.bottom, piece.bottom) - Math.min(g.top, piece.top);
+      if (Math.min(width, height) <= 1.5 * Math.max(piece.tallest, size)) {
+        piece.left = Math.min(piece.left, g.left);
+        piece.top = Math.min(piece.top, g.top);
+        piece.right = Math.max(piece.right, g.right);
+        piece.bottom = Math.max(piece.bottom, g.bottom);
+        piece.tallest = Math.max(piece.tallest, size);
+        piece.last = g;
+        continue;
+      }
+    }
+    piece = { left: g.left, top: g.top, right: g.right, bottom: g.bottom, across: g.across, runsDown: runsDown(g), last: g, tallest: size };
+    pieces.push(piece);
+  }
+  return pieces.map(({ left, top, right, bottom, across, runsDown: down }) => ({ left, top, right, bottom, across, runsDown: down }));
+}
+
+/**
+ * The lines of text on one page as shown, for Black out the whole line (the app's core PageLines):
+ * where each piece of a line lies, in fractions of the page as a box has them, and whether it runs
+ * down the page. A page is read once (PageLines.of, from engine/redact.js' readPageLines); what a
+ * box on it becomes is worked out from the box and these each time it is needed (wholeLines), so a
+ * box drawn, moved or sized needs nothing new.
+ */
+export class PageLines {
+  /**
+   * @param {Float32Array} pieces four numbers for each piece: left, top, right, bottom
+   * @param {boolean[]} down for each piece, whether its line runs down the page
+   * @param {number} always what every box on the page counts as lying on, whatever it covers: ACROSS, DOWN, both or 0
+   */
+  constructor(pieces, down, always) {
+    this.pieces = pieces;
+    this.down = down;
+    this.always = always;
+    Object.freeze(this);
+  }
+
+  /**
+   * Which way the lines `box` lies on run: ACROSS, DOWN, both (ACROSS | DOWN), or 0 for none. A box
+   * lies on a piece of a line it covers some of; one that only touches its edge doesn't.
+   */
+  under(box) {
+    let found = this.always;
+    const p = this.pieces;
+    for (let i = 0; i < this.down.length; i++) {
+      if (found === (ACROSS | DOWN)) break;
+      const way = this.down[i] ? DOWN : ACROSS;
+      if (found & way) continue;
+      if (box.left < p[4 * i + 2] && p[4 * i] < box.right && box.top < p[4 * i + 3] && p[4 * i + 1] < box.bottom) found |= way;
+    }
+    return found;
+  }
+
+  /** How many pieces of lines it keeps (0 for a page where nothing runs down). */
+  get size() {
+    return this.down.length;
+  }
+
+  /**
+   * The lines of a page shownWidth × shownHeight points big made of `glyphs` (see linePieces), in
+   * the order Find text reads them: glyphs that carry on one another's line are one piece, with no
+   * margin round them. `allRead` says that every glyph of the page had a place and reads as letters:
+   * where some text didn't, what it is and which way it runs isn't known, and every box on the page
+   * is stretched across the page, as it always was, besides along a line it lies on that runs down.
+   */
+  static of(glyphs, shownWidth, shownHeight, allRead) {
+    if (!(shownWidth > 0 && shownHeight > 0)) throw new RangeError('The page must have a size');
+    // Most pages: a box there is stretched across, as it always was, and nothing need be kept.
+    if (!glyphs.some(runsDown)) return allRead ? PLAIN : PLAIN_UNREAD;
+    const always = allRead ? 0 : ACROSS;
+    const lines = linePieces(glyphs);
+    if (lines.length > MAX_PIECES) return new PageLines(new Float32Array(0), [], ACROSS | DOWN);
+    const pieces = new Float32Array(4 * lines.length);
+    lines.forEach((line, i) => pieces.set([line.left / shownWidth, line.top / shownHeight, line.right / shownWidth, line.bottom / shownHeight], 4 * i));
+    return new PageLines(pieces, lines.map((line) => line.runsDown), always);
+  }
+}
+
+/** A page where nothing runs down: a box there lies on no line that would make it more than it was. */
+const PLAIN = new PageLines(new Float32Array(0), [], 0);
+/** A page whose text couldn't all be placed, and nothing on it runs down: every box counts as lying on a line across. */
+const PLAIN_UNREAD = new PageLines(new Float32Array(0), [], ACROSS);
+PageLines.PLAIN = PLAIN;
+
+/** Whether `box` is of the smallest size, as Find text's mark at the corner of a comment is (see wholeLines). */
+export function isMark(box) {
   const most = f(MIN_SIZE * f(1.01));
-  if (f(box.right - box.left) <= most && f(box.bottom - box.top) <= most) return box;
-  return box.down ? { ...box, top: 0, bottom: 1 } : { ...box, left: 0, right: 1 };
+  return f(box.right - box.left) <= most && f(box.bottom - box.top) <= most;
+}
+
+/**
+ * `box` along every whole line it lies on, as thick as it was: what is saved, and what the preview
+ * shows, when Black out the whole line is on (the app's Redaction.wholeLines). A box as long as the
+ * words it hides tells how long they were; one along the whole line tells only which line they
+ * were on. `lines` are those of its page (a PageLines), whoever made the box. A box on a line that
+ * runs down the page (writing in columns, or a page turned on its side) goes from the top edge of
+ * the page to the bottom one, as does one Find text put on such a line (`down`) wherever it is now.
+ * A box on a line across the page goes from its left edge to the right one, and so does a box on no
+ * line, or on a page whose lines aren't known (null): a scan, a page that can't be read. A box on
+ * lines running both ways becomes both: two boxes, the one across first. The page is the page as
+ * shown, so a page turned by /Rotate or cut by its crop box is stretched to the edges a viewer
+ * shows.
+ *
+ * A box of the smallest size stays as it is (one box): Find text puts one at the corner of a
+ * comment, a link or a field that holds what it looked for, which hides no words, and along the
+ * line it would only black out others.
+ *
+ * The one place the rule is written: the preview's dark (tools/redact/editor.js) and the boxes
+ * saved (tools/redact/index.js, through saved) both take it from here.
+ */
+export function wholeLines(box, lines) {
+  if (isMark(box)) return [box];
+  const on = lines ? lines.under(box) : 0;
+  const down = !!box.down || (on & DOWN) !== 0;
+  const across = (on & ACROSS) !== 0 || !down;
+  const out = [];
+  if (across) out.push({ ...box, left: 0, right: 1 });
+  if (down) out.push({ ...box, top: 0, bottom: 1 });
+  return out;
+}
+
+/**
+ * The boxes saved for `boxes` (the app's Redaction.saved): themselves, or, with `whole` (Black out
+ * the whole line), each along the whole lines it lies on (wholeLines), with the lines of its page
+ * from `lines` (a Map from page to PageLines; a page not in it counts as not known).
+ */
+export function saved(boxes, whole, lines) {
+  return whole ? boxes.flatMap((box) => wholeLines(box, lines?.get(box.page) ?? null)) : boxes;
+}
+
+/**
+ * The pages of `boxes` whose lines aren't in `lines` (a Map from page to PageLines), though a box
+ * there needs them (the app's Redaction.unreadPages): every page with a box but the smallest marks.
+ */
+export function unreadPages(boxes, lines) {
+  const out = new Set();
+  for (const box of boxes) if (!isMark(box) && !lines?.has(box.page)) out.add(box.page);
+  return out;
 }
 
 /** `box` moved by dx and dy, the same size, stopping at the edges of the page. */
@@ -256,42 +414,22 @@ export function pageList(pages, most = 8) {
 /**
  * Boxes over the glyphs of one match of Find text, given in reading order on a page shownWidth ×
  * shownHeight points big: one box for each line the match is on, reaching TEXT_MARGIN of the
- * line's height beyond the letters. A glyph is { left, top, right, bottom, across } in points from
- * the shown page's top-left corner; `across` says whether its line runs across the page. A line
+ * line's height beyond the letters. A glyph is { left, top, right, bottom, across, level? } in points
+ * from the shown page's top-left corner; `across` says whether its line runs across the page,
+ * `level` whether it runs left to right within LEVEL_SLOPE of level (see runsDown). A line
  * that runs at a slant, as a watermark across the page, gets a box for each few of its glyphs, none
- * much thicker than the line (see thin), not one upright box over its whole slant and the page's
- * other text there. A box over a line that doesn't run across the page is `down` (see acrossPage).
+ * much thicker than the line (see linePieces), not one upright box over its whole slant and the
+ * page's other text there. A box over a line that runs down the page is `down` (see runsDown and
+ * wholeLines): a raised note number, whose advance may look steep, is on its line across.
  */
 export function boxesFor(page, glyphs, shownWidth, shownHeight) {
   if (!(shownWidth > 0 && shownHeight > 0)) throw new RangeError('The page must have a size');
-  const lines = [];
-  for (const glyph of glyphs) {
-    const line = lines[lines.length - 1];
-    if (line && sameLine(line[line.length - 1], glyph) && thin(line, glyph)) line.push(glyph);
-    else lines.push([glyph]);
-  }
-  return lines.map((line) => {
-    const left = Math.min(...line.map((g) => g.left));
-    const top = Math.min(...line.map((g) => g.top));
-    const right = Math.max(...line.map((g) => g.right));
-    const bottom = Math.max(...line.map((g) => g.bottom));
-    const thickness = line[0].across ? bottom - top : right - left;
+  return linePieces(glyphs).map((line) => {
+    const thickness = line.across ? line.bottom - line.top : line.right - line.left;
     const pad = Math.max(0.5, TEXT_MARGIN * thickness);
-    const found = between(page, (left - pad) / shownWidth, (top - pad) / shownHeight, (right + pad) / shownWidth, (bottom + pad) / shownHeight);
-    return clamp(line[0].across ? found : { ...found, down: true });
+    const found = between(page, (line.left - pad) / shownWidth, (line.top - pad) / shownHeight, (line.right + pad) / shownWidth, (line.bottom + pad) / shownHeight);
+    return clamp(line.runsDown ? { ...found, down: true } : found);
   });
-}
-
-/**
- * Whether `line` with `glyph` stays no thicker than half as much again as its tallest glyph's box:
- * along a line at a slant the box over its glyphs grows thicker with each one.
- */
-function thin(line, glyph) {
-  const all = [...line, glyph];
-  const width = Math.max(...all.map((g) => g.right)) - Math.min(...all.map((g) => g.left));
-  const height = Math.max(...all.map((g) => g.bottom)) - Math.min(...all.map((g) => g.top));
-  const tallest = Math.max(...all.map((g) => Math.max(g.right - g.left, g.bottom - g.top)));
-  return Math.min(width, height) <= 1.5 * tallest;
 }
 
 /** Whether b carries on the line a is on: the same direction, side by side, not far apart. */

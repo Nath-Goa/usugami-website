@@ -117,15 +117,34 @@ tests.
   press, Space or Enter on the focused switch), off to begin with. The rows are padded as the app's
   `RedactSwitch`: 16 px at the sides and 12 px above and below (the kit's row has 8 px and a 56 px
   floor), never under 48 px; the focus ring stays on the row (`::after`).
-  - **Black out the whole line** (`redact_whole_lines`, hint `redact_whole_lines_hint`): the
-    preview's dark of every box (each box of the page, the one being dragged, the one being drawn)
-    goes along its whole line, from edge to edge of the page, or top to bottom for a box Find text
-    put on writing that runs down the page (`.redact-band`, placed by the engine's `acrossPage`,
-    under the boxes; the box itself is then see-through, `.is-whole`), as the app's `drawBox`;
-    the box's outline, frame and handle stay where it was drawn, which is what is moved and sized.
-    The boxes themselves stay as drawn: turning the switch off shows them so again. Only when Redact
-    PDF is pressed are they handed to the engine along their whole lines (`acrossPage`), as the
-    app's `runRedact` does.
+  - **Black out the whole line** (`redact_whole_lines`, hint `redact_whole_lines_hint`; Android
+    4.2.0's rule): the preview's dark of every box (each box of the page, the one being dragged,
+    the one being drawn) goes along the whole lines it lies on, from edge to edge of the page: left
+    to right for a box on a line across or on no line running down, top to bottom for a box on a
+    line that runs down the page (drawn by hand or by Find text), and both bands for a box on lines
+    running both ways (`.redact-band`, placed by the engine's `wholeLines`, under the boxes; the
+    second band of a box leaves out where it crosses the first with a `clip-path`, so the two are
+    dark once there, as the app's path union; the box itself is then see-through, `.is-whole`), as
+    the app's `drawBox`. The box's outline, frame and handle stay where it was drawn, which is what
+    is moved and sized. The boxes themselves stay as drawn (no direction is added to a box drawn by
+    hand): turning the switch off shows them so again. Only when Redact PDF is pressed are they
+    handed to the engine along their whole lines (`saved`, the same function), as the app's
+    `runRedact` does.
+  - **The lines of the pages** (the app's `redactLines` and `readRedactLines`): while the switch is
+    on, the lines of text of each page with a box (but the smallest marks) are read once for the
+    PDF, with the engine's `readPageLines` on the preview's pdf.js document (the view Find text
+    reads, with its password), one page at a time, the page showing first, the browser getting its
+    turn between pages; the preview is drawn again as each page arrives. Until a page's lines are
+    known its boxes show across (or down for Find text's box down the page), as in 4.1.0. Nothing is
+    read while the switch is off, and the reading stops when it is turned off or the boxes go; what
+    was read stays (turned on again, or Redact PDF pressed again, nothing is read again). A page
+    whose lines can't be read has none to go by (`PageLines.PLAIN`): its boxes go across. They go
+    with the PDF: another PDF, the PDF removed, Start over, the tool left. **Find text and Redact
+    PDF wait** while the lines of a page with a box are wanted and not read, as the app's `finding`
+    (its search, or lines wanted): the Find button and Redact PDF are off, and Find text's bar
+    (indeterminate) takes the place of its hint; there is no Stop then (only a search can be
+    stopped; turning the switch off stops the reading). Redact PDF also checks again when pressed
+    (`unreadPages` empty, the app's "never on a guess"), so what is saved is what the preview shows.
   - **Save every page as a picture** (`redact_every_page`, hint `redact_every_page_hint`): the
     engine's `everyPage`, every page saved as a picture at 200 dpi.
   - Both are read when Redact PDF is pressed, not as the screen last showed them. Like the boxes,
@@ -157,13 +176,15 @@ and checking from the console (`(await import('./js/core/router.js')).currentHan
 
 | Member | What it does |
 | --- | --- |
-| `state()` | A copy of `{ boxes, page, selected, searched, unread, wholeLines, everyPage, finding, processing, fileName, pageCount }` (boxes as the engine's `{ page, left, top, right, bottom }`, as drawn, with `down: true` on a box Find text put on writing that runs down the page; `unread`: the pages Find text couldn't read all of; `wholeLines` and `everyPage`: the two switches of Hide more). |
+| `state()` | A copy of `{ boxes, page, selected, searched, unread, wholeLines, everyPage, lines, readingLines, finding, processing, fileName, pageCount }` (boxes as the engine's `{ page, left, top, right, bottom }`, as drawn, with `down: true` on a box Find text put on writing that runs down the page; `unread`: the pages Find text couldn't read all of; `wholeLines` and `everyPage`: the two switches of Hide more; `lines`: the pages whose lines have been read for Black out the whole line, in order; `readingLines`: whether the lines of a page with a box are wanted and not read yet, Find text and Redact PDF waiting; `finding`: a search under way). |
 | `addBox(box)` | As the app's `addRedactBox`: clamped, chosen; `false` and "Usugami keeps up to 2000 boxes." past `MAX_BOXES`. |
 | `showPage(i)` | Shows page `i` (cut to the PDF), letting the chosen box go. |
 | `selectBox(i)` | Chooses box `i` (−1: none). |
 | `clearBoxes()` | Removes every box and what was searched (as Remove all once confirmed). |
 | `ready()` | Whether the page showing has been drawn (boxes can be drawn and added). |
 | `result()` | The OutputFile of the result showing, or null. |
+| `linesRead()` | How many pages' lines have been read for this PDF (each page is read once; 0 for a new PDF). |
+| `savedBoxes()` | The boxes Redact PDF last handed to the engine (with Black out the whole line, the bands), or null: to compare with the preview's bands. |
 | `zoom()`, `setZoom(z)` | The page's zoom (1 = fitting). |
 
 ```js
@@ -176,7 +197,8 @@ r.state().boxes.length; // 1
 
 `createEditor({ engine, state, onSelect, onAdd, onChange, onKeyStep, onKeyDelete, onPage, onReady, describedBy })`
 → `{ el, zoomBar, setPdf(pdf), showPage(i), update(), relayout(), isReady(), frame(), focusBox(i), focusFallback(), hasFocus(), zoom(), setZoom(z), destroy() }`.
-It keeps no boxes: it reads `state()` (`{ boxes, page, selected, wholeLines }`) and reports what was done.
+It keeps no boxes: it reads `state()` (`{ boxes, page, selected, wholeLines, lines }`, `lines` the Map of the
+pages' PageLines read so far) and reports what was done.
 
 `pageStrip({ source, count, selected, labelledBy, markedId, onSelect })` → element with
 `setSelected(i, { scroll })`, `setMarked(Set)`, `destroy()`. Each page is a radio tile 72 px wide (the
@@ -243,7 +265,13 @@ A page the browser can't draw says `redact_page_failed` on the page itself, and 
 strings.xml; the screen before and after choosing a PDF; Hide more (the switches named and
 described by their hints, off, 48 px; Black out the whole line by Space: the preview's dark from
 edge to edge while the box stays as drawn, the saved line black at both edges, every page a
-picture; both kept back from the result, off for the next PDF chosen and after Start over); the
+picture; both kept back from the result, off for the next PDF chosen and after Start over); Black
+out the whole line from the page's lines (a box drawn by hand over a column written down the page
+saved top to bottom, Redact pressed as the switch goes on doing nothing, Find text and Redact PDF
+off with Find text's bar showing until the lines are read, a box over the
+column where a line crosses it saved as both bands, the preview's bands the same as those saved,
+the page read once whatever is pressed, nothing read while the switch is off, none for the next
+PDF); the
 font-order note once the PDF is made (LibreOffice's letter, at 320 x 568: a note of the result under
 the PDF with every button below it, read out once, no snackbar), none with every page a picture,
 nothing left after Start over; a PDF named after the name Find text looked for saved as
