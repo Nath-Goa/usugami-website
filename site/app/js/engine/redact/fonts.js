@@ -21,14 +21,18 @@
 // A font that numbers its codes in the order the document first showed them (LibreOffice, cairo)
 // still tells something once it has forgotten: a code a page that stays shows too keeps its
 // number, and a low number on a later page says an earlier page showed that letter first. Such
-// fonts are counted, found as the app's FontCleanup finds them (tells, mayTellUnseen), for Redact
-// PDF to say so; nothing here numbers them again (the app's FontRenumbering does, where that is
-// certain, and then says nothing of those).
+// fonts are found as the app's FontCleanup finds them (tells, mayTellUnseen). Redact PDF hands
+// forgetFonts a way to load renumber.js (the app's FontRenumbering, 4.1.0), which numbers those it
+// understands beyond doubt again; the others are counted, for Redact PDF to say so. This file
+// doesn't import it, nor tokens.js, reordering.js and sha256.js, which only it uses: Reorganize,
+// Merge and Split never number fonts again, and Redact loads them only for a PDF whose pages that
+// go show a font of a kind of kinds.js.
 import {
   N, get, getDict, getArray, getName, getNumber, resolve, items, streamBytes, dictOf, nameOf,
   PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef, PDFName, PDFNumber, PDFString, PDFHexString,
 } from './objects.js';
 import { Name, Str, tokenize, contentStreams } from './content.js';
+import { shapeOf } from './kinds.js';
 import { STANDARD, MAC_ROMAN, WIN_ANSI, glyphToUnicode } from '../flatten/encodings.js';
 
 /** Every code of a font counts as shown: how its text is written isn't understood. */
@@ -113,16 +117,92 @@ function codeBytes(font) {
   }
 }
 
-/** Reads content streams as a viewer runs them, and keeps which codes are shown with which font. */
+// ---- What a run of content is (the app's FontRenumbering.Origin and Source) ----
+
+/** What a run of content is: a page's, a form's or an annotation's look, or anything else (a pattern, a soft mask, a Type 3 glyph). */
+export const PAGE = 0;
+export const FORM = 1;
+export const OTHER = 2;
+
+/** What may make a font's codes unsafe to write again in a run of content (the app's FontRenumbering.Met). */
+export const Met = Object.freeze({ IMAGE: 'image', SPACING: 'spacing', UNMATCHED_Q: 'unmatched-q' });
+
+/**
+ * `origin`'s parts decoded, in a row, a line feed after each: part i from starts[i] to ends[i].
+ * An origin is { key (the page, or the stream), parts (its content streams), kind, resources,
+ * font (set at its start), inherits (a form without resources of its own that takes those of
+ * something other than its page: the PDF standard says the page's, viewers differ) }.
+ */
+export class Source {
+  constructor(origin, bytes, starts, ends) {
+    this.origin = origin;
+    this.bytes = bytes;
+    this.starts = starts;
+    this.ends = ends;
+  }
+
+  /** The part that holds all of `string` (a Str with from and to), or -1. */
+  partOf(string) {
+    const at = this.partStarting(string.from);
+    return at >= 0 && string.to <= this.ends[at] ? at : -1;
+  }
+
+  /** The part a string starting at `from` starts in, or -1. */
+  partStarting(from) {
+    let low = 0;
+    let high = this.starts.length - 1;
+    while (low <= high) {
+      const middle = (low + high) >>> 1;
+      if (from < this.starts[middle]) high = middle - 1;
+      else if (from >= this.ends[middle]) low = middle + 1;
+      else return middle;
+    }
+    return -1;
+  }
+}
+
+/**
+ * What `origin` says to read: its streams decoded (by `decode`, pdf-lib's reading where it gives
+ * null), in a row, a line feed after each, and where each starts. Throws when one can't be decoded.
+ */
+export function sourceOf(origin, decode = null) {
+  const parts = origin.parts.map((stream) => decode?.(stream) ?? streamBytes(stream));
+  const bytes = new Uint8Array(parts.reduce((sum, p) => sum + p.length + 1, 0));
+  const starts = new Int32Array(parts.length);
+  const ends = new Int32Array(parts.length);
+  let at = 0;
+  parts.forEach((part, i) => {
+    starts[i] = at;
+    bytes.set(part, at);
+    at += part.length;
+    ends[i] = at;
+    bytes[at++] = 10;
+  });
+  return new Source(origin, bytes, starts, ends);
+}
+
+/**
+ * Reads content streams as a viewer runs them, and keeps which codes are shown with which font.
+ * `watch` is told of each string shown and of what may make a font's codes unsafe to write again
+ * (renumber.js's Checking and its reading again); it reads each run from its bytes with the
+ * strings' places (its `tokens`, tokens.js). `shallow`: only the page's or form's own content is read, again,
+ * not the forms, patterns, soft masks or glyphs it draws. `noting`: what each run started with and
+ * what was come to is kept (starts, came). (The app's FontCleanup.Reading, 4.1.0.)
+ */
 class Reading {
   /** `stretches`: BX and EX are read, as drawing nothing (see STRETCH). */
-  constructor(reader, { stretches = false } = {}) {
+  constructor(reader, { stretches = false, watch = null, shallow = false, noting = false, decode = null } = {}) {
     this.reader = reader;
     this.stretches = stretches;
+    /** With `watch`: what reads a content stream's bytes, before pdf-lib (see sourceOf). */
+    this.decode = decode;
+    this.watch = watch;
+    this.shallow = shallow;
+    this.noting = noting;
     /** Font dictionary → the codes shown with it (a Set), or ALL. A font set but never shown has an empty Set. */
     this.shown = new Map();
     this.budget = MAX_OPERATIONS;
-    /** Forms, patterns and soft masks already read, with the font they were read under. */
+    /** Forms, patterns, soft masks and Type 3 fonts already read: object → font → the resources each was read under. */
     this.read = new Map();
     this.sizes = new Map();
     /** Font dictionary → a flag for each of its codes already in its Set (a page shows most of them again and again). */
@@ -131,21 +211,43 @@ class Reading {
     this.place = 0;
     /** Font dictionary → each code once, in the order first shown: [place, code, place, code, …]. */
     this.firsts = new Map();
+    /** With `noting`: the resources each run started with, and the forms, patterns, soft masks and Type 3 fonts come to; never cleared. */
+    this.starts = new Set();
+    this.came = new Set();
+    /** The resources of the page being read. */
+    this.pageResources = null;
+    /** The resources of a look without its own, which then names nothing. */
+    this.none = PDFDict.withContext(reader.ctx);
+  }
+
+  /** Whether `item` is yet to be read under `font` and `resources`, noting that it now is (the app's Under). */
+  firstTime(item, font, resources) {
+    let byFont = this.read.get(item);
+    if (!byFont) this.read.set(item, byFont = new Map());
+    let under = byFont.get(font);
+    if (!under) byFont.set(font, under = new Set());
+    if (under.has(resources)) return false;
+    under.add(resources);
+    return true;
   }
 
   /** Notes that `font` is set: with a Type 3 font come its glyphs' own drawings, which may show text too. */
   select(font, resources, depth) {
     if (!this.shown.has(font)) this.shown.set(font, new Set());
-    if (getName(font, 'Subtype') !== 'Type3' || this.read.has(font)) return;
-    this.read.set(font, true);
+    if (getName(font, 'Subtype') !== 'Type3') return;
+    if (this.noting) this.came.add(font);
+    if (this.shallow) return;
+    const own = getDict(font, 'Resources') ?? resources;
+    // Read once for each list of resources it is read with: a font without its own takes the page's.
+    if (!this.firstTime(font, font, own)) return;
+    if (depth >= MAX_DEPTH) throw new NotUnderstood();
     const procs = getDict(font, 'CharProcs');
     if (!procs) return;
-    const own = getDict(font, 'Resources') ?? resources;
     for (const [key] of procs.entries()) {
       const proc = get(procs, key.decodeText());
       if (!(proc instanceof PDFStream)) throw new NotUnderstood();
       // A glyph is drawn with the graphics state of the text it is part of: its font is this one.
-      this.run(this.reader.streamOps(proc), own, font, depth + 1);
+      this.run({ key: proc, parts: [proc], kind: OTHER, resources: own, font, inherits: false }, depth + 1);
     }
   }
 
@@ -153,6 +255,8 @@ class Reading {
     // No font set: nothing is drawn.
     if (font === null) return;
     if (font === UNKNOWN) throw new NotUnderstood();
+    // Read again only for where the strings are (the watch is told of them).
+    if (this.shallow) return;
     let codes = this.shown.get(font);
     if (codes === ALL) return;
     if (!codes) this.shown.set(font, codes = new Set());
@@ -175,21 +279,38 @@ class Reading {
     }
   }
 
-  /** Reads `stream` (a form, a pattern's cell, a soft mask's group) once for each font it is read under. */
-  inner(stream, resources, font, depth) {
+  /**
+   * Reads `stream` (a form or a look, `kind` FORM; a pattern's cell, a soft mask's group, OTHER)
+   * once for each font and resources it is read under: a form without resources of its own shows
+   * its text with the fonts of whatever draws it, which may name another font the same.
+   */
+  inner(stream, resources, font, depth, kind) {
     if (depth >= MAX_DEPTH) throw new NotUnderstood();
-    let under = this.read.get(stream);
-    if (!under) this.read.set(stream, under = new Set());
+    const ownResources = getDict(stream.dict, 'Resources');
+    const own = ownResources ?? resources;
+    if (this.noting) this.came.add(stream);
     // Read already, or being read (a form that draws itself).
-    if (under.has(font)) return;
-    under.add(font);
-    this.run(this.reader.streamOps(stream), getDict(stream.dict, 'Resources') ?? resources, font, depth + 1);
+    if (!this.firstTime(stream, font, own)) return;
+    this.run({ key: stream, parts: [stream], kind, resources: own, font, inherits: !ownResources && own !== this.pageResources }, depth + 1);
   }
 
-  /** Runs `ops`, drawn with `resources`, with `font` set at their start. */
-  run(ops, resources, font, depth = 0) {
-    if ((this.budget -= ops.length) < 0) throw new NotUnderstood();
-    const { reader } = this;
+  /** Runs what `origin` says (see Source), as a viewer does, with its resources and the font set at its start. */
+  run(origin, depth = 0) {
+    const { reader, watch } = this;
+    let source = null;
+    let ops;
+    if (watch) {
+      // Read from its bytes, each string with its place.
+      source = sourceOf(origin, this.decode);
+      ops = watch.tokens(source.bytes);
+    } else {
+      ops = origin.kind === PAGE ? pageOps(reader, origin.key) : reader.streamOps(origin.key);
+    }
+    if (!this.shallow && (this.budget -= ops.length) < 0) throw new NotUnderstood();
+    const { resources } = origin;
+    if (this.noting) this.starts.add(resources);
+    watch?.began(source, ops);
+    let { font } = origin;
     const saved = [];
     const named = (kind, operand) => {
       const value = reader.resource(resources, kind, operand);
@@ -205,6 +326,7 @@ class Reading {
           break;
         case 'Q':
           if (saved.length) font = saved.pop();
+          else watch?.met(Met.UNMATCHED_Q);
           break;
         case 'Tf': {
           const set = named('Font', args[0]);
@@ -227,35 +349,53 @@ class Reading {
           if (mask instanceof PDFDict) {
             const group = get(mask, 'G');
             if (!(group instanceof PDFStream)) throw new NotUnderstood();
-            this.inner(group, resources, UNKNOWN, depth);
+            if (!this.shallow) this.inner(group, resources, UNKNOWN, depth, OTHER);
           }
           break;
         }
+        // Word spacing widens what code 32 shows, whichever letter it is.
+        case 'Tw':
+          if (args[0] !== 0) watch?.met(Met.SPACING);
+          break;
         case 'Tj': case "'":
+          watch?.shown(font, args[0]);
           this.show(font, args[0].bytes);
           break;
         case '"':
+          if (args[0] !== 0) watch?.met(Met.SPACING);
+          watch?.shown(font, args[2]);
           this.show(font, args[2].bytes);
           break;
         case 'TJ':
           for (const item of args[0]) {
-            if (item instanceof Str) this.show(font, item.bytes);
-            else if (typeof item !== 'number') throw new NotUnderstood();
+            if (item instanceof Str) {
+              watch?.shown(font, item);
+              this.show(font, item.bytes);
+            } else if (typeof item !== 'number') throw new NotUnderstood();
           }
+          break;
+        // An inline image's bytes may have been taken for anything: where a string is isn't sure.
+        case 'BI':
+          watch?.met(Met.IMAGE);
           break;
         case 'Do': {
           const xobject = named('XObject', args[0]);
           if (!(xobject instanceof PDFStream)) throw new NotUnderstood();
-          // A form is drawn with the graphics state as it is, the font too.
-          if (getName(xobject.dict, 'Subtype') === 'Form') this.inner(xobject, resources, font, depth);
+          // A form is drawn with the graphics state as it is, the font too. A kind other than a
+          // form or an image isn't known to show no text.
+          const subtype = getName(xobject.dict, 'Subtype');
+          if (subtype === 'Form') {
+            if (!this.shallow) this.inner(xobject, resources, font, depth, FORM);
+          } else if (subtype !== 'Image') throw new NotUnderstood();
           break;
         }
         case 'scn': case 'SCN': {
           const last = args[args.length - 1];
           if (!(last instanceof Name)) break;
           const pattern = named('Pattern', last);
-          if (pattern instanceof PDFStream) this.inner(pattern, resources, UNKNOWN, depth);
-          else if (!(pattern instanceof PDFDict)) throw new NotUnderstood();
+          if (pattern instanceof PDFStream) {
+            if (!this.shallow) this.inner(pattern, resources, UNKNOWN, depth, OTHER);
+          } else if (!(pattern instanceof PDFDict)) throw new NotUnderstood();
           else {
             // A shading pattern may set a graphics state, and its soft mask is content that may
             // show text too (cleanup.js's namedBy reads it so).
@@ -265,7 +405,7 @@ class Reading {
             if (mask instanceof PDFDict) {
               const group = get(mask, 'G');
               if (!(group instanceof PDFStream)) throw new NotUnderstood();
-              this.inner(group, resources, UNKNOWN, depth);
+              if (!this.shallow) this.inner(group, resources, UNKNOWN, depth, OTHER);
             }
           }
           break;
@@ -274,20 +414,39 @@ class Reading {
           break;
       }
     }
+    watch?.ran(source);
+  }
+
+  /** Reads what `origin` says again, alone (see `shallow`), telling the watch of it; false where it can't be read to its end. */
+  again(origin) {
+    try {
+      this.run(origin, 0);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Reads a page: its content, and every look of each of its annotations. Throws NotUnderstood. */
   page(node) {
     const { reader } = this;
     const { ctx } = reader;
-    const resources = reader.resourcesOf(node) ?? PDFDict.withContext(ctx);
+    // At most so many operators for each page, not for the whole PDF.
+    this.budget = MAX_OPERATIONS;
     try {
-      this.run(pageOps(reader, node), resources, null);
+      const resources = reader.resourcesOf(node) ?? this.none;
+      this.pageResources = resources;
+      this.run({ key: node, parts: contentStreams(ctx, node), kind: PAGE, resources, font: null, inherits: false }, 0);
       for (const annotation of items(ctx, get(node, 'Annots'))) {
         if (!(annotation instanceof PDFDict)) continue;
-        for (const look of looksOf(ctx, annotation)) this.inner(look, PDFDict.withContext(ctx), null, 0);
+        for (const look of looksOf(ctx, annotation)) this.inner(look, this.none, null, 0, FORM);
       }
     } catch (e) {
+      // What was being read when it failed was noted as read, and isn't: the next page that draws
+      // it must fail on it too, not pass it over. What the watch was told of it is half a
+      // reading, which it forgets.
+      this.read.clear();
+      this.watch?.abandoned();
       throw e instanceof NotUnderstood ? e : new NotUnderstood();
     }
   }
@@ -1041,6 +1200,32 @@ function spaceOf(ctx, font, size, cache) {
   const unmapped = hasMap && !spaces.has(32);
   spaces.add(32);
   return { spaces, widths: programWidth(ctx, font, 32, cache) > 0 ? 'free' : 'mean', unmapped };
+}
+
+/**
+ * The codes of `font` that give a space, as the app's FontCleanup.spaceCodes finds them for a font
+ * numbered again (renumber.js keeps them): those the /ToUnicode map gives a space, every way a
+ * viewer may read it, and those /Differences names `space`; code 32 alone where nothing gives one.
+ * Returns { codes, unmapped } (unmapped: the map was read and gives no space, so code 32 is among
+ * them only for its width and its glyph), or null where the map isn't understood.
+ */
+function spaceCodes(ctx, font, size, cache) {
+  const codes = new Set();
+  const last = size === 1 ? 0xFF : 0xFFFF;
+  const map = get(font, 'ToUnicode');
+  let mapRead = false;
+  if (map instanceof PDFStream) {
+    const mapped = spaceCodesOf(cache.text(map));
+    if (mapped === null) return null;
+    for (const code of mapped) if (code <= last) codes.add(code);
+    mapRead = true;
+  }
+  if (size === 1) {
+    for (const [code, name] of differencesOf(ctx, getDict(font, 'Encoding')) ?? []) if (name === N('space')) codes.add(code);
+  }
+  const unmapped = !codes.size && mapRead;
+  if (!codes.size) codes.add(32);
+  return { codes, unmapped };
 }
 
 // ---- Glyphs ----
@@ -2025,18 +2210,22 @@ function fontTells(ctx, font, gone, kept, cache) {
  * With `stretches` (Redact PDF, as the app's FontCleanup since 4.1.0), content marked as one a
  * viewer may not know every operator of (BX and EX) counts as read; without it, as unreadable.
  *
- * `tick` is awaited before each page is read and each font cut: it throws when the work is
+ * `tick` is awaited before each page is read and each font cut, and while renumber.js loads, every
+ * tenth of a second: it throws when the work is
  * cancelled, and lets the browser in now and then (cleanup.js's ticker), so that a long PDF
  * doesn't hold the screen still while its pages are read.
  * @param {import('./content.js').ContentReader} reader
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
  * @param {() => Promise<void>} [tick]
- * @param {{ everyFont?: boolean, cache?: FontCache, telling?: boolean, namedFieldFonts?: boolean, stretches?: boolean }} [options] `cache`: one FontCache for all the parts of a split
+ * @param {{ everyFont?: boolean, cache?: FontCache, telling?: boolean, namedFieldFonts?: boolean, stretches?: boolean, renumber?: object | (() => Promise<object>) }} [options] `cache`: one FontCache for all the parts of a split; `renumber`: renumber.js, or what loads it (awaited only when needed)
  * @returns {Promise<number>} with `telling`, how many fonts tell the order (0 otherwise)
  */
-export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE, telling = false, namedFieldFonts = false, stretches = false } = {}) {
+export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE, telling = false, namedFieldFonts = false, stretches = false, renumber: load = null } = {}) {
   const { ctx, doc } = reader;
+  // Fonts are numbered again for one document alone, and only where the order of its pages counts.
+  let renumbering = load != null && telling && !everyFont && cache === NO_CACHE;
+  let renumber = null;
   // Each page's place in the document, its first in the list: a font may number its codes in the
   // order the pages show them.
   const places = new Map();
@@ -2047,7 +2236,7 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   const going = new Set(byPlace(new Set([...pictured].map((index) => nodes[index]))));
 
   // What the pages that go show, and with which fonts.
-  const hidden = new Reading(reader, { stretches });
+  const hidden = new Reading(reader, { stretches, noting: renumbering });
   for (const node of going) {
     await tick?.();
     hidden.place = places.get(node);
@@ -2084,7 +2273,37 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   const wanted = new Set(hidden.shown.keys());
   const reaches = new Map();
   const reach = (start) => walk(ctx, start, (object) => wanted.has(object));
-  const staying = new Reading(reader, { stretches });
+  // Numbering again, the strings shown with a font whose codes may be written again are noted,
+  // and where (renumber.js's Checking); with no such font, the pages are read as they are without.
+  // renumber.js is loaded only when a font the pages that go show is of a kind it knows (the
+  // only fonts it may number again); should it not load (offline, never used before), the fonts
+  // are left and counted as without it. While it loads (a slow network, before its first use),
+  // `tick` is awaited every tenth of a second, so that a Cancel is heard then, not once it came.
+  if (renumbering && [...hidden.shown.keys()].some((font) => shapeOf(ctx, font))) {
+    if (typeof load === 'function') {
+      const loading = Promise.resolve().then(load);
+      let settled = false;
+      const ended = loading.then(() => { settled = true; }, () => { settled = true; });
+      while (!settled) {
+        await tick?.();
+        let timer;
+        await Promise.race([ended, new Promise((ok) => { timer = setTimeout(ok, 100); })]);
+        clearTimeout(timer);
+      }
+      try {
+        renumber = await loading;
+      } catch {
+        renumber = null;
+      }
+    } else {
+      renumber = load;
+    }
+  }
+  renumbering &&= renumber != null;
+  const checking = renumbering ? new renumber.Checking(ctx, new Set([...hidden.shown.keys()].filter((font) => renumber.watched(ctx, font)))) : null;
+  const staying = new Reading(reader, { stretches, noting: renumbering, watch: checking?.watched.size ? checking : null });
+  // The pages that stay and weren't read, or not to their end.
+  const notRead = [];
   // Whether the pages that stay, as far as they are read, show every code those that go show of
   // each font: then no font loses anything, and the pages after needn't be read. (A page removed
   // from a long PDF seldom shows a letter no other page does.)
@@ -2098,7 +2317,10 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     await tick?.();
     const resources = reader.resourcesOf(node);
     if (resources && !reaches.has(resources)) reaches.set(resources, reach(resources));
-    if (!(resources && reaches.get(resources)) && !reach(get(node, 'Annots'))) continue;
+    if (!(resources && reaches.get(resources)) && !reach(get(node, 'Annots'))) {
+      notRead.push(node);
+      continue;
+    }
     staying.place = places.get(node);
     try {
       staying.page(node);
@@ -2107,6 +2329,7 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
       // those stay whole. The fonts it can't reach are cut all the same: one such page no longer
       // keeps every font of the PDF as it was (the app's FontCleanup, 4.1.0).
       unreadThere.push(node);
+      notRead.push(node);
       continue;
     }
     if (!telling && nothingToForget()) return 0;
@@ -2123,14 +2346,31 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
       }, false, walked);
     }
   }
+  // A page that stays and wasn't read whole may draw a form whose strings were noted under
+  // another page's fonts: with fonts of its own named the same, or none.
+  checking?.unread(notRead);
   // The fonts that tell the order, found while they are as they were, as the app counts them
-  // while it numbers fonts again; none is numbered again here, so each counts. Not for a split's
-  // part, whose fonts were never shown in the order of another document's pages.
-  let tellers = 0;
+  // while it numbers fonts again. Not for a split's part, whose fonts were never shown in the
+  // order of another document's pages. Numbering again, also whether a page that goes showed one
+  // of a font's codes first, and which of its codes give a space.
+  const tellers = new Set();
+  const firsts = new Set();
+  const spacesOf = new Map();
   if (telling && !everyFont) {
     for (const font of hidden.shown.keys()) {
       if (!staying.shown.has(font)) continue;
-      if (fontTells(ctx, font, codesOf(hidden, font), codesOf(staying, font), cache)) tellers++;
+      const gone = codesOf(hidden, font);
+      const kept = codesOf(staying, font);
+      if (fontTells(ctx, font, gone, kept, cache)) tellers.add(font);
+      if (!renumbering) continue;
+      try {
+        if (shownFirstThere(gone, kept)) firsts.add(font);
+        const size = codeBytes(font);
+        const spaces = size ? spaceCodes(ctx, font, size, cache) : null;
+        if (spaces) spacesOf.set(font, spaces);
+      } catch {
+        // Not understood: not numbered again.
+      }
     }
   }
   // A form field's text is drawn by the viewer, with a font of the form's own list: those stay
@@ -2247,5 +2487,34 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
       if (widths !== 'whole') pruneCompositeWidths(ctx, font, dropped, usersOnce, widths === 'mean');
     }
   }
-  return tellers;
+  if (!renumbering) return tellers.size;
+
+  // Then the fonts that number their letters by first use are numbered again, where that is
+  // understood beyond doubt; the others still tell, and the user is told of those.
+  const wantedFonts = [];
+  for (const font of hidden.shown.keys()) {
+    const kept = staying.shown.get(font);
+    const spaces = spacesOf.get(font);
+    if (kept === undefined || kept === ALL || !spaces) continue;
+    wantedFonts.push({ font, kept: new Set(kept), spaces, first: firsts.has(font), tells: tellers.has(font) });
+  }
+  let done;
+  try {
+    done = await renumber.renumber(
+      reader, wantedFonts, checking, whole, new Set([...hidden.starts, ...staying.starts]), new Set([...hidden.came, ...staying.came]),
+      (origin, watch, decode) => new Reading(reader, { stretches, watch, shallow: true, decode }).again(origin), tick,
+    );
+  } catch (e) {
+    // A stop comes through as it was; anything else leaves the fonts as they are (nothing is
+    // changed before everything is known to hold).
+    if (e instanceof renumber.Stopped) throw e.cause;
+    done = new Set();
+  }
+  return [...tellers].filter((font) => !done.has(font)).length;
 }
+
+// What renumber.js reads fonts and pages with: the same readers this file cuts fonts by, none of
+// which reordering.js (which writes the new programs) uses.
+export {
+  codeBytes, walk, fixedPitch, meanOf, differencesOf, compositeWidths, dictionaryWidth, tableOf, cmapPairs, simpleGlyphs, namedGlyphs,
+};

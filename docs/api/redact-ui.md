@@ -132,8 +132,10 @@ tests.
     they belong to the PDF (the app's `clearRedaction`): off again whenever Redact PDF starts for
     another PDF (another PDF chosen, the PDF removed, Start over, the tool left); for the same PDF
     they stay as set (back from the result to the boxes). A reload loses the PDF and them with it.
-- Once the PDF is made, when the engine counted a font that numbers its letters in the order the
-  document first used them (`fontsTelling` above 0), the result says `redact_font_order` in a note of
+- Once the PDF is made, when the engine counted a font that still numbers its letters in the order
+  the document first used them (`fontsTelling` above 0: a font it couldn't number again beyond
+  doubt, as the app counts them, so not LibreOffice's letter, which it numbers again, but a Type 1
+  font whose map lists its letters by first use), the result says `redact_font_order` in a note of
   its own (`showResult`'s `notes`: under the PDF and its watermark card, above Open and the ways to
   save it, in the result's note style), and the screen reads it out once as the result first shows
   (`announce`, polite), not when the same result shows again. The app says it in a `message` (a

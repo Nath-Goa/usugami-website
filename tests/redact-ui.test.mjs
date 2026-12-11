@@ -7,8 +7,8 @@
 //   node tests/redact-ui.test.mjs            everything
 //   node tests/redact-ui.test.mjs --quick    Chromium only, no screenshots
 import { readFile } from 'node:fs/promises';
-import { PDFDocument, StandardFonts, degrees } from '@cantoo/pdf-lib';
-import { withPage, assert, runInPage, outputDir, chooserFromKeyboard } from './harness.mjs';
+import { PDFDocument, PDFName, StandardFonts, degrees } from '@cantoo/pdf-lib';
+import { withPage, assert, runInPage, outputDir, chooserFromKeyboard, releasedStringsXml, APP_TAG } from './harness.mjs';
 import * as R from '../site/app/js/engine/redact/boxes.js';
 import strings from '../site/app/locales/en/redact.js';
 import common from '../site/app/locales/en/common.js';
@@ -317,10 +317,11 @@ const stepButton = (key) => `.redact-controls [data-step="${key}"]`;
 const sample = await samplePdf();
 const { words } = sample;
 
-await test('strings are the app\'s, word for word (strings.xml)', async () => {
-  const xml = await readFile(new URL('../../pdfer/app/src/main/res/values/strings.xml', import.meta.url), 'utf8').catch(() => null);
+await test('strings are the app\'s, word for word (strings.xml as the app was released)', async () => {
+  // The release's text (harness.mjs's APP_TAG), not what the app's working tree holds since.
+  const xml = releasedStringsXml();
   if (!xml) {
-    console.log('  (the app\'s strings.xml is not next to this repository: skipped)');
+    console.log(`  (the app's repository or its tag ${APP_TAG} is not next to this repository: skipped)`);
     return;
   }
   const text = (raw) => raw.trim().replace(/\\'/g, "'").replace(/\\"/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
@@ -938,11 +939,35 @@ await test('Hide more: the whole line is what is saved, every page a picture; bo
   }, { viewport: DESKTOP });
 });
 
-await test('a font that numbers its letters by first use: a note of the result, read out once, covering none of its buttons (320 x 568)', async () => {
+/**
+ * A PDF whose Type 1 font (Helvetica) has a map listing its letters in the order cairo first used
+ * them, a group's after the page's (redact.test.mjs's case of the app's
+ * aType1FontWhoseMapListsAGroupsLettersAfterThePagesIsCounted): no font of that kind can be
+ * numbered again, so it stays telling. Page 1 shows "ba", a group with "yx", then "dc"; page 2 "yb".
+ */
+async function type1Telling() {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const ctx = doc.context;
+  const hex = (code, digits) => code.toString(16).toUpperCase().padStart(digits, '0');
+  const entries = [...'badcyx'].map((c) => `<${hex(c.charCodeAt(0), 2)}> <${hex(c.charCodeAt(0), 4)}>`);
+  const map = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n${entries.length} beginbfchar\n${entries.join('\n')}\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n`;
+  const helvetica = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding', ToUnicode: ctx.register(ctx.flateStream(map)) }));
+  const fonts = ctx.obj({ F1: helvetica });
+  const group = ctx.register(ctx.flateStream('BT /F1 12 Tf 72 650 Td (yx) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Group: { S: 'Transparency' }, Resources: { Font: fonts } }));
+  const one = doc.addPage([595, 842]);
+  one.node.set(PDFName.of('Resources'), ctx.obj({ Font: fonts, XObject: { G: group } }));
+  one.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream('BT /F1 12 Tf 72 700 Td (ba) Tj ET /G Do BT /F1 12 Tf 72 600 Td (dc) Tj ET')));
+  const two = doc.addPage([595, 842]);
+  two.node.set(PDFName.of('Resources'), ctx.obj({ Font: fonts }));
+  two.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream('BT /F1 12 Tf 72 700 Td (yb) Tj ET')));
+  return doc.save();
+}
+
+await test('a font that still numbers its letters by first use: a note of the result, read out once, covering none of its buttons; none for one numbered again (320 x 568)', async () => {
   await withPage(async (page, url) => {
-    // LibreOffice's letter (page 1 山田太郎 様, page 2 太郎), page 1 boxed whole.
-    const letter = await readFile(new URL('./fixtures/redact/libreoffice-letter.pdf', import.meta.url));
-    await openHanded(page, url, letter, 'letter.pdf');
+    // A Type 1 font whose map lists its letters by first use, page 1 boxed whole: told, as the app
+    // tells of a font it can't number again.
+    await openHanded(page, url, await type1Telling(), 'cairo.pdf');
     await waitReady(page);
     await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
     await page.click('.ui-bottombar button');
@@ -977,6 +1002,16 @@ await test('a font that numbers its letters by first use: a note of the result, 
     await page.click('dialog[open] .ui-dialog-actions button:last-child');
     await page.waitForSelector('.redact-page .ui-empty');
     eq(await page.evaluate((t) => [...document.body.children].some((n) => n.innerText?.includes(t)), strings.redact_font_order), false, 'gone after Start over');
+    // LibreOffice's letter (page 1 山田太郎 様, page 2 太郎), page 1 boxed whole: its font is
+    // numbered again, as the app numbers it (FontRenumbering, 4.1.0), and the app then says
+    // nothing.
+    const letter = await readFile(new URL('./fixtures/redact/libreoffice-letter.pdf', import.meta.url));
+    await dropFiles(page, [{ name: 'letter.pdf', type: 'application/pdf', bytes: letter }]);
+    await waitReady(page);
+    await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    eq(await page.$$eval('.ui-result-note', (n) => n.length), 0, 'no note for a font numbered again');
   }, { viewport: { width: 320, height: 568 } });
 });
 

@@ -97,7 +97,10 @@ site/app/
     flatten.js            Flatten PDF; flatten/ holds its parts: form fields and their fonts and
                           encodings, annotations and where their appearances go, the page tree
     redact.js             Redact PDF; redact/ holds its parts: boxes, Find text's glyphs and page text,
-                          pages as pictures, hidden content and other leaks, fonts, names (the
+                          pages as pictures, hidden content and other leaks, fonts (what they
+                          forget; renumber.js with reordering.js, tokens.js and sha256.js numbers
+                          again those that number their letters by first use, loaded only for a
+                          PDF with a font of a kind of kinds.js), names (the
                           file's, of layers and places), what still leads to what went
     stamps.js             page numbers, watermark; stamps-layout.js is their part without pdf-lib
                           (where they go, the choices), all a screen needs until a PDF is made
@@ -258,8 +261,12 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - `node tests/strings.test.mjs` (Node only, part of `npm test`) checks that each key is defined
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
-  app-named string is exactly its strings.xml English (`node tools/import-strings.mjs en --check`
-  shows the differences). In every other language's folder it checks that there are only keys
+  app-named string is exactly its strings.xml English as the app was released (the tag
+  `tests/harness.mjs`'s `APP_TAG` names, v4.1.0, read with `git show`; `USUGAMI_APP_TAG` names
+  another), not as its working tree holds it since; `node tools/import-strings.mjs en --check --app
+  <folder>` shows the differences, with `<folder>` holding that release's `res` folders as the
+  repository does (`releasedApp` in `tests/harness.mjs` makes one). Redact PDF's screen test checks
+  its strings against the same release. In every other language's folder it checks that there are only keys
   English has, each in the file English has it in, with the same `{1}` `{2}`, that every plural has
   `other` and exactly the forms the language's plural rules pick (French, Spanish and Portuguese
   also `many`, Indonesian `other` alone), that `tp()` picks the right one for 0, 1, 2 and 1 000 000,

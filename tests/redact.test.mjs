@@ -1722,10 +1722,12 @@ async function run(browser, { viewport } = {}) {
       eq((await programsOf(some.bytes)).length, 1, 'without it the font stays for page 2 (and the form)');
 
       // LibreOffice's letter (page 1 山田太郎 様, page 2 太郎): its codes count up as the letters
-      // first appear, and page 2 keeps 太郎's, so their numbers tell that page 1 showed them first.
+      // first appear, and page 2 keeps 太郎's, so their numbers would tell that page 1 showed them
+      // first. As the app does (FontRenumbering, 4.1.0), the font is numbered again and tells
+      // nothing; forgetting alone leaves it telling (tests/redact-renumber.test.mjs).
       const letter = new Uint8Array(await readFile(join(root, 'tests', 'fixtures', 'redact', 'libreoffice-letter.pdf')));
       const name = await call(page, url, 'findText', { name: 'letter.pdf', bytes: letter }, '山田太郎');
-      eq((await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes: letter }, name)).fontsTelling, 1, 'the font that numbers its letters by first use is told');
+      eq((await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes: letter }, name)).fontsTelling, 0, 'the font that numbered its letters by first use is numbered again: nothing told');
       const pictured = await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes: letter }, { boxes: name, everyPage: true });
       eq(pictured.fontsTelling, 0, 'with every page a picture it tells nothing');
       eq((await programsOf(pictured.bytes)).length, 0, 'and no font program is left');
@@ -1783,7 +1785,9 @@ async function run(browser, { viewport } = {}) {
       const [program] = await programsOf(result.bytes);
       const [whole] = await programsOf(bytes);
       assert(program.outlined < whole.outlined && program.outlined <= 6, `its glyphs are blank but those of g, n, o, m, e (and the one for no letter): ${program.outlined} of ${whole.outlined}`);
-      assert(program.sound && program.glyphs === whole.glyphs, 'the program is whole, its checksum right');
+      // Numbered again as the app numbers it (FontRenumbering, 4.1.0): the program keeps only the
+      // glyphs left, in an order that doesn't depend on which letters the redacted page showed first.
+      assert(program.sound && program.glyphs < whole.glyphs, `the program holds the glyphs left, its checksum right: ${program.glyphs} of ${whole.glyphs}`);
       assert(await sameAs(page, url, bytes, result.bytes, 1), 'page 2 looks and copies out as before');
       assert((await look(page, url, result.bytes, 1)).text.includes('gnome'), 'and still says gnome');
 
@@ -1801,10 +1805,12 @@ async function run(browser, { viewport } = {}) {
       assert(cut.outlined <= 3 && cut.sound, `the other glyphs are blank: ${cut.outlined} of ${cut.glyphs} left`);
       assert(await sameAs(page, url, letter, hidden.bytes, 1), "the letter's page 2 looks and copies out as before");
       eq((await look(page, url, hidden.bytes, 1)).text.replace(/\s/g, ''), '太郎', 'and still says 太郎');
-      // The space stays (codes 1 to 6 are 山田太郎 様): with 太郎 alone, which have one width, pdf.js
-      // would take the font for a fixed-pitch one.
+      // The space stays: with 太郎 alone, which have one width, pdf.js would take the font for a
+      // fixed-pitch one. Codes 1 to 6 were 山田太郎 様 as first shown; numbered again as the app
+      // numbers it (FontRenumbering, 4.1.0), the codes left are 1 to 3 (the space, 太, 郎), in an
+      // order that depends only on the letters left.
       const widthsOf = (font) => font.dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
-      eq(widthsOf(left), [0, 0, 0, 1000, 1000, 500, 0], 'the widths of 山, 田 and 様 are gone, those of 太郎 and the space stay');
+      eq(widthsOf(left), [0, 500, 1000, 1000], 'the widths of 山, 田 and 様 are gone, those of the space and 太郎 stay');
     });
 
     await test('a font no page that stays shows text with is emptied, its glyphs and its map', async () => {
@@ -2235,13 +2241,26 @@ async function run(browser, { viewport } = {}) {
       descriptor.set(key('CharSet'), str('/yama/ta/futo/rou/space/sama'));
       const bytes = await letter.save();
       const found = await call(page, url, 'findText', { name: 'letter.pdf', bytes }, '山田太郎');
-      const result = await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes }, found);
-      const out = await load(result.bytes);
-      let cut;
-      for (const [, obj] of out.context.enumerateIndirectObjects()) if (obj instanceof PDFDict && obj.lookup(key('Type'))?.asString?.() === '/FontDescriptor') cut = obj;
+      const tables = (b) => Object.fromEntries(Array.from({ length: b.readUInt16BE(4) }, (_, i) => [b.subarray(12 + 16 * i, 16 + 16 * i).toString('latin1'), b.readUInt32BE(20 + 16 * i)]));
+      const descriptorIn = async (saved) => {
+        let cut;
+        for (const [, obj] of (await load(saved)).context.enumerateIndirectObjects()) if (obj instanceof PDFDict && obj.lookup(key('Type'))?.asString?.() === '/FontDescriptor') cut = obj;
+        return cut;
+      };
+      // As Redact makes it, the font numbered again too (the app's FontRenumbering, 4.1.0): no
+      // /CharSet and no glyph names either.
+      const renumbered = await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes }, found);
+      const whole = await descriptorIn(renumbered.bytes);
+      assert(!whole.has(key('CharSet')), 'numbered again: the list of every glyph by name goes');
+      const wholeProgram = decoded(whole.lookup(key('FontFile2')));
+      eq(wholeProgram.readUInt32BE(tables(wholeProgram).post), 0x00030000, 'numbered again: the post table names no glyph');
+      assert(await sameAs(page, url, bytes, renumbered.bytes, 1), "numbered again: the letter's page 2 looks and copies out as before");
+      // What forgetting alone does, glyph by glyph: numbered again, the glyphs left move and the
+      // others are gone, so their places can't be compared.
+      const result = await call(page, url, 'redactPdf', { name: 'letter.pdf', bytes }, { boxes: found, renumber: false });
+      const cut = await descriptorIn(result.bytes);
       assert(!cut.has(key('CharSet')), 'the list of every glyph by name goes');
       const after = decoded(cut.lookup(key('FontFile2')));
-      const tables = (b) => Object.fromEntries(Array.from({ length: b.readUInt16BE(4) }, (_, i) => [b.subarray(12 + 16 * i, 16 + 16 * i).toString('latin1'), b.readUInt32BE(20 + 16 * i)]));
       eq(after.readUInt32BE(tables(after).post), 0x00030000, 'the post table names no glyph');
       const metrics = (b) => {
         const t = tables(b);

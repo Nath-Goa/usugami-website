@@ -30,14 +30,48 @@
 // an engine input { name, bytes } arrives with bytes a Uint8Array, and an OutputFile's bytes come
 // back as one. A plain object { __b64: '<base64>' } still arrives as a Uint8Array.
 import { chromium, firefox, webkit } from 'playwright';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { readFile, mkdir, writeFile, mkdtemp } from 'node:fs/promises';
+import { join, dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../tools/serve.mjs';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const fixturesDir = join(root, 'tests', 'fixtures');
 export const outputDir = join(root, 'tests', 'output');
+
+/**
+ * The Android app's repository (next to this one, or where USUGAMI_APP_REPO says) and the release
+ * the web app's strings come from (USUGAMI_APP_TAG, else v4.1.0): the strings checks compare with
+ * the text the app was released with, not with what its working tree holds since.
+ */
+export const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
+export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.1.0';
+
+/** The app's res/`folder`/strings.xml as released (APP_TAG), or null where the repository or the tag isn't here. */
+export function releasedStringsXml(folder = 'values') {
+  try {
+    return execFileSync('git', ['-C', appRepo, 'show', `${APP_TAG}:app/src/main/res/${folder}/strings.xml`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A new folder laid out as the app's repository is for `folders`' strings.xml, as released (see
+ * releasedStringsXml): tools/import-strings.mjs's appDir (its --app). Null where one is missing.
+ */
+export async function releasedApp(folders) {
+  const dir = await mkdtemp(join(tmpdir(), 'usugami-app-'));
+  for (const folder of folders) {
+    const xml = releasedStringsXml(folder);
+    if (xml === null) return null;
+    await mkdir(join(dir, 'app', 'src', 'main', 'res', folder), { recursive: true });
+    await writeFile(join(dir, 'app', 'src', 'main', 'res', folder, 'strings.xml'), xml);
+  }
+  return dir;
+}
 
 const browsers = { chromium, firefox, webkit };
 

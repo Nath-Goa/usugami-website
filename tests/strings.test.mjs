@@ -3,8 +3,9 @@
 // - every literal key the code uses (t, tp, tWeb, new UserError) is defined;
 // - tools/import-strings.mjs reads Android's strings.xml the way the app does;
 // - when the Android app's repository is next to this one (../pdfer, not on GitHub's runners),
-//   every app-named English string equals its strings.xml text, and its six translations
-//   (French, Spanish, Hindi, German, Portuguese and Indonesian) import cleanly;
+//   every app-named English string equals its strings.xml text as the app was released (its tag,
+//   harness.mjs's APP_TAG, not its working tree), and its six translations (French, Spanish,
+//   Hindi, German, Portuguese and Indonesian) import cleanly from it;
 // - in every language folder: only keys English has, each in the file English has it in, the same
 //   {1} {2} as English, a plural with "other" and every form its language's plural rules pick, and
 //   no text that is just its key; tp() picks the right form for 0, 1, 2 and 1 000 000 in each
@@ -12,12 +13,12 @@
 //
 //   node tests/strings.test.mjs
 //   USUGAMI_APP_REPO=<folder> node tests/strings.test.mjs   the app's repository is elsewhere
+//   USUGAMI_APP_TAG=<tag> node tests/strings.test.mjs       another release of the app
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, cp } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { assert, root } from './harness.mjs';
+import { assert, root, appRepo, APP_TAG, releasedApp } from './harness.mjs';
 import { stripJsComments } from '../tools/check-site.mjs';
 import {
   parseStringsXml, androidUnescape, androidToPlaceholders, placeholders, importLanguage, readLocale,
@@ -35,9 +36,11 @@ async function test(name, fn) {
 
 const locales = join(root, 'site/app/locales');
 const appJs = join(root, 'site/app/js');
-// The Android app's repository: next to this one, or where USUGAMI_APP_REPO says.
-const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
-const appXml = join(appRepo, 'app/src/main/res/values/strings.xml');
+// The Android app's strings as released (harness.mjs's appRepo and APP_TAG), laid out as its
+// repository is, or null where the repository or the tag isn't here.
+const LANGS = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];
+const released = await releasedApp(LANGS.map(valuesFolder));
+const appXml = released && join(released, 'app/src/main/res/values/strings.xml');
 
 /** Every locales/<lang>/*.js file, as lang -> ns -> strings. */
 async function allLocales() {
@@ -302,11 +305,11 @@ await test('import-strings writes each key into its English file, keeps web_ tra
   }
 });
 
-if (!existsSync(appXml)) {
-  console.log(`skip - the comparisons with the Android app's strings.xml: ${appXml} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
+if (!released) {
+  console.log(`skip - the comparisons with the Android app's strings.xml: ${appRepo} or its tag ${APP_TAG} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
 } else {
-  await test('every app-named English string is the app\'s strings.xml text, exactly (plurals too)', async () => {
-    const result = await importLanguage({ lang: 'en', appDir: appRepo, localesDir: locales });
+  await test(`every app-named English string is the app's strings.xml text as released (${APP_TAG}), exactly (plurals too)`, async () => {
+    const result = await importLanguage({ lang: 'en', appDir: released, localesDir: locales });
     assert(!result.problems.length, result.problems.join('\n'));
     const diff = compareLocales(result.files, english);
     assert(!diff.length, `differences from strings.xml (node tools/import-strings.mjs en --check):\n${diff.join('\n')}`);
@@ -318,7 +321,7 @@ if (!existsSync(appXml)) {
     assert(valuesFolder('id') === 'values-in' && valuesFolder('pt') === 'values-pt' && valuesFolder('en') === 'values', 'the resource folders');
     const { untranslatable } = parseStringsXml(await readFile(appXml, 'utf8'));
     for (const lang of ['fr', 'es', 'hi', 'de', 'pt', 'id']) {
-      const result = await importLanguage({ lang, appDir: appRepo, localesDir: locales, existingDir: join(tmpdir(), 'usugami-no-such-folder') });
+      const result = await importLanguage({ lang, appDir: released, localesDir: locales, existingDir: join(tmpdir(), 'usugami-no-such-folder') });
       assert(!result.problems.length, `${lang}: ${result.problems.join('\n')}`);
       const app = result.missing.filter((k) => !k.startsWith('web_'));
       assert(!app.length, `${lang}: app strings not translated in the app: ${app}`);
@@ -331,4 +334,5 @@ if (!existsSync(appXml)) {
   });
 }
 
+if (released) await rm(released, { recursive: true, force: true });
 console.log(`${count} tests passed in ${((Date.now() - started) / 1000).toFixed(1)} s`);

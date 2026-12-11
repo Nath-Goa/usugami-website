@@ -8,8 +8,9 @@
 // page as a picture"). Then whatever else could still hold the hidden content goes: document
 // details, bookmarks, tags, attached files, scripts, the comments and form fields of the
 // redacted pages, and what fonts still say of the letters only those pages showed. A font that
-// still tells something by the order of its codes is counted (fontsTelling), for the screen to
-// say so. The boxes come as they are to be saved: Black out the whole line is the screen's
+// numbers its letters in the order the document first showed them is numbered again where that
+// is understood beyond doubt; one that still tells something by the order of its codes is counted
+// (fontsTelling), for the screen to say so. The boxes come as they are to be saved: Black out the whole line is the screen's
 // (acrossPage, exported here, turns a box into its whole line).
 //
 // Find text boxes a word or phrase on every page, ignoring case and accents, across line breaks,
@@ -41,6 +42,15 @@ export {
 } from './redact/boxes.js';
 export { redactedName, nameHolds, REDACTED_NAME } from './redact/names.js';
 export { normalize as normalizeQuery } from './redact/page-text.js';
+
+/**
+ * Loads renumber.js (with reordering.js, tokens.js and sha256.js), which numbers fonts again: only
+ * for a PDF whose pages that become pictures show a font of a kind it knows (fonts.js's
+ * forgetFonts asks), so most PDFs never load it. The service worker keeps it as it is first used,
+ * as it keeps any module, so it works offline afterwards; offline before that, the fonts are left
+ * and counted as without it, and the screen says so.
+ */
+const loadRenumbering = () => import('./redact/renumber.js');
 
 /** Opens `input` with pdf.js; PasswordError when its password is missing or wrong. */
 async function openView(input, failure) {
@@ -338,7 +348,8 @@ function toBox(frame, page, item) {
  * `fontsTelling`: how many fonts the pages that stay share with those now pictures still number
  * their codes, map entries or glyphs in the order the document first showed them, an order that
  * tells something of the pictures' text (found as the app's FontCleanup finds them, tells and
- * mayTellUnseen; none is numbered again here; 0 for most PDFs, and always with everyPage).
+ * mayTellUnseen) once those it understands beyond doubt are numbered again (renumber.js, the
+ * app's FontRenumbering, 4.1.0); 0 for most PDFs, and always with everyPage.
  *
  * `boxesByPage`: the boxes, as a Map or object from page index (zero-based) to a list of
  * rectangles in PDF user space ({ x, y, width, height }) or of boxes as fractions of the page as
@@ -349,7 +360,9 @@ function toBox(frame, page, item) {
  * holds what was searched) and `everyPage` (the app's Redactor.redact everyPage: every page
  * becomes a picture at the same 200 dpi, the pages without boxes too, so no font, text, link or
  * form field of the PDF stays; the fonts the pages showed text with are emptied, also one the
- * form still lists). Those three may be given in `hooks` instead.
+ * form still lists). Those three may be given in `hooks` instead. `renumber: false` (in that
+ * object only) numbers no font again and counts every font that tells, as forgetting alone
+ * leaves it (for measuring and the tests).
  *
  * @param {{ name?: string, bytes: Uint8Array, password?: string, viewBytes?: Uint8Array, viewPassword?: string }} input
  *   a FileItem, or a PdfSource (its viewBytes are what pdf.js reads)
@@ -447,8 +460,11 @@ export async function redactPdf(input, boxesByPage, hooks = {}) {
     // the form's own list (/AcroForm /DR), and is emptied then. Those that still tell something by
     // the order of their codes are counted.
     // Of the lists a field is written with, only the fonts its /DA names stay whole, and BX and EX
-    // count as read (the app's FontCleanup, 4.1.0).
-    const fontsTelling = await forgetFonts(reader, nodes, new Set(pictured), ticker(signal), { telling: true, namedFieldFonts: true, stretches: true });
+    // count as read (the app's FontCleanup, 4.1.0). The fonts that number their letters by first
+    // use are then numbered again where that is understood beyond doubt (renumber.js, the app's
+    // FontRenumbering), and only those that still tell are counted, as the app counts them.
+    // `renumber: false` leaves them as forgetting alone leaves them (for measuring and the tests).
+    const fontsTelling = await forgetFonts(reader, nodes, new Set(pictured), ticker(signal), { telling: true, namedFieldFonts: true, stretches: true, renumber: options.renumber === false ? null : loadRenumbering });
     await yieldToUI();
 
     let done = 1;
