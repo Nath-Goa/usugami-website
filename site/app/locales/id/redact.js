@@ -11,7 +11,7 @@ export default {
   redact_find_too_many: 'Terlalu banyak hasil: Usugami menyimpan maksimal {1} kotak. Coba frasa yang lebih panjang.',
   redact_too_many: 'Usugami menyimpan maksimal {1} kotak.',
   redact_find_failed: 'Tidak dapat mencari di PDF ini.',
-  redact_font_order: 'Sebuah font di PDF ini menomori hurufnya menurut urutan pertama kali dokumen memakainya. Urutan itu masih ada di PDF yang disimpan dan dapat mengungkap beberapa huruf pertama dari halaman yang disensor. Untuk mencegahnya, sensor ulang PDF ini dengan "Simpan setiap halaman sebagai gambar" diaktifkan.',
+  redact_font_order: 'Sebuah font di PDF ini masih menyimpan jejak halaman yang disensor: urutan pertama kali dokumen memakai hurufnya, teks yang dihasilkan sebuah huruf saat disalin, atau ukuran huruf terbesarnya. Hal ini dapat mengungkap beberapa huruf dari halaman tersebut. Untuk mencegahnya, sensor ulang PDF ini dengan "Simpan setiap halaman sebagai gambar" diaktifkan.',
   redact_name_changed: 'Nama file memuat teks yang Anda cari, jadi PDF yang disensor diberi nama {1}.',
   redact_find_unread: { other: 'Pencarian tidak dapat membaca sebagian teks di halaman {1}. Periksa sendiri halaman tersebut dan buat kotak jika perlu.' },
   redact_find_unread_all: 'Pencarian tidak dapat membaca sebagian teks di PDF ini. Periksa sendiri setiap halaman dan buat kotak jika perlu.',

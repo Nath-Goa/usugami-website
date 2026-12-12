@@ -9,7 +9,8 @@
 // details, bookmarks, tags, attached files, scripts, the comments and form fields of the
 // redacted pages, and what fonts still say of the letters only those pages showed. A font that
 // numbers its letters in the order the document first showed them is numbered again where that
-// is understood beyond doubt; one that still tells something by the order of its codes is counted
+// is understood beyond doubt; one that still tells something of those pages (the order of its
+// codes, the text a letter copies out as, the size of its largest letter) is counted
 // (fontsTelling), for the screen to say so. The boxes come as they are to be saved: Black out the
 // whole line is the screen's (readPageLines reads the lines of the pages with boxes, once each;
 // saved, exported here, turns the boxes into their whole lines with them).
@@ -48,9 +49,11 @@ export { normalize as normalizeQuery } from './redact/page-text.js';
 /**
  * Loads renumber.js (with reordering.js, tokens.js and sha256.js), which numbers fonts again: only
  * for a PDF whose pages that become pictures show a font of a kind it knows (fonts.js's
- * forgetFonts asks), so most PDFs never load it. The service worker keeps it as it is first used,
- * as it keeps any module, so it works offline afterwards; offline before that, the fonts are left
- * and counted as without it, and the screen says so.
+ * forgetFonts asks), so most PDFs never load it. It loads the module of a kind of font on its own
+ * (renumber-cff.js, renumber-type1.js, renumber-type3.js, with the readers they stand on) only
+ * where a font of that kind needs it. The service worker keeps each as it is first used, as it
+ * keeps any module, so it works offline afterwards; offline before that, the fonts are left and
+ * counted as without it, and the screen says so.
  */
 const loadRenumbering = () => import('./redact/renumber.js');
 
@@ -347,11 +350,13 @@ function toBox(frame, page, item) {
  * nameChanged }. `nameChanged`: the input's name held what Find text looked for (`searched`, see
  * names.js' nameHolds) and no name of one's own was given, so the PDF is named Redacted_PDF.pdf
  * instead of after it (the app's runRedact; the screen says redact_name_changed).
- * `fontsTelling`: how many fonts the pages that stay share with those now pictures still number
- * their codes, map entries or glyphs in the order the document first showed them, an order that
- * tells something of the pictures' text (found as the app's FontCleanup finds them, tells and
- * mayTellUnseen) once those it understands beyond doubt are numbered again (renumber.js, the
- * app's FontRenumbering, 4.1.0); 0 for most PDFs, and always with everyPage.
+ * `fontsTelling`: how many fonts the pages that stay share with those now pictures still tell
+ * something of the pictures' text, once those it understands beyond doubt are numbered again
+ * (renumber.js, the app's FontRenumbering, Android 4.2.0): a font left numbering its codes, map
+ * entries or glyphs in the order the document first showed them (found as the app's FontCleanup
+ * finds them, tells and mayTellUnseen), or a font numbered again that still tells through the text
+ * a letter copies out as (a code only a text replacement or a group of letters says) or through
+ * its box (the size of its largest letter); 0 for most PDFs, and always with everyPage.
  *
  * `boxesByPage`: the boxes, as a Map or object from page index (zero-based) to a list of
  * rectangles in PDF user space ({ x, y, width, height }) or of boxes as fractions of the page as

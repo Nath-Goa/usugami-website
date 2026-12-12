@@ -100,7 +100,11 @@ site/app/
                           pages as pictures, hidden content and other leaks, fonts (what they
                           forget; renumber.js with reordering.js, tokens.js and sha256.js numbers
                           again those that number their letters by first use, loaded only for a
-                          PDF with a font of a kind of kinds.js), names (the
+                          PDF with a font of a kind of kinds.js, and for a Type 3, CFF or Type 1
+                          font renumber-type3.js, renumber-cff.js (with cff-reordering.js) or
+                          renumber-type1.js (with type1-reordering.js), each loaded only for a
+                          font of its kind; named-glyphs.js cuts, and numbers again, the program
+                          of a TrueType font that names its letters, loaded only for one), names (the
                           file's, of layers and places), what still leads to what went
     stamps.js             page numbers, watermark; stamps-layout.js is their part without pdf-lib
                           (where they go, the choices), all a screen needs until a PDF is made
@@ -262,7 +266,7 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
   app-named string is exactly its strings.xml English as the app was released (the tag
-  `tests/harness.mjs`'s `APP_TAG` names, v4.1.0, read with `git show`; `USUGAMI_APP_TAG` names
+  `tests/harness.mjs`'s `APP_TAG` names, v4.2.0, read with `git show`; `USUGAMI_APP_TAG` names
   another), not as its working tree holds it since; `node tools/import-strings.mjs en --check --app
   <folder>` shows the differences, with `<folder>` holding that release's `res` folders as the
   repository does (`releasedApp` in `tests/harness.mjs` makes one). Redact PDF's screen test checks

@@ -13,10 +13,12 @@ export default {
   redact_find_too_many: 'Too many matches: Usugami keeps up to {1} boxes. Try a longer phrase.',
   redact_too_many: 'Usugami keeps up to {1} boxes.',
   redact_find_failed: "Couldn't search this PDF.",
-  // Shown once a redacted PDF is made, when one of its fonts gives its letters numbers in the order
-  // the document first used them (PDFs from LibreOffice do). The pages without boxes keep those
-  // numbers, which is how they still tell something of the pages with boxes.
-  redact_font_order: 'A font in this PDF numbers its letters in the order the document first used them. That order is still in the saved PDF and can tell some of the first letters of the pages you redacted. To rule that out, redact the PDF again with "Save every page as a picture" turned on.',
+  // Shown once a redacted PDF is made, when one of its fonts still tells something of the pages with
+  // boxes: a font left as it was that gives its letters numbers in the order the document first used
+  // them (PDFs from LibreOffice do), or a font numbered again that still tells through the text a
+  // letter copies out as, or through its box (the size of its largest letter). The text names those
+  // three. The switch it quotes at the end is redact_every_page.
+  redact_font_order: 'A font in this PDF still holds traces of the pages you redacted: the order in which the document first used its letters, the text a letter copies out as, or the size of its largest letter. These can tell some of the letters of those pages. To rule that out, redact the PDF again with "Save every page as a picture" turned on.',
   // Shown once a redacted PDF is made, when the PDF's own name held what Find text looked for and
   // no other name was typed. {1} is the name it gets instead, Redacted_PDF.
   redact_name_changed: "The file's name held what you searched for, so the redacted PDF is named {1}.",

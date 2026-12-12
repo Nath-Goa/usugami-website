@@ -43,11 +43,11 @@ export const outputDir = join(root, 'tests', 'output');
 
 /**
  * The Android app's repository (next to this one, or where USUGAMI_APP_REPO says) and the release
- * the web app's strings come from (USUGAMI_APP_TAG, else v4.1.0): the strings checks compare with
+ * the web app's strings come from (USUGAMI_APP_TAG, else v4.2.0): the strings checks compare with
  * the text the app was released with, not with what its working tree holds since.
  */
 export const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
-export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.1.0';
+export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.2.0';
 
 /** The app's res/`folder`/strings.xml as released (APP_TAG), or null where the repository or the tag isn't here. */
 export function releasedStringsXml(folder = 'values') {

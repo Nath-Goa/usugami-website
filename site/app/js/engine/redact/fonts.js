@@ -32,7 +32,7 @@ import {
   PDFDict, PDFArray, PDFStream, PDFRawStream, PDFRef, PDFName, PDFNumber, PDFString, PDFHexString,
 } from './objects.js';
 import { Name, Str, tokenize, contentStreams } from './content.js';
-import { shapeOf } from './kinds.js';
+import { shapeOf, byFirstUse } from './kinds.js';
 import { STANDARD, MAC_ROMAN, WIN_ANSI, glyphToUnicode } from '../flatten/encodings.js';
 
 /** Every code of a font counts as shown: how its text is written isn't understood. */
@@ -205,8 +205,15 @@ class Reading {
     /** Forms, patterns, soft masks and Type 3 fonts already read: object → font → the resources each was read under. */
     this.read = new Map();
     this.sizes = new Map();
-    /** Font dictionary → a flag for each of its codes already in its Set (a page shows most of them again and again). */
+    /** Font dictionary → a flag for each of its codes already in its Set (a page shows most of them again and again): 1 seen, 2 shown bare. */
     this.flags = new Map();
+    /**
+     * With `noting`: font dictionary → the codes shown bare, in a page's own content (not a form's
+     * or a look's), outside every marked-content sequence with /ActualText. Text in such a
+     * sequence is copied out as that says, whatever the font's map gives its codes (the app's
+     * FontCleanup.Codes.bare, 4.2.0).
+     */
+    this.bare = new Map();
     /** The place in the document of the page being read: its first index in the page list. */
     this.place = 0;
     /** Font dictionary → each code once, in the order first shown: [place, code, place, code, …]. */
@@ -251,7 +258,7 @@ class Reading {
     }
   }
 
-  show(font, bytes) {
+  show(font, bytes, bare = false) {
     // No font set: nothing is drawn.
     if (font === null) return;
     if (font === UNKNOWN) throw new NotUnderstood();
@@ -270,13 +277,30 @@ class Reading {
     if (!flags) this.flags.set(font, flags = new Uint8Array(size === 1 ? 0x100 : 0x10000));
     let firsts = this.firsts.get(font);
     if (!firsts) this.firsts.set(font, firsts = []);
+    let barely = null;
     for (let i = 0; i < bytes.length; i += size) {
       const code = size === 1 ? bytes[i] : (bytes[i] << 8) | bytes[i + 1];
-      if (flags[code]) continue;
-      flags[code] = 1;
+      const flag = flags[code];
+      if (flag) {
+        // Seen before; shown bare for the first time now?
+        if (bare && !(flag & 2)) {
+          flags[code] = flag | 2;
+          (barely ??= this.bareOf(font)).add(code);
+        }
+        continue;
+      }
+      flags[code] = bare ? 3 : 1;
       codes.add(code);
       firsts.push(this.place, code);
+      if (bare) (barely ??= this.bareOf(font)).add(code);
     }
+  }
+
+  /** The codes shown bare with `font` (see `bare`), a Set. */
+  bareOf(font) {
+    let codes = this.bare.get(font);
+    if (!codes) this.bare.set(font, codes = new Set());
+    return codes;
   }
 
   /**
@@ -312,6 +336,11 @@ class Reading {
     watch?.began(source, ops);
     let { font } = origin;
     const saved = [];
+    // With `noting`: the marked-content sequences open, each whether it has an /ActualText, and how
+    // many have; and whether this is a page's own content. A code is shown bare there, outside them all.
+    const marks = [];
+    let spans = 0;
+    const own = this.noting && origin.kind === PAGE;
     const named = (kind, operand) => {
       const value = reader.resource(resources, kind, operand);
       // A name that leads nowhere: a viewer may look further than this does.
@@ -357,20 +386,33 @@ class Reading {
         case 'Tw':
           if (args[0] !== 0) watch?.met(Met.SPACING);
           break;
+        case 'BMC':
+          if (own) marks.push(false);
+          break;
+        case 'BDC':
+          if (own) {
+            const span = hasActualText(args[1], this.reader, resources);
+            marks.push(span);
+            if (span) spans++;
+          }
+          break;
+        case 'EMC':
+          if (own && marks.length && marks.pop()) spans--;
+          break;
         case 'Tj': case "'":
           watch?.shown(font, args[0]);
-          this.show(font, args[0].bytes);
+          this.show(font, args[0].bytes, own && spans === 0);
           break;
         case '"':
           if (args[0] !== 0) watch?.met(Met.SPACING);
           watch?.shown(font, args[2]);
-          this.show(font, args[2].bytes);
+          this.show(font, args[2].bytes, own && spans === 0);
           break;
         case 'TJ':
           for (const item of args[0]) {
             if (item instanceof Str) {
               watch?.shown(font, item);
-              this.show(font, item.bytes);
+              this.show(font, item.bytes, own && spans === 0);
             } else if (typeof item !== 'number') throw new NotUnderstood();
           }
           break;
@@ -450,6 +492,21 @@ class Reading {
       throw e instanceof NotUnderstood ? e : new NotUnderstood();
     }
   }
+}
+
+/**
+ * Whether the properties of a marked-content sequence (`properties`, BDC's operand: an inline
+ * dictionary, or the name of one among the /Properties of `resources`) give it an /ActualText. A
+ * name that leads nowhere is taken to: what it names is not known (the app's
+ * FontCleanup.hasActualText, 4.2.0).
+ */
+function hasActualText(properties, reader, resources) {
+  if (properties instanceof Map) return properties.has('ActualText');
+  if (properties instanceof Name) {
+    const named = reader.resource(resources, 'Properties', properties);
+    return !(named instanceof PDFDict) || named.has(N('ActualText'));
+  }
+  return true;
 }
 
 /** A page's operators: those the reader has kept, or read here and not kept (a long PDF has many pages). */
@@ -588,132 +645,177 @@ const hexOf = (value, digits) => `<${value.toString(16).toUpperCase().padStart(d
 
 /**
  * A /ToUnicode map's text without the codes `dropped` says to drop: { text, changed }, or null
- * when the map isn't fully understood. Only its bfchar and bfrange sections are written again,
- * the entries that stay as they were written; a range that loses a code in its middle becomes
- * two. A range that counts its letters up from one (rather than listing them) is only cut where
- * that count stays within the last byte, where every viewer agrees what it gives. A map the cut
- * would leave without any entry keeps one: the lowest code it drops, given U+FFFD. pdf.js takes an
- * empty map for none, and makes one of its own from the font's encoding instead, also for the
- * codes the pages that stay show. Not a space: PDFBox takes the code a map gives a space for the
- * font's space. The lowest: pdf.js reads an entry of glyph 0 in a composite font's /CIDToGIDMap
- * only for a code the map has, and takes a /CIDToGIDMap it reads no entry of for none; with the
- * lowest code it reads one exactly where it did.
+ * when the map isn't fully understood. A map that loses nothing stays as it was written.
+ * Otherwise its bfchar and bfrange sections are written again as one block (the app's
+ * FontForgetting.withoutCodes, 4.2.0), the entries that stay as they were written and in their
+ * order; a range that loses a code in its middle becomes two. The block depends only on the
+ * entries that stay: sections of one kind that follow each other become one run, at most a
+ * hundred entries to a section, no emptied section leaves white space behind, so two maps that
+ * differ only in the codes that went give the same bytes. Where something other than white space
+ * stands between two sections, each section is written by itself instead. A range that counts its
+ * letters up from one (rather than listing them) is only cut where that count stays within the
+ * last byte, where every viewer agrees what it gives. A map the cut would leave without any entry
+ * keeps one: the lowest code it drops, given U+FFFD. pdf.js takes an empty map for none, and makes
+ * one of its own from the font's encoding instead, also for the codes the pages that stay show.
+ * Not a space: PDFBox takes the code a map gives a space for the font's space. The lowest: pdf.js
+ * reads an entry of glyph 0 in a composite font's /CIDToGIDMap only for a code the map has, and
+ * takes a /CIDToGIDMap it reads no entry of for none; with the lowest code it reads one exactly
+ * where it did. A string of an odd number of digits, which viewers read each their own way,
+ * leaves the map whole.
  */
 export function withoutCodes(text, dropped) {
   if (/\busecmap\b/.test(text)) return null;
-  let changed = false;
-  let understood = true;
-  let left = 0;
+  // Nothing but the sections it finds may hold a mapping.
+  const found = [...text.matchAll(SECTION)];
+  if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== found.length) return null;
   // The lowest code dropped, as written: { code, digits }.
   let lowest = null;
   const drop = (code, digits) => {
     if (!lowest || code < lowest.code) lowest = { code, digits };
   };
-  // Nothing but the sections it finds may hold a mapping.
-  if ((text.match(/begin(?:bfchar|bfrange)/g) ?? []).length !== (text.match(SECTION) ?? []).length) return null;
-  const out = text.replace(SECTION, (whole, count, gap, kind, body) => {
-    const entries = [];
-    let cutHere = false;
-    let at = 0;
-    const skip = () => {
-      const m = /\s*/y;
-      m.lastIndex = at;
-      at += m.exec(body)[0].length;
-    };
+  const parts = [];
+  for (const one of found) {
+    const part = cutSection(one, dropped, drop);
+    if (!part) return null;
+    parts.push(part);
+  }
+  if (!parts.some((part) => part.cut)) return { text, changed: false };
+  const plain = parts.every((part, i) => i === 0 || blankBetween(text, parts[i - 1].end, part.start));
+  const live = parts.filter((part) => part.entries.length);
+  let out;
+  if (plain) {
+    // Where an entry goes, the sections are written again as one block, from where the first
+    // began to where the last ended: the entries that stay, in their order, a hundred to a
+    // section, as if the map had been written so. No section left empty leaves a line of white
+    // space, and how the entries fall into sections no longer says in which of them the entries
+    // that went stood.
+    out = text.slice(0, parts[0].start);
+    let first = true;
+    for (let from = 0; from < live.length;) {
+      let to = from;
+      const entries = [];
+      while (to < live.length && live[to].kind === live[from].kind) for (const entry of live[to++].entries) entries.push(entry);
+      for (let i = 0; i < entries.length; i += 100) {
+        if (!first) out += '\n';
+        first = false;
+        out += sectionOf(live[from].gap, live[from].kind, entries.slice(i, i + 100));
+      }
+      from = to;
+    }
+    // A map left without an entry keeps one (above); the white space after the last section stays.
+    if (first) out += sectionOf(parts.find((part) => part.had).gap, 'bfchar', [`${hexOf(lowest.code, lowest.digits)} <FFFD>`]);
+    out += text.slice(parts[parts.length - 1].end);
+  } else {
+    // Something other than white space stands between two sections: each is written by itself.
+    out = '';
+    let copied = 0;
+    // A map left without an entry keeps one, in the first section that listed any.
+    let spare = !live.length;
+    for (const part of parts) {
+      out += text.slice(copied, part.start);
+      copied = part.end;
+      if (spare && part.had) {
+        spare = false;
+        out += sectionOf(part.gap, 'bfchar', [`${hexOf(lowest.code, lowest.digits)} <FFFD>`]);
+      } else {
+        out += part.alone(text);
+      }
+    }
+    out += text.slice(copied);
+  }
+  return { text: out, changed: true };
+}
+
+/** A section of `kind` (bfchar or bfrange) with `entries` and `gap` after its count. */
+const sectionOf = (gap, kind, entries) => `${entries.length}${gap}begin${kind}\n${entries.join('\n')}\nend${kind}`;
+
+/** Whether `text` holds only white space from `from` to `to`. */
+function blankBetween(text, from, to) {
+  for (let i = from; i < to; i++) if (!isMapSpace(text[i])) return false;
+  return true;
+}
+
+/**
+ * The section `found` (a match of SECTION) holds, without the codes `dropped` says to drop:
+ * { start, end, kind, gap, entries (those that stay, as written), cut (whether any went), had
+ * (whether it listed any), alone(text) (the section written by itself) }; null when it isn't
+ * understood. `drop(code, digits)` is told of each code that goes, as written.
+ */
+function cutSection(found, dropped, drop) {
+  const [whole, , gap, kind, body] = found;
+  const entries = [];
+  let cutHere = false;
+  let at = 0;
+  const skip = () => {
+    const m = /\s*/y;
+    m.lastIndex = at;
+    at += m.exec(body)[0].length;
+  };
+  skip();
+  while (at < body.length) {
+    const pattern = kind === 'bfchar' ? CHAR_ENTRY : RANGE_ENTRY;
+    pattern.lastIndex = at;
+    const m = pattern.exec(body);
+    if (!m) return null;
+    at += m[0].length;
     skip();
-    while (at < body.length) {
-      const pattern = kind === 'bfchar' ? CHAR_ENTRY : RANGE_ENTRY;
-      pattern.lastIndex = at;
-      const m = pattern.exec(body);
-      if (!m) {
-        understood = false;
-        return whole;
-      }
-      at += m[0].length;
-      skip();
-      // A string of an odd number of digits: pdf.js drops the last one, the format says to add a
-      // 0, so viewers read the entry, and any range cut from it, each their own way.
-      if (m[0].match(/<[^>]*>/g).some((hex) => hex.replace(/[<>\s]/g, '').length % 2)) {
-        understood = false;
-        return whole;
-      }
-      if (kind === 'bfchar') {
-        const code = hexValue(m[1]);
-        if (Number.isNaN(code)) {
-          understood = false;
-          return whole;
-        }
-        if (dropped(code)) {
-          cutHere = true;
-          drop(code, m[1].replace(/\s/g, '').length);
-        } else entries.push(m[0]);
-        continue;
-      }
-      const low = hexValue(m[1]);
-      const high = hexValue(m[2]);
-      if (Number.isNaN(low) || Number.isNaN(high) || high < low || high - low > 0xFFFF) {
-        understood = false;
-        return whole;
-      }
-      const digits = m[1].replace(/\s/g, '').length;
-      const listed = m[4] !== undefined ? m[4].match(/<[0-9A-Fa-f\s]*>/g) ?? [] : null;
-      if (listed && listed.length < high - low + 1) {
-        understood = false;
-        return whole;
-      }
-      let cut = false;
-      for (let code = low; code <= high && !cut; code++) {
-        cut = dropped(code);
-        if (cut) drop(code, digits);
-      }
-      if (!cut) {
-        entries.push(m[0]);
-        continue;
-      }
-      cutHere = true;
-      const first = listed ? null : m[3].replace(/\s/g, '');
-      // The runs of codes that stay.
-      for (let from = low; from <= high; from++) {
-        if (dropped(from)) continue;
-        let to = from;
-        while (to < high && !dropped(to + 1)) to++;
-        if (listed) {
-          entries.push(`${hexOf(from, digits)} ${hexOf(to, digits)} [${listed.slice(from - low, to - low + 1).join(' ')}]`);
-        } else {
-          // Counted up in its last byte: no further than that byte goes.
-          const last = first.length >= 2 ? parseInt(first.slice(-2), 16) : NaN;
-          if (Number.isNaN(last) || last + (high - low) > 0xFF) {
-            understood = false;
-            return whole;
-          }
-          const start = first.slice(0, -2) + (last + from - low).toString(16).toUpperCase().padStart(2, '0');
-          entries.push(`${hexOf(from, digits)} ${hexOf(to, digits)} <${start}>`);
-        }
-        from = to;
-      }
+    // A string of an odd number of digits: pdf.js drops the last one, the format says to add a
+    // 0, so viewers read the entry, and any range cut from it, each their own way.
+    if (m[0].match(/<[^>]*>/g).some((hex) => hex.replace(/[<>\s]/g, '').length % 2)) return null;
+    if (kind === 'bfchar') {
+      const code = hexValue(m[1]);
+      if (Number.isNaN(code)) return null;
+      if (dropped(code)) {
+        cutHere = true;
+        drop(code, m[1].replace(/\s/g, '').length);
+      } else entries.push(m[0]);
+      continue;
     }
-    left += entries.length;
-    // A section that loses nothing stays as it was written.
-    if (!cutHere) return whole;
-    changed = true;
-    // At most a hundred entries to a section.
-    let sections = '';
-    for (let i = 0; i < entries.length; i += 100) {
-      const part = entries.slice(i, i + 100);
-      sections += `${i ? '\n' : ''}${part.length}${gap}begin${kind}\n${part.join('\n')}\nend${kind}`;
+    const low = hexValue(m[1]);
+    const high = hexValue(m[2]);
+    if (Number.isNaN(low) || Number.isNaN(high) || high < low || high - low > 0xFFFF) return null;
+    const digits = m[1].replace(/\s/g, '').length;
+    const listed = m[4] !== undefined ? m[4].match(/<[0-9A-Fa-f\s]*>/g) ?? [] : null;
+    if (listed && listed.length < high - low + 1) return null;
+    let cut = false;
+    for (let code = low; code <= high && !cut; code++) {
+      cut = dropped(code);
+      if (cut) drop(code, digits);
     }
-    return sections;
-  });
-  if (!understood) return null;
-  if (left || !changed) return { text: out, changed };
-  let first = true;
-  const one = text.replace(SECTION, (whole, count, gap, kind, body) => {
-    if (!body.includes('<')) return whole;
-    if (!first) return '';
-    first = false;
-    return `1${gap}beginbfchar\n${hexOf(lowest.code, lowest.digits)} <FFFD>\nendbfchar`;
-  });
-  return { text: one, changed };
+    if (!cut) {
+      entries.push(m[0]);
+      continue;
+    }
+    cutHere = true;
+    const first = listed ? null : m[3].replace(/\s/g, '');
+    // The runs of codes that stay.
+    for (let from = low; from <= high; from++) {
+      if (dropped(from)) continue;
+      let to = from;
+      while (to < high && !dropped(to + 1)) to++;
+      if (listed) {
+        entries.push(`${hexOf(from, digits)} ${hexOf(to, digits)} [${listed.slice(from - low, to - low + 1).join(' ')}]`);
+      } else {
+        // Counted up in its last byte: no further than that byte goes.
+        const last = first.length >= 2 ? parseInt(first.slice(-2), 16) : NaN;
+        if (Number.isNaN(last) || last + (high - low) > 0xFF) return null;
+        const start = first.slice(0, -2) + (last + from - low).toString(16).toUpperCase().padStart(2, '0');
+        entries.push(`${hexOf(from, digits)} ${hexOf(to, digits)} <${start}>`);
+      }
+      from = to;
+    }
+  }
+  const start = found.index;
+  return {
+    start, end: start + whole.length, kind, gap, entries, cut: cutHere, had: body.includes('<'),
+    // The section by itself: as it was where it lost nothing, else the entries that stay, at most a hundred to a section.
+    alone(text) {
+      if (!cutHere) return text.slice(start, start + whole.length);
+      let sections = '';
+      for (let i = 0; i < entries.length; i += 100) sections += `${i ? '\n' : ''}${sectionOf(gap, kind, entries.slice(i, i + 100))}`;
+      return sections;
+    },
+  };
 }
 
 /**
@@ -1199,7 +1301,22 @@ function spaceOf(ctx, font, size, cache) {
   // Else by code 32 in the font program, whose glyph stays; where that gives none, by the average.
   const unmapped = hasMap && !spaces.has(32);
   spaces.add(32);
-  return { spaces, widths: programWidth(ctx, font, 32, cache) > 0 ? 'free' : 'mean', unmapped };
+  return { spaces, widths: programWidth(ctx, font, 32, cache) > 0 || constantAverage(ctx, font) ? 'free' : 'mean', unmapped };
+}
+
+/**
+ * Whether PDFBox takes a constant for the average of `font`'s widths, which no width left out of
+ * its lists can change: 500 for a font of a CFF program, a Type 1 font with a FontFile3
+ * (PDType1CFont) and a Type 0 font of CIDFontType0 (PDCIDFontType0). Where the space isn't given
+ * by a glyph, it is the average (spaceOf).
+ */
+function constantAverage(ctx, font) {
+  const subtype = getName(font, 'Subtype');
+  if (subtype === 'Type0') {
+    const descendants = items(ctx, get(font, 'DescendantFonts'));
+    return descendants.length === 1 && descendants[0] instanceof PDFDict && getName(descendants[0], 'Subtype') === 'CIDFontType0';
+  }
+  return subtype === 'Type1' && getDict(font, 'FontDescriptor')?.has(N('FontFile3')) === true;
 }
 
 /**
@@ -1239,9 +1356,13 @@ function spaceCodes(ctx, font, size, cache) {
  * stand (see metricsWithout), and a post table that names the glyphs is cut to the form that names
  * none (version 3): a name says which letter the blanked glyph was. With `names` (a composite
  * font, whose codes don't go through it), the blanked glyphs' characters go too: the cmap table is
- * written without them (see cmapWithout). Everything else in the program is as it was.
+ * written without them (see cmapWithout). A glyph `hollow(gid)` says to is emptied the same way (a
+ * glyph that isn't one of the glyphs that stay, or a part of one, and has an outline) but keeps
+ * its width and side bearing: for a glyph a viewer sizes a space by, which must not come out
+ * wider or narrower for it (the app's FontForgetting.blankGlyphs, 4.2.0). Everything else in the
+ * program is as it was.
  */
-export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
+export function blankGlyphs(bytes, needed, blank, { names = false, hollow = () => false } = {}) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 12) return null;
   const version = view.getUint32(0);
@@ -1295,15 +1416,19 @@ export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
   }
 
   const lengths = [];
+  // The glyphs emptied that keep their metrics.
+  const hollowed = new Set();
   let any = false;
   let size = 0;
   for (let gid = 0; gid < glyphs; gid++) {
     const length = starts[gid + 1] - starts[gid];
     const gone = length > 0 && !kept.has(gid) && blank(gid);
-    any = any || gone;
-    lengths.push(gone ? 0 : length);
+    const empty = !gone && length > 0 && !kept.has(gid) && hollow(gid);
+    if (empty) hollowed.add(gid);
+    any = any || gone || empty;
+    lengths.push(gone || empty ? 0 : length);
     // Each glyph starts at a multiple of four (the short form of loca counts in twos).
-    size += gone ? 0 : (length + 3) & ~3;
+    size += gone || empty ? 0 : (length + 3) & ~3;
   }
   if (!any) return bytes;
   if (!long && size > 2 * 0xFFFF) return null;
@@ -1320,7 +1445,9 @@ export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
   }
 
   const fresh = new Map([[glyf, newGlyf], [loca, newLoca]]);
-  const gone = (gid) => gid >= 0 && gid < glyphs && lengths[gid] === 0 && starts[gid + 1] > starts[gid];
+  const emptied = (gid) => gid >= 0 && gid < glyphs && lengths[gid] === 0 && starts[gid + 1] > starts[gid];
+  // A glyph emptied but hollow keeps the width it had.
+  const gone = (gid) => emptied(gid) && !hollowed.has(gid);
   // The numbers the program lists for each glyph (its width and side bearing, its widths at set
   // sizes) and the names it gives them would still tell the blanked glyphs apart (the app's
   // FontForgetting.metricsWithout and postWithoutNames, 4.1.0).
@@ -1335,7 +1462,7 @@ export function blankGlyphs(bytes, needed, blank, { names = false } = {}) {
     const cmap = table('cmap');
     if (cmap) {
       // A table in a form this doesn't read stays as it is: the glyphs are blanked all the same.
-      const without = cmapWithout(bytes.subarray(cmap.offset, cmap.offset + cmap.length), gone);
+      const without = cmapWithout(bytes.subarray(cmap.offset, cmap.offset + cmap.length), emptied);
       if (without) fresh.set(cmap, without);
     }
   }
@@ -1688,11 +1815,18 @@ function usersOf(reader) {
 /**
  * Blanks, in `font`'s TrueType program, the glyphs of the codes that are dropped and that no
  * code that stays needs (in a new stream). Only where each code leads to its glyph beyond doubt:
- * a composite font whose codes are its CIDs (Identity-H or -V) with TrueType outlines, or a
+ * a composite font whose codes are its CIDs (Identity-H or -V) with TrueType outlines, a
  * one-byte TrueType font with its own encoding and a single (1, 0) table, as LibreOffice and
- * ReportLab make them. Every other kind of font program is left as it is.
+ * ReportLab make them, or one that names its letters, as Word makes them (`namedParts`, named-glyphs.js:
+ * the app's FontCleanup.namedGlyphs). Every other kind of font program is left as it is.
+ *
+ * With `hollowSpace`, where each code leads to its glyph by its number, the glyph of code 32,
+ * which no page that stays shows and which stays only for its width (the map gives no space),
+ * loses its outline and its characters but keeps its width, unless a code that stays, or a glyph
+ * that does, uses it too: the 32nd letter by first use is not left to be drawn (the app's
+ * pruneTrueType, 4.2.0).
  */
-function pruneProgram(reader, font, kept, spaces, dropped, users, cache) {
+function pruneProgram(reader, font, kept, spaces, dropped, users, cache, hollowSpace = false, namedParts = null) {
   const { ctx } = reader;
   const subtype = getName(font, 'Subtype');
   let holder = font;
@@ -1713,26 +1847,38 @@ function pruneProgram(reader, font, kept, spaces, dropped, users, cache) {
     return;
   }
   const glyphOf = subtype === 'Type0' ? compositeGlyphs(ctx, font, holder, cache) : simpleGlyphs(ctx, font, descriptor, program);
-  if (!glyphOf) return;
-  const needed = new Set();
-  for (const code of kept) needed.add(glyphOf(code));
-  // And the space's, where the program has it (see spaceOf).
-  const glyphs = glyphCount(program);
-  for (const code of spaces) if (glyphOf(code) < glyphs) needed.add(glyphOf(code));
-  // The glyphs dropped codes lead to. Where each code is its own glyph, a glyph is blanked when
-  // its code is dropped (blankGlyphs asks only of glyphs the program has, none past 0xFFFF);
-  // otherwise the codes are gone through, as far as one may lead to a glyph other than 0, which
-  // stays whatever happens.
-  let blank = dropped;
-  if (glyphOf !== ownGlyph) {
-    const blanked = new Set();
-    const last = Math.min(subtype === 'Type0' ? 0x10000 : 0x100, glyphOf.codes);
-    for (let code = 0; code < last; code++) if (dropped(code)) blanked.add(glyphOf(code));
-    blank = (gid) => blanked.has(gid);
+  // A font that names its letters: the glyph of a code is found by its letter's name (the module that knows is loaded for it).
+  const named = glyphOf || !namedParts || !namedTrueType(font) ? null : namedParts(ctx, font, descriptor, program, kept, spaces, dropped);
+  if (!glyphOf && !named) return;
+  let needed;
+  let blank;
+  const hollow = new Set();
+  if (named) {
+    needed = named.needed;
+    blank = (gid) => named.blanked.has(gid);
+  } else {
+    needed = new Set();
+    for (const code of kept) needed.add(glyphOf(code));
+    // And the space's, where the program has it (see spaceOf).
+    const glyphs = glyphCount(program);
+    const hollowing = hollowSpace && spaces.has(32) && !kept.has(32);
+    if (hollowing && !needed.has(glyphOf(32))) hollow.add(glyphOf(32));
+    for (const code of spaces) if (!(hollowing && code === 32) && glyphOf(code) < glyphs) needed.add(glyphOf(code));
+    // The glyphs dropped codes lead to. Where each code is its own glyph, a glyph is blanked when
+    // its code is dropped (blankGlyphs asks only of glyphs the program has, none past 0xFFFF);
+    // otherwise the codes are gone through, as far as one may lead to a glyph other than 0, which
+    // stays whatever happens.
+    blank = dropped;
+    if (glyphOf !== ownGlyph) {
+      const blanked = new Set();
+      const last = Math.min(subtype === 'Type0' ? 0x10000 : 0x100, glyphOf.codes);
+      for (let code = 0; code < last; code++) if (dropped(code)) blanked.add(glyphOf(code));
+      blank = (gid) => blanked.has(gid);
+    }
   }
   let result;
   try {
-    result = blankGlyphs(program, needed, blank, { names: subtype === 'Type0' });
+    result = blankGlyphs(program, needed, blank, { names: subtype === 'Type0' || named !== null, hollow: (gid) => hollow.has(gid) });
   } catch {
     return;
   }
@@ -1859,13 +2005,14 @@ export function tellsOrder(goneFirsts, keptFirsts, kept) {
 /**
  * What a reading found of `font`, as the app's FontCleanup.Codes: `all` when any code may have
  * been shown with it, `set` the codes read (before that too), `firsts` each once in the order
- * first shown, [place, code, …].
+ * first shown, [place, code, …], `bare` those shown bare (see Reading.bare; empty unless the
+ * reading was made with `noting`).
  */
 function codesOf(reading, font) {
   const firsts = reading.firsts.get(font) ?? [];
   const set = new Set();
   for (let i = 1; i < firsts.length; i += 2) set.add(firsts[i]);
-  return { all: reading.shown.get(font) === ALL, set, firsts };
+  return { all: reading.shown.get(font) === ALL, set, firsts, bare: reading.bare.get(font) ?? new Set() };
 }
 
 /** Each code as the pages first show it, in their order: [place, code, whether a page that goes showed it]. */
@@ -1891,6 +2038,165 @@ function shownFirstThere(gone, kept) {
     if (going) return true;
   }
   return false;
+}
+
+/**
+ * Whether a page that goes was the first to show a code that a page that stays shows, and what a
+ * page that stays copies out for it may be what only that page typed (the app's
+ * FontCleanup.unspoken, 4.2.0): a font may give such a code an entry in its map with the text of
+ * the group of letters that first used its glyph (and a code without an entry copies out as the
+ * character with its own number), and numbering the codes again changes neither. That is so
+ * where no page that stays shows the code bare (Reading.bare), and where one does but the entry
+ * is a group (isGroup): the glyph is then the same whichever way the group was typed, and the
+ * staying page copies out the going page's typing. An entry of ASCII letters alone (ffi, fi) is
+ * what any page would have typed for that glyph. Nothing is said where what the pages that go
+ * show isn't known, or where the map can't be read.
+ */
+function unspoken(font, gone, kept, cache) {
+  if (gone.all || kept.all) return false;
+  const seen = new Set();
+  let entries = null;
+  let read = false;
+  for (const [, code, going] of firstsOf(gone, kept)) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    if (!going || !kept.set.has(code)) continue;
+    if (!kept.bare.has(code)) return true;
+    if (!read) {
+      entries = entriesOf(font, cache);
+      read = true;
+    }
+    const entry = entries?.get(code);
+    if (entry !== undefined && isGroup(entry)) return true;
+  }
+  return false;
+}
+
+/** What `font`'s /ToUnicode says of each code (UTF-16BE in hexadecimal digits, see mapLetters), or null where there is none or it isn't understood. */
+function entriesOf(font, cache) {
+  const size = codeBytes(font);
+  const map = get(font, 'ToUnicode');
+  if (!(map instanceof PDFStream) || !size) return null;
+  try {
+    return mapLetters(cache.text(map), 2 * size);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the map entry `hex` (UTF-16BE, in hexadecimal digits) is more than one character of
+ * which one is not ASCII. A variation selector or a joiner doesn't count as one: a heart emoji
+ * with its selector is the one letter, typed with or without it.
+ */
+function isGroup(hex) {
+  if (hex.length % 4) return false;
+  let text = '';
+  for (let at = 0; at < hex.length; at += 4) text += String.fromCharCode(parseInt(hex.slice(at, at + 4), 16));
+  let characters = 0;
+  let plain = true;
+  for (const character of text) {
+    const code = character.codePointAt(0);
+    if ((code >= 0xFE00 && code <= 0xFE0F) || (code >= 0xE0100 && code <= 0xE01EF) || code === 0x200C || code === 0x200D) continue;
+    characters++;
+    if (code > 0x7F) plain = false;
+  }
+  return characters > 1 && !plain;
+}
+
+/**
+ * How many codes, from 1 on, the pages that stay show first one after the other in that order
+ * before any page that goes (or one read only in part, from `unreadFrom` on) may show the font
+ * (the app's FontCleanup.settledCodes, 4.2.0): the pages in their order, up to the first page that
+ * goes and shows it. Where a font numbers its letters by first use, those letters are a fact of
+ * those pages alone: the same whatever the pages that go show, and so is the letter at any of
+ * those codes.
+ */
+function settledCodes(gone, kept, unreadFrom) {
+  if (gone.all || kept.all) return 0;
+  const limit = Math.min(unreadFrom, gone.firsts.length ? gone.firsts[0] : Infinity);
+  let settled = 0;
+  for (let i = 0; i < kept.firsts.length; i += 2) {
+    if (kept.firsts[i] >= limit || kept.firsts[i + 1] !== settled + 1) break;
+    settled++;
+  }
+  return settled;
+}
+
+/** The tag that stands before the name of a font subset ("ABCDEF+DejaVuSans"). */
+const SUBSET_TAG = /^[A-Z]{6}\+.+$/;
+
+/** How many different codes (code 0 not counted) LibreOffice puts in a subset before it begins the next one. */
+const SUBSET_CODES = 255;
+
+/** A font's name: /BaseFont, else its descriptor's /FontName, else its /Name. */
+const fontNameOf = (font) => getName(font, 'BaseFont') ?? getName(getDict(font, 'FontDescriptor'), 'FontName') ?? getName(font, 'Name');
+
+/**
+ * The fonts of a face that LibreOffice wrote as several subsets, numbering the letters of the
+ * whole PDF by first use and beginning a new subset at every 255 of them, where a page that goes
+ * may have shaped the split (the app's FontCleanup.splitFonts, 4.2.0): the fonts of the subsets a
+ * page that stays shows are then counted, as nothing here can move a letter from one subset to
+ * another. A face is counted only where every subset before the last holds exactly 255 codes,
+ * one after the other in the order they were first shown, so PDFs from other makers, which split
+ * a face in other ways, are not. `whole`: the fonts that are left as they are.
+ */
+function splitFonts(hidden, staying, whole) {
+  const families = new Map();
+  const fonts = new Set([...hidden.shown.keys(), ...staying.shown.keys()]);
+  for (const font of fonts) {
+    if (codeBytes(font) !== 1) continue;
+    const name = fontNameOf(font);
+    if (name === null || !SUBSET_TAG.test(name)) continue;
+    const key = `${getName(font, 'Subtype')} ${name.slice(7)}`;
+    if (!families.has(key)) families.set(key, []);
+    families.get(key).push(font);
+  }
+  // Each code's place, the first a reading shows it at.
+  const placesOf = (codes) => {
+    const out = new Map();
+    for (let i = 0; i < codes.firsts.length; i += 2) out.set(codes.firsts[i + 1], codes.firsts[i]);
+    return out;
+  };
+  const told = new Set();
+  for (const family of families.values()) {
+    if (family.length < 2) continue;
+    // One font of the family: the places its codes were first shown at by pages that go and by pages that stay, whether
+    // it was unread, and whether a page that stays shows it and it is kept.
+    const subsets = family.map((font) => {
+      const gone = codesOf(hidden, font);
+      const kept = codesOf(staying, font);
+      const subset = { font, gone: placesOf(gone), kept: placesOf(kept), unread: gone.all || kept.all, staying: false, codes: [], low: Infinity, high: -1, full: false };
+      subset.codes = [...new Set([...subset.gone.keys(), ...subset.kept.keys()])].filter((code) => code !== 0);
+      const first = (code) => Math.min(subset.gone.get(code) ?? Infinity, subset.kept.get(code) ?? Infinity);
+      for (const code of subset.codes) {
+        subset.low = Math.min(subset.low, first(code));
+        subset.high = Math.max(subset.high, first(code));
+      }
+      subset.full = subset.codes.length === SUBSET_CODES;
+      subset.staying = subset.kept.size > 0 && !whole.has(font);
+      return subset;
+    });
+    // A font whose text isn't read is not judged here.
+    if (subsets.some((subset) => subset.unread)) continue;
+    // The order the subsets were begun in: by the first page they show a code on, a full one before one that isn't, and one
+    // that ended earlier before one that ended later (two full subsets can begin on a page that shows more than 255 different
+    // letters; their order in the family, which comes from a set, is not an order to rely on).
+    const ordered = [...subsets].sort((a, b) => (a.low - b.low) || ((a.full ? 0 : 1) - (b.full ? 0 : 1)) || (a.high - b.high) || 0);
+    // Every subset but the last full, and each begun no earlier than the one before ended.
+    if (!ordered.some((subset) => subset.full) || ordered.slice(0, -1).some((subset, i) => !subset.full || subset.high > ordered[i + 1].low)) continue;
+    // A page that goes first showed a code of the face (before any page that stays did) at or before the page where a subset
+    // before the last had its last code shown first: which of the codes of a page came first isn't known, so a split that page
+    // may have shaped is counted wherever that can't be ruled out.
+    let earliest = Infinity;
+    for (const subset of subsets) {
+      for (const [code, place] of subset.gone) if (code !== 0 && place < (subset.kept.get(code) ?? Infinity)) earliest = Math.min(earliest, place);
+    }
+    if (earliest === Infinity || earliest > ordered[ordered.length - 2].high) continue;
+    const stays = ordered.filter((subset) => subset.staying);
+    if (stays.length >= 2) for (const subset of stays) told.add(subset.font);
+  }
+  return told;
 }
 
 /**
@@ -2175,6 +2481,28 @@ function fontTells(ctx, font, gone, kept, cache) {
 // ---- The whole of it ----
 
 /**
+ * What `load` (a function that imports a module) gives, awaiting `tick` every twentieth of a
+ * second while it loads (a slow network, before the module's first use), so that a Cancel is heard
+ * then, not once it came; null where it doesn't load (offline before its first use).
+ */
+async function loaded(load, tick) {
+  const loading = Promise.resolve().then(load);
+  let settled = false;
+  const ended = loading.then(() => { settled = true; }, () => { settled = true; });
+  while (!settled) {
+    await tick?.();
+    let timer;
+    await Promise.race([ended, new Promise((ok) => { timer = setTimeout(ok, 50); })]);
+    clearTimeout(timer);
+  }
+  try {
+    return await loading;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Makes the document's fonts forget what only the pages that go show (`pictured`: their indices
  * in `nodes`): the pages about to become pictures in Redact PDF (all of them with its everyPage),
  * the pages removed in Reorganize PDF and Merge PDF. Called while those pages still have their content, resources and
@@ -2218,13 +2546,15 @@ function fontTells(ctx, font, gone, kept, cache) {
  * @param {PDFDict[]} nodes the pages' dictionaries, in order
  * @param {Set<number>} pictured
  * @param {() => Promise<void>} [tick]
- * @param {{ everyFont?: boolean, cache?: FontCache, telling?: boolean, namedFieldFonts?: boolean, stretches?: boolean, renumber?: object | (() => Promise<object>) }} [options] `cache`: one FontCache for all the parts of a split; `renumber`: renumber.js, or what loads it (awaited only when needed)
+ * @param {{ everyFont?: boolean, cache?: FontCache, telling?: boolean, namedFieldFonts?: boolean, stretches?: boolean, renumber?: object | (() => Promise<object>), named?: () => Promise<object> }} [options] `cache`: one FontCache for all the parts of a split; `renumber`: renumber.js, or what loads it (awaited only when needed); `named`: what loads named-glyphs.js (awaited only for a font that names its letters)
  * @returns {Promise<number>} with `telling`, how many fonts tell the order (0 otherwise)
  */
-export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE, telling = false, namedFieldFonts = false, stretches = false, renumber: load = null } = {}) {
+export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = false, cache = NO_CACHE, telling = false, namedFieldFonts = false, stretches = false, renumber: load = null, named: loadNamed = () => import('./named-glyphs.js') } = {}) {
   const { ctx, doc } = reader;
-  // Fonts are numbered again for one document alone, and only where the order of its pages counts.
-  let renumbering = load != null && telling && !everyFont && cache === NO_CACHE;
+  // Fonts are numbered again for one document alone, and only where the order of its pages counts;
+  // those that still tell something of it are counted then, also where renumber.js doesn't load.
+  const counting = load != null && telling && !everyFont && cache === NO_CACHE;
+  let renumbering = counting;
   let renumber = null;
   // Each page's place in the document, its first in the list: a font may number its codes in the
   // order the pages show them.
@@ -2236,7 +2566,7 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   const going = new Set(byPlace(new Set([...pictured].map((index) => nodes[index]))));
 
   // What the pages that go show, and with which fonts.
-  const hidden = new Reading(reader, { stretches, noting: renumbering });
+  const hidden = new Reading(reader, { stretches, noting: counting });
   for (const node of going) {
     await tick?.();
     hidden.place = places.get(node);
@@ -2278,30 +2608,13 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   // renumber.js is loaded only when a font the pages that go show is of a kind it knows (the
   // only fonts it may number again); should it not load (offline, never used before), the fonts
   // are left and counted as without it. While it loads (a slow network, before its first use),
-  // `tick` is awaited every tenth of a second, so that a Cancel is heard then, not once it came.
+  // `tick` is awaited every twentieth of a second, so that a Cancel is heard then, not once it came.
   if (renumbering && [...hidden.shown.keys()].some((font) => shapeOf(ctx, font))) {
-    if (typeof load === 'function') {
-      const loading = Promise.resolve().then(load);
-      let settled = false;
-      const ended = loading.then(() => { settled = true; }, () => { settled = true; });
-      while (!settled) {
-        await tick?.();
-        let timer;
-        await Promise.race([ended, new Promise((ok) => { timer = setTimeout(ok, 100); })]);
-        clearTimeout(timer);
-      }
-      try {
-        renumber = await loading;
-      } catch {
-        renumber = null;
-      }
-    } else {
-      renumber = load;
-    }
+    renumber = typeof load === 'function' ? await loaded(load, tick) : load;
   }
   renumbering &&= renumber != null;
   const checking = renumbering ? new renumber.Checking(ctx, new Set([...hidden.shown.keys()].filter((font) => renumber.watched(ctx, font)))) : null;
-  const staying = new Reading(reader, { stretches, noting: renumbering, watch: checking?.watched.size ? checking : null });
+  const staying = new Reading(reader, { stretches, noting: counting, watch: checking?.watched.size ? checking : null });
   // The pages that stay and weren't read, or not to their end.
   const notRead = [];
   // Whether the pages that stay, as far as they are read, show every code those that go show of
@@ -2355,21 +2668,35 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
   // of a font's codes first, and which of its codes give a space.
   const tellers = new Set();
   const firsts = new Set();
+  // Fonts that number their letters by first use whose staying pages show a code a page that went showed first in no way a
+  // viewer copies out as typed (see unspoken).
+  const unspokenFor = new Set();
   const spacesOf = new Map();
+  const settled = new Map();
+  // The first place a page that stays may show any font without being read to its end (every other page is going or staying).
+  let unreadFrom = Infinity;
+  for (const node of unreadThere) unreadFrom = Math.min(unreadFrom, places.get(node) ?? 0);
   if (telling && !everyFont) {
     for (const font of hidden.shown.keys()) {
       if (!staying.shown.has(font)) continue;
       const gone = codesOf(hidden, font);
       const kept = codesOf(staying, font);
       if (fontTells(ctx, font, gone, kept, cache)) tellers.add(font);
-      if (!renumbering) continue;
+      if (!counting) continue;
       try {
         if (shownFirstThere(gone, kept)) firsts.add(font);
-        const size = codeBytes(font);
-        const spaces = size ? spaceCodes(ctx, font, size, cache) : null;
-        if (spaces) spacesOf.set(font, spaces);
+        if (byFirstUse(ctx, font, firsts.has(font), tellers.has(font)) && unspoken(font, gone, kept, cache)) unspokenFor.add(font);
+        // Which codes give a space is only for numbering again.
+        if (renumbering) {
+          const size = codeBytes(font);
+          const spaces = size ? spaceCodes(ctx, font, size, cache) : null;
+          if (spaces) spacesOf.set(font, spaces);
+          settled.set(font, settledCodes(gone, kept, unreadFrom));
+        }
       } catch {
-        // Not understood: not numbered again.
+        // Not understood: not numbered again, and counted where it was found to tell before that or would count without numbering.
+        spacesOf.delete(font);
+        if (!gone.all && !kept.all && tellsOrder(gone.firsts, kept.firsts, kept.set)) tellers.add(font);
       }
     }
   }
@@ -2444,6 +2771,32 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     }
   }
 
+  // A font that names its letters is cut by the glyphs its codes' letter names lead to (named-glyphs.js, loaded
+  // for such a font alone); where that doesn't load (offline before its first use) the font is left whole, and counted.
+  let namedParts = null;
+  const uncut = new Set();
+  const named = [...hidden.shown.keys()].filter((font) => {
+    const kept = staying.shown.get(font);
+    return !whole.has(font) && kept !== undefined && kept !== ALL && namedTrueType(font);
+  });
+  if (named.length) {
+    namedParts = (await loaded(loadNamed, tick))?.namedParts ?? null;
+    if (!namedParts) for (const font of named) uncut.add(font);
+  }
+  // The boxes of the fonts that may be numbered again, before they forget and after (renumber.js's Boxes, the app's
+  // FontRenumbering.Boxes, 4.2.0): a font whose box says a letter only a page that goes showed was there is counted, not
+  // numbered again.
+  let boxes = null;
+  if (renumbering) {
+    try {
+      boxes = new renumber.Boxes(ctx, [...hidden.shown.keys()].filter((font) => {
+        const kept = staying.shown.get(font);
+        return !whole.has(font) && kept !== undefined && kept !== ALL;
+      }));
+    } catch {
+      boxes = null;
+    }
+  }
   let users = null;
   const usersOnce = () => (users ??= usersOf(reader));
   for (const [font, codes] of hidden.shown) {
@@ -2464,7 +2817,8 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     const forgotten = codes === ALL ? (code) => !kept.has(code) : (code) => codes.has(code) && !kept.has(code);
     const dropped = (code) => forgotten(code) && !spaces.has(code);
     // The map forgets code 32's letter where 32 stays only for PDFBox's width of the space.
-    const unmapping = unmapped && forgotten(32) ? (code) => code === 32 || dropped(code) : dropped;
+    const unmapsSpace = unmapped && forgotten(32);
+    const unmapping = unmapsSpace ? (code) => code === 32 || dropped(code) : dropped;
     if (codes !== ALL && ![...codes].some(dropped) && unmapping === dropped) continue;
     // The lists of every glyph the font program has, by name (/CharSet) or by CID (/CIDSet),
     // would still name those dropped now. No viewer needs either (the app's forgetCodes, 4.1.0).
@@ -2477,7 +2831,8 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     }
     const type3 = getName(font, 'Subtype') === 'Type3';
     if (type3) pruneCharProcs(ctx, font, kept, spaces, dropped);
-    else pruneProgram(reader, font, kept, spaces, dropped, usersOnce, cache);
+    // For a redaction, code 32's glyph, which stays for its width alone, has no outline: it is the letter that is the 32nd by first use.
+    else pruneProgram(reader, font, kept, spaces, dropped, usersOnce, cache, renumbering && unmapsSpace, namedParts);
     pruneToUnicode(ctx, font, unmapping, cache);
     if (getName(font, 'Subtype') !== 'Type0') {
       if (widths !== 'whole') pruneWidths(ctx, font, dropped, widths === 'mean');
@@ -2487,16 +2842,37 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
       if (widths !== 'whole') pruneCompositeWidths(ctx, font, dropped, usersOnce, widths === 'mean');
     }
   }
-  if (!renumbering) return tellers.size;
+  if (!counting) return tellers.size;
+  // The fonts counted: those that still tell, and those a code a page that stays shows that no viewer copies out as that
+  // page typed it, and the fonts of a face LibreOffice split, where a page that goes may have shaped the split (the
+  // app's FontCleanup.forget, 4.2.0). Where renumber.js didn't load, none was numbered again.
+  const told = (done) => {
+    const out = new Set();
+    for (const font of tellers) if (!done.has(font) || unspokenFor.has(font)) out.add(font);
+    for (const font of unspokenFor) out.add(font);
+    for (const font of splitFonts(hidden, staying, whole)) out.add(font);
+    for (const font of uncut) if (!done.has(font)) out.add(font);
+    return out.size;
+  };
+  if (!renumbering) return told(new Set());
 
   // Then the fonts that number their letters by first use are numbered again, where that is
   // understood beyond doubt; the others still tell, and the user is told of those.
+  // Where the boxes can't be known, every font counts as one whose box says too much.
+  let leaking = null;
+  try {
+    leaking = boxes?.leaking() ?? null;
+  } catch {
+    leaking = null;
+  }
   const wantedFonts = [];
   for (const font of hidden.shown.keys()) {
     const kept = staying.shown.get(font);
     const spaces = spacesOf.get(font);
     if (kept === undefined || kept === ALL || !spaces) continue;
-    wantedFonts.push({ font, kept: new Set(kept), spaces, first: firsts.has(font), tells: tellers.has(font) });
+    wantedFonts.push({
+      font, kept: new Set(kept), spaces, first: firsts.has(font), tells: tellers.has(font), leaks: leaking === null || leaking.has(font), settled: settled.get(font) ?? 0,
+    });
   }
   let done;
   try {
@@ -2510,11 +2886,12 @@ export async function forgetFonts(reader, nodes, pictured, tick, { everyFont = f
     if (e instanceof renumber.Stopped) throw e.cause;
     done = new Set();
   }
-  return [...tellers].filter((font) => !done.has(font)).length;
+  return told(done);
 }
 
 // What renumber.js reads fonts and pages with: the same readers this file cuts fonts by, none of
 // which reordering.js (which writes the new programs) uses.
 export {
   codeBytes, walk, fixedPitch, meanOf, differencesOf, compositeWidths, dictionaryWidth, tableOf, cmapPairs, simpleGlyphs, namedGlyphs,
+  fontsNamed, PDFJS_SPACE_CODES, hasActualText, isGroup,
 };

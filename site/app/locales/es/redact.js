@@ -11,7 +11,7 @@ export default {
   redact_find_too_many: 'Demasiadas coincidencias: Usugami guarda hasta {1} recuadros. Prueba con una frase más larga.',
   redact_too_many: 'Usugami guarda hasta {1} recuadros.',
   redact_find_failed: 'No se pudo buscar en este PDF.',
-  redact_font_order: 'Una fuente de este PDF numera sus letras en el orden en que el documento las usó por primera vez. Ese orden sigue en el PDF guardado y puede revelar algunas de las primeras letras de las páginas censuradas. Para descartarlo, vuelve a censurar el PDF con "Guardar cada página como imagen" activado.',
+  redact_font_order: 'Una fuente de este PDF aún conserva rastros de las páginas censuradas: el orden en que el documento usó sus letras por primera vez, el texto que da una letra al copiarla o el tamaño de su letra más grande. Eso puede revelar algunas de las letras de esas páginas. Para descartarlo, vuelve a censurar el PDF con "Guardar cada página como imagen" activado.',
   redact_name_changed: 'El nombre del archivo contenía lo que buscaste, así que el PDF censurado se llama {1}.',
   redact_find_unread: { one: 'Buscar texto no puede leer parte del texto de la página {1}. Revisa esa página por tu cuenta y dibuja recuadros donde haga falta.', many: 'Buscar texto no puede leer parte del texto de las páginas {1}. Revisa esas páginas por tu cuenta y dibuja recuadros donde haga falta.', other: 'Buscar texto no puede leer parte del texto de las páginas {1}. Revisa esas páginas por tu cuenta y dibuja recuadros donde haga falta.' },
   redact_find_unread_all: 'Buscar texto no puede leer parte del texto de este PDF. Revisa todas las páginas por tu cuenta y dibuja recuadros donde haga falta.',

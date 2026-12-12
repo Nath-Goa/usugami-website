@@ -1,5 +1,10 @@
 // The parts of numbering a font's letters again that need no PDF library, for Redact PDF (the
-// app's core/FontReordering.kt, 4.1.0, ported whole; renumber.js is its FontRenumbering).
+// app's core/FontReordering.kt, 4.2.0, ported whole; renumber.js is its FontRenumbering). The
+// 4.2.0 additions: a pinned code that keeps its number (plan, newNumbers), the box of a program's
+// glyphs and the edges of a font box it reaches (Glyphs.box, touched, with the head box kept
+// where it is the font box), names that are only the old order (ordinal, ordinalNames), and the
+// way a long loop is stopped (guarding, TICK_EVERY), which cff-reordering.js and
+// type1-reordering.js share.
 // LibreOffice and cairo give a font's letters their codes, and its glyphs their places in the
 // program, in the order the document first shows them. A page that stays keeps its codes when a
 // redacted one goes, and the codes and glyphs it still has then spell, in that order, the letters
@@ -12,7 +17,8 @@
 // pages that stay show the same text give the same bytes, whatever the pages that went showed. A
 // glyph is known by its digest (Glyphs.digest), which leaves its number out.
 //
-// Only TrueType programs are read, and only those with no table this doesn't know (a table that
+// Only TrueType programs are read here (the CFF ones by cff-reordering.js, the Type 1 ones by
+// type1-reordering.js), and only those with no table this doesn't know (a table that
 // lists something for each glyph, as kern or GSUB do, would keep the old order): anything not
 // fully understood gives null, and the font is then left as it is.
 //
@@ -391,6 +397,28 @@ export class Glyphs {
     return digest;
   }
 
+  /** The program's design units to the em (head), 0 where it says none. */
+  get unitsPerEm() {
+    const head = this.table('head');
+    return head ? u16(this.program, head.offset + 18) : 0;
+  }
+
+  /**
+   * The box of all the glyphs' outlines ([xMin, yMin, xMax, yMax]) as their headers give it, in
+   * design units; null where no glyph has an outline.
+   */
+  box() {
+    let out = null;
+    for (let glyph = 0; glyph < this.count; glyph++) {
+      if (this.starts[glyph + 1] - this.starts[glyph] < 10) continue;
+      const at = this.glyf.offset + this.starts[glyph];
+      if (s16(this.program, at) === 0) continue;
+      const next = [s16(this.program, at + 2), s16(this.program, at + 4), s16(this.program, at + 6), s16(this.program, at + 8)];
+      out = out ? [Math.min(out[0], next[0]), Math.min(out[1], next[1]), Math.max(out[2], next[2]), Math.max(out[3], next[3])] : next;
+    }
+    return out;
+  }
+
   /** Whether the program's name table holds `text`, in the one-byte form of a Mac name or in UTF-16 as Windows has it. */
   names(text) {
     const name = this.table('name');
@@ -579,8 +607,14 @@ export class Plan {
  * glyph that looks the same. `size` is how many codes there may be (256 or 65536). Null where a code
  * other than 0 leads to glyph 0 or past the program's glyphs, a record is missing, or two live codes
  * would need more than `size` codes.
+ *
+ * With a `pinned` code (live, other than 0), it keeps its number and the others are numbered 1 and
+ * up around it, skipping that number: for a font whose space is the letter at one code (32), which
+ * is the same in every version of the document. Null where another code's record is equal to its
+ * own, or there are too few others to fill the numbers below it. (The last argument, so that a
+ * caller with none passes nothing.)
  */
-export function plan(glyphs, live, size, identity, glyphOf, records) {
+export function plan(glyphs, live, size, identity, glyphOf, records, pinned = -1) {
   const liveCodes = [...live];
   const coded = [...new Set(liveCodes.filter((code) => code !== 0))].sort((a, b) => a - b);
   if (coded.some((code) => !Number.isInteger(code) || code < 0 || code >= size)) return null;
@@ -592,16 +626,18 @@ export function plan(glyphs, live, size, identity, glyphOf, records) {
     if (!record) return null;
     withDigest.push([...record, glyphs.digest(glyphs0[i])]);
   }
-  const placed = places(withDigest);
+  // Each live code's new number.
+  const newOf = newNumbers(withDigest, coded, pinned);
+  if (!newOf) return null;
   const codes = new Int32Array(size).fill(-1);
   if (liveCodes.includes(0)) codes[0] = 0;
-  coded.forEach((code, i) => { codes[code] = placed[i] + 1; });
-  // (Not Math.max(...placed): a composite font may have more codes than a call takes arguments.)
-  const newCodes = placed.reduce((most, place) => Math.max(most, place), -1) + 2;
+  coded.forEach((code, i) => { codes[code] = newOf[i]; });
+  // (Not Math.max(...newOf): a composite font may have more codes than a call takes arguments.)
+  const newCodes = newOf.reduce((most, number) => Math.max(most, number), 0) + 1;
   if (newCodes > size) return null;
   // The old glyph of each new code, the first code of the equal ones standing for them all.
   const glyphOfNew = new Int32Array(newCodes);
-  coded.forEach((_, i) => { glyphOfNew[placed[i] + 1] = glyphs0[i]; });
+  coded.forEach((_, i) => { glyphOfNew[newOf[i]] = glyphs0[i]; });
 
   const order = [0];
   const first = new Map();
@@ -622,9 +658,37 @@ export function plan(glyphs, live, size, identity, glyphOf, records) {
     if (newGlyph[old] < 0) newGlyph[old] = byCode[code];
   }
   // Every old glyph of a live code leads where its code does.
-  coded.forEach((_, i) => { if (newGlyph[glyphs0[i]] < 0) newGlyph[glyphs0[i]] = byCode[placed[i] + 1]; });
+  coded.forEach((_, i) => { if (newGlyph[glyphs0[i]] < 0) newGlyph[glyphs0[i]] = byCode[newOf[i]]; });
   addParts(glyphs, order, first, newGlyph);
   return new Plan(codes, Int32Array.from(order), newGlyph, identity ? null : byCode);
+}
+
+/**
+ * The new number of each of the live codes `coded` (sorted, none of them 0) whose records are
+ * `records` (each a list of byte fields, as for `places`): 1 and up in the order of the records,
+ * equal ones as one, as an Int32Array. With a `pinned` code (one of `coded`, 1 or more) it keeps
+ * its number and the others are numbered around it, skipping that number; null where another
+ * code's record is equal to its own, or there are too few others to fill the numbers below it. Also for the fonts of cff-reordering.js
+ * and type1-reordering.js, whose codes are numbered the same way.
+ */
+export function newNumbers(records, coded, pinned = -1) {
+  const newOf = new Int32Array(coded.length);
+  if (pinned < 0) {
+    const placed = places(records);
+    for (let i = 0; i < coded.length; i++) newOf[i] = placed[i] + 1;
+    return newOf;
+  }
+  const at = coded.indexOf(pinned);
+  if (at < 0 || pinned < 1) return null;
+  const others = [];
+  for (let i = 0; i < coded.length; i++) if (i !== at) others.push(i);
+  if (others.some((i) => compareRecords(records[i], records[at]) === 0)) return null;
+  const placed = places(others.map((i) => records[i]));
+  // The numbers below the pinned one must all be taken: none is left empty.
+  if (placed.reduce((most, place) => Math.max(most, place), -1) + 1 < pinned - 1) return null;
+  newOf[at] = pinned;
+  others.forEach((i, k) => { newOf[i] = placed[k] + 1 < pinned ? placed[k] + 1 : placed[k] + 2; });
+  return newOf;
 }
 
 /**
@@ -851,12 +915,25 @@ function writing(glyphs, plan, fontBox) {
  * order), to within one of those and a unit of the font's own: writers round or cut it off.
  */
 function isFontBox(head, fontBox) {
-  if (!fontBox || fontBox.length !== 4 || [...fontBox].some((v) => typeof v !== 'number' || !Number.isFinite(v))) return false;
-  const em = u16(head, 18);
-  if (em === 0) return false;
-  const scale = em / 1000;
+  if (!fontBox) return false;
+  const edges = [0, 1, 2, 3].map((k) => s16(head, 36 + 2 * k));
+  return touched(edges, u16(head, 18), fontBox).every(Boolean);
+}
+
+/**
+ * Which edges (left, bottom, right, top) of `fontBox`, the box a PDF gives a font in thousandths
+ * of the em (corners in any order), the box `box` of glyphs ([xMin, yMin, xMax, yMax], from
+ * Glyphs.box), in `unitsPerEm` units to the em, reaches: to within one of those thousandths and
+ * a unit of the font's own, as writers round or cut it off. None (four false) where either is
+ * missing or isn't a number, or the em is 0.
+ */
+export function touched(box, unitsPerEm, fontBox) {
+  const none = [false, false, false, false];
+  const number = (v) => typeof v === 'number' && Number.isFinite(v);
+  if (!box || box.length !== 4 || !fontBox || fontBox.length !== 4 || ![...fontBox].every(number) || ![...box].every(number) || !unitsPerEm) return none;
+  const scale = unitsPerEm / 1000;
   const corners = [Math.min(fontBox[0], fontBox[2]), Math.min(fontBox[1], fontBox[3]), Math.max(fontBox[0], fontBox[2]), Math.max(fontBox[1], fontBox[3])];
-  return corners.every((corner, k) => Math.abs(s16(head, 36 + 2 * k) - corner * scale) <= scale + 1);
+  return corners.map((corner, k) => Math.abs(box[k] - corner * scale) <= scale + 1);
 }
 
 /**
@@ -1068,6 +1145,75 @@ export function recodedInto(string, size, codes, out, at) {
     }
   }
   return at + string.length;
+}
+
+// ---- Names that are only the old order ----
+
+/**
+ * Whether names that are one prefix and decimal digits are only the order of the codes they name:
+ * `numbers`, the digits' values for the codes in their order, rise, and none is over `most` (real
+ * glyph numbers lie above the count of a subset's codes, so a few emoji do not look ordinal by
+ * chance). Values are numbers (up to nine digits).
+ */
+export function ordinal(numbers, most) {
+  return numbers.length > 0 && numbers.every((n) => n >= 0 && n <= most) && numbers.every((n, i) => i === 0 || numbers[i - 1] < n);
+}
+
+const ORDINAL = /^(\D*)(\d{1,9})$/;
+
+/**
+ * Whether `names`, those of glyphs in the order the program holds them, are one prefix and decimal
+ * digits that rise with that order and lie within `most` (see `ordinal`): names that are only the
+ * old order.
+ */
+export function ordinalNames(names, most) {
+  let prefix = null;
+  const numbers = [];
+  for (const name of names) {
+    const match = ORDINAL.exec(name);
+    if (!match) return false;
+    if (prefix !== null && prefix !== match[1]) return false;
+    prefix = match[1];
+    numbers.push(Number(match[2]));
+  }
+  return ordinal(numbers, most);
+}
+
+// ---- Stopping a long run ----
+
+/** What a tick threw (a cancel), carried through code that turns damaged data into null. */
+class Interrupted extends Error {
+  constructor(cause) {
+    super('Interrupted');
+    this.cause = cause;
+  }
+}
+
+/** How many glyphs (or digests of glyphs) a plan goes through between two ticks. */
+export const TICK_EVERY = 64;
+
+/**
+ * What `body` gives, called with `check` (an async function, or null where there is no `tick`)
+ * wrapped so that whatever the tick throws (a cancel) passes through the catching of damaged data,
+ * which gives null, and is thrown again as it was: the app's CffReordering.guarding. Any other
+ * error, a read past the end of a program, say, is damage and gives null.
+ */
+export async function guarding(tick, body) {
+  const check = tick
+    ? async () => {
+      try {
+        await tick();
+      } catch (e) {
+        throw new Interrupted(e);
+      }
+    }
+    : null;
+  try {
+    return await body(check);
+  } catch (e) {
+    if (e instanceof Interrupted) throw e.cause;
+    return null;
+  }
 }
 
 /**

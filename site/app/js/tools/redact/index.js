@@ -482,9 +482,10 @@ export async function mount(ctx) {
     showResultScreen();
     ctx.pushStep('result');
     // The file's name held what Find text looked for, so the PDF is named Redacted_PDF; and a font
-    // whose letters are numbered in the order the document first used them still tells something
-    // of the redacted pages: the result says each in a note (showResultScreen), read out once
-    // here, as the PDF first shows (not when the same result shows again).
+    // still tells something of the redacted pages (the order the document first used its letters
+    // in, the text a letter copies out as, the size of its largest letter, as redact_font_order
+    // says): the result says each in a note (showResultScreen), read out once here, as the PDF
+    // first shows (not when the same result shows again).
     const notes = resultNotes(out);
     if (notes) announce(notes.join(' '));
   }

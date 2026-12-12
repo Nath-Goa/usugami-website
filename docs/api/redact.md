@@ -215,7 +215,10 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   widths and map go with it);
 - a font they do use loses the codes only the pages that go show (with `everyFont`, every code
   the pages that stay don't show): their entries in `/ToUnicode` (only the
-  `bfchar` and `bfrange` sections are written again, the entries left as they were written; a
+  `bfchar` and `bfrange` sections are written again, in one form that depends only on the entries
+  that stay, as the app's `FontForgetting.withoutCodes` does since 4.2.0: the entries as they were
+  written and in their order, a hundred to a section, with no blank line where a section was emptied,
+  so two maps that differ only in the codes that went give the same bytes; a
   map the cut would leave without any entry keeps one, the lowest code dropped given U+FFFD: pdf.js
   takes an empty map for none and reads the codes that stay through the encoding instead, and a
   space would be PDFBox's space) and in
@@ -243,17 +246,33 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   glyph beyond doubt: a composite font with `Identity-H`/`-V` and TrueType outlines (`CIDFontType2`,
   `/CIDToGIDMap` `Identity` or a stream; the program's own `cmap` table loses the blanked
   glyphs' characters too), a one-byte TrueType font that is symbolic, has no `/Encoding`
-  and whose program has a single (1, 0) `cmap` table (as LibreOffice and ReportLab make them), and
-  a Type 3 font whose `/Differences` name every code that stays. The TrueType program is written
+  and whose program has a single (1, 0) `cmap` table (as LibreOffice and ReportLab make them), a
+  one-byte TrueType font that names its letters (`/WinAnsiEncoding` or `/MacRomanEncoding`, or a
+  dictionary of either with `/Differences`, not symbolic: what Word and cairo write; `namedParts`
+  in `named-glyphs.js`, the app's `FontCleanup.namedGlyphs`; the file is fetched only for such a
+  font, and a font it can't be fetched for stays whole and is counted), and
+  a Type 3 font whose `/Differences` name every code that stays. A font that names its letters is
+  found by the name of each code's letter, in the program's Unicode table, else its Mac one: each
+  code that stays must be found so, by a name of the Latin sets, or the font is left whole; what stays
+  is taken widely (every glyph any table, the glyph names or the code itself gives it), what is
+  blanked narrowly (the glyphs the dropped codes' names lead to and no glyph that stays; its
+  characters leave the `cmap` too). The TrueType program is written
   again with the same tables, `glyf` and `loca` anew, checksums set; a blanked glyph's numbers go
   from the tables that list some for each glyph (its width and side bearing in `hmtx` and `vmtx`,
   where a glyph that stays past the last full entry doesn't still take that entry's width; its
   widths at set sizes in `hdmx`; its byte in `LTSH`), set to 0 where they stand, and a `post` table
   that names the glyphs is cut to the form that names none (version 3), as the app's
-  `FontForgetting.metricsWithout` and `postWithoutNames` (4.1.0) do;
+  `FontForgetting.metricsWithout` and `postWithoutNames` (4.1.0) do. Where the fonts are numbered
+  again and code 32 stays only for the width of a space (no page that stays shows it, the map gives
+  no space), its glyph is emptied too but keeps its advance and its side bearing, and loses its
+  character in the program's `cmap` (`blankGlyphs`' `hollow`, the app's `FontForgetting` hollow glyph
+  of 4.2.0), so the space is as wide and the glyph tells nothing;
 - every other kind keeps its program byte for byte (Type 1, CFF/`FontFile3`, TrueType fonts with a
-  named or Unicode encoding): only its map, widths and differences are cut. A composite font's
-  `/W2` (vertical metrics) is left.
+  Unicode or another encoding than those): only its map, widths and differences are cut. A composite font's
+  `/W2` (vertical metrics) is left. Forgetting writes only TrueType programs: the app also blanks
+  the outlines of the letters gone in a CFF and a Type 1 program (`CffForgetting`,
+  `Type1Forgetting`), which the web doesn't (see Differences); where numbering fonts again
+  understands such a font it writes its program anew with only the glyphs that stay.
 - the codes that give a font's space are never forgotten, even where only the pages that go show
   one: viewers and text extraction size the gaps between words by the space's width. They are the
   codes the map gives a space, those `/Differences` names `space`, and those PDFBox (the app's
@@ -263,7 +282,11 @@ glyph drawings, annotation looks), and the codes the pages that stay show with t
   letters as the text first uses them, it is often a letter only the pages that go showed. Where
   PDFBox may size a space by the average of the font's widths instead (no width for the space,
   as in a Type 3 font without one or TeX's bitmap fonts), the widths stay whole where cutting
-  them would change that average; where the map isn't understood, they stay whole.
+  them would change that average; where the map isn't understood, they stay whole. That average
+  is the constant 500 that PDFBox gives a CFF font (a Type 1 font with a `/FontFile3` program) and
+  a Type 0 font of `CIDFontType0`, whatever its widths say, so for those the widths are cut
+  freely (a `/W` list no longer starts at an unused CID 0): so they are by Reorganize PDF, Merge
+  PDF and Split PDF, which share this code and, since 4.2.0, write such a list as the app does.
 
 A page that stays must look and copy out exactly as before, so anything not fully understood leaves
 fonts whole: an operator with operands the PDF format doesn't give it (`BX` and `EX`, which mark a
@@ -323,87 +346,202 @@ A font that can't be read for that counts by `tellsOrder` alone (the codes risin
 goes showed first kept). These are found while the fonts are as they were, before anything is cut.
 Redact then numbers again those it understands beyond doubt (see the next paragraph), and counts
 the others (`fontsTelling`), for the screen to say `redact_font_order` once the PDF is made: as
-the app counts them, only the fonts still telling once it has numbered what it could (Type 1, CFF
-and Type 3 fonts, and a font of a known shape that met one of the refusals below). A page that
+the app counts them (its `FontCleanup.forget` of Android 4.2.0), the fonts still telling once it
+has numbered what it could, that is a Type 1, CFF or Type 3 font of a shape the next paragraph
+doesn't list, and a font of a known shape that met one of the refusals below. A page that
 stays and can't be read counts as showing every code of the fonts it can reach, once all are read;
-what was read of them still counts, as in the app.
+what was read of them still counts, as in the app. Three more counts, which a font numbered again
+can still earn (the app's, each pinned by a test of tests/redact-renumber.test.mjs):
+- a code a page that stays shows that a page that goes showed first, where what the page that stays
+  copies out may be what only the page that goes typed (`unspoken`, the app's `FontCleanup.unspoken`):
+  the code is shown only inside an `/ActualText` span, a form or an annotation's look (the reading
+  tells a code a page shows bare, outside a marked-content span with `/ActualText`, from one it
+  doesn't: `Reading.bare`, for a name in a `BDC` that leads to no `/Properties` counts as a span),
+  or it is shown bare and its `/ToUnicode` entry is a group of letters (`isGroup`: more than one
+  character, one of them not ASCII, a variation selector or a joiner not counted), which is the
+  text the page that went typed for the glyph. An entry of ASCII letters alone (`ffi`) is what any
+  page would have typed, and is not counted;
+- a TrueType font whose box, its descriptor's `/FontBBox` and the program's `head`, is the box of a
+  letter only a redacted page showed (renumber.js's `Boxes`, the app's `FontRenumbering.Boxes`):
+  some writers (cairo, with LibreOffice 24.2's PDFs) put the box of every letter of the document
+  into every subset, and numbering again leaves a box as it is. Fonts that share one `/FontBBox`
+  are judged together (an edge that a glyph of one reached and no glyph of any reaches now says
+  something; one that can't be read makes the others say it), as are those whose box can't be
+  found out. A font of any other program has no such rule. This refuses some fonts Android 4.1.0
+  numbered again, as the app does: each is counted and left (its program is cut all the same, as
+  forgetting alone cuts it; a font that names its letters is cut before the box is looked at again,
+  as the app's is, which is how its box is found out);
+- the fonts of a face LibreOffice wrote as several subsets, beginning a new one at every 255
+  letters of the document by first use, where a page that goes may have shaped the split
+  (`splitFonts`, the app's `FontCleanup.splitFonts`): each subset a page that stays shows is
+  counted when two or more are, as nothing here can move a letter from one subset to the next. Only
+  where every subset but the last holds exactly 255 codes, in the order they were first shown;
+  cairo's way of splitting, a Type 0 family, and a PDF Redact PDF saved before are not counted.
 
-**Numbering fonts again** (`redact/renumber.js`, the app's `data/FontRenumbering.kt` of 4.1.0, ported
-whole, with `reordering.js` for the app's `core/FontReordering.kt`, `tokens.js` for
-`core/ContentTokens.kt` and `sha256.js` for Java's SHA-256, and `kinds.js`, the kinds' shapes
-alone; Redact only: `redactPdf` hands `forgetFonts` what loads the module (`renumber`, a dynamic
-import), and `fonts.js` imports only `kinds.js`, so Reorganize, Merge and Split, which never number
-fonts again, neither load nor run the four files, nor does Redact for a PDF whose pages that become
-pictures show no font of a kind of `kinds.js`; as in the app, only with `telling`, without
-`everyFont` and without a shared `cache`). Once the fonts have forgotten, a font a page that
-stays shares with one that goes is written again: its codes, its glyphs in the program, its widths,
-its `/ToUnicode` map and everything ordered by them, in an order that depends only on the letters
-left, and the strings the pages that stay show with it (in their content, forms and annotation
-looks) are written again to match, so they look and copy out as before with other bytes. The kinds
-are the rows of `kinds.js`'s `SHAPES` (what each is, which fonts are watched, which wanted), joined in
-`renumber.js` with their ways of being written again (`WAYS`: `shape` and `glyphs`) into `KINDS`; one
-`prepare` serves them all, and a further kind is a row more in `SHAPES` and its ways in `WAYS`:
+All three are found while reading, with no module loaded: they are counted when `renumber.js`
+doesn't load, too.
+
+**Numbering fonts again** (`redact/renumber.js`, the app's `data/FontRenumbering.kt` of Android 4.2.0
+(that of 4.1.0 and the kinds 4.2.0 added), ported whole, with `reordering.js` for the app's
+`core/FontReordering.kt`, `cff-reordering.js` for `core/CffReordering.kt` and `type1-reordering.js`
+for `core/Type1Reordering.kt` (each with the reader of CFF or Type 1 programs it stands on, from
+`CffForgetting` and `Type1Forgetting`), `tokens.js` for `core/ContentTokens.kt`, `sha256.js` for
+Java's SHA-256, and `kinds.js`, the kinds' shapes alone; Redact only: `redactPdf` hands `forgetFonts`
+what loads the module (`renumber`, a dynamic import), and `fonts.js` imports only `kinds.js`, so
+Reorganize, Merge and Split, which never number fonts again, load none of them, nor does Redact for a
+PDF whose pages that become pictures show no font of a kind of `kinds.js`; as in the app, only with
+`telling`, without `everyFont` and without a shared `cache`). Once the fonts have forgotten, a font a
+page that stays shares with one that goes is written again: its codes, its glyphs in the program,
+its widths, its `/ToUnicode` map and everything ordered by them, in an order that depends only on
+the letters left, and the strings the pages that stay show with it (in their content, forms and
+annotation looks) are written again to match, so they look and copy out as before with other bytes.
+The kinds are the rows of `kinds.js`'s `SHAPES` (what each is, which fonts are watched, which wanted,
+which module holds its own steps), joined in `renumber.js` with their ways of being written again
+(`WAYS`) into `KINDS`; one `prepare` serves the TrueType kinds, a kind of its own module brings its
+`prepare` and `verified`, and a further kind is a row more in `SHAPES` and its ways in `WAYS`:
 - `SIMPLE`, LibreOffice's TrueType subsets (one byte a code, no `/Encoding`, symbolic, codes from 0),
   numbered again when a page that goes showed one of its codes first;
 - `COMPOSITE`, cairo's (and pdf-lib's) Type0 fonts, Identity-H over a CIDFontType2 font whose codes
   are its glyphs' numbers: codes, `/W`, the map, the glyphs and the strings, where the font tells;
+  also cairo's with no space in its `/ToUnicode` (see the pinned code below);
 - `NAMED`, cairo's TrueType fonts that name their letters by WinAnsi: the codes are the letters'
   own and stay, as do the pages; the program's glyphs and tables and the map are written again,
   where the font tells (the glyphs a code leads to are found every way a viewer looks, the post
-  table's names too).
+  table's names too);
+- `TYPE3`, LibreOffice's font of emoji pictures (a Type 3 font from a bitmap emoji font such as
+  Noto Color Emoji: an `/Encoding` of `/Differences` named `gid` and digits, a procedure of pictures a
+  glyph; `renumber-type3.js`): its glyphs are named by what they draw (a hash of their pictures,
+  `I` and 16 hexadecimal digits), numbered by the codes' order, their procedures renamed to match,
+  each kept code's width and procedure the same but for the picture names. cairo's Type 3 fonts,
+  colour-layer emoji (Segoe UI Emoji) and any other Type 3 font stay counted;
+- `CFF_NAMED` and `CFF_CID`, the two shapes cairo writes of a CFF program (`/FontFile3`): a Type 1
+  font with a WinAnsi or MacRoman encoding whose program names its glyphs (the codes stay, the glyphs
+  and the names are written again; no page is changed), and a Type 0 font of Identity-H over a
+  CIDFontType0C (codes, `/W`, map and glyphs again, the strings too); `renumber-cff.js` with
+  `cff-reordering.js`, whose reader refuses every CFF program not written as cairo writes it
+  (predefined charsets and encodings, unknown operators, a font dictionary, synthetic fonts, more
+  than one font); any other CFF font stays counted;
+- `TYPE1_CODED` and `TYPE1_NAMED`, LibreOffice's Type 1 fonts (an OpenType of PostScript outlines
+  embedded as Type 1: one byte a code, no `/Encoding`, symbolic; the font number LibreOffice gives
+  each, the program's `/UniqueID`, is left out of the new program) and cairo's (a Latin encoding by
+  name, whose codes stay); `renumber-type1.js` with `type1-reordering.js`. Real Type 1 fonts (Charter,
+  pdfTeX's), a letter with no entry in the map (Thai Loma), `seac`, subroutines beyond LibreOffice's
+  five, an `/XUID` and Hebrew subsets whose first 32 letters the pages that stay don't explain
+  stay counted.
+
+The app has no sound rule for a glyph that stands for several letters, and nothing here numbers
+one again beyond the kinds above: a font where a code is such a glyph and that is no kind above
+stays as forgetting leaves it, and is counted.
+
+A font a form only lists (`/AcroForm /DR`, where LibreOffice lists every font of the PDF) is numbered
+again where no field may be written in it; the app's `FieldFonts` (`renumber.js`), noted dictionary
+by dictionary while the survey reads, says which may: the names the `/DA` strings set with `Tf`,
+under whatever list, and `Helv` and `ZaDb`, which a field without a `/DA` is drawn with. When a
+`/DA` can't be read (it is no plain text, has a byte of 0 or past 127, a byte order mark among
+them, or sets no font), or a field or comment has rich text (`/DS`, `/RV`, `/RC`, the flag in
+`/Ff`), XFA or a script (`/JS`), any font of a form's list may be written in, and each is left whole
+and counted. A font only listed under another name than those is numbered again. Where a
+fixed-pitch composite font's code 32 and the width pdf.js takes for its space would change
+(`spaceWidths`), the font is counted.
+
+A cairo font with no space in its map (`unmapped`): PDFBox sizes a space by code 32's width, which
+cairo gives to its 32nd letter by first use, so another letter at code 32 may be another width.
+Where all the letters are as wide, the plain way is checked and holds. Where the pages that stay
+show the font's first 32 letters one after the other, before any page that goes could show it
+(`settled` at least 32; fonts.js's `settledCodes`, the app's `FontCleanup.settledCodes`), that
+letter keeps its code 32 and the others are numbered around it (the pinned retry, for `SIMPLE`,
+`COMPOSITE`, `CFF_CID` and `TYPE1_CODED`: tried after the plain way is refused, and the only way for
+a `TYPE1_CODED` font whose last character is 32 or more). Otherwise the font stays and is counted.
 
 All or nothing, font by font: everything is made in memory and checked first, then one synchronous
 step puts it in place (each content stream replaced under its reference, each entry set, noted so
 that it is undone should anything throw), and the reader's operators of what was replaced are
 dropped. The app has PDFBox read each new font code by code; here `fonts.js`'s own readers (widths,
 maps, the glyph each code leads to, spaces, fixed pitch) and a glyph outline reader written apart
-from `reordering.js` compare the old font with the new one, code by code and point by point;
-`reordering.holds` checks each glyph written by its digest; each page or form is read again alone
-and must give the same places of its strings, and each new content stream must read as the old one
-but for the strings replaced. Read again, a content stream is decoded as the app's `decodesCleanly`
-decodes it (`java.util.zip`'s `Inflater`): its zlib data and their checksum where they end, so that
-bytes after them which `/Length` counts (a line end before `endstream`) are let be, and its bytes
-must be those first read, by their length and Adler-32. A font's space, which must stay as wide, is
-taken as PDFBox's `getSpaceWidth` takes it: the width its map's space or code 32 is listed with,
-else the advance of the glyph code 32 leads to, glyph 0 (`.notdef`) where it leads to none or past
-the program's glyphs, and only then the mean width (so a subset without a space, cairo's bold or
-styled runs, is numbered again as in the app). Whatever isn't understood beyond doubt leaves the font exactly as
-forgetting left it, and it is counted: a string that isn't sure to be read as these bytes by every
-viewer, a form drawn with fonts of the same name, word spacing (`Tw`, `"`), an inline image, a `Q`
-with nothing saved, something that could show the font's codes and wasn't read (a page not read to
-its end, a graphics state's `/Font`, a Type 3 glyph, a pattern or soft mask showing its text), a
-font a form field may be drawn with (`/AcroForm /DR`), `/Names /Pages` or `/Templates`, a program
-with a table not known (`GSUB`, …) or tables that share bytes, a descriptor, program or descendant
-two fonts use, a map that isn't a plain stream or uses `/UseCMap`, a kept code without letters, and
-a `/BaseFont` or `/FontName` whose new name MuPDF would take for a DynaLab font where the old one it
-replaces wasn't, or the other way round (`reordering.dynaLab`, MuPDF's `is_dynalab`: the name holds
-HuaTian or MingLi, or it or its part after the tag begins DF or DLC; MuPDF then draws a TrueType
-font through its own hinting, so the letters would look a little different), which, as new tags
-never begin DF or DLC (`reordering.tag` hashes the digest again until it doesn't), refuses a font
-whose old tag does (the app's fix after 4.1.0, commit 564b051c).
-`tick` is awaited between fonts, codes, pages and streams, never while anything is put in place, so
-a cancel leaves the document as it was. Nothing is kept between two calls. What it costs: nothing
-for a PDF without such a font (no font of the shapes above among those the pages that go showed:
-the four files aren't loaded and the pages are read as before); for one with such a font, about
-1 to 1.6 ms more a page of text that stays for LibreOffice's font and 0.5 ms for cairo's composite one
-(in Chromium on a laptop, Redact PDF whole, page 1 boxed, the median of five runs: LibreOffice
-pages of 45 lines, each shuffled, 10, 100 and 300 pages 21, 147 and 467 ms more, of 45 lines alike
-15, 108 and 303 ms more, 0.38 s without it for 300 pages; a composite font's 300 pages 161 ms more;
-the longest the page went without a turn 65 ms, with it or without). Most of it is reading the
-pages that stay a second time with each string's place, and packing their content streams again,
-which are packed at fflate's level 3 (`CONTENT_LEVEL`: a page of text about 6 % larger than at
-pdf-lib's level 6, in half the time). The four files are 130 KB (40 KB compressed), with 4.6 KB of
-`kinds.js` and 12 KB more of `fonts.js` loaded with the rest of Redact's engine. They are loaded the
-first time a PDF needs them (`loadRenumbering` in `redact.js`, a dynamic import); the service
-worker keeps them then, as it keeps any module as it is first used (and fetches them again for a
-new version, with what they import), so they work offline afterwards. Offline before that first
-use, the import fails, and the fonts are left as forgetting alone leaves them and counted, so the
-screen says `redact_font_order`. While they load, `tick` is awaited every tenth of a second, so a
-Cancel on a slow or stalled network is heard at once, not when the import ends.
+from `reordering.js` compare the old font with the new one, code by code and point by point for a
+TrueType font; `reordering.holds` checks each glyph written by its digest. For a CFF or a Type 1
+program there is no such reader (the web has no CFF or Type 1 outline reader, where the app has
+PDFBox's): the new program is built from the old glyphs' bytes (every charstring and every
+subroutine a kept glyph calls copied byte for byte, unused ones one return byte; Type 1's decrypted
+glyphs and subroutines copied, and only LibreOffice's five subroutines 0 to 4 allowed), so a
+mistake can only touch the program's structure, never a glyph, and `holds` reads the new program
+back with the strict reader and compares header, names, strings, charset, encoding, every
+charstring and every subroutine, the dictionaries' other entries, and (Type 1) the three lengths;
+the dictionary side is read as for the other kinds (per kept code the width, the letters the map
+gives, the glyph the new code leads to, `FirstChar`, `LastChar`, the tags). The tests have pdf.js
+draw and copy out each kept page, fontkit read a CFF program, and compare three versions of each
+PDF. Each page or form is read again alone and must give the same places of its strings, and
+each new content stream must read as the old one but for the strings replaced. Read again, a
+content stream is decoded as the app's `decodesCleanly` decodes it (`java.util.zip`'s `Inflater`):
+its zlib data and their checksum where they end, so that bytes after them which `/Length` counts
+(a line end before `endstream`) are let be, and its bytes must be those first read, by their length
+and Adler-32. A font's space, which must stay as wide, is taken as PDFBox's `getSpaceWidth` takes
+it: the width its map's space or code 32 is listed with, else the advance of the glyph code 32 leads
+to, glyph 0 (`.notdef`) where it leads to none or past the program's glyphs, and only then the mean
+width (so a subset without a space, cairo's bold or styled runs, is numbered again as in the app);
+pdf.js's takes the first non-zero of code 32, U+2212, `1`, `i`, `I` before and after. Whatever isn't
+understood beyond doubt leaves the font exactly as forgetting left it, and it is counted: a string
+that isn't sure to be read as these bytes by every viewer, a form drawn with fonts of the same name,
+word spacing (`Tw`, `"`), an inline image, a `Q` with nothing saved, something that could show the
+font's codes and wasn't read (a page not read to its end, a graphics state's `/Font`, a Type 3
+glyph of another font, a pattern or soft mask showing its text), a font a form field may be drawn
+with (see above), `/Names /Pages` or `/Templates`, a TrueType program with a table not known
+(`GSUB`, …) or tables that share bytes, a descriptor, program or descendant two fonts use, a map
+that isn't a plain stream or uses `/UseCMap`, a kept code without letters (but for the kinds that
+keep their codes), in a CFF or Type 1 font, a name cairo made up for a font it has no name for (`CairoFont-…`, or in
+a CFF font an ascent and descent that are its box's top and bottom: the box can't be written
+again without moving what Poppler draws), a box that says too much (see above), and a `/BaseFont` or `/FontName` whose new
+name MuPDF would take for a DynaLab font where the old one it replaces wasn't, or the other way
+round (`reordering.dynaLab`, MuPDF's `is_dynalab`: the name holds HuaTian or MingLi, or it or its
+part after the tag begins DF or DLC; MuPDF then draws a TrueType font through its own hinting, so
+the letters would look a little different), which, as new tags never begin DF or DLC
+(`reordering.tag` hashes the digest again until it doesn't), refuses a font whose old tag does (the
+app's fix after 4.1.0, commit 564b051c).
+`tick` is awaited between fonts, codes, pages and streams (and in the plans of a CFF or Type 1
+program every 64 glyphs, a tick's cancel passing through the reader's catch-all), never while
+anything is put in place, so a cancel leaves the document as it was. Nothing is kept between two
+calls. What it costs: nothing for a PDF without such a font (no font of the shapes above among
+those the pages that go showed: no file is loaded and the pages are read as before); for one with
+such a font, about 0.1 ms a page of text that stays for LibreOffice's font and 0.5 ms
+for cairo's composite one (in Chromium on a laptop, Redact PDF whole, page 1 boxed,
+the median of five runs, extra over no numbering again, the app's PDFs with their page that stays
+written 45 times over, 10, 100 and 300 pages: LibreOffice's letter 6, 15 and 34 ms, a composite
+font 11, 52 and 136, a WinAnsi TrueType font that names its letters 14, 2 and 5; at 300 pages
+LibreOffice's Type 1 font 208 ms, its emoji 375, cairo's Type 0 CFF font 144, cairo's CFF font named
+by its glyphs 10, cairo's two Type 1 fonts 5, a form's listed font 53, cairo's two fonts with no
+space in their map 415; a PDF with no such font 0, and it fetches none of these files; the first PDF
+that needs a module also fetches and compiles it, 0 to 45 ms from a local server; the page's
+timer went at most 67 ms without a turn, as without numbering again, and Chromium reported no long
+task). A Type 3 font of 3000 pictures takes about 0.3 s more in Node, most of it packing
+the glyph procedures again and hashing the pictures. Most of it is reading the pages that
+stay a second time with each string's place, and packing their content streams again, which are
+packed at fflate's level 3 (`CONTENT_LEVEL`: a page of text about 6 % larger than at pdf-lib's level
+6, in half the time). The survey (`surveyOf`) awaits `tick` every 1000 steps; with that, the longest
+stretch of `forgetFonts` between two ticks, on PDFs of 300 pages of each kind, is 6 to 16 ms in Node.
+What loads, and when (sizes as in the repository: raw, then gzip -9): at Redact's open, `fonts.js`
+(137 KB, 40 KB) and `kinds.js` (12 KB, 4 KB), which count the fonts and tell the kinds apart; for a
+PDF with a LibreOffice TrueType, cairo TrueType or form font, `renumber.js` (86 KB, 26 KB),
+`reordering.js` (51 KB, 15 KB), `tokens.js` (13 KB, 4 KB) and `sha256.js` (4 KB, 2 KB); on top of
+those, only for a font of the kind: `renumber-cff.js` (14 KB, 4 KB) and `cff-reordering.js` (62 KB, 18
+KB), `renumber-type1.js` (13 KB, 4 KB) and `type1-reordering.js` (41 KB, 12 KB), or
+`renumber-type3.js` (20 KB, 6 KB); and `named-glyphs.js` (10 KB, 4 KB) for a TrueType font that
+names its letters, which `forgetFonts` loads to cut such a font, and `renumber.js` to number it again.
+They are loaded the first time a PDF needs them
+(`loadRenumbering` in `redact.js`; `loadChunk` in `renumber.js`, once a font of the kind remains
+after the survey and the early refusals; both dynamic imports); the service worker doesn't follow
+an `import()`, so none is fetched at install, and keeps each as it is first used, as it keeps any
+module (and fetches them again for a new version, with what they import), so they work offline
+afterwards. Offline before that first use, the import fails, and the fonts of the kind are left as
+forgetting alone leaves them and counted (the others are numbered again all the same), so the
+screen says `redact_font_order`; the next PDF tries the import again. While a module loads, `tick`
+is awaited every twentieth of a second, so a Cancel on a slow or stalled network is heard at once, not
+when the import ends.
 
 `await forgetFonts(reader, nodes, going, tick, { everyFont, cache, telling, namedFieldFonts, stretches, renumber })` → the number of fonts
-that tell the order with `telling` (Redact; with `renumber`, those still telling once the others are
-numbered again), else 0: `reader` a `ContentReader`
+that still tell something of the pages that go with `telling` (Redact; the order of their codes, the
+text a code copies out as, the box, a split face, see above; with `renumber`, those still telling
+once the others are numbered again, and without it, where it doesn't load, those that tell as
+forgetting alone leaves them), else 0: `reader` a `ContentReader`
 of the document, `nodes` the page dictionaries, `going` the places in `nodes` of the pages that go
 (the redacted pages that become pictures, the pages Reorganize and Merge leave out), `tick` an
 async function awaited before each page is read and each font is cut, which throws when the work
@@ -420,8 +558,13 @@ pages show: for a part of a split, whose fonts came whole and none of whose page
 `namedFieldFonts` (of the lists a field is written with, only the font its `/DA` names stays whole,
 and the form's fonts that aren't embedded), `stretches` (`BX` and `EX` are read) and `renumber` (the
 module `renumber.js`, or an async function that loads it, called only when a font the pages that go
-show has a shape of `kinds.js`, with `tick` awaited every tenth of a second while it loads; should
-it throw, the fonts are left and counted as without `renumber`; see Numbering fonts again).
+show has a shape of `kinds.js`, with `tick` awaited every twentieth of a second while it loads; should
+it throw, the fonts are left and counted as without `renumber`; see Numbering fonts again). With
+it, `forgetFonts` also hands `renumber` the boxes of the fonts before they forget (`new Boxes`) and
+after (`leaking()`), and for each font which of its codes the pages that stay show, those the pages
+that go show, whether a page that goes showed one first and whether the font tells, and how many
+of its first codes the pages that stay settle (`wanted` of `renumber(...)`). Where the boxes can't
+be made or read, every font whose program is TrueType is taken as one whose box says too much.
 
 ## Boxes and coordinates
 
@@ -524,9 +667,10 @@ else { boxes = r.boxes; searched.push(query); snackbar(tp('redact_found', r.matc
 - Returns `{ name: 'Report_redacted.pdf', bytes, type: 'application/pdf', pageCount, redactedPages,
   picturedPages, fontsTelling, nameChanged }`: `redactedPages` are the pages with boxes, `picturedPages` those plus
   the pages that became pictures because they kept hidden content out of sight (every page with
-  `everyPage`), `fontsTelling` how many fonts still number their letters in the order the document
-  first used them once those understood beyond doubt are numbered again (see Numbering fonts again;
-  0 for most PDFs, and with `everyPage`): above 0, the screen says
+  `everyPage`), `fontsTelling` how many fonts still tell something of the redacted pages once those understood
+  beyond doubt are numbered again (the order the document first used their letters in, the text a
+  letter copies out as, the size of the largest letter: see Numbering fonts again; 0 for most PDFs,
+  and with `everyPage`): above 0, the screen says
   `redact_font_order`; `nameChanged` whether the PDF is named `Redacted_PDF` because its name held
   what was searched (the screen then says `redact_name_changed` with `REDACTED_NAME`).
 - Throws `PasswordError`, `UserError('pdf_import_failed')`, `UserError('redact_page_failed')`,
@@ -647,9 +791,10 @@ that page yourself and draw boxes where needed.", other: "Find text can't read s
 pages {1}. Check those pages yourself and draw boxes where needed."; {1} is `pageList(unread)`) and
 `redact_find_unread_all` ("Find text can't read some of the text in this PDF. Check every page
 yourself and draw boxes where needed."), when every page is unread, and `redact_font_order` ("A font
-in this PDF numbers its letters in the order the document first used them. That order is still in
-the saved PDF and can tell some of the first letters of the pages you redacted. To rule that out,
-redact the PDF again with "Save every page as a picture" turned on."), when `fontsTelling` is above 0,
+in this PDF still holds traces of the pages you redacted: the order in which the document first used
+its letters, the text a letter copies out as, or the size of its largest letter. These can tell some
+of the letters of those pages. To rule that out, redact the PDF again with "Save every page as a
+picture" turned on."), when `fontsTelling` is above 0,
 and `redact_name_changed` ("The file's name held what you searched for, so the redacted PDF is
 named {1}."; {1} is `REDACTED_NAME`), when `nameChanged`.
 
@@ -663,9 +808,13 @@ the whole line its glyphs),
 `hidden.js` (pages keeping hidden content out of sight), `leaks.js` (comment search, leak removal),
 `fonts.js` (what fonts must forget: reading which codes pages show, cutting `/ToUnicode`, blanking
 glyphs), `renumber.js` (numbering fonts again, Redact only, loaded when needed), `kinds.js` (the
-shapes of the fonts it numbers again), `reordering.js` (a TrueType program's
-glyphs and codes written again in an order of their own; pure), `tokens.js` (content operators with
-each string's place), `sha256.js`, `picture.js` (rendering, black boxes, PNG-predictor deflate or
+shapes of the fonts it numbers again), `renumber-cff.js`, `renumber-type1.js` and
+`renumber-type3.js` (the steps of each of those kinds, each loaded only for a font of its kind),
+`named-glyphs.js` (the glyphs a TrueType font that names its letters leads its codes to; loaded only for one),
+`reordering.js` (a TrueType program's glyphs and codes written again in an order of their own;
+pure), `cff-reordering.js` and `type1-reordering.js` (the same for a CFF and a Type 1 program, with
+the readers they stand on; pure, loaded with their kind's module), `tokens.js` (content operators
+with each string's place), `sha256.js`, `picture.js` (rendering, black boxes, PNG-predictor deflate or
 JPEG, page replacement),
 `leftovers.js` (what something that stays still leads to: tags, articles, pages cut out, the
 page tree's resources), `name-cleanup.js` (layers, page labels and named destinations), `names.js`
@@ -725,14 +874,32 @@ page tree's resources), `name-cleanup.js` (layers, page labels and named destina
   of the PDF. That text is never drawn, so nothing of it shows on the page or in its picture.
 - Fonts forget what only redacted pages showed (see Fonts), and the fonts that number their letters
   by first use are numbered again (see Numbering fonts again), as the app's FontCleanup and
-  FontRenumbering of 4.1.0 do. The kinds Android 4.2.0 adds aren't ported. Where the app has PDFBox
-  read each new font, here the web's own readers and a glyph outline reader check it (pdf.js and
-  fontkit check it in the tests). The new font's bytes needn't be the app's for the same PDF; like
-  the app's, they depend only on the letters left. In one narrow case a font the app numbers again stays as it is, and untold: whether a
+  FontRenumbering of Android 4.2.0 do, every kind of its table: a form's fonts, cairo's Type 0
+  fonts with no space in their map, LibreOffice's emoji pictures, the two CFF shapes cairo writes,
+  and LibreOffice's and cairo's Type 1 fonts, with the new counts (a box that says too much, a code
+  only a text replacement says, a face split at 255 letters). Where the app has PDFBox read each
+  new font, here the web's own readers and a glyph outline reader check a TrueType one; for a CFF
+  and a Type 1 font there is no second reader in the product, so the glyph bytes are copied from
+  the old program and the new one is read back and compared (pdf.js, fontkit and the three
+  browsers check it in the tests). The new font's bytes needn't be the app's for the same PDF; like
+  the app's, they depend only on the letters left. The readers refuse what isn't a font of the
+  shapes the app met (only cairo's CFF fonts and LibreOffice's and cairo's Type 1 fonts exist as
+  samples there too; nothing from Word, Chrome, LaTeX or Acrobat is numbered again): the rest stays
+  as forgetting leaves it and is counted. The files of the CFF, Type 1 and Type 3 kinds are fetched
+  when a font of the kind first needs them (the app has them all): offline before that, those fonts
+  are counted and left, the others numbered again. `named-glyphs.js` is fetched the same way, for a
+  font that names its letters (`NAMED`): by forgetting, to cut its program (Reorganize, Merge and
+  Split fetch it too), and by numbering again. A box that says too much is judged for such a font
+  after its program is cut, as in the app. In one narrow case a font the app numbers again stays as it is, and untold: whether a
   named TrueType font tells is found from its character tables only (not from its post table's
   glyph names, which PDFBox reads last), so a font whose codes lead to their glyphs only through
   that table, with no usable character table and no map in the order of first use, isn't counted,
   and so not numbered again; its map's order and `mayTellUnseen` still count it as the app does.
+- A CFF or Type 1 program that is not numbered again keeps the outlines of the letters only redacted
+  pages showed, as it is written: the app blanks them (`CffForgetting.blankGlyphs`,
+  `Type1Forgetting.dropGlyphs`, 4.1.0) wherever the program is understood, and the web cuts only that
+  font's map, widths and differences, and counts it (`fontsTelling`) where it tells. A font numbered
+  again has only the glyphs that stay. Every page as a picture removes the font altogether.
 - With Usugami's mark switched on, the result screen saves the PDF again with the mark
   (page-mark.js, through pdf-common's `savePdf`), which gives it a document information of
   `Producer: Usugami` alone; the app's mark adds none. Nothing of the original Info stays either way.

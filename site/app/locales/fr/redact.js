@@ -11,7 +11,7 @@ export default {
   redact_find_too_many: 'Trop d\'occurrences : Usugami garde jusqu\'à {1} cadres. Essayez une expression plus longue.',
   redact_too_many: 'Usugami garde jusqu\'à {1} cadres.',
   redact_find_failed: 'Impossible de rechercher dans ce PDF.',
-  redact_font_order: 'Une police de ce PDF numérote ses lettres dans l\'ordre où le document les a utilisées pour la première fois. Cet ordre figure toujours dans le PDF enregistré et peut révéler certaines des premières lettres des pages caviardées. Pour l\'exclure, caviardez de nouveau le PDF en activant « Enregistrer chaque page comme une image ».',
+  redact_font_order: 'Une police de ce PDF garde encore des traces des pages caviardées : l\'ordre dans lequel le document a utilisé ses lettres pour la première fois, le texte que donne une lettre quand on la copie, ou la taille de sa plus grande lettre. Cela peut révéler certaines lettres de ces pages. Pour l\'exclure, caviardez de nouveau le PDF en activant « Enregistrer chaque page comme une image ».',
   redact_name_changed: 'Le nom du fichier contenait le texte recherché : le PDF caviardé s\'appelle donc {1}.',
   redact_find_unread: { one: 'La recherche ne peut pas lire une partie du texte de la page {1}. Vérifiez cette page vous-même et dessinez des cadres là où il le faut.', many: 'La recherche ne peut pas lire une partie du texte des pages {1}. Vérifiez ces pages vous-même et dessinez des cadres là où il le faut.', other: 'La recherche ne peut pas lire une partie du texte des pages {1}. Vérifiez ces pages vous-même et dessinez des cadres là où il le faut.' },
   redact_find_unread_all: 'La recherche ne peut pas lire une partie du texte de ce PDF. Vérifiez chaque page vous-même et dessinez des cadres là où il le faut.',

@@ -1,6 +1,6 @@
 // A content stream read as its operators with their operands, as content.js's tokenize reads them,
-// each string also saying where it is written (the app's core/ContentTokens.kt, 4.1.0, ported
-// whole): numbering a font's letters again (renumber.js) writes the strings pages show again in
+// each string and name also saying where it is written (the app's core/ContentTokens.kt, 4.2.0,
+// ported whole): numbering a font's letters again (renumber.js) writes the strings pages show again in
 // their places. It never stops early: anything it can't read is skipped a byte at a time, and
 // what it then gives is checked operator by operator by its caller.
 //
@@ -12,7 +12,8 @@
 // its own (the format reads it as a line feed, this as it is), no octal escape past \377 (viewers
 // keep different bits of it), no backslash at a line's end followed by another line's end (PDFBox
 // skips them all, the others one), and no ) inside it followed by a line's end and then / or >
-// (PDFBox ends the string there, taking it for a string not closed).
+// (PDFBox ends the string there, taking it for a string not closed). A Name here has `from` (its
+// slash) and `to` (just after its last byte) too.
 //
 // Where it reads otherwise than tokenize, it reads as the app does: an inline image without ID or
 // EI is an operator BI with no operand (the rest of the stream would be taken for its data, and
@@ -54,6 +55,19 @@ class Placed extends Str {
 
 const placed = (bytes, from, to, sure) => new Placed(bytes, from, to, sure);
 
+/**
+ * A Name (content.js's) that also says where it is written: from its slash up to `to`, just after
+ * its last byte (the app's ContentTokens.Name, 4.2.0). A Type 3 font's glyph procedures are
+ * written again with the names of the pictures they draw in place (renumber-type3.js).
+ */
+class PlacedName extends Name {
+  constructor(name, from, to) {
+    super(name);
+    this.from = from;
+    this.to = to;
+  }
+}
+
 /** The operators of `bytes` (a Uint8Array), in order: [{ op, args }]. */
 export function read(bytes) {
   return readRange(bytes, 0, bytes.length);
@@ -90,7 +104,7 @@ function eachIn(bytes, from, n, visit) {
     } else if (c === 0x2F) { // /
       let j = i + 1;
       while (j < n && !WHITE[bytes[j]] && !DELIM[bytes[j]]) j++;
-      push(new Name(unescape(bytes, i + 1, j)));
+      push(new PlacedName(unescape(bytes, i + 1, j), i, j));
       i = j;
     } else if (c === 0x28) { // (
       i = literalString(bytes, i, n, push);
@@ -214,6 +228,15 @@ function unescape(bytes, from, to) {
 
 /** Reads the literal string starting at `start` (its "("), hands it to `push`, and gives where it ends. */
 function literalString(bytes, start, n, push) {
+  // Nearly every string has no escape, no bracket and no carriage return in it: its bytes, as they stand, up to its ).
+  let end = start + 1;
+  while (end < n && bytes[end] !== 0x29 && bytes[end] !== 0x5C && bytes[end] !== 0x28 && bytes[end] !== 13) end++;
+  if (end < n && bytes[end] === 0x29) {
+    const plain = new Uint8Array(end - start - 1);
+    for (let k = 0; k < plain.length; k++) plain[k] = bytes[start + 1 + k];
+    push(placed(plain, start, end + 1, true));
+    return end + 1;
+  }
   let out = new Uint8Array(64);
   let size = 0;
   const write = (b) => {

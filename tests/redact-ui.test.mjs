@@ -960,7 +960,8 @@ await test('Hide more: the whole line is what is saved, every page a picture; bo
  * A PDF whose Type 1 font (Helvetica) has a map listing its letters in the order cairo first used
  * them, a group's after the page's (redact.test.mjs's case of the app's
  * aType1FontWhoseMapListsAGroupsLettersAfterThePagesIsCounted): no font of that kind can be
- * numbered again, so it stays telling. Page 1 shows "ba", a group with "yx", then "dc"; page 2 "yb".
+ * numbered again, so it stays telling (still so with the kinds of 4.2.0: Helvetica has no program, so
+ * none of their shapes). Page 1 shows "ba", a group with "yx", then "dc"; page 2 "yb".
  */
 async function type1Telling() {
   const doc = await PDFDocument.create({ updateMetadata: false });
@@ -980,7 +981,7 @@ async function type1Telling() {
   return doc.save();
 }
 
-await test('a font that still numbers its letters by first use: a note of the result, read out once, covering none of its buttons; none for one numbered again (320 x 568)', async () => {
+await test('a font that still tells something of the redacted pages (redact_font_order, as worded in 4.2.0): a note of the result, read out once, covering none of its buttons; none for one numbered again (320 x 568)', async () => {
   await withPage(async (page, url) => {
     // A Type 1 font whose map lists its letters by first use, page 1 boxed whole: told, as the app
     // tells of a font it can't number again.

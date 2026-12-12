@@ -151,10 +151,16 @@ tests.
     they belong to the PDF (the app's `clearRedaction`): off again whenever Redact PDF starts for
     another PDF (another PDF chosen, the PDF removed, Start over, the tool left); for the same PDF
     they stay as set (back from the result to the boxes). A reload loses the PDF and them with it.
-- Once the PDF is made, when the engine counted a font that still numbers its letters in the order
-  the document first used them (`fontsTelling` above 0: a font it couldn't number again beyond
-  doubt, as the app counts them, so not LibreOffice's letter, which it numbers again, but a Type 1
-  font whose map lists its letters by first use), the result says `redact_font_order` in a note of
+- Once the PDF is made, when the engine counted a font that still tells something of the pages with
+  boxes (`fontsTelling` above 0, as the app counts them since 4.2.0: a font it couldn't number again
+  beyond doubt, such as a Type 1 font whose map lists its letters by first use, or a font, numbered
+  again or not, whose staying pages show a letter only inside text that stands for other text, in a
+  form or in the look of a comment or field, or whose box is the box of a letter only a redacted
+  page showed; not LibreOffice's letter, nor LibreOffice's or cairo's Type 1, CFF, Type 3 emoji and
+  form-listed fonts of the shapes the engine numbers again, see redact.md), the result says
+  `redact_font_order`, which names the three things a font can still tell (the order in which the
+  document first used its letters, the text a letter copies out as, the size of its largest
+  letter), in a note of
   its own (`showResult`'s `notes`: under the PDF and its watermark card, above Open and the ways to
   save it, in the result's note style), and the screen reads it out once as the result first shows
   (`announce`, polite), not when the same result shows again. The app says it in a `message` (a
@@ -272,8 +278,9 @@ off with Find text's bar showing until the lines are read, a box over the
 column where a line crosses it saved as both bands, the preview's bands the same as those saved,
 the page read once whatever is pressed, nothing read while the switch is off, none for the next
 PDF); the
-font-order note once the PDF is made (LibreOffice's letter, at 320 x 568: a note of the result under
-the PDF with every button below it, read out once, no snackbar), none with every page a picture,
+font-order note once the PDF is made (a Type 1 font whose map lists its letters by first use, at 320 x
+568: a note of the result under the PDF with every button below it, read out once, no snackbar), none
+with every page a picture, none for LibreOffice's letter, which is numbered again,
 nothing left after Start over; a PDF named after the name Find text looked for saved as
 `Redacted_PDF.pdf` with its note read out, and a name typed by hand kept, without one; drawing by touch (real touch events), slips,
 taps, reach and Add box; drawing with the mouse on turned and cropped pages, moving and resizing by

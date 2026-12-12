@@ -2088,7 +2088,11 @@ async function run(browser, { viewport } = {}) {
 
     await test('fonts that are not fully understood are left whole', async () => {
       // A Type 1 program (LibreOffice's Inter, tests/fixtures/redact/inter-type1.pdf), which a second
-      // page uses too: its map loses the letters gone, its program stays byte for byte.
+      // page uses too. Android 4.2.0 numbers LibreOffice's Type 1 fonts again (FontRenumbering,
+      // TYPE1_CODED; Android 4.1.0 left this one byte for byte): the program is written again
+      // without the letters only page 1 showed, with the letters' new numbers, and page 2's string
+      // with them, so page 2 looks and copies out as before and the font tells nothing. (The
+      // numbering of this font, and the kinds the port can't number, are in tests/redact-renumber.test.mjs.)
       const inter = await load(await readFile(join(root, 'tests', 'fixtures', 'redact', 'inter-type1.pdf')));
       const first = inter.getPages()[0];
       const second = inter.addPage([595, 842]);
@@ -2096,14 +2100,38 @@ async function run(browser, { viewport } = {}) {
       second.node.set(PDFName.of('Contents'), inter.context.register(inter.context.stream('BT 72 700 Td /F1 18 Tf <010203> Tj ET')));
       const type1 = await inter.save();
       const program = (doc) => decoded([...doc.context.enumerateIndirectObjects()].map(([, o]) => (o instanceof PDFDict ? o.lookup(PDFName.of('FontFile')) : null)).find((f) => f instanceof PDFRawStream));
-      const one = await call(page, url, 'redactPdf', { name: 'type1.pdf', bytes: type1 }, { 0: [{ left: 0.1, top: 0.02, right: 0.9, bottom: 0.1 }] });
-      assert(program(await load(one.bytes)).equals(program(await load(type1))), 'the Type 1 program is the same, byte for byte');
-      eq((await fontsOf(one.bytes))[0].letters, 'Sig ', 'its map has the three letters page 2 shows, and the space');
+      const box = { 0: [{ left: 0.1, top: 0.02, right: 0.9, bottom: 0.1 }] };
+      const one = await call(page, url, 'redactPdf', { name: 'type1.pdf', bytes: type1 }, box);
+      eq(one.fontsTelling, 0, 'the Type 1 font is numbered again: nothing told');
+      const before = program(await load(type1));
+      const after = program(await load(one.bytes));
+      assert(!after.equals(before) && after.length < before.length, 'the Type 1 program is written again, smaller');
+      eq((await fontsOf(one.bytes))[0].letters?.length, 4, 'its map has the three letters page 2 shows, and the space');
       assert(await sameAs(page, url, type1, one.bytes, 1), 'page 2 looks and copies out as before');
+      // Forgetting alone leaves the program as it was (the numbering is the only thing that writes it again) and the font told.
+      const alone = await call(page, url, 'redactPdf', { name: 'type1.pdf', bytes: type1 }, { boxes: box, renumber: false });
+      eq(alone.fontsTelling, 1, 'without numbering again the font is counted');
+      assert(program(await load(alone.bytes)).equals(before), 'and its program is byte for byte as it was');
+      // The same PDF with the font's descriptor and program shared by a second font dictionary: not understood beyond doubt, so
+      // it stays as forgetting leaves it, byte for byte, and is counted.
+      {
+        const doc = await load(type1);
+        const ctx = doc.context;
+        const [fontRef, fontDict] = [...ctx.enumerateIndirectObjects()].find(([, o]) => o instanceof PDFDict && o.get(PDFName.of('FontDescriptor')) && o.get(PDFName.of('Subtype'))?.asString?.() === '/Type1');
+        const twin = ctx.register(fontDict.clone());
+        const page2 = doc.getPages()[1];
+        page2.node.set(PDFName.of('Resources'), ctx.obj({ Font: { F1: fontRef, F2: twin } }));
+        const shared = await doc.save();
+        const result = await call(page, url, 'redactPdf', { name: 'type1.pdf', bytes: shared }, box);
+        eq(result.fontsTelling, 1, 'a program two fonts share is counted');
+        assert(program(await load(result.bytes)).equals(before), 'and left byte for byte');
+        assert(await sameAs(page, url, shared, result.bytes, 1), 'page 2 looks and copies out as before');
+      }
 
       // A one-byte TrueType font with a named encoding (WinAnsi): which glyph a code leads to
       // then goes by the letters' names and the program's Unicode table, as each viewer reads
-      // them. Its program stays byte for byte; the widths of the letters gone are gone.
+      // them. Its program loses the outlines of the letters only page 1 showed (the app's namedGlyphs, as Word's fonts
+      // are cut in the app since 4.1.0) and keeps every other; the widths of the letters gone are gone.
       {
         const doc = await PDFDocument.create({ updateMetadata: false });
         const ctx = doc.context;
@@ -2124,7 +2152,11 @@ async function run(browser, { viewport } = {}) {
         const bytes = await doc.save();
         const result = await call(page, url, 'redactPdf', { name: 'winansi.pdf', bytes }, { 0: [{ left: 0.1, top: 0.1, right: 0.6, bottom: 0.2 }] });
         const [after] = await programsOf(result.bytes);
-        assert(after.bytes.equals(ttf), 'a TrueType program with a named encoding is the same, byte for byte');
+        assert(!after.bytes.equals(ttf), 'a TrueType program with a named encoding is cut');
+        const [cut, whole] = [after.bytes, ttf].map((bytes) => fontkit.create(Buffer.from(bytes)));
+        const outline = (font, letter) => font.glyphForCodePoint(letter.codePointAt(0)).path.toSVG();
+        for (const letter of 'WlfaTir') assert(!cut.hasGlyphForCodePoint(letter.codePointAt(0)), `${letter}, which only page 1 showed, has no glyph left (nor its character in the program's table)`);
+        for (const letter of 'gnomeZ') assert(outline(cut, letter) !== '' && outline(cut, letter) === outline(whole, letter), `the outline of ${letter} is as it was`);
         const widths = (await fontsOf(result.bytes))[0].dict.lookup(PDFName.of('Widths')).asArray().map((w) => w.asNumber());
         const widthOf = (c) => widths[c.charCodeAt(0) - 32];
         eq([...'Wolfgang Tifflinger'].map(widthOf), [...'Wolfgang Tifflinger'].map((c) => ('gnome '.includes(c) ? 556 : 0)), 'the widths of W, l, f... are gone, those of g, n, o, e and the space stay');
@@ -2209,7 +2241,7 @@ async function run(browser, { viewport } = {}) {
       const map = `${head}3 beginbfchar\n<01> <0041>\n<02> <0042>\n<03> <D83DDE00>\nendbfchar\n2 beginbfrange\n<10> <14> <0061>\n<20> <22> [<0031> <0032> <0033>]\nendbfrange\nendcmap`;
       eq(await cut(map, [0x50]), { text: map, changed: false }, 'nothing to drop: as it was');
       eq((await cut(map, [0x02, 0x12, 0x21])).text, `${head}2 beginbfchar\n<01> <0041>\n<03> <D83DDE00>\nendbfchar\n4 beginbfrange\n<10> <11> <0061>\n<13> <14> <0064>\n<20> <20> [<0031>]\n<22> <22> [<0033>]\nendbfrange\nendcmap`, 'entries dropped, ranges cut in two');
-      eq((await cut(map, [0x01, 0x02, 0x03])).text, `${head}\n2 beginbfrange\n<10> <14> <0061>\n<20> <22> [<0031> <0032> <0033>]\nendbfrange\nendcmap`, 'a section left empty goes');
+      eq((await cut(map, [0x01, 0x02, 0x03])).text, `${head}2 beginbfrange\n<10> <14> <0061>\n<20> <22> [<0031> <0032> <0033>]\nendbfrange\nendcmap`, 'a section left empty goes');
       // Counting up past the last byte, another map to build on, something that is no entry: not understood.
       eq(await cut(`${head}1 beginbfrange\n<10> <14> <00FE>\nendbfrange`, [0x11]), null, 'a range that counts past its last byte');
       eq(await cut(`/Other usecmap\n${map}`, [0x01]), null, 'usecmap');
@@ -2219,7 +2251,7 @@ async function run(browser, { viewport } = {}) {
       eq(await cut(`${head}1 beginbfrange\n<41> <45> <00410>\nendbfrange`, [0x42]), null, 'a range counted up from an odd number of digits');
       eq(await cut(`${head}2 beginbfchar\n<41> <0041>\n<042> <0042>\nendbfchar`, [0x41]), null, 'a code of an odd number of digits');
       // pdf.js takes a map without entries for none, and reads the codes kept another way: the lowest code stays, without its letter.
-      eq((await cut(map, [0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22])).text, `${head}1 beginbfchar\n<01> <FFFD>\nendbfchar\n\nendcmap`, 'a map that would be left without any entry');
+      eq((await cut(map, [0x01, 0x02, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22])).text, `${head}1 beginbfchar\n<01> <FFFD>\nendbfchar\nendcmap`, 'a map that would be left without any entry, with no blank line where its sections were');
     });
 
     await test('pages whose scans share a table of shapes become pictures too (pagesWhoseScansShareATableOfShapesBecomePicturesToo)', async () => {

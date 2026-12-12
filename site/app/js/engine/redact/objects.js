@@ -48,9 +48,17 @@ export function getName(dict, key) {
   return v instanceof PDFName ? nameOf(v) : null;
 }
 
+/** What each name decoded to: pdf-lib shares one object for a name, and decoding it (the #-escapes) is the slowest step of reading a page's resources. */
+const DECODED = new WeakMap();
+
 export function nameOf(name) {
   try {
-    return name.decodeText();
+    let text = DECODED.get(name);
+    if (text === undefined) {
+      text = name.decodeText();
+      DECODED.set(name, text);
+    }
+    return text;
   } catch {
     return name.asString().slice(1);
   }
