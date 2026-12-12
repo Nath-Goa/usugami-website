@@ -22,7 +22,7 @@
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
 import { chromium } from 'playwright';
-import { withPage, root, outputDir } from './harness.mjs';
+import { withPage, root, outputDir, APP_TAG } from './harness.mjs';
 import { checkSite, stripJsComments } from '../tools/check-site.mjs';
 import { startServer } from '../tools/serve.mjs';
 import { buildToolPages, buttonLabel } from '../tools/build-tool-pages.mjs';
@@ -33,7 +33,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 // The tool pages (usugami.com/merge-pdf/ and so on), as tools/build-tool-pages.mjs makes them.
@@ -997,11 +997,20 @@ function checkHomeSections(main) {
  * privacy policy (all of PRIVACY.md, with its effective date). Old facts that 4.0.0 made untrue
  * must not come back. With the app's repository next to this one (../pdfer, or USUGAMI_APP_REPO;
  * not on GitHub's runners), the sizes, version, dates, languages and policy are also compared with
- * its README.md, build.gradle.kts, CHANGELOG.md, locales_config.xml and PRIVACY.md.
+ * its README.md, build.gradle.kts, CHANGELOG.md, locales_config.xml and PRIVACY.md as they were
+ * released (the tag APP_TAG of harness.mjs, read with git show), not as its working tree holds them:
+ * the app's main branch goes on (a new language, a changed policy) before its next release, and the
+ * pages follow the release.
  */
 function checkAppFacts(pages, part) {
   const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
-  const appFile = (...path) => { try { return readFileSync(join(appRepo, ...path), 'utf8'); } catch { return null; } };
+  const appFile = (...path) => {
+    try {
+      return execFileSync('git', ['-C', appRepo, 'show', `${APP_TAG}:${path.join('/')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+    } catch {
+      return null;
+    }
+  };
   const mainText = (html) => pageText(part(html, /<main[\s\S]*?<\/main>/));
   const home = mainText(pages.home);
   const download = mainText(pages.download);
@@ -1166,11 +1175,9 @@ function checkAppFacts(pages, part) {
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];
-    // A release candidate (4.1.0-rc.1) is not a release, and neither is a versionName its
-    // repository hasn't tagged (v4.1.0): Download goes on naming the last release until the app
-    // is released.
-    const tagged = name && (appFile('.git', 'refs', 'tags', `v${name}`) !== null || (appFile('.git', 'packed-refs') ?? '').includes(` refs/tags/v${name}\n`));
-    if (name && !name.includes('-') && tagged) check(name === latest[1], `download: says the latest version is ${latest[1]}; the app's build.gradle.kts has ${name}`);
+    // The file is the tag's own, so its versionName is a release's: a release candidate
+    // (4.1.0-rc.1) is not one, and Download goes on naming the last release until the app is released.
+    if (name && !name.includes('-')) check(name === latest[1], `download: says the latest version is ${latest[1]}; the app's build.gradle.kts has ${name}`);
   }
   const changelog = appFile('CHANGELOG.md');
   if (changelog && latest) {
