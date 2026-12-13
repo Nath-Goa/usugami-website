@@ -770,7 +770,7 @@ function checkContent() {
     check(hrefs(hero)[0] === 'app/', 'home: the first link in the hero should open the web app (app/)');
     check(pageText(hero).includes('Use Usugami in your browser'), 'home: the hero should offer the web app');
     const jobs = part(hero, /<ul class="quick-tasks"[\s\S]*?<\/ul>/);
-    for (const [id, task] of [['compress', 'Make a PDF smaller to email'], ['sign', 'Sign a form'], ['scan', 'Scan a document']]) {
+    for (const [id, task] of [['compress', 'Make a PDF smaller to email'], ['fill-form', 'Fill a PDF form'], ['sign', 'Sign a form'], ['scan', 'Scan a document']]) {
       const link = part(jobs, new RegExp('<a href="app/#/tool/' + id + '">[\\s\\S]*?</a>'));
       check(TOOLS[id] && pageText(link).trim() === task, 'home: no direct tool link for ' + task);
     }
@@ -930,7 +930,7 @@ function checkContent() {
     }
     check(!text.includes('When you share or open a file, it goes to the app you pick'), 'privacy: Open shows the file in a browser tab, not in an app the visitor picks');
     // The tools are named as the web app names them now, and no tool the web app has moved into another is (Edit PDF is Annotate, Word to PDF is Documents to PDF).
-    for (const id of ['documents', 'page-numbers', 'watermark', 'reader', 'from-pdf', 'sign']) {
+    for (const id of ['documents', 'page-numbers', 'watermark', 'reader', 'from-pdf', 'fill-form', 'sign']) {
       check(text.includes(common[TOOLS[id].title]), `privacy: the web app's part doesn't name "${common[TOOLS[id].title]}", as the web app does`);
     }
     check(text.includes(`${common.appearance_system}, ${common.appearance_light} or ${common.appearance_dark}`), 'privacy: the Settings item should name the appearance choices as Settings does');

@@ -239,7 +239,7 @@ Printed, a page is white in the ink drawn on paper (`--u-paper-ink`) in both the
 takes the ink and no fill lies under it, and the header, the menu, the hero's picture, the
 under-sheets and the coffee button are left out.
 
-Home's feature groups (View 1 card, Create PDF 2, Organize 4, Edit and sign 3, Optimize and
+Home's feature groups (View 1 card, Create PDF 2, Organize 4, Edit and sign 4, Optimize and
 protect 4, Convert from PDF 4, Everywhere 12; Scan document's card, `.feature-scan`, lies above them
 in `.feature-lead`) never leave a row part filled, whatever their number of cards: one card to a row on
 phones; two from 720 px, where a last card on its own takes the whole row (with its list beside
@@ -397,7 +397,7 @@ Should the pages be translated one day, copy them into a folder per language:
 
 ## Suggestions and choosing an edition
 
-Home links straight to the tools for shrinking an attachment, signing a form and scanning a page.
+Home links straight to the tools for shrinking an attachment, filling in or signing a form and scanning a page.
 Home, Download and each tool page offer a draft addressed to support@usugami.com and a public
 GitHub Ideas link. Both contain only the prompt. The site uses ordinary links and keeps
 its no-referrer setting. The guide on Home and above the comparison on Download helps readers choose
@@ -408,7 +408,7 @@ by task. Only the OCR edition appears on Google Play.
 Each tool the web app has gets a page of its own at the site's root, named for what people search
 for, in the order of Home: `pdf-reader/` (Read and annotate), `scan-to-pdf/`, `images-to-pdf/`,
 `documents-to-pdf/`, `merge-pdf/`, `split-pdf/`, `reorganize-pdf/`, `crop-pdf/` (Page layout),
-`sign-pdf/`, `add-page-numbers-to-pdf/`, `watermark-pdf/`, `compress-pdf/`, `redact-pdf/`,
+`fill-pdf-form/`, `sign-pdf/`, `add-page-numbers-to-pdf/`, `watermark-pdf/`, `compress-pdf/`, `redact-pdf/`,
 `flatten-pdf/`, `pdf-metadata/` (Document info) and `pdf-to-images/` (PDF to images or text). A
 page says what the tool does in the web app and how to use it, and its first button opens the tool
 there (`../app/#/tool/<id>`). On Home, each tool's name in its feature card links to its page
