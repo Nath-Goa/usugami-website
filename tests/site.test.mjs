@@ -988,7 +988,7 @@ function checkContent() {
     const settingsItem = pageText(part(part(pages.privacy, /<section[^>]*aria-labelledby="on-the-web"[\s\S]*?<\/section>/), /<li>Settings:[\s\S]*?<\/li>/));
     check(settingKeys.has('images.pageSize'), `privacy: the setSetting scan found no images.pageSize (is the scan broken?): ${[...settingKeys].join(', ')}`);
     for (const [words, re] of [['page size', /pageSize/], ['orientation', /orientation/], ['margins', /margin/], ['one PDF or one per image', /\.merge$/],
-      ['compression level', /compression/], ['text language', /ocr|textLanguage/i]]) {
+      ['whether to compress pictures', /compressPictures/], ['compression level', /compression/], ['text language', /ocr|textLanguage/i]]) {
       const saved = [...settingKeys].some((k) => re.test(k));
       check(settingsItem.includes(words) === saved, `privacy: the Settings item ${saved ? 'should' : 'shouldn’t'} name "${words}" (the web app saves ${[...settingKeys].join(', ')})`);
     }
