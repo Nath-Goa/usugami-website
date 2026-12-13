@@ -2,11 +2,13 @@
 // begin a word of the tool's name, its description or its hidden keywords, in any order, so
 // "red siz" finds "reduce size". Case and accents don't matter ("resume" finds "résumé"), and
 // neither does the Devanagari nukta or candrabindu, which people often leave out or swap for an
-// anusvara ("जोडें" finds "जोड़ें").
+// anusvara ("जोडें" finds "जोड़ें"). Arabic: no vowel marks, one alef, the article (al-) optional.
 
 const NUKTA = 0x093c;
 const CANDRABINDU = 0x0901;
 const ANUSVARA = 'ं';
+// Arabic: alef wasla, alef maksura and teh marbuta typed as alef, yeh and heh.
+const ARABIC_FOLD = { '\u0671': '\u0627', '\u0649': '\u064A', '\u0629': '\u0647' };
 
 const FORMAT = /^\p{Cf}$/u;
 const WORD_CHAR = /^[\p{L}\p{Nd}\p{M}]$/u;
@@ -25,14 +27,20 @@ export function words(text) {
   let folded = '';
   for (const ch of decomposed) {
     const c = ch.codePointAt(0);
-    // Accents of Latin letters, the nukta and zero-width joiners are dropped. Other scripts'
-    // marks, like Devanagari vowel signs, are part of their word.
-    if ((c >= 0x0300 && c <= 0x036f) || c === NUKTA || FORMAT.test(ch)) continue;
+    // Accents of Latin letters, the nukta, Arabic vowel marks and tatweel (NFKD splits the hamza off
+    // أ إ آ) and zero-width joiners are dropped. Other scripts' marks are part of their word.
+    if ((c >= 0x0300 && c <= 0x036f) || c === NUKTA || (c >= 0x064b && c <= 0x065f) || c === 0x0670 || c === 0x0640 || FORMAT.test(ch)) continue;
     if (c === CANDRABINDU) folded += ANUSVARA;
+    else if (ARABIC_FOLD[ch]) folded += ARABIC_FOLD[ch];
     else if (WORD_CHAR.test(ch)) folded += ch;
     else folded += ' ';
   }
   return folded.split(' ').filter((w) => w.length > 0);
+}
+
+/** The words of `text`; an Arabic one with the article "ال" (and over 3 letters) also without it. */
+function searchable(text) {
+  return words(text).flatMap((w) => (w.length > 3 && w.startsWith('ال') ? [w, w.slice(2)] : [w]));
 }
 
 /** Whether each of `wanted` begins one of `list`. */
@@ -47,7 +55,7 @@ function covers(list, wanted) {
  */
 export function matches(query, text) {
   const wanted = words(query);
-  return wanted.length > 0 && covers(words(text), wanted);
+  return wanted.length > 0 && covers(searchable(text), wanted);
 }
 
 /**
@@ -67,9 +75,9 @@ export function search(items, query, name, moreText) {
   const byName = [];
   const byMore = [];
   for (const item of items) {
-    const nameWords = words(name(item));
+    const nameWords = searchable(name(item));
     if (covers(nameWords, wanted)) byName.push(item);
-    else if (covers(nameWords.concat(words(moreText(item))), wanted)) byMore.push(item);
+    else if (covers(nameWords.concat(searchable(moreText(item))), wanted)) byMore.push(item);
   }
   return byName.concat(byMore);
 }

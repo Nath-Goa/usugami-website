@@ -70,6 +70,34 @@
   unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
 }
 
+/* Noto Sans Arabic for the web app in Arabic: named only under :root:lang(ar) below. */
+@font-face {
+  font-family: "Usugami Arabic";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../app/vendor/noto-sans-arabic/noto-sans-arabic-arabic-400-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "Usugami Arabic";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../../app/vendor/noto-sans-arabic/noto-sans-arabic-arabic-500-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "Usugami Arabic";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../../app/vendor/noto-sans-arabic/noto-sans-arabic-arabic-700-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
 :root {
   color-scheme: light;
 
@@ -242,11 +270,17 @@
   --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", "Roboto Mono", Menlo, Consolas, monospace;
 }
 
-/* Hindi keeps every size and weight, with no letter spacing and taller lines for the marks above
-   and below Devanagari letters. Its letters are drawn in the site's Noto Sans Devanagari (above),
-   Latin ones and digits in Roboto, as on Android. */
+/* Hindi and Arabic: no letter spacing, taller lines (the app's `joined` type); Latin letters in Roboto. */
 :root:lang(hi) {
   --u-font: "Roboto", "Usugami Devanagari", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif;
+}
+
+:root:lang(ar) {
+  --u-font: "Roboto", "Usugami Arabic", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Arabic", sans-serif;
+}
+
+:root:lang(hi),
+:root:lang(ar) {
   --u-type-display: 400 1.875rem/2.5rem var(--u-font);
   --u-type-headline: 400 1.5rem/2.125rem var(--u-font);
   --u-type-headline-medium: 500 1.625rem/2.25rem var(--u-font);

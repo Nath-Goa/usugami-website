@@ -1371,17 +1371,38 @@ export class PdfCanvas {
     const font = it.carrier;
     if (!font || !it.width) return;
     const ef = embeddedFont(this.doc, font);
-    let text = it.text.replace(/[\p{Cc}]/gu, '');
+    const text = it.text.replace(/[\p{Cc}]/gu, '');
     if (!text) return;
     // Viewers read a line's text in the order it is drawn, left to right, and turn right-to-left
     // runs back to reading order themselves (pdf.js does, as for any PDF made from visual glyphs):
-    // so a right-to-left run's text goes in drawing order, whole characters reversed.
-    if (it.rtl) text = graphemes(text).reverse().join('');
-    const { font: f, code } = ef.code(font.blankGid, text, (it.width / (S * hs)) * 1000);
-    const name = this.res.name('Font', 'UT', f.ref);
+    // so a right-to-left run's text goes in drawing order, whole characters reversed, one glyph
+    // each (Find text and Black out move glyphs, not the letters inside one), the run's width shared
+    // between them in whole thousandths of an em so the same letter reuses its code.
+    const total = (it.width / (S * hs)) * 1000;
+    const parts = it.rtl ? graphemes(text).reverse() : [text];
+    let edge = 0;
+    const coded = parts.map((part, i) => {
+      if (parts.length === 1) return ef.code(font.blankGid, part, total);
+      const next = Math.round((total * (i + 1)) / parts.length);
+      const c = ef.code(font.blankGid, part, next - edge);
+      edge = next;
+      return c;
+    });
     const ops = [];
     if (!isIdentity(m)) ops.push(`q ${mat(m)} cm`);
-    ops.push('BT', '3 Tr', `/${name} ${n(S)} Tf`, `${n(hs)} 0 0 -1 ${n(it.x)} ${n(it.y)} Tm`, `[<${code.toString(16).padStart(4, '0')}>] TJ`, '0 Tr', 'ET');
+    ops.push('BT', '3 Tr', `/${this.res.name('Font', 'UT', coded[0].font.ref)} ${n(S)} Tf`, `${n(hs)} 0 0 -1 ${n(it.x)} ${n(it.y)} Tm`);
+    // A very long document in many scripts can use up a font's codes: the glyphs then change font.
+    let shown = coded[0].font;
+    let codes = [];
+    for (const c of coded) {
+      if (c.font !== shown) {
+        ops.push(`[${codes.join('')}] TJ`, `/${this.res.name('Font', 'UT', c.font.ref)} ${n(S)} Tf`);
+        shown = c.font;
+        codes = [];
+      }
+      codes.push(`<${c.code.toString(16).padStart(4, '0')}>`);
+    }
+    ops.push(`[${codes.join('')}] TJ`, '0 Tr', 'ET');
     if (!isIdentity(m)) ops.push('Q');
     this._w(ops.join('\n'));
   }

@@ -263,7 +263,9 @@ places in the list as it is now, counted from 1 in text and from 0 in code. It r
 `engine/page-selection.js`' `parsePageSelection`, which accepts and refuses what the app's
 `PdfPageSelection` does in its unit tests (the cases are in `tests/organize-ui-b.test.mjs`). One
 difference from a phone is known: there the app's regular expression is Android's, which also
-takes the digits and spaces of other scripts; here, as in Split PDF's field, only 0 to 9 are digits.
+takes the spaces of other scripts; here only the ASCII spaces count, as in Split PDF's field. The
+digits of other scripts and the Arabic comma and semicolon are read here as in the app's main branch
+(`PdfPageSelection.normalized`: "١، ٣-٥" is pages 1, 3, 4 and 5).
 
 | export | |
 |---|---|

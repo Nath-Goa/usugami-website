@@ -317,7 +317,7 @@ async function jpegOf(canvas) {
  * @param {{ name?: string, bytes: Uint8Array, password?: string, viewBytes?: Uint8Array, viewPassword?: string }} input
  * @param {{ pages?: number[], name?: string, readScans?: boolean, language?: string }} [options]
  *   pages as for pdfToImages; readScans: "Read pages without text" (the screen's switch starts on;
- *   false when not given); language: 'en', 'fr', 'es' or 'hi' (engine/ocr.js)
+ *   false when not given); language: one of OCR_LANGUAGES (engine/ocr/languages.js)
  * @param {{ onProgress?: (done: number, total: number, stage: 'text'|'download'|'scans') => void, signal?: AbortSignal,
  *   createRecognizer?: (language: string, hooks: object) => Promise<{ recognize: Function, terminate: Function }> }} [hooks]
  *   onProgress: 'text' before each page with contents (its place among the pages chosen); 'download'

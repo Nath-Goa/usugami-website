@@ -114,12 +114,32 @@ function pageSelectionTests() {
   equal(fixedChunks(5, '+5'), [[0, 1, 2, 3, 4]], 'A plus sign, as Kotlin reads it');
   equal(parsePageSelection(' 2 - 3 , 1 ', 6), [1, 2, 0], 'Spaces around numbers');
   pagesPerPdfInOtherDigits();
+  pageListsInOtherDigits();
+}
+
+/**
+ * Page lists as an Arabic keyboard writes them (PdfPageSelectionTest.digitsAndSeparatorsOfAnotherKeyboardAreRead):
+ * the digits of any script, "،" for the comma and "؛" for the semicolon.
+ */
+function pageListsInOtherDigits() {
+  equal(parsePageSelection('١،٣-٥', 6), [0, 2, 3, 4], 'Arabic-Indic digits and the Arabic comma');
+  equal(parseRanges('١-٢؛٥', 6), [[0, 1], [4]], 'ranges with the Arabic semicolon');
+  equal(parsePageSelection('३-४', 6), [2, 3], 'Devanagari digits');
+  equal(parsePageSelection('۲,۶', 6), [1, 5], 'Persian digits');
+  equal(parsePageSelection('1،4', 6), [0, 3], 'a Latin digit and the Arabic comma');
+  equal(parsePageSelection('٣', 6), [2], 'one Arabic-Indic digit');
+  equal(parsePageSelection('１２', 12), [11], 'full-width digits make one number');
+  equal(parsePageSelection('٠٩', 12), [8], 'a leading zero in other digits');
+  throwsProblem(() => parsePageSelection('٧', 6), 'OUT_OF_RANGE', 'page 7 of 6 in Arabic-Indic digits');
+  throwsProblem(() => parsePageSelection('١؛٢', 6), 'FORMAT', 'a semicolon is not a comma in a page list');
+  throwsProblem(() => parseRanges('١،٢', 6), 'RANGES_FORMAT', 'a comma is not a semicolon in custom ranges');
+  throwsProblem(() => parsePageSelection('\u{1d7d3}', 6), 'FORMAT', 'a digit beyond U+FFFF is not read, as Kotlin reads a character at a time');
 }
 
 /**
  * "Pages per PDF" is read as the app reads it, `text.trim().toIntOrNull()`: Kotlin takes the
  * decimal digits of every script (those below U+10000) and strips the white space it knows, which
- * isn't quite JavaScript's. The page lists typed elsewhere take ASCII digits only, in both.
+ * isn't quite JavaScript's.
  */
 function pagesPerPdfInOtherDigits() {
   const five = [[0, 1, 2, 3, 4]];
@@ -132,7 +152,6 @@ function pagesPerPdfInOtherDigits() {
   for (const size of ['﻿5', '5﻿', '\u{1d7d3}', '−' + '5', '5​', '٥.٠', 'V']) {
     throwsProblem(() => fixedChunks(5, size), 'CHUNK_SIZE', `chunk size ${JSON.stringify(size)}, which Kotlin doesn't read as a number`);
   }
-  throwsProblem(() => parsePageSelection('५', 6), 'FORMAT', 'A page list in other digits is refused, as by the app\'s own tests');
 }
 
 // -----------------------------------------------------------------------------------------------

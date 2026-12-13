@@ -106,7 +106,10 @@ and paragraph separators and U+0009 to U+000D, U+001C to U+001F; not U+FEFF, whi
 `trim()` strips), then takes a plus or minus sign and decimal digits of any script below U+10000
 (`Character.digit`: "५" and "５" as well as "5", also mixed), up to what fits in an Int. Anything
 not from 1 to `pageCount` throws `'CHUNK_SIZE'` (`pdf_pages_chunk`). The page lists
-(`parsePageSelection`, `parseRanges`) take ASCII digits only, as the app's regular expression does
+(`parsePageSelection`, `parseRanges`) first write every digit of any script below U+10000 as 0-9 ("٣"
+and "३" are 3) and the Arabic comma U+060C and semicolon U+061B as "," and ";", as the app's main
+branch does for an Arabic keyboard (`PdfPageSelection.normalized`; Android 4.2.0 took ASCII digits
+only); what is left is read with ASCII digits and spaces only, as the app's regular expression does
 on the JVM.
 ```js
 fixedChunks(5, 2)     // [[0, 1], [2, 3], [4]]

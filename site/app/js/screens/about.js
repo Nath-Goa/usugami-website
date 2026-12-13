@@ -27,7 +27,7 @@ export async function mount(ctx) {
   const site = (path) => new URL(path, new URL('../../', import.meta.url)).href;
   const header = h('div', { class: 'about-header' },
     appIcon(),
-    h('p', { class: 'about-name' }, t('about_edition_name_standard')),
+    h('p', { class: 'about-name', dir: 'ltr' }, t('about_edition_name_standard')),
     h('p', { class: 'about-line' }, t('about_version', APP_VERSION)),
     h('p', { class: 'about-line' }, t('web_about_edition')));
   const privacy = sheet({
@@ -53,6 +53,6 @@ export async function mount(ctx) {
     h('div', { class: 'page about-page', 'data-main': '' },
       header, privacy,
       sheet({ cls: 'settings-list about-list', divided: true, content: rows }),
-      h('p', { class: 'about-copyright' }, t('about_copyright'))));
+      h('p', { class: 'about-copyright', dir: 'ltr' }, t('about_copyright'))));
   return { unmount() {}, hasUnsavedWork: () => false };
 }

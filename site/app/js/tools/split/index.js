@@ -72,6 +72,7 @@ export function mount(ctx) {
     const field = textField({
       label: fieldLabel(mode),
       helper: fieldHint(mode),
+      ltr: true,
       value: text,
       autocomplete: 'off',
       spellcheck: false,

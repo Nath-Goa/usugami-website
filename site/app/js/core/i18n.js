@@ -9,6 +9,7 @@ export { LANGUAGES };
 const localesBase = new URL('../../locales/', import.meta.url);
 
 let language = 'en';
+let rtl = false;
 /** Strings of the current language, then English, merged per key. */
 let strings = Object.create(null);
 let english = Object.create(null);
@@ -40,10 +41,11 @@ function pickLanguage() {
   return 'en';
 }
 
-function applyToDocument() {
+function applyToDocument(shown = language) {
+  const info = LANGUAGES.find((l) => l.code === shown) ?? { dir: 'ltr' };
+  rtl = info.dir === 'rtl';
   if (typeof document === 'undefined') return;
-  const info = LANGUAGES.find((l) => l.code === language) ?? { dir: 'ltr' };
-  document.documentElement.lang = language;
+  document.documentElement.lang = shown;
   document.documentElement.dir = info.dir || 'ltr';
 }
 
@@ -66,8 +68,8 @@ function loadNamespace(ns) {
       local = { ...await importStrings(language, ns).catch(() => { failed = true; return {}; }) };
       for (const k of Object.keys(local)) ownKeys.add(k);
       // Without the language's common strings (offline before they were kept, say) the screens
-      // are in English: screen readers are told so.
-      if (ns === 'common' && !Object.keys(local).length && typeof document !== 'undefined') document.documentElement.lang = 'en';
+      // are in English: screen readers are told so, and the page reads left to right.
+      if (ns === 'common') applyToDocument(Object.keys(local).length ? language : 'en');
     }
     for (const k of Object.keys(en)) if (!(k in local)) local[k] = en[k];
     Object.assign(strings, local);
@@ -100,10 +102,15 @@ export async function loadStrings(...list) {
   await Promise.all(list.map((ns) => loadNamespace(ns)));
 }
 
-function fill(text, args) {
+const LATIN = /[A-Za-z\u00C0-\u024F]/;
+
+// Right to left (`isolate`): an argument with a Latin letter (a file name) is isolated (FSI...PDI).
+function fill(text, args, isolate = false) {
   return text.replace(/\{(\d+)\}/g, (m, n) => {
     const v = args[Number(n) - 1];
-    return v === undefined ? m : String(v);
+    if (v === undefined) return m;
+    const s = String(v);
+    return isolate && typeof v === 'string' && LATIN.test(s) ? '\u2068' + s + '\u2069' : s;
   });
 }
 
@@ -120,10 +127,18 @@ function lookup(key) {
  * @returns {string}
  */
 export function t(key, ...args) {
+  return render(key, args, rtl);
+}
+
+/** As t, with no isolation marks (a title, a file name). */
+export function tPlain(key, ...args) {
+  return render(key, args, false);
+}
+
+function render(key, args, isolate) {
   const value = lookup(key);
   if (value == null) return key;
-  const text = typeof value === 'string' ? value : (value.other ?? Object.values(value)[0] ?? key);
-  return fill(text, args);
+  return fill(typeof value === 'string' ? value : (value.other ?? Object.values(value)[0] ?? key), args, isolate);
 }
 
 /** Whether a string `key` is loaded (in this language or English). */
@@ -161,13 +176,13 @@ export function tp(key, count, ...args) {
   const value = lookup(key);
   if (value == null) return key;
   const fillWith = args.length ? args : [count];
-  if (typeof value === 'string') return fill(value, fillWith);
+  if (typeof value === 'string') return fill(value, fillWith, rtl);
   if (!pluralRules || pluralRulesLang !== language) {
     pluralRules = new Intl.PluralRules(language);
     pluralRulesLang = language;
   }
   const form = value[pluralRules.select(count)] ?? value.other ?? Object.values(value)[0];
-  return fill(form, fillWith);
+  return fill(form, fillWith, rtl);
 }
 
 /** The language shown, such as 'en'. */
@@ -177,8 +192,11 @@ export function getLanguage() {
 
 /** 'ltr' or 'rtl' for the language shown. */
 export function getDirection() {
-  return LANGUAGES.find((l) => l.code === language)?.dir ?? 'ltr';
+  return rtl ? 'rtl' : 'ltr';
 }
+
+/** `dir` for a file name: 'auto' right to left. */
+export const userDir = () => (rtl ? 'auto' : null);
 
 /**
  * Switches to `code` (one of LANGUAGES), saves the choice, reloads the strings loaded so far and
@@ -206,6 +224,9 @@ export function onLanguageChange(fn) {
   return () => languageListeners.delete(fn);
 }
 
+// Arabic with the digits 0-9, as the app (localeTagOf).
+const intlLocale = (code) => (code === 'ar' ? 'ar-u-nu-latn' : code);
+
 // Made once per language and options: a long list of sizes (a result of 300 files) would make
 // hundreds of them otherwise.
 const numberFormats = new Map();
@@ -214,7 +235,7 @@ function numberFormat(options) {
   const key = language + '|' + (options ? JSON.stringify(options) : '');
   let format = numberFormats.get(key);
   if (!format) {
-    format = new Intl.NumberFormat(language, options);
+    format = new Intl.NumberFormat(intlLocale(language), options);
     if (numberFormats.size > 64) numberFormats.clear();
     numberFormats.set(key, format);
   }
@@ -257,5 +278,5 @@ export function formatNumber(n, options) {
  * @param {Intl.DateTimeFormatOptions} [options]
  */
 export function formatDate(date, options = { dateStyle: 'medium' }) {
-  return new Intl.DateTimeFormat(language, options).format(date instanceof Date ? date : new Date(date));
+  return new Intl.DateTimeFormat(intlLocale(language), options).format(date instanceof Date ? date : new Date(date));
 }

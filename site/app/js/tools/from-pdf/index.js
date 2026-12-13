@@ -116,6 +116,7 @@ export async function mount(ctx) {
       const pagesField = textField({
         label: t('export_pages'),
         helper: t('export_pages_hint'),
+        ltr: true,
         value: pages,
         autocomplete: 'off',
         spellcheck: false,

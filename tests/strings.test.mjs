@@ -5,20 +5,26 @@
 // - when the Android app's repository is next to this one (../pdfer, not on GitHub's runners),
 //   every app-named English string equals its strings.xml text as the app was released (its tag,
 //   harness.mjs's APP_TAG, not its working tree), and its six translations (French, Spanish,
-//   Hindi, German, Portuguese and Indonesian) import cleanly from it;
+//   Hindi, German, Portuguese and Indonesian) import cleanly from it. Italian and Arabic are not
+//   released yet: they, and the one key (ocr_italian) the app's main branch added to the seven
+//   languages, are read from APP_TAG_NEXT, a commit of that branch; the main branch may add nothing
+//   else to the seven before the release, or the test says so (NEXT_ADDED);
 // - in every language folder: only keys English has, each in the file English has it in, the same
-//   {1} {2} as English, a plural with "other" and every form its language's plural rules pick, and
-//   no text that is just its key; tp() picks the right form for 0, 1, 2 and 1 000 000 in each
-//   language; a browser set to pt-PT, pt-BR, id-ID or the old "in" gets pt or id.
+//   {1} {2} as English, every web_ string English has, a plural with "other" and every form its
+//   language's plural rules pick, and no text that is just its key; tp() picks the right form for
+//   0, 1, 2 and 1 000 000 in each language (and 3, 11, 100, 102 and 111 in Arabic); a browser set to
+//   pt-PT, pt-BR, id-ID, the old "in", it-IT or ar-EG gets pt, id, it or ar; numbers and dates in
+//   Arabic are asked of Intl with the digits 0-9.
 //
 //   node tests/strings.test.mjs
 //   USUGAMI_APP_REPO=<folder> node tests/strings.test.mjs   the app's repository is elsewhere
 //   USUGAMI_APP_TAG=<tag> node tests/strings.test.mjs       another release of the app
+//   USUGAMI_APP_TAG_NEXT=<commit> node tests/strings.test.mjs   another commit for Italian and Arabic
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, cp } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { assert, root, appRepo, APP_TAG, releasedApp } from './harness.mjs';
+import { assert, root, appRepo, APP_TAG, APP_TAG_NEXT, releasedApp, releasedStringsXml } from './harness.mjs';
 import { stripJsComments } from '../tools/check-site.mjs';
 import {
   parseStringsXml, androidUnescape, androidToPlaceholders, placeholders, importLanguage, readLocale,
@@ -37,9 +43,42 @@ async function test(name, fn) {
 const locales = join(root, 'site/app/locales');
 const appJs = join(root, 'site/app/js');
 // The Android app's strings as released (harness.mjs's appRepo and APP_TAG), laid out as its
-// repository is, or null where the repository or the tag isn't here.
+// repository is, or null where the repository or the tag isn't here: the seven languages of the
+// release, with the keys the app's main branch has added to them since (NEXT_ADDED); and Italian and
+// Arabic, which are not released yet, from that branch (APP_TAG_NEXT).
 const LANGS = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];
-const released = await releasedApp(LANGS.map(valuesFolder));
+const NEXT_LANGS = ['it', 'ar'];
+// The keys the main branch has added to the seven languages since APP_TAG: the Italian name of the
+// text recognition language. When the app is released, APP_TAG_NEXT becomes that tag and this list goes.
+const NEXT_ADDED = ['ocr_italian'];
+
+/** An Android <string> or <plurals> element of `xml` by name, or null. */
+function resourceElement(xml, name) {
+  const m = new RegExp(`^[ \\t]*<(string|plurals)\\s+name="${name}"[^>]*?(?:/>|>[\\s\\S]*?</\\1>)[ \\t]*\\r?\\n?`, 'm').exec(xml);
+  return m ? m[0] : null;
+}
+
+/** The released app folder (APP_TAG) with the NEXT_ADDED elements of APP_TAG_NEXT added to each strings.xml. */
+async function releasedWithNextAdded(folders) {
+  const dir = await releasedApp(folders);
+  if (!dir) return null;
+  for (const folder of folders) {
+    const file = join(dir, 'app/src/main/res', folder, 'strings.xml');
+    const next = releasedStringsXml(folder, APP_TAG_NEXT);
+    if (next === null) return null;
+    let xml = await readFile(file, 'utf8');
+    for (const key of NEXT_ADDED) {
+      const element = resourceElement(next, key);
+      if (element === null) throw new Error(`${folder}/strings.xml at ${APP_TAG_NEXT} has no ${key}`);
+      xml = xml.replace(/<\/resources>/, () => element.endsWith('\n') ? `${element}</resources>` : `${element}\n</resources>`);
+    }
+    await writeFile(file, xml);
+  }
+  return dir;
+}
+
+const released = await releasedWithNextAdded(LANGS.map(valuesFolder));
+const next = released && await releasedApp(['values', ...NEXT_LANGS.map(valuesFolder)], APP_TAG_NEXT);
 const appXml = released && join(released, 'app/src/main/res/values/strings.xml');
 
 /** Every locales/<lang>/*.js file, as lang -> ns -> strings. */
@@ -96,6 +135,21 @@ await test('other languages: each listed in locales/languages.js has a folder, w
     assert(name && (dir === 'ltr' || dir === 'rtl'), `${code}: a name and dir`);
     assert(all.get(code)?.has('common'), `locales/${code}/common.js exists`);
   }
+  // The app's nine, in its order (AppLanguage.kt); Arabic is the one that reads right to left.
+  assert(LANGUAGES.map((l) => l.code).join() === 'en,fr,es,hi,de,pt,id,it,ar', `the languages: ${LANGUAGES.map((l) => l.code)}`);
+  assert(LANGUAGES.filter((l) => l.dir === 'rtl').map((l) => l.code).join() === 'ar', 'only Arabic is right to left');
+  assert(LANGUAGES.find((l) => l.code === 'it').name === 'Italiano' && LANGUAGES.find((l) => l.code === 'ar').name === 'العربية', 'their own names');
+  assert(all.size === LANGUAGES.length, `a folder in locales/ for each language: ${[...all.keys()]}`);
+  // Each language has its own text for every string the web app makes up (web_), English standing in
+  // for none: a string added to locales/en is translated in each language before it is shipped.
+  const webKeys = [...definedIn.keys()].filter((k) => k.startsWith('web_'));
+  assert(webKeys.length >= 118, `web_ strings: ${webKeys.length}`);
+  for (const [lang, files] of all) {
+    if (lang === 'en') continue;
+    const have = new Set([...files.values()].flatMap((strings) => Object.keys(strings)));
+    const lacking = webKeys.filter((k) => !have.has(k));
+    assert(!lacking.length, `${lang}: web_ strings without a translation: ${lacking}`);
+  }
   for (const [lang, files] of all) {
     if (lang === 'en') continue;
     const seen = new Map();
@@ -114,8 +168,9 @@ await test('other languages: each listed in locales/languages.js has a folder, w
 });
 
 // The plural form each language's rules pick for 0, 1, 2 and 1 000 000 (CLDR's, written out here
-// so that a wrong rule shows): French, Spanish and Portuguese have "many" for millions, Hindi and
-// German no "many", Indonesian one form only.
+// so that a wrong rule shows): French, Spanish, Portuguese and Italian have "many" for millions,
+// Hindi and German no "many", Indonesian one form only; Arabic has six forms, so more counts are
+// tried (COUNTS_OF): 3 is "few", 11 and 111 are "many", 100 and 102 "other".
 const FORMS = {
   fr: ['one', 'one', 'other', 'many'],
   es: ['other', 'one', 'other', 'many'],
@@ -123,8 +178,11 @@ const FORMS = {
   hi: ['one', 'one', 'other', 'other'],
   de: ['other', 'one', 'other', 'other'],
   id: ['other', 'other', 'other', 'other'],
+  it: ['other', 'one', 'other', 'many'],
+  ar: ['zero', 'one', 'two', 'few', 'many', 'other', 'other', 'many', 'other'],
 };
 const COUNTS = [0, 1, 2, 1000000];
+const COUNTS_OF = { ar: [0, 1, 2, 3, 11, 100, 102, 111, 1000000] };
 
 await test('plurals: each language has the forms its rules pick, and tp() gives the right one for 0, 1, 2 and 1 000 000', async () => {
   // The app's own i18n.js and settings.js, in a folder with the real locales and a languages.js that
@@ -137,6 +195,7 @@ await test('plurals: each language has the forms its rules pick, and tp() gives 
     for (const f of ['i18n.js', 'settings.js']) await cp(join(appJs, 'core', f), join(dir, 'js/core', f));
     await cp(locales, join(dir, 'locales'), { recursive: true });
     const codes = ['en', ...[...all.keys()].filter((c) => c !== 'en')];
+    for (const code of [...LANGS, ...NEXT_LANGS]) assert(codes.includes(code), `locales/${code} is there`);
     await writeFile(join(dir, 'locales/languages.js'), `export const LANGUAGES = ${JSON.stringify(codes.map((code) => ({ code, name: code, dir: 'ltr' })))};\n`);
     const i18n = await import(pathToFileURL(join(dir, 'js/core/i18n.js')).href);
 
@@ -150,6 +209,7 @@ await test('plurals: each language has the forms its rules pick, and tp() gives 
       [['pt-PT'], 'pt'], [['pt-BR'], 'pt'], [['id-ID'], 'id'], [['in'], 'id'], [['in-ID'], 'id'], [['id'], 'id'],
       [['zh-CN', 'pt-PT', 'en'], 'pt'], [['ja', 'in-ID'], 'id'], [['de-CH'], 'de'], [['es-419'], 'es'], [['hi-IN'], 'hi'],
       [['fr-CA', 'en'], 'fr'], [['en-GB', 'fr'], 'en'], [['nl', 'ja'], 'en'], [[], 'en'],
+      [['it-IT'], 'it'], [['it-CH', 'en'], 'it'], [['ar-EG'], 'ar'], [['ar'], 'ar'], [['ar-SA', 'en'], 'ar'], [['fa', 'ar-AE'], 'ar'],
     ]) assert(await browserGets(...tags) === want, `a browser set to ${JSON.stringify(tags)} gets ${want}, not ${i18n.getLanguage()}`);
 
     for (const lang of codes.filter((c) => c !== 'en')) {
@@ -165,14 +225,16 @@ await test('plurals: each language has the forms its rules pick, and tp() gives 
       for (const [ns, k, v] of plurals) {
         assert(Object.keys(v).sort().join() === [...categories].sort().join(), `${lang}/${ns}.js: ${k} has ${Object.keys(v)}, the rules pick ${[...categories]}`);
       }
-      if (FORMS[lang]) assert(COUNTS.map((n) => rules.select(n)).join() === FORMS[lang].join(), `${lang}: this Node picks ${COUNTS.map((n) => rules.select(n))} for ${COUNTS}`);
+      const counts = COUNTS_OF[lang] ?? COUNTS;
+      assert(FORMS[lang], `${lang}: its plural forms are written out in FORMS`);
+      assert(counts.map((n) => rules.select(n)).join() === FORMS[lang].join(), `${lang}: this Node picks ${counts.map((n) => rules.select(n))} for ${counts}`);
 
       await i18n.setLanguage(lang);
       await i18n.loadStrings(...all.get(lang).keys());
       assert(i18n.getLanguage() === lang, `language ${lang} is shown`);
       for (const [ns, k, v] of plurals) {
-        COUNTS.forEach((n, i) => {
-          const form = FORMS[lang]?.[i] ?? rules.select(n);
+        counts.forEach((n, i) => {
+          const form = FORMS[lang][i];
           const want = v[form].replace(/\{(\d+)\}/g, (m, d) => [n, 'A', 'B'][Number(d) - 1] ?? m);
           const got = i18n.tp(k, n, n, 'A', 'B');
           assert(got === want, `${lang}/${ns}.js: tp('${k}', ${n}) is ${JSON.stringify(got)}, not the "${form}" form ${JSON.stringify(want)}`);
@@ -182,6 +244,42 @@ await test('plurals: each language has the forms its rules pick, and tp() gives 
     }
   } finally {
     if (original) Object.defineProperty(globalThis, 'navigator', original);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+await test('numbers, sizes and dates are asked of Intl with the digits 0-9 in Arabic, and for the language alone in the others', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'usugami-i18n-'));
+  const original = { number: Intl.NumberFormat, date: Intl.DateTimeFormat };
+  const asked = [];
+  try {
+    await writeFile(join(dir, 'package.json'), '{ "type": "module" }\n');
+    await mkdir(join(dir, 'js/core'), { recursive: true });
+    for (const f of ['i18n.js', 'settings.js']) await cp(join(appJs, 'core', f), join(dir, 'js/core', f));
+    await cp(locales, join(dir, 'locales'), { recursive: true });
+    const codes = [...all.keys()];
+    await writeFile(join(dir, 'locales/languages.js'), `export const LANGUAGES = ${JSON.stringify(codes.map((code) => ({ code, name: code, dir: 'ltr' })))};\n`);
+    const i18n = await import(pathToFileURL(join(dir, 'js/core/i18n.js')).href);
+    // The locale each Intl formatter is made for, as i18n.js asks.
+    for (const [name, key] of [['NumberFormat', 'number'], ['DateTimeFormat', 'date']]) {
+      Intl[name] = new Proxy(original[key], { construct(target, args, newTarget) { asked.push([key, args[0]]); return Reflect.construct(target, args, newTarget); } });
+    }
+    const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/;
+    for (const lang of codes) {
+      await i18n.setLanguage(lang);
+      await i18n.loadStrings('common');
+      asked.length = 0;
+      const shown = [i18n.formatNumber(1234567.5), i18n.formatNumber(0.25, { style: 'percent' }), i18n.formatSize(2400000), i18n.formatSize(532), i18n.formatDate(Date.UTC(2026, 11, 12), { dateStyle: 'medium', timeZone: 'UTC' })];
+      assert(asked.length >= 3 && new Set(asked.map((a) => a[0])).size === 2, `${lang}: formatters made: ${JSON.stringify(asked)}`);
+      for (const [kind, locale] of asked) {
+        assert(locale === (lang === 'ar' ? 'ar-u-nu-latn' : lang), `${lang}: a ${kind} format was made for ${JSON.stringify(locale)}`);
+      }
+      for (const text of shown) assert(!ARABIC_DIGITS.test(text), `${lang}: Arabic-Indic digits in ${JSON.stringify(text)}`);
+      if (lang === 'ar') assert(shown.every((text) => /[0-9]/.test(text)), `ar: digits 0-9 in ${JSON.stringify(shown)}`);
+    }
+  } finally {
+    Intl.NumberFormat = original.number;
+    Intl.DateTimeFormat = original.date;
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -334,5 +432,45 @@ if (!released) {
   });
 }
 
+if (!released || !next) {
+  console.log(`skip - Italian and Arabic against the app's strings.xml: ${appRepo} or its commit ${APP_TAG_NEXT} isn't here`);
+} else {
+  await test(`the app's main branch (${APP_TAG_NEXT}) has added to the seven languages only ${NEXT_ADDED.join(', ')}, and changed none of their strings`, async () => {
+    for (const lang of LANGS) {
+      const folder = valuesFolder(lang);
+      const was = parseStringsXml(releasedStringsXml(folder)).strings;
+      const now = parseStringsXml(releasedStringsXml(folder, APP_TAG_NEXT)).strings;
+      const added = [...now.keys()].filter((k) => !was.has(k));
+      assert(added.join() === NEXT_ADDED.join(), `${folder}: the main branch has added ${added.join() || '(nothing)'} since ${APP_TAG}, not ${NEXT_ADDED.join()}: import it, then list it in NEXT_ADDED (or wait for the release)`);
+      const gone = [...was.keys()].filter((k) => !now.has(k));
+      assert(!gone.length, `${folder}: the main branch has dropped ${gone}`);
+      const changed = [...was].filter(([k, v]) => JSON.stringify(now.get(k)) !== JSON.stringify(v)).map(([k]) => k);
+      assert(!changed.length, `${folder}: the main branch has changed ${changed} since ${APP_TAG}`);
+    }
+  });
+
+  await test(`every language's strings are what its strings.xml says: the seven as released plus ${NEXT_ADDED.join(', ')}, Italian and Arabic as of ${APP_TAG_NEXT}`, async () => {
+    for (const [lang, appDir] of [...LANGS.filter((l) => l !== 'en').map((l) => [l, released]), ...NEXT_LANGS.map((l) => [l, next])]) {
+      const result = await importLanguage({ lang, appDir, localesDir: locales });
+      assert(!result.problems.length, `${lang}: ${result.problems.join('\n')}`);
+      const app = result.missing.filter((k) => !k.startsWith('web_'));
+      assert(!app.length, `${lang}: app strings not translated in the app: ${app}`);
+      assert(result.translated > 700, `${lang}: ${result.translated} strings`);
+      const diff = compareLocales(result.files, all.get(lang));
+      assert(!diff.length, `${lang} differs from the app's ${valuesFolder(lang)}/strings.xml (node tools/import-strings.mjs ${lang} --check):\n${diff.slice(0, 20).join('\n')}`);
+    }
+  });
+
+  await test('Italian and Arabic carry the app\'s plurals: Italian one, many and other; Arabic zero, one, two, few, many and other', async () => {
+    for (const [lang, forms] of [['it', 'many,one,other'], ['ar', 'few,many,one,other,two,zero']]) {
+      const result = await importLanguage({ lang, appDir: next, localesDir: locales, existingDir: join(tmpdir(), 'usugami-no-such-folder') });
+      const plurals = [...result.files.values()].flatMap((strings) => Object.entries(strings)).filter(([, v]) => !isString(v));
+      assert(plurals.length >= 44, `${lang}: plurals: ${plurals.length}`);
+      for (const [k, v] of plurals) assert(Object.keys(v).sort().join() === forms, `${lang}: ${k} has ${Object.keys(v)}`);
+    }
+  });
+}
+
 if (released) await rm(released, { recursive: true, force: true });
+if (next) await rm(next, { recursive: true, force: true });
 console.log(`${count} tests passed in ${((Date.now() - started) / 1000).toFixed(1)} s`);

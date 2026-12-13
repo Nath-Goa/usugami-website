@@ -78,7 +78,7 @@ export function openPreview(file, { returnFocus = null } = {}) {
     // "Opening…" until the pages are ready.
     const cancel = button({ label: t('cancel'), variant: 'text', onClick: () => close() });
     dialog.replaceChildren(h('div', { class: 'reader reader--preview' },
-      topBar({ title: file.name, onBack: () => close(), line: 'always' }),
+      topBar({ title: file.name, userTitle: true, onBack: () => close(), line: 'always' }),
       h('div', { class: 'reader-area reader-plain' }, h('div', { class: 'reader-opening' },
         h('p', { class: 'reader-opening-text' }, t('reader_opening')),
         linearProgress({ value: null, label: t('reader_opening') }),

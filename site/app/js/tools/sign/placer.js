@@ -148,7 +148,9 @@ export function pageStrip({ src, selected, onSelect, label }) {
     const max = list.scrollWidth - list.clientWidth;
     if (max <= 0) return;
     const before = list.scrollLeft;
-    list.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    // Right to left, the row's start is at the right: scrollLeft runs from 0 down to -max.
+    list.scrollLeft += getComputedStyle(list).direction === 'rtl' ? -delta : delta;
     if (list.scrollLeft !== before) e.preventDefault();
   }, { passive: false });
   render();

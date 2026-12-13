@@ -81,12 +81,9 @@ export function pageStrip({ source, count, selected = 0, labelledBy, markedId, o
   function scrollTo(i) {
     const b = items[i]?.b;
     if (!b || !el.clientWidth) return;
-    if (getComputedStyle(el).direction === 'rtl') {
-      b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      return;
-    }
     const pad = 8;
     if (el.scrollWidth > el.clientWidth + 1) {
+      // Right to left, scrollLeft runs from 0 down to -max, and offsetLeft counts the same way.
       if (b.offsetLeft < el.scrollLeft + pad) el.scrollLeft = b.offsetLeft - pad;
       else if (b.offsetLeft + b.offsetWidth > el.scrollLeft + el.clientWidth - pad) el.scrollLeft = b.offsetLeft + b.offsetWidth - el.clientWidth + pad;
     }

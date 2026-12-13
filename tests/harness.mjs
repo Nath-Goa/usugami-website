@@ -49,10 +49,18 @@ export const outputDir = join(root, 'tests', 'output');
 export const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
 export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.2.0';
 
-/** The app's res/`folder`/strings.xml as released (APP_TAG), or null where the repository or the tag isn't here. */
-export function releasedStringsXml(folder = 'values') {
+// The app's main branch, unreleased: it stands in for the next release's tag. The strings of Italian and
+// Arabic (and the one key `ocr_italian` added to the other languages) are read from this commit; when the
+// app is released, replace it by that tag and delete NEXT_ADDED (tests/strings.test.mjs).
+export const APP_TAG_NEXT = process.env.USUGAMI_APP_TAG_NEXT || '326899e0';
+
+/**
+ * The app's res/`folder`/strings.xml as released (APP_TAG, or `tag`), or null where the repository or
+ * the tag isn't here.
+ */
+export function releasedStringsXml(folder = 'values', tag = APP_TAG) {
   try {
-    return execFileSync('git', ['-C', appRepo, 'show', `${APP_TAG}:app/src/main/res/${folder}/strings.xml`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+    return execFileSync('git', ['-C', appRepo, 'show', `${tag}:app/src/main/res/${folder}/strings.xml`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
   } catch {
     return null;
   }
@@ -60,12 +68,13 @@ export function releasedStringsXml(folder = 'values') {
 
 /**
  * A new folder laid out as the app's repository is for `folders`' strings.xml, as released (see
- * releasedStringsXml): tools/import-strings.mjs's appDir (its --app). Null where one is missing.
+ * releasedStringsXml; `tag` is APP_TAG unless given): tools/import-strings.mjs's appDir (its --app).
+ * Null where one is missing.
  */
-export async function releasedApp(folders) {
+export async function releasedApp(folders, tag = APP_TAG) {
   const dir = await mkdtemp(join(tmpdir(), 'usugami-app-'));
   for (const folder of folders) {
-    const xml = releasedStringsXml(folder);
+    const xml = releasedStringsXml(folder, tag);
     if (xml === null) return null;
     await mkdir(join(dir, 'app', 'src', 'main', 'res', folder), { recursive: true });
     await writeFile(join(dir, 'app', 'src', 'main', 'res', folder, 'strings.xml'), xml);

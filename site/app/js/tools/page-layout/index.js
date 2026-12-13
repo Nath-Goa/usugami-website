@@ -157,6 +157,7 @@ export async function mount(ctx) {
       pagesField = textField({
         label: t('layout_pages_field'),
         helper: t('layout_pages_hint'),
+        ltr: true,
         value: s.pagesText,
         autocomplete: 'off',
         spellcheck: false,

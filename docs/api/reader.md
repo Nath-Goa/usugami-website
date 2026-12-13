@@ -167,7 +167,7 @@ while one has the focus (the app's page actions of the same names).
 "1-3 of 12" when several each show at least half (`pagesInView`), named "Page 3 of 12" / "Pages 1 to
 3 of 12"; after Go to page it says the page gone to while the view stays there (a page near the end
 can't come to the top). A tap opens **Go to page**: the kit's alert dialog with a well field "Page
-number, 1 to 12" (digits only, 9 at most, `inputmode="numeric"`, focused), Cancel and Go, Go on only
+number, 1 to 12" (digits only, 9 at most, those of any script counting as 0-9 as in the app, so an Arabic or Hindi keyboard's work; `inputmode="numeric"`, focused), Cancel and Go, Go on only
 for a page of the PDF (Enter goes too). Going puts that page at the top.
 
 **Find text**: Enter searches from the page showing (`pageInView`) to the end, then from the first page

@@ -273,6 +273,15 @@ h2[tabindex="-1"]:focus,
   }
 }
 
+@keyframes route-progress-rtl {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(-250%);
+  }
+}
+
 @keyframes appear {
   from {
     opacity: 0;
@@ -301,6 +310,10 @@ h2[tabindex="-1"]:focus,
   height: 100%;
   background: var(--u-primary);
   animation: route-progress 1.2s var(--u-ease-standard) infinite;
+}
+
+.route-progress:dir(rtl)::before {
+  animation-name: route-progress-rtl;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -862,7 +875,8 @@ h2[tabindex="-1"]:focus,
   align-items: center;
   gap: 8px;
   min-height: 52px;
-  padding: 8px 24px 8px 20px;
+  padding-block: 8px;
+  padding-inline: 20px 24px;
   border-radius: var(--u-radius-tile);
   background: var(--coffee);
   color: var(--on-coffee);
@@ -911,7 +925,8 @@ h2[tabindex="-1"]:focus,
     width: auto;
     height: auto;
     min-height: 52px;
-    padding: 8px 24px 8px 20px;
+    padding-block: 8px;
+    padding-inline: 20px 24px;
     border-radius: var(--u-radius-tile);
   }
 

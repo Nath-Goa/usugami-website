@@ -113,6 +113,7 @@ export default {
   ocr_german: 'जर्मन',
   ocr_portuguese: 'पुर्तगाली',
   ocr_indonesian: 'इंडोनेशियाई',
+  ocr_italian: 'इतालवी',
   progress_images: { one: '{2} में से {1} इमेज', other: '{2} में से {1} इमेज' },
   ocr_downloading: 'टेक्स्ट पहचान डाउनलोड हो रही है…',
   ocr_download_percent: '{1}% डाउनलोड हुआ',

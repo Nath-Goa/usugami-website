@@ -1,5 +1,5 @@
 // Text recognition (engine/ocr.js): Tesseract reading drawn pages in English, French, Spanish,
-// Hindi (with English), German, Portuguese and Indonesian, the invisible text layer it adds over the page image, and the edge cases of
+// Hindi (with English), German, Portuguese, Indonesian and Italian (Arabic is not read), the invisible text layer it adds over the page image, and the edge cases of
 // the app's own tests (PdfToolsDeviceTest, BuiltInOcrDeviceTest, TextDetectionTest.picturesAreReadBigEnough).
 //
 //   node tests/ocr.test.mjs
@@ -120,7 +120,7 @@ async function modelCharacters(code) {
   return [...chars];
 }
 const characters = {};
-for (const code of ['eng', 'fra', 'spa', 'hin', 'deu', 'por', 'ind']) characters[code] = await modelCharacters(code);
+for (const code of ['eng', 'fra', 'spa', 'hin', 'deu', 'por', 'ind', 'ita']) characters[code] = await modelCharacters(code);
 
 // ---------------------------------------------------------------------------------------------
 // In the browser.
@@ -429,7 +429,7 @@ await withPage(async (page, url) => {
     assert(r.control === 'a b c', `control characters become spaces: ${JSON.stringify(r.control)}`);
   });
 
-  await test('every character the seven models can read has a glyph in the text layer\'s font', async () => {
+  await test('every character the eight models can read has a glyph in the text layer\'s font', async () => {
     const missing = await page.evaluate(async (characters) => {
       const bytes = new Uint8Array(await (await fetch(new URL('app/fonts/UsugamiOcr-Regular.ttf', T.base))).arrayBuffer());
       const font = T.fontkit.create(bytes);
@@ -444,6 +444,7 @@ await withPage(async (page, url) => {
     }, characters);
     for (const [code, list] of Object.entries(missing)) assert(list.length === 0, `${code} characters written as spaces: ${list.join(' ')}`);
     assert(characters.hin.some((c) => c === 'क') && characters.hin.some((c) => c === 'e'), 'Hindi model reads Devanagari and Latin');
+    assert(['à', 'è', 'é', 'ì', 'ò', 'ù'].every((c) => characters.ita.includes(c)) && !characters.ita.includes('क'), 'Italian model reads Italian\'s accents');
   });
 
   await test('the text layer keeps Devanagari and Latin, in reading order (lines as the app writes them)', async () => {
@@ -551,10 +552,11 @@ await withPage(async (page, url) => {
     assert(englishResult.recognition.text.split('\n').length === 5, 'five lines read');
   });
 
-  await test('French and Spanish keep their accents', async () => {
+  await test('French, Spanish and Italian keep their accents', async () => {
     const cases = [
       { lang: 'fr', lines: ['Mon élève préféré étudie la géographie', 'Le garçon a déjà mangé une crêpe.'] },
       { lang: 'es', lines: ['Dónde está el niño pequeño', 'Mañana el señor Muñoz canta una canción.'] },
+      { lang: 'it', lines: ['Perché la città vicina dorme già', 'Il papà andò lontano lunedì così.'] },
     ];
     for (const c of cases) {
       const setup = {
@@ -569,12 +571,14 @@ await withPage(async (page, url) => {
     }
   });
 
-  await test('German, Portuguese and Indonesian are read with their own data, letters and all', async () => {
+  await test('German, Portuguese, Indonesian and Italian are read with their own data, letters and all', async () => {
     const cases = [
       // (Tesseract's German data reads "Übung" as "Ubung" at some places in a line.)
       { lang: 'de', code: 'deu', line: 'Die Größe der Tür für Mädchen' },
       { lang: 'pt', code: 'por', line: 'A ação do coração não é só pão e maçã' },
       { lang: 'id', code: 'ind', line: 'Saya membaca buku di perpustakaan setiap hari' },
+      // Every accent Italian writes (à è é ì ò ù), which the English data would drop or change.
+      { lang: 'it', code: 'ita', line: 'Perché è già più virtù, però lunedì così' },
     ];
     for (const c of cases) {
       const fetched = [];
@@ -835,10 +839,11 @@ await withPage(async (page, url) => {
   });
 
   await test('the default text language follows the app\'s', async () => {
-    const r = await page.evaluate(() => ['en', 'fr', 'es-MX', 'hi', 'de', 'pt-BR', 'id', 'it', undefined].map((l) => T.ocr.defaultOcrLanguage(l)));
-    assert(r.join() === 'en,fr,es,hi,de,pt,id,en,en', r.join());
+    const r = await page.evaluate(() => ['en', 'fr', 'es-MX', 'hi', 'de', 'pt-BR', 'id', 'it', 'it-IT', 'ar', 'ar-EG', undefined].map((l) => T.ocr.defaultOcrLanguage(l)));
+    // Italian is read; Arabic, an app language that nothing reads, starts on English.
+    assert(r.join() === 'en,fr,es,hi,de,pt,id,it,it,en,en,en', r.join());
     // The order the app's OcrLanguage lists them in, for "Text language".
-    assert((await page.evaluate(() => T.ocr.OCR_LANGUAGES.join())) === 'en,fr,es,hi,de,pt,id', 'the app\'s order');
+    assert((await page.evaluate(() => T.ocr.OCR_LANGUAGES.join())) === 'en,fr,es,hi,de,pt,id,it', 'the app\'s order');
   });
 });
 
@@ -867,6 +872,45 @@ await withPage(async (page, url) => {
     const [lastDone, lastTotal] = r.progress.at(-1);
     assert(lastDone === lastTotal && lastDone === r.total, `ends at every byte: ${lastDone} of ${lastTotal}, files ${r.total}`);
     assert(r.again.length === 0, 'not downloaded again in this tab');
+  });
+
+  // Italian's data is read only when Italian is: nothing else asks for it, and Arabic, which no model
+  // reads, starts the English one (AppLanguage.ARABIC's text language is English).
+  await test('only the data of the language read is downloaded: Italian\'s once a tab and only when asked, Arabic gets English\'s', async () => {
+    const asked = [];
+    const onRequest = (r) => { const m = r.url().match(/\/lang\/(\w+)\.traineddata\.gz$/); if (m && r.method() === 'GET') asked.push(m[1]); };
+    page.on('request', onRequest);
+    try {
+      const seen = () => asked.splice(0).reduce((counts, code) => ({ ...counts, [code]: (counts[code] ?? 0) + 1 }), {});
+      assert(JSON.stringify(seen()) === '{}', 'nothing before a reading starts');
+      const arabic = await page.evaluate(async () => {
+        const recognizer = await T.ocr.createRecognizer('ar');
+        recognizer.terminate();
+        return recognizer.language;
+      });
+      const forArabic = seen();
+      assert(arabic === 'en' && Object.keys(forArabic).join() === 'eng', `Arabic is read as English, with English's data only: ${arabic} ${JSON.stringify(forArabic)}`);
+      const first = await page.evaluate(async () => {
+        const progress = [];
+        const recognizer = await T.ocr.createRecognizer('it', { onProgress: (done, total) => progress.push([done, total]) });
+        recognizer.terminate();
+        const size = Number((await fetch(new URL('app/vendor/tesseract/lang/ita.traineddata.gz', T.base), { method: 'HEAD' })).headers.get('content-length'));
+        return { language: recognizer.language, progress, size };
+      });
+      const forItalian = seen();
+      // The download with progress, and the worker's own read of the same file (from the browser's cache on a real server).
+      assert(first.language === 'it' && Object.keys(forItalian).join() === 'ita' && forItalian.ita <= 2, `Italian: its data only, not more than twice: ${JSON.stringify(forItalian)}`);
+      assert(first.progress.at(-1)[0] === first.size, `the download ends at every byte of ita.traineddata.gz (${first.size}): ${first.progress.at(-1)}`);
+      const again = await page.evaluate(async () => {
+        const progress = [];
+        (await T.ocr.createRecognizer('it', { onProgress: (done, total) => progress.push([done, total]) })).terminate();
+        return progress;
+      });
+      assert(again.length === 0, 'Italian\'s data is not downloaded again in this tab');
+      assert(seen().ita <= 1, 'a second reading only has the worker read it');
+    } finally {
+      page.off('request', onRequest);
+    }
   });
 
   await test('no connection, a missing file or a stalled download fail with the app\'s messages', async () => {
@@ -1009,6 +1053,16 @@ for (const browser of ['firefox', 'webkit']) {
       };
       const r = await readDrawnPage(page, setup);
       assert(r.text.includes(setup.lines[0].text), `${browser}: Hindi read: ${JSON.stringify(r.text)}`);
+    });
+    // The same for Italian's data, which named a user words file it doesn't come with.
+    await test(`${browser}: an Italian worker starts without console errors and reads its accents`, async () => {
+      const setup = {
+        lang: 'it', width: 1200, height: 300,
+        rect: { x: 40, y: 400, width: 500, height: 125 },
+        lines: [{ text: 'Perché la città dorme già', x: 60, y: 170, size: 60 }],
+      };
+      const r = await readDrawnPage(page, setup);
+      assert(r.text.includes(setup.lines[0].text), `${browser}: Italian read: ${JSON.stringify(r.text)}`);
     });
   }, { browser, viewport: { width: 1366, height: 768 } });
 }

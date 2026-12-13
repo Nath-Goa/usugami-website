@@ -17,6 +17,8 @@ import common from '../site/app/locales/en/common.js';
 import commonFr from '../site/app/locales/fr/common.js';
 import commonDe from '../site/app/locales/de/common.js';
 import commonHi from '../site/app/locales/hi/common.js';
+import commonIt from '../site/app/locales/it/common.js';
+import commonAr from '../site/app/locales/ar/common.js';
 import kit from '../site/app/locales/en/kit.js';
 import reader from '../site/app/locales/en/reader.js';
 import splitEn from '../site/app/locales/en/split.js';
@@ -172,6 +174,36 @@ await test('search folds words and finds tools as ToolSearch does', async () => 
   eq(find(hindi, 'जोडें'), ['PDF मर्ज करें'], 'hindi without nukta');
   eq(find(hindi, 'पेज'), ['पेज हटाएं', 'PDF मर्ज करें'], 'hindi');
   eq(find(hindi, 'पज'), [], 'vowel signs are part of a word');
+  // Arabic as people type it (ToolSearchTest.keywordsInArabicAsPeopleTypeThem): without vowel marks, with one alef
+  // for أ إ آ, ي for ى, ه for ة, and a word also counts without its article "ال".
+  const arabic = [
+    ['دمج ملفات PDF', 'ادمج الملفات ورتّب كل صفحة', 'ضم، جمع، إلحاق، ضمّ'],
+    ['ضغط PDF', 'صغّر الصور وأبقِ النص واضحًا', 'تصغير، تقليص حجم الملف، أصغر'],
+    ['أرقام الصفحات', 'رقّم الصفحات في أعلى الصفحة أو أسفلها', 'ترقيم، تذييل، ترويسة'],
+  ];
+  eq(find(arabic, 'ضـغط'), ['ضغط PDF'], 'the tatweel is left out');
+  eq(find(arabic, 'ارقام'), ['أرقام الصفحات'], 'one alef for أ');
+  eq(find(arabic, 'أَرقام'), ['أرقام الصفحات'], 'vowel marks are left out');
+  eq(find(arabic, 'الحاق'), ['دمج ملفات PDF'], 'one alef for إ');
+  eq(find(arabic, 'ضم'), ['دمج ملفات PDF'], 'ضمّ with its shadda is ضم');
+  eq(find(arabic, 'اصغر'), ['ضغط PDF'], 'one alef for أ, in a keyword');
+  eq(find(arabic, 'صفحه'), ['دمج ملفات PDF', 'أرقام الصفحات'], 'ta marbuta and ha are one letter');
+  eq(find(arabic, 'واضحا'), ['ضغط PDF'], 'the tanween is left out');
+  eq(find(arabic, 'ملفات PDF'), ['دمج ملفات PDF'], 'a bare noun and a Latin word');
+  eq(find(arabic, 'ملف'), ['دمج ملفات PDF', 'ضغط PDF'], 'a word also counts without its article ال (الملفات, الملف)');
+  eq(find(arabic, 'صور'), ['ضغط PDF'], 'الصور');
+  eq(find(arabic, 'صفحات'), ['أرقام الصفحات'], 'الصفحات');
+  eq(find(arabic, 'حذف'), [], 'another word is none of them');
+  eq(words('أ إ آ'), ['ا', 'ا', 'ا'], 'the three alefs');
+  eq(words('على صفحة'), ['علي', 'صفحه'], 'alef maqsura and ta marbuta');
+  eq(words('ضم، جمع'), ['ضم', 'جمع'], 'the Arabic comma separates words');
+  eq(words('ٱلكتاب'), ['الكتاب'], 'alef wasla');
+  // Tools found by the words of their batch card in Italian and Arabic (ToolSearchTest.keywordsForBatch).
+  const batchWords = [
+    [[['Unisci PDF', 'Combina i file e riordina le singole pagine', 'unisci, unire, combina, accoda, metti assieme'], ['Comprimi PDF', 'Riduci le immagini, mantieni il testo nitido', 'riduci, riduci dimensioni, rimpicciolisci, ottimizza, dimensione file, email, batch, molti, diversi, vari, multipli, in blocco, in serie, in una volta']], ['batch', 'molti', 'diversi', 'in blocco', 'in serie', 'in una volta']],
+    [[['دمج ملفات PDF', 'جمع الملفات معًا وترتيب كل صفحة على حدة', 'ضم, دمج, جمع, إلحاق, ربط, توحيد, ضم الملفات, merge, join, combine'], ['ضغط ملف PDF', 'تصغير الصور مع إبقاء النص واضحًا', 'ضغط, تصغير, تقليل الحجم, أصغر, تحسين, حجم الملف, بريد إلكتروني, compress, shrink, email, دفعة, دفعات, عدة, كثير, متعدد, متعددة, جماعي, بالجملة, معا, batch, many, several, multiple, bulk']], ['دفعة', 'عدة', 'كثير', 'متعددة', 'بالجملة', 'batch']],
+  ];
+  for (const [tools, queries] of batchWords) for (const q of queries) eq(find(tools, q), [tools[1][0]], `"${q}" finds the one tool that has the batch words`);
 });
 
 await test('file names as FileNames.kt makes them', async () => {
@@ -923,11 +955,12 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     await page.click('dialog[open] .ui-radio-row:has-text("System default")');
     await page.waitForSelector('dialog[open]', { state: 'detached' });
     eq(await page.getAttribute('html', 'data-theme'), null, 'system');
-    // Language: the app's seven (AppLanguage.kt), in its order, each named in its own language and
-    // marked as such; English chosen.
+    // Language: the app's nine (AppLanguage.kt), in its order, each named in its own language and
+    // marked as such (Arabic as right to left); English chosen.
     await page.click('.ui-list-main:has-text("Language")');
-    eq(await page.$$eval('dialog[open] .ui-radio-row', (els) => els.map((e) => [e.textContent, e.querySelector('[lang]')?.lang, e.querySelector('input[type="radio"]').checked])),
-      [['English', 'en', true], ['Français', 'fr', false], ['Español', 'es', false], ['हिन्दी', 'hi', false], ['Deutsch', 'de', false], ['Português (Brasil)', 'pt', false], ['Bahasa Indonesia', 'id', false]],
+    eq(await page.$$eval('dialog[open] .ui-radio-row', (els) => els.map((e) => [e.textContent, e.querySelector('[lang]')?.lang, e.querySelector('[lang][dir]')?.dir, e.querySelector('input[type="radio"]').checked])),
+      [['English', 'en', 'ltr', true], ['Français', 'fr', 'ltr', false], ['Español', 'es', 'ltr', false], ['हिन्दी', 'hi', 'ltr', false], ['Deutsch', 'de', 'ltr', false], ['Português (Brasil)', 'pt', 'ltr', false],
+        ['Bahasa Indonesia', 'id', 'ltr', false], ['Italiano', 'it', 'ltr', false], ['العربية', 'ar', 'rtl', false]],
       'languages, each in its own language');
     await page.click('dialog[open] button:has-text("Cancel")');
     // About and its links.
@@ -2769,6 +2802,76 @@ await test('the first launch: asked in the browser\'s language, then on to the a
     await onScreen(page, 'tool', 'merge');
     eq(await page.evaluate(() => [document.documentElement.lang, document.title]), ['de', commonDe.tool_merge + ' – Usugami'], 'German and the same screen after a reload');
   }, { browser: BROWSER, firstLaunch: true });
+});
+
+await test('Italian and Arabic: a browser set to either starts in it, the nine languages are all reachable on the first launch at 360 x 640, a language chosen outlives a reload, text recognition starts on Italian in Italian and on English in Arabic, numbers are 0-9', async () => {
+  if (BROWSER !== 'chromium') return;
+  const startsIn = async (locales, expected) => withPage(async (page, url) => {
+    await page.addInitScript((tags) => {
+      Object.defineProperty(navigator, 'languages', { get: () => tags });
+      Object.defineProperty(navigator, 'language', { get: () => tags[0] });
+    }, locales);
+    await page.goto(url + 'app/');
+    await page.waitForSelector('html[data-ready="true"]');
+    await onScreen(page, 'language');
+    eq(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dir, document.querySelector('.language-title').textContent]), expected, `a browser set to ${locales} is asked in its language`);
+  }, { browser: BROWSER, firstLaunch: true });
+  await startsIn(['it-IT', 'it'], ['it', 'ltr', commonIt.language_title]);
+  await startsIn(['ar-EG', 'ar'], ['ar', 'rtl', commonAr.language_title]);
+  await withPage(async (page, url) => {
+    await page.goto(url + 'app/');
+    await page.waitForSelector('html[data-ready="true"]');
+    await onScreen(page, 'language');
+    // All nine, in the app's order, each in its own language; the last is reachable on a small screen.
+    eq(await page.$$eval('.language-page .ui-list-main', (els) => els.map((e) => [e.textContent.trim(), e.querySelector('[lang]')?.lang])),
+      [['English', 'en'], ['Français', 'fr'], ['Español', 'es'], ['हिन्दी', 'hi'], ['Deutsch', 'de'], ['Português (Brasil)', 'pt'], ['Bahasa Indonesia', 'id'], ['Italiano', 'it'], ['العربية', 'ar']], 'nine languages');
+    const last = page.locator('.language-page .ui-list-main').last();
+    await last.scrollIntoViewIfNeeded();
+    const box = await last.boundingBox();
+    assert(box.y >= 0 && box.y + box.height <= 640 && box.height >= 48, `the ninth row is on screen and 48 px tall: ${JSON.stringify(box)}`);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert(sideways <= 0, 'the first launch does not scroll sideways: ' + sideways);
+
+    // Italian chosen: left to right, its own words, text recognition starts on Italian; kept after a reload.
+    await page.click('.language-page .ui-list-main:has-text("Italiano")');
+    await onScreen(page, 'home');
+    const state = () => page.evaluate(async () => {
+      const i18n = await import('./js/core/i18n.js');
+      const ocr = await import('./js/engine/ocr/languages.js');
+      const text = [i18n.formatSize(2400000), i18n.formatNumber(1234567.5), i18n.formatDate(Date.UTC(2026, 11, 12), { dateStyle: 'medium', timeZone: 'UTC' }), i18n.tp('page_count', 3)].join(' | ');
+      return {
+        lang: document.documentElement.lang, dir: document.documentElement.dir, subtitle: document.querySelector('.home-subtitle').textContent,
+        ocr: ocr.defaultOcrLanguage(i18n.getLanguage()), text, saved: JSON.parse(localStorage.getItem('usugami.settings')).language,
+      };
+    });
+    let now = await state();
+    eq([now.lang, now.dir, now.subtitle, now.ocr, now.saved], ['it', 'ltr', commonIt.web_home_subtitle, 'it', 'it'], 'Italian');
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]');
+    await onScreen(page, 'home');
+    now = await state();
+    eq([now.lang, now.dir, now.ocr], ['it', 'ltr', 'it'], 'Italian after a reload');
+
+    // Arabic chosen in Settings: right to left, text recognition starts on English (nothing reads Arabic), numbers 0-9.
+    await go(page, '/settings');
+    await onScreen(page, 'settings');
+    await page.click('.settings-list .ui-list-main >> nth=0');
+    const arabicRow = page.locator('dialog[open] .ui-radio-row:has-text("العربية")');
+    await arabicRow.scrollIntoViewIfNeeded();
+    await arabicRow.click();
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+    await go(page, '/');
+    await onScreen(page, 'home');
+    now = await state();
+    eq([now.lang, now.dir, now.subtitle, now.ocr, now.saved], ['ar', 'rtl', commonAr.web_home_subtitle, 'en', 'ar'], 'Arabic');
+    assert(/[0-9]/.test(now.text) && !/[\u0660-\u0669\u06F0-\u06F9]/.test(now.text), 'numbers, a size and a date are written 0-9: ' + now.text);
+    assert(now.text.includes('2.4'), 'the size has its decimal point: ' + now.text);
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]');
+    await onScreen(page, 'home');
+    now = await state();
+    eq([now.lang, now.dir, now.ocr], ['ar', 'rtl', 'en'], 'Arabic after a reload');
+  }, { viewport: { width: 360, height: 640 }, browser: BROWSER, firstLaunch: true });
 });
 
 await test('a screen\'s own question with plain buttons; Choose a tool left while a password is asked; installed: storage kept', async () => {

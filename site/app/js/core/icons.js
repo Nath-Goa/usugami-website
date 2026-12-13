@@ -270,7 +270,7 @@ const ICONS = {
 };
 
 /** Icons that point a way: drawn turned round for right-to-left languages. */
-const MIRRORED = new Set(["arrow_back","arrow_back_ios","arrow_forward","arrow_forward_ios","arrow_right_alt","branding_watermark","chevron_left","chevron_right","first_page","format_list_bulleted","format_list_numbered","help","help_outline","keyboard_arrow_left","keyboard_arrow_right","last_page","launch","library_books","menu_book","navigate_before","navigate_next","note_add","notes","open_in_new","redo","rotate_left","rotate_right","send","short_text","sort","subject","text_snippet","undo","view_quilt","wrap_text"]);
+const MIRRORED = new Set(["arrow_back","arrow_forward","arrow_right_alt","branding_watermark","chevron_left","chevron_right","library_books","menu_book","note_add","open_in_new","redo","sort","text_snippet","undo","view_quilt"]);
 
 // A rounded square outline, for a name that isn't in the set.
 const PLACEHOLDER = '<rect x="5" y="5" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>';

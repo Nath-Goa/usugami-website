@@ -5,12 +5,12 @@
 // comes back is kept, and used when the network can't be reached, the server fails, or a request
 // with a copy kept gets no answer in NETWORK_WAIT (a connection that is up but gives nothing). The
 // shell is kept when this worker installs. Everything else is kept as it is first used, not before:
-// libraries (site/app/vendor), fonts (site/app/fonts, and the Devanagari font of the screens in
-// Hindi, vendor/noto-sans-devanagari), text recognition's engine and language data
-// (vendor/tesseract, 4.7 to 8.4 MB a language) and tool screens, so a tool, a font or a text
-// language used once works offline afterwards. Other sites' requests are never answered or kept
-// here, nor are Range requests. The license texts the Open-source licenses screen links are kept
-// when that screen is first opened, not with the shell.
+// libraries (site/app/vendor), fonts (site/app/fonts, and the Devanagari and Arabic fonts of the
+// screens in Hindi and Arabic, vendor/noto-sans-devanagari and vendor/noto-sans-arabic), text
+// recognition's engine and language data (vendor/tesseract, 4.7 to 8.4 MB a language) and tool
+// screens, so a tool, a font or a text language used once works offline afterwards. Other sites'
+// requests are never answered or kept here, nor are Range requests. The license texts the
+// Open-source licenses screen links are kept when that screen is first opened, not with the shell.
 //
 // Code belongs to one version of the site: the shell and the code kept as it is used (modules,
 // styles, strings, libraries) are kept per version, and a new version fetches again the code the
@@ -29,7 +29,7 @@ const SHARE_CACHE = 'usugami-share';
 
 // The codes of locales/languages.js's LANGUAGES (tests/shell.test.mjs checks they agree): the
 // strings the app loads at start are kept in each, so it opens offline in the language chosen.
-const LANGUAGES = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];
+const LANGUAGES = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id', 'it', 'ar'];
 
 // Relative to this file (site/app/): what the app needs to start and show its own screens (every
 // module main.js and the shell's screens import, and what the modules listed here import, which
@@ -119,14 +119,15 @@ const scope = () => self.registration.scope;
 /**
  * Whether `url` is data the same for every version (fonts, text recognition's languages), kept in
  * RUNTIME_CACHE across versions; anything else of this site is code, kept per version. The
- * Devanagari font is only for the app in Hindi, so it isn't in SHELL: it is kept when a screen in
- * Hindi first uses it.
+ * Devanagari font is only for the app in Hindi and the Arabic font only for the app in Arabic, so
+ * neither is in SHELL: each is kept when a screen in its language first uses it.
  */
 function isData(url) {
   const base = scope();
   if (!url.startsWith(base)) return false;
   const rest = url.slice(base.length).split(/[?#]/)[0];
-  return rest.startsWith('fonts/') || rest.startsWith('vendor/tesseract/lang/') || rest.startsWith('vendor/noto-sans-devanagari/');
+  return rest.startsWith('fonts/') || rest.startsWith('vendor/tesseract/lang/')
+    || rest.startsWith('vendor/noto-sans-devanagari/') || rest.startsWith('vendor/noto-sans-arabic/');
 }
 
 /**

@@ -81,6 +81,7 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
   moreBtn.setAttribute('aria-expanded', 'false');
   const bar = topBar({
     title: name,
+    userTitle: true,
     onBack: () => actions.back(),
     line: 'always',
     actions: [
@@ -234,6 +235,14 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
     renderPill();
   };
 
+  /** `text` with each decimal digit of any script (Unicode Nd) written as 0-9: its place in its row of ten. */
+  const latinDigits = (text) => text.replace(/\p{Nd}/gu, (c) => {
+    const code = c.codePointAt(0);
+    let zero = code;
+    while (code - zero < 9 && /^\p{Nd}$/u.test(String.fromCodePoint(zero - 1))) zero--;
+    return String(code - zero);
+  });
+
   const goToPageDialog = () => {
     if (!alive) return;
     const field = textField({
@@ -241,8 +250,9 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
       inputmode: 'numeric',
       autocomplete: 'off',
       onInput: (v) => {
-        // Digits only, few enough for a number.
-        const digits = v.replace(/\D/g, '').slice(0, 9);
+        // Digits only, few enough for a number. The digits of another script (an Arabic or Hindi
+        // keyboard's) count as 0-9, as they do in the app (isDigit, toIntOrNull).
+        const digits = latinDigits(v).replace(/\D/g, '').slice(0, 9);
         if (digits !== v) field.setValue(digits);
       },
     });

@@ -22,7 +22,7 @@
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
 import { chromium } from 'playwright';
-import { withPage, root, outputDir, APP_TAG } from './harness.mjs';
+import { withPage, root, outputDir, APP_TAG, APP_TAG_NEXT } from './harness.mjs';
 import { checkSite, stripJsComments } from '../tools/check-site.mjs';
 import { startServer } from '../tools/serve.mjs';
 import { buildToolPages, buttonLabel } from '../tools/build-tool-pages.mjs';
@@ -64,6 +64,15 @@ const RUNS = [
   { browser: 'firefox', viewport: { width: 360, height: 740 } },
   { browser: 'webkit', viewport: { width: 360, height: 740 } },
 ];
+
+/** The web app's languages (site/app/locales/languages.js): [{ code, dir }], in its order. */
+function webLanguages() {
+  const source = stripJsComments(readFileSync(join(root, 'site', 'app', 'locales', 'languages.js'), 'utf8'));
+  const list = source.match(/LANGUAGES\s*=\s*\[[\s\S]*?\]/)?.[0] ?? '';
+  return [...list.matchAll(/code:\s*'([^']+)'[^}]*?dir:\s*'(ltr|rtl)'/g)].map((m) => ({ code: m[1], dir: m[2] }));
+}
+/** English names of language codes, as Home writes them ("pt" is Portuguese, said "Brazilian Portuguese" for the Android app). */
+const languageName = (code) => new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
 
 const SOURCE = 'https://github.com/Nath-Goa/usugami-website';
 const NOTICES = 'https://github.com/Nath-Goa/usugami-website/blob/main/THIRD_PARTY_NOTICES.md';
@@ -760,24 +769,37 @@ function checkContent() {
     const webCard = pageText(part(main, /<article class="card way" aria-labelledby="way-web">[\s\S]*?<\/article>/));
     const offline = webCard.split(/(?<=\.)\s+/).filter((s) => /offline/i.test(s));
     check(offline.length && offline.every((s) => /\bused\b/.test(s)), `home: the web app's card should promise offline use only for the tools used once: "${offline.join(' ')}"`);
-    // Seven languages: the Android app's seven, and the web app's own languages
-    // (site/app/locales/languages.js) as they are.
-    const languages = stripJsComments(readFileSync(join(root, 'site', 'app', 'locales', 'languages.js'), 'utf8'));
-    const codes = [...part(languages, /LANGUAGES\s*=\s*\[[\s\S]*?\]/).matchAll(/code:\s*'([^']+)'/g)].map((m) => m[1]);
+    // Languages: the Android app's seven (4.2.0), and the web app's own languages
+    // (site/app/locales/languages.js) as they are: the card names each of them, and says which are
+    // written right to left.
+    const webApp = webLanguages();
+    const codes = webApp.map((l) => l.code);
     check(codes.includes('en'), `home: couldn't read the web app's languages (${codes.join(', ')})`);
     const englishOnly = codes.length === 1;
     check(text.includes('The web app is in English for now') === englishOnly,
-      `home: the Seven languages card should ${englishOnly ? '' : 'no longer '}say the web app is in English for now (the web app has ${codes.join(', ')})`);
+      `home: the Languages card should ${englishOnly ? '' : 'no longer '}say the web app is in English for now (the web app has ${codes.join(', ')})`);
+    const languagesCard = pageText(part(main, /<article class="card feature" aria-labelledby="f-languages">[\s\S]*?<\/article>/));
+    for (const l of webApp) {
+      check(languagesCard.includes(languageName(l.code)), `home: the Languages card doesn't name ${languageName(l.code)}, a language of the web app`);
+      check(languagesCard.includes(`${languageName(l.code)} reads right to left`) === (l.dir === 'rtl'), `home: the Languages card should ${l.dir === 'rtl' ? '' : 'not '}say that ${languageName(l.code)} reads right to left`);
+    }
     // Text recognition: Home's card and the text-recognition page name every language the web app
     // reads (engine/ocr/languages.js), as its Text language menu names them (locales/en/images.js).
     const ocrKeys = readFileSync(join(root, 'site', 'app', 'js', 'engine', 'ocr', 'languages.js'), 'utf8').match(/OCR_LANGUAGE_NAMES = \{([\s\S]*?)\}/)?.[1] ?? '';
     const imagesEn = readFileSync(join(root, 'site', 'app', 'locales', 'en', 'images.js'), 'utf8');
     const ocrNames = [...ocrKeys.matchAll(/'(ocr_[a-z]+)'/g)].map((m) => imagesEn.match(new RegExp(`\\b${m[1]}: '([^']+)'`))?.[1]);
     const ocrCard = pageText(part(main, /<article class="card feature" aria-labelledby="f-ocr">[\s\S]*?<\/article>/));
-    check(ocrNames.length >= 7 && ocrNames.every(Boolean), `home: couldn't read the text languages (${ocrNames.join(', ')})`);
+    check(ocrNames.length >= 8 && ocrNames.every(Boolean), `home: couldn't read the text languages (${ocrNames.join(', ')})`);
+    // The languages the web app's screens come in and its text recognition does not read (Arabic): said so, by name.
+    const readCodes = [...(readFileSync(join(root, 'site', 'app', 'js', 'engine', 'ocr', 'languages.js'), 'utf8').match(/OCR_LANGUAGES = \[([^\]]*)\]/)?.[1] ?? '').matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+    check(readCodes.length === ocrNames.length, `home: the text recognition languages (${readCodes.join(', ')}) and their names (${ocrNames.join(', ')}) differ in number`);
+    const unread = codes.filter((code) => !readCodes.includes(code)).map(languageName);
+    check(unread.includes('Arabic'), `home: couldn't tell which of the web app's languages text recognition doesn't read (${unread.join(', ')})`);
     for (const [where, words] of [['home: the text recognition card', ocrCard], ['ocr-pdf/', JSON.stringify(TOOL_PAGES.ocr)]]) {
       const left = ocrNames.filter((name) => !words.includes(name));
       check(!left.length, `${where} doesn't name ${left.join(', ')}, which the web app's text recognition reads`);
+      for (const name of unread) check(words.includes(`${name} is not read`), `${where} doesn't say that ${name} is not read, which the web app's text recognition does not read`);
+      for (const code of readCodes) check(!words.includes(`${languageName(code)} is not read`), `${where} says ${languageName(code)} is not read, which the web app's text recognition reads`);
     }
   }
 
@@ -862,6 +884,8 @@ function checkContent() {
   {
     const text = pageText(part(pages.privacy, /<section[^>]*aria-labelledby="on-the-web"[\s\S]*?<\/section>/));
     for (const words of ['about 5 to 8 MB', 'from this same website', 'never leave your device', 'Fonts work the same way', 'local storage',
+      // The fonts the screens show Hindi and Arabic in (app/vendor/noto-sans-devanagari/ and noto-sans-arabic/) are downloaded once, from this site.
+      'In Hindi, the web app also downloads the font its screens show Devanagari in', 'In Arabic it likewise downloads the font its screens show Arabic in',
       'Usugami watermark switch with its size and opacity', 'IndexedDB', 'Recent files', 'service worker', 'Shared files', 'clear this site’s data',
       // Files opened with the installed app (manifest file_handlers, launchQueue) reach it too.
       'share to it or open with it',
@@ -992,7 +1016,7 @@ function checkHomeSections(main) {
 
 /**
  * What the pages say of the Android app is what the app says of itself (4.2.0): the editions'
- * sizes, Usugami.apk's internet permission and why, ARM phones, the seven languages, Translate PDF
+ * sizes, Usugami.apk's internet permission and why, ARM phones, the seven languages (the web app's: nine), Translate PDF
  * on Home and Download only, PDF to EPUB and PDF to Word on Home only, the version, and the
  * privacy policy (all of PRIVACY.md, with its effective date). Old facts that 4.0.0 made untrue
  * must not come back. With the app's repository next to this one (../pdfer, or USUGAMI_APP_REPO;
@@ -1000,17 +1024,21 @@ function checkHomeSections(main) {
  * its README.md, build.gradle.kts, CHANGELOG.md, locales_config.xml and PRIVACY.md as they were
  * released (the tag APP_TAG of harness.mjs, read with git show), not as its working tree holds them:
  * the app's main branch goes on (a new language, a changed policy) before its next release, and the
- * pages follow the release.
+ * pages follow the release. The one thing read from the main branch (APP_TAG_NEXT) is its
+ * locales_config.xml: the web app's languages must be its nine (Italian and Arabic are the web app's
+ * before they are released).
  */
 function checkAppFacts(pages, part) {
   const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
-  const appFile = (...path) => {
+  const appFileAt = (tag, ...path) => {
     try {
-      return execFileSync('git', ['-C', appRepo, 'show', `${APP_TAG}:${path.join('/')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+      return execFileSync('git', ['-C', appRepo, 'show', `${tag}:${path.join('/')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
     } catch {
       return null;
     }
   };
+  // What the pages say of the Android app is its release (APP_TAG), not its main branch.
+  const appFile = (...path) => appFileAt(APP_TAG, ...path);
   const mainText = (html) => pageText(part(html, /<main[\s\S]*?<\/main>/));
   const home = mainText(pages.home);
   const download = mainText(pages.download);
@@ -1061,12 +1089,22 @@ function checkAppFacts(pages, part) {
   }
   check(download.includes('Usugami.apk and Usugami-ocr.apk need an ARM phone (virtually all phones are)'), 'download: the install steps should say that Usugami.apk and Usugami-ocr.apk need an ARM phone');
 
-  // Seven languages in the Android app, and the same seven in the web app.
-  check(home.includes('Seven languages The Android app and the web app come in English, French, Spanish, Hindi, German, Brazilian Portuguese and Indonesian'), 'home: the languages card should name the Android app’s seven languages');
+  // Languages: seven in the Android app as released (4.2.0), and in the web app those and Italian and Arabic.
+  check(home.includes('Languages The Android app comes in English, French, Spanish, Hindi, German, Brazilian Portuguese and Indonesian. The web app comes in those and in Italian and Arabic; Arabic reads right to left.'),
+    'home: the Languages card should name the Android app’s seven languages (4.2.0) and say that the web app comes in those and in Italian and Arabic');
+  const localeCodes = (xml) => [...xml.matchAll(/<locale android:name="([^"]+)"/g)].map((m) => m[1]);
   const locales = appFile('app', 'src', 'main', 'res', 'xml', 'locales_config.xml');
   if (locales) {
-    const n = [...locales.matchAll(/<locale android:name="[^"]+"/g)].length;
-    check(n === 7, `the app's locales_config.xml lists ${n} languages; Home says seven`);
+    const n = localeCodes(locales).length;
+    check(n === 7, `the app's locales_config.xml at ${APP_TAG} lists ${n} languages; Home says the Android app has seven`);
+  }
+  // The app's main branch (APP_TAG_NEXT, harness.mjs), where Italian and Arabic are, lists the web app's languages: the app's
+  // code for Portuguese is pt-BR and the old one for Indonesian "in".
+  const next = appFileAt(APP_TAG_NEXT, 'app', 'src', 'main', 'res', 'xml', 'locales_config.xml');
+  if (next) {
+    const app = localeCodes(next).map((c) => (c.split('-')[0] === 'in' ? 'id' : c.split('-')[0]));
+    const web = webLanguages().map((l) => l.code);
+    check(app.length === 9 && JSON.stringify(app) === JSON.stringify(web), `the web app's languages (${web.join(' ')}) should be the app's at ${APP_TAG_NEXT} (${app.join(' ')}), nine, in its order`);
   }
 
   // Translate PDF: a part of Home and of Download, and nowhere else (no tool page, not in the web

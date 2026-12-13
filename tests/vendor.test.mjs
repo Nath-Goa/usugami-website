@@ -1,8 +1,8 @@
 // The vendored libraries (site/app/vendor, made by tools/vendor.mjs): that they are what
 // npm run vendor makes from node_modules, that every license file they point at is there, the
 // change made to Tesseract's Hindi data, the fonts tokens.css names, and that THIRD_PARTY_NOTICES.md
-// has a row for each download badge. Node, and one Chromium page for the Devanagari font: what a
-// screen in Hindi is drawn in, and that one in English never downloads it.
+// has a row for each download badge. Node, and Chromium pages for the Devanagari and Arabic fonts:
+// what a screen in Hindi or Arabic is drawn in, and that no other language downloads them.
 //
 //   node tests/vendor.test.mjs
 import { readFile, readdir, mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
@@ -119,7 +119,7 @@ await test('every license text is served with an extension browsers show (.txt o
   // The ones the app's Open-source licenses screen links to (js/screens/licenses.js).
   for (const f of ['pdf-lib/LICENSE.md', 'fontkit/LICENSE.txt', 'fflate/LICENSE.txt', 'pdfjs/LICENSE.txt',
     'tesseract/LICENSE.md', 'tesseract/core/LICENSE.txt', 'libheif/LICENSE.txt', 'material-icons/LICENSE.txt', 'roboto/LICENSE.txt',
-    'noto-sans-devanagari/LICENSE.txt']) {
+    'noto-sans-devanagari/LICENSE.txt', 'noto-sans-arabic/LICENSE.txt']) {
     assert(all.includes(f), `${f} is there`);
   }
   // Each is the package's own text, unchanged.
@@ -127,7 +127,8 @@ await test('every license text is served with an extension browsers show (.txt o
     ['pdfjs/LICENSE.txt', 'pdfjs-dist/LICENSE'], ['pdfjs/cmaps/LICENSE.txt', 'pdfjs-dist/cmaps/LICENSE'],
     ['tesseract/core/LICENSE.txt', 'tesseract.js-core/LICENSE'], ['libheif/LICENSE.txt', 'libheif-js/LICENSE'],
     ['material-icons/LICENSE.txt', '@material-design-icons/svg/LICENSE'], ['roboto/LICENSE.txt', '@fontsource/roboto/LICENSE'],
-    ['noto-sans-devanagari/LICENSE.txt', '@fontsource/noto-sans-devanagari/LICENSE']]) {
+    ['noto-sans-devanagari/LICENSE.txt', '@fontsource/noto-sans-devanagari/LICENSE'],
+    ['noto-sans-arabic/LICENSE.txt', '@fontsource/noto-sans-arabic/LICENSE']]) {
     assert((await readFile(join(vendor, f))).equals(await readFile(join(nm, from))), `${f} is ${from}`);
   }
 });
@@ -147,13 +148,17 @@ await test('THIRD_PARTY_NOTICES.md section 9 has a row for each badge in site/as
 });
 
 await test('the language data names no settings the engine lacks, and is otherwise unchanged', async () => {
-  const unknown = ['classify_misfit_junk_penalty', 'merge_fragments_in_matrix'];
+  // Hindi's data names two settings the engine lacks, Italian's one that makes it look for a file
+  // (ita.special-words) the data doesn't come with: each a console error when a worker starts.
+  const unknown = ['classify_misfit_junk_penalty', 'merge_fragments_in_matrix', 'user_words_suffix'];
   // Every text language of the app (OcrLanguage), as lib/tesseract.js names them.
   const { OCR_LANGS } = await import(pathToFileURL(join(root, 'site/app/js/lib/tesseract.js')).href);
   const codes = [...new Set(Object.values(OCR_LANGS).flatMap((c) => c.split('+')))].sort();
   const vendored = (await readdir(join(vendor, 'tesseract/lang'))).map((f) => f.replace('.traineddata.gz', '')).sort();
   assert(JSON.stringify(codes) === JSON.stringify(vendored), `lib/tesseract.js reads ${codes}, vendor has ${vendored}`);
-  assert(codes.length === 7, `seven languages' data: ${codes}`);
+  // English, French, Spanish, Hindi, German, Portuguese, Indonesian and Italian. Arabic is an app
+  // language that no model of the app reads, so it has none.
+  assert(codes.length === 8 && codes.includes('ita') && !codes.includes('ara'), `eight languages' data, Italian among them, no Arabic: ${codes}`);
   for (const lang of codes) {
     const ours = entries(await traineddata(join(vendor, `tesseract/lang/${lang}.traineddata.gz`)));
     const theirs = entries(await traineddata(join(nm, `@tesseract.js-data/${lang}/4.0.0_best_int/${lang}.traineddata.gz`)));
@@ -178,15 +183,29 @@ await test('the language data names no settings the engine lacks, and is otherwi
   }
   const hin = (await traineddata(join(vendor, 'tesseract/lang/hin.traineddata.gz'))).toString('latin1');
   assert(!/classify_misfit_junk_penalty|merge_fragments_in_matrix/.test(hin), 'Hindi data no longer names them');
+  const ita = (await traineddata(join(vendor, 'tesseract/lang/ita.traineddata.gz'))).toString('latin1');
+  assert(!/user_words_suffix/.test(ita), 'Italian data no longer names the user words file it lacks');
+  // The package's own file does name it: the change is made by npm run vendor, not by the package.
+  assert((await traineddata(join(nm, '@tesseract.js-data/ita/4.0.0_best_int/ita.traineddata.gz'))).toString('latin1').includes('user_words_suffix special-words'), 'the package\'s Italian data names it');
 });
 
-// The screens' fonts: folder, @font-face family, file name and unicode-range of each.
+// The screens' fonts: folder, @font-face family, file name and unicode-range of each, and for the
+// two that belong to one language the html lang whose --u-font alone may name the family.
 const SCREEN_FONTS = [
   { dir: 'roboto', pkg: '@fontsource/roboto', family: '"Roboto"', file: /^roboto-latin-(\d+)-normal\.woff2$/, range: /^U\+0000-00FF,/ },
-  { dir: 'noto-sans-devanagari', pkg: '@fontsource/noto-sans-devanagari', family: '"Usugami Devanagari"', file: /^noto-sans-devanagari-devanagari-(\d+)-normal\.woff2$/, range: /^U\+0900-097F,/ },
+  { dir: 'noto-sans-devanagari', pkg: '@fontsource/noto-sans-devanagari', family: '"Usugami Devanagari"', file: /^noto-sans-devanagari-devanagari-(\d+)-normal\.woff2$/, range: /^U\+0900-097F,/, lang: 'hi' },
+  // Its range stays inside the Arabic blocks (and the joiners): Latin letters and digits are Roboto's.
+  { dir: 'noto-sans-arabic', pkg: '@fontsource/noto-sans-arabic', family: '"Usugami Arabic"', file: /^noto-sans-arabic-arabic-(\d+)-normal\.woff2$/, range: /^U\+0600-06FF,/, lang: 'ar',
+    within: [[0x0600, 0x08FF], [0x200C, 0x200E], [0xFB50, 0xFDFF], [0xFE70, 0xFEFC]] },
 ];
 
-await test('Fonts: tokens.css\'s @font-face rules name the vendored files; Roboto is kept at install, the Devanagari font only in Hindi', async () => {
+/** The code point ranges of a unicode-range value, as [from, to] pairs. */
+const codePointRanges = (value) => value.split(',').map((part) => {
+  const [, from, to] = part.trim().match(/^U\+([0-9A-F]+)(?:-([0-9A-F]+))?$/i) ?? [];
+  return [parseInt(from, 16), parseInt(to ?? from, 16)];
+});
+
+await test('Fonts: tokens.css\'s @font-face rules name the vendored files; Roboto is kept at install, the Devanagari font only in Hindi, the Arabic font only in Arabic', async () => {
   const css = (await readFile(join(root, 'site/assets/css/tokens.css'), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]);
   const prop = (rule, name) => rule.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`))?.[1].trim();
@@ -207,26 +226,34 @@ await test('Fonts: tokens.css\'s @font-face rules name the vendored files; Robot
       assert(prop(rule, 'font-weight') === m[2].match(font.file)[1], `${m[2]} is weight ${prop(rule, 'font-weight')}`);
       // Only the letters the files have: other letters fall through to the next fonts in --u-font.
       assert(font.range.test(prop(rule, 'unicode-range') ?? ''), `${m[2]} has its unicode-range: ${prop(rule, 'unicode-range')}`);
+      for (const [from, to] of font.within ? codePointRanges(prop(rule, 'unicode-range')) : []) {
+        assert(font.within.some(([a, b]) => from >= a && to <= b), `${m[2]}'s unicode-range names U+${from.toString(16)}-${to.toString(16)}, outside the font's own letters`);
+      }
       named.push(m[2]);
     }
     assert(JSON.stringify(named.sort()) === JSON.stringify(files), `${font.family}'s @font-face rules name ${named}`);
   }
-  assert(rules.length === 6, `six @font-face rules: ${rules.length}`);
-  // Roboto first everywhere; the Devanagari family only in --u-font for Hindi.
+  assert(rules.length === 9, `nine @font-face rules (three fonts, three weights): ${rules.length}`);
+  // Roboto first everywhere; each language's own family only in --u-font for its language.
   const fontLines = [...css.matchAll(/([^{}]*)\{[^}]*?--u-font:\s*([^;]+);/g)].map((m) => [m[1].trim(), m[2]]);
-  assert(fontLines.length === 2, `--u-font set twice: ${JSON.stringify(fontLines)}`);
+  assert(JSON.stringify(fontLines.map(([selector]) => selector)) === JSON.stringify([':root', ':root:lang(hi)', ':root:lang(ar)']),
+    `--u-font set three times, for every language, for Hindi and for Arabic: ${JSON.stringify(fontLines)}`);
   for (const [selector, value] of fontLines) {
     assert(value.startsWith('"Roboto",'), `Roboto first in ${selector}`);
-    assert(value.includes('"Usugami Devanagari"') === (selector === ':root:lang(hi)'), `the Devanagari font only under :root:lang(hi): ${selector} { --u-font: ${value} }`);
+    for (const font of SCREEN_FONTS.filter((f) => f.lang)) {
+      assert(value.includes(font.family) === (selector === `:root:lang(${font.lang})`), `${font.family} only under :root:lang(${font.lang}): ${selector} { --u-font: ${value} }`);
+    }
   }
   for (const f of ['400', '500', '700']) assert(sw.includes(`  'vendor/roboto/roboto-latin-${f}-normal.woff2',\n`), `sw.js's SHELL keeps Roboto ${f}, so the app has it offline`);
   // Not in SHELL (an English visit would download it), kept as data once used.
   const shell = sw.match(/\nconst SHELL = \[([\s\S]*?)\n\];/)?.[1];
-  assert(shell?.includes("'vendor/roboto/") && !shell.includes('noto-sans-devanagari'), 'the Devanagari font is not in sw.js\'s SHELL');
+  assert(shell?.includes("'vendor/roboto/") && !shell.includes('noto-sans-devanagari') && !shell.includes('noto-sans-arabic'), 'neither the Devanagari nor the Arabic font is in sw.js\'s SHELL');
+  assert(!shell.includes('.traineddata'), 'no language data is in sw.js\'s SHELL');
   assert(sw.includes("rest.startsWith('vendor/noto-sans-devanagari/')"), 'sw.js\'s isData keeps the Devanagari font across versions');
+  assert(sw.includes("rest.startsWith('vendor/noto-sans-arabic/')"), 'sw.js\'s isData keeps the Arabic font across versions');
 });
 
-await test('Open-source licenses: every row\'s purpose text is defined, and Roboto shows the font\'s own version', async () => {
+await test('Open-source licenses: every row\'s purpose text is defined, and each screen font shows the font\'s own version', async () => {
   const source = await readFile(join(root, 'site/app/js/screens/licenses.js'), 'utf8');
   // t() gives a missing key back as text, so the screen would print it. The screen's strings are
   // locales/en/common.js's (tests/strings.test.mjs only sees keys written as t('...') calls).
@@ -239,7 +266,7 @@ await test('Open-source licenses: every row\'s purpose text is defined, and Robo
   // (5.3.0): the files' name tables say it. The row still covers the package, so
   // vendor/VERSIONS.json is all listed.
   const { create } = require('@cantoo/fontkit');
-  for (const [name, font] of [['Roboto', SCREEN_FONTS[0]], ['Noto Sans Devanagari', SCREEN_FONTS[1]]]) {
+  for (const [name, font] of [['Roboto', SCREEN_FONTS[0]], ['Noto Sans Devanagari', SCREEN_FONTS[1]], ['Noto Sans Arabic', SCREEN_FONTS[2]]]) {
     const row = source.match(new RegExp(`name: '${name}',[^\\n]*`))?.[0] ?? '';
     const shown = row.match(/fixedVersion: '([^']+)'/)?.[1];
     assert(shown, `the ${name} row gives the font's version itself: ${row}`);
@@ -306,6 +333,267 @@ await test('Chromium: Hindi screens are drawn in the vendored Devanagari font; E
     assert(JSON.stringify([...new Set(fontRequests)].sort()) === JSON.stringify(['noto-sans-devanagari-devanagari-400-normal.woff2', 'noto-sans-devanagari-devanagari-500-normal.woff2']),
       `Hindi: the two weights used, from this site: ${fontRequests}`);
   });
+});
+
+await test('The Arabic font draws the Arabic alphabet, its punctuation and the joiners, in each weight', async () => {
+  const { create } = require('@cantoo/fontkit');
+  const wanted = [];
+  for (let c = 0x0621; c <= 0x063A; c++) wanted.push(c);   // hamza to ghain
+  for (let c = 0x0641; c <= 0x064A; c++) wanted.push(c);   // feh to yeh
+  // The vowel marks, the comma, semicolon and question mark, the percent sign, and the joiners the
+  // app's strings carry (U+200C, U+200E).
+  wanted.push(0x064B, 0x064C, 0x064D, 0x064E, 0x064F, 0x0650, 0x0651, 0x0652, 0x060C, 0x061B, 0x061F, 0x066A, 0x200C, 0x200E);
+  for (const weight of [400, 500, 700]) {
+    const font = create(await readFile(join(vendor, 'noto-sans-arabic', `noto-sans-arabic-arabic-${weight}-normal.woff2`)));
+    const missing = wanted.filter((c) => !font.hasGlyphForCodePoint(c)).map((c) => 'U+' + c.toString(16));
+    assert(!missing.length, `weight ${weight} lacks ${missing}`);
+    // Digits and Latin letters are Roboto's: the Arabic cut doesn't carry them.
+    assert(!font.hasGlyphForCodePoint(0x31) && !font.hasGlyphForCodePoint(0x61), `weight ${weight} is the Arabic cut only`);
+  }
+});
+
+// Hindi and Arabic share the app's "joined" type (Type.kt): every size and weight kept, no letter
+// spacing (their letters join) and taller lines. Hindi's values are the ones it had before Arabic
+// came, frozen here: sharing the rule must not move a pixel of Hindi.
+await test('Type: Hindi\'s sizes, lines and spacing are as they were, Arabic has the same, other languages keep theirs', async () => {
+  const css = (await readFile(join(root, 'site/assets/css/tokens.css'), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const blocks = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({
+    selectors: selectors.split(',').map((x) => x.trim()),
+    declarations: [...body.matchAll(/(--u-[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]),
+  }));
+  /** The custom properties an html element of `lang` has from tokens.css's own rules, as written. */
+  const resolved = (lang) => {
+    const out = {};
+    for (const b of blocks) {
+      if (b.selectors.some((x) => x === ':root' || x === `:root:lang(${lang})`)) for (const [name, value] of b.declarations) out[name] = value;
+    }
+    return out;
+  };
+  const joined = {
+    display: '400 1.875rem/2.5rem', headline: '400 1.5rem/2.125rem', 'headline-medium': '500 1.625rem/2.25rem',
+    'title-large': '500 1.25rem/1.875rem', 'title-medium': '500 1rem/1.625rem', 'title-small': '500 0.9375rem/1.5rem',
+    'body-large': '400 1rem/1.625rem', 'body-medium': '400 0.875rem/1.5rem', 'body-small': '400 0.8125rem/1.375rem',
+    'label-large': '500 0.875rem/1.375rem', 'label-medium': '500 0.75rem/1.25rem', 'label-small': '500 0.6875rem/1.125rem',
+    section: '500 1.0625rem/1.625rem',
+  };
+  for (const lang of ['hi', 'ar']) {
+    const r = resolved(lang);
+    for (const [name, value] of Object.entries(joined)) {
+      assert(r[`--u-type-${name}`] === `${value} var(--u-font)`, `${lang}: --u-type-${name} is ${r[`--u-type-${name}`]}`);
+      assert(r[`--u-track-${name}`] === '0', `${lang}: --u-track-${name} is ${r[`--u-track-${name}`]}`);
+    }
+  }
+  const base = resolved('en');
+  assert(base['--u-type-display'] === '400 1.875rem/2.25rem var(--u-font)' && base['--u-track-display'] !== '0', `other languages keep the tracked type: ${base['--u-type-display']}, ${base['--u-track-display']}`);
+  for (const lang of ['fr', 'de', 'it']) assert(JSON.stringify(resolved(lang)) === JSON.stringify(base), `${lang} has the base tokens and nothing of Hindi's or Arabic's`);
+});
+
+/** The fonts Chromium drew an element's text in, as [family name, from a web font]. */
+async function platformFonts(page) {
+  const client = await page.context().newCDPSession(page);
+  await client.send('DOM.enable');
+  await client.send('CSS.enable');
+  return async (selector) => {
+    const { root } = await client.send('DOM.getDocument', { depth: 0 });
+    const { nodeId } = await client.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { fonts } = await client.send('CSS.getPlatformFontsForNode', { nodeId });
+    return fonts.map((f) => [f.familyName, f.isCustomFont]);
+  };
+}
+
+// The app in Arabic draws Arabic letters in the vendored Noto Sans Arabic (Latin letters and digits
+// stay in Roboto, as on Android), and loads a weight only when it paints in it. Every other
+// language leaves the files alone, also where the word العربية is on screen (Settings' language
+// dialog, the language list), and a language screen in Arabic uses them from the first paint.
+await test('Chromium: Arabic screens are drawn in the vendored Arabic font, Latin letters and digits in Roboto; English and Hindi screens never download it', async () => {
+  await withPage(async (page, url) => {
+    const requests = [];
+    page.on('request', (r) => { if (r.url().includes('/vendor/noto-sans-arabic/')) requests.push(r.url().split('/').pop()); });
+    await page.goto(url + 'app/');
+    await page.waitForSelector('html[data-ready="true"]');
+    const faces = () => page.evaluate(() => [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'Usugami Arabic').map((f) => `${f.weight} ${f.status}`).sort());
+    const drawnIn = await platformFonts(page);
+    // English: Settings' language dialog lists العربية, the language screen too.
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await page.waitForSelector('#app > .screen[data-route="settings"]:not([aria-busy])');
+    await page.click('.settings-list .ui-list-main >> nth=0');
+    await page.waitForSelector('dialog[open] .ui-radio-row:has-text("العربية")');
+    await page.evaluate(() => document.fonts.ready);
+    const inDialog = await drawnIn('dialog[open] [lang="ar"]');
+    assert(!inDialog.some(([name, custom]) => custom || /Noto Sans Arabic/.test(name)), `English: العربية in Settings' dialog is in the device's fonts: ${JSON.stringify(inDialog)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog', { state: 'detached' });
+    await page.evaluate(() => { location.hash = '#/language'; });
+    await page.waitForSelector('#app > .screen[data-route="language"]:not([aria-busy])');
+    await page.evaluate(() => document.fonts.ready);
+    const listed = await drawnIn('.language-page [lang="ar"]');
+    assert(!listed.some(([name, custom]) => custom || /Noto Sans Arabic/.test(name)), `English: العربية in the device's fonts: ${JSON.stringify(listed)}`);
+    assert((await faces()).every((s) => s.endsWith('unloaded')), `English: the Arabic faces stay unloaded: ${await faces()}`);
+    assert(requests.length === 0, `English: no request for the font: ${requests}`);
+
+    // Home has no Arabic on it: only what a probe puts there is drawn.
+    await page.evaluate(() => { location.hash = '#/'; });
+    await page.waitForSelector('#app > .screen[data-route="home"]:not([aria-busy])');
+    await page.waitForFunction(() => !document.querySelector('.screen-leaving'));
+    // A probe is a row title (500), a row detail (400) and Latin letters with digits.
+    const show = async (lang, rows) => {
+      await page.evaluate(async ([lang, rows]) => {
+        document.documentElement.lang = lang;
+        document.getElementById('font-probe')?.remove();
+        const probe = document.createElement('div');
+        probe.id = 'font-probe';
+        for (const [id, type, text] of rows) {
+          const p = document.createElement('p');
+          p.id = id;
+          p.style.font = `var(--u-type-${type})`;
+          p.textContent = text;
+          probe.append(p);
+        }
+        document.body.append(probe);
+        probe.getBoundingClientRect();
+        await document.fonts.ready;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await document.fonts.ready;
+      }, [lang, rows]);
+    };
+    const arabic = [['probe-title', 'title-medium', 'اللغة'], ['probe-detail', 'body-medium', 'اختر لغة التطبيق']];
+    await show('hi', arabic);
+    assert(requests.length === 0, `Hindi: no request for the font: ${requests}`);
+    assert(!(await drawnIn('#probe-title')).some(([name, custom]) => custom || /Noto Sans Arabic/.test(name)), `Hindi: Arabic letters in the device's fonts: ${JSON.stringify(await drawnIn('#probe-title'))}`);
+    // Arabic with nothing but Latin letters and digits: Roboto draws them, the Arabic font stays unasked.
+    await show('ar', [['probe-latin', 'title-medium', 'Usugami 12.5 MB PDF']]);
+    assert(requests.length === 0, `Arabic, Latin letters and digits only: no request for the font: ${requests}`);
+    assert((await drawnIn('#probe-latin')).every(([name]) => /^Roboto\b/.test(name)), `Arabic: Latin letters and digits in Roboto: ${JSON.stringify(await drawnIn('#probe-latin'))}`);
+    // Arabic letters: the two weights that paint, from this site, once each.
+    await show('ar', [...arabic, ['probe-mixed', 'body-medium', 'ملف PDF بحجم 12.5 MB']]);
+    assert(JSON.stringify([...requests].sort()) === JSON.stringify(['noto-sans-arabic-arabic-400-normal.woff2', 'noto-sans-arabic-arabic-500-normal.woff2']),
+      `Arabic: the two weights used, once each, from this site: ${requests}`);
+    for (const [selector, family] of [['#probe-title', 'Noto Sans Arabic Medium'], ['#probe-detail', 'Noto Sans Arabic']]) {
+      const fonts = (await drawnIn(selector)).filter(([name]) => !/^Roboto\b/.test(name));
+      assert(fonts.length === 1 && fonts[0][0] === family && fonts[0][1] === true, `Arabic: ${selector} drawn in ${JSON.stringify(fonts)}, not ${family} from the site`);
+    }
+    const mixed = await drawnIn('#probe-mixed');
+    assert(mixed.some(([name, custom]) => custom && name === 'Noto Sans Arabic') && mixed.some(([name]) => /^Roboto\b/.test(name)),
+      `Arabic: a line of Arabic, Latin letters and digits is drawn in both fonts: ${JSON.stringify(mixed)}`);
+  });
+
+  // A browser set to Arabic: the first launch's language screen is in Arabic and uses the font from its first paint.
+  await withPage(async (page, url) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'languages', { get: () => ['ar-EG', 'ar'] });
+      Object.defineProperty(navigator, 'language', { get: () => 'ar-EG' });
+    });
+    const requests = [];
+    page.on('request', (r) => { if (r.url().includes('/vendor/noto-sans-arabic/')) requests.push(r.url().split('/').pop()); });
+    await page.goto(url + 'app/');
+    await page.waitForSelector('html[data-ready="true"]');
+    await page.waitForSelector('#app > .screen[data-route="language"]:not([aria-busy])');
+    assert(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dir]).then((x) => x.join()) === 'ar,rtl', 'the first launch is in Arabic');
+    await page.evaluate(() => document.fonts.ready);
+    const drawnIn = await platformFonts(page);
+    const title = await drawnIn('.language-title');
+    assert(title.some(([name, custom]) => custom && /^Noto Sans Arabic/.test(name)), `the language screen's title is in the site's Arabic font: ${JSON.stringify(title)}`);
+    assert(requests.length >= 1 && new Set(requests).size === requests.length && requests.every((f) => /^noto-sans-arabic-arabic-(400|500|700)-normal\.woff2$/.test(f)),
+      `each weight painted is requested once, from this site: ${requests}`);
+    // Hindi's font is no part of it.
+    assert(await page.evaluate(() => [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'Usugami Devanagari').every((f) => f.status === 'unloaded')), 'Arabic: the Devanagari faces stay unloaded');
+  }, { firstLaunch: true });
+});
+
+// The same asking in Firefox and WebKit (unicode-range and a language-only family are every
+// engine's to honour): English never asks for the Arabic font, Arabic letters under lang="ar" do.
+for (const browser of ['firefox', 'webkit']) {
+  await test(`${browser}: the Arabic font is asked for only by Arabic letters on a screen in Arabic`, async () => {
+    await withPage(async (page, url) => {
+      const requests = [];
+      page.on('request', (r) => { if (r.url().includes('/vendor/noto-sans-arabic/')) requests.push(r.url().split('/').pop()); });
+      await page.goto(url + 'app/');
+      await page.waitForSelector('html[data-ready="true"]');
+      const show = async (lang, text) => {
+        await page.evaluate(async ([lang, text]) => {
+          document.documentElement.lang = lang;
+          document.getElementById('font-probe')?.remove();
+          const p = document.createElement('p');
+          p.id = 'font-probe';
+          p.style.font = 'var(--u-type-body-medium)';
+          p.textContent = text;
+          document.body.append(p);
+          p.getBoundingClientRect();
+          await document.fonts.ready;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await document.fonts.ready;
+        }, [lang, text]);
+      };
+      await show('en', 'اختر لغة التطبيق');
+      assert(requests.length === 0, `${browser}: English, no request for the font: ${requests}`);
+      await show('ar', 'Usugami 12.5 MB PDF');
+      assert(requests.length === 0, `${browser}: Arabic with Latin letters and digits only, no request: ${requests}`);
+      await show('ar', 'اختر لغة التطبيق');
+      assert(JSON.stringify(requests) === '["noto-sans-arabic-arabic-400-normal.woff2"]', `${browser}: Arabic letters, the weight painted: ${requests}`);
+    }, { browser });
+  });
+}
+
+// With the service worker: its install keeps neither the Arabic font nor Italian's data (an English
+// visit would download them), and each is kept, as data that outlives a version of the site
+// (usugami-runtime), when it is first used.
+await test('Chromium, with the service worker: the Arabic font and Italian\'s data are kept when first used, not when it installs', async () => {
+  await withPage(async (page, url) => {
+    await page.goto(url + 'app/');
+    await page.waitForSelector('html[data-ready="true"]');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+    });
+    const kept = () => page.evaluate(async () => {
+      const found = [];
+      for (const name of await caches.keys()) {
+        for (const r of await (await caches.open(name)).keys()) found.push([name.replace(/-dev$/, ''), r.url.replace(/^.*\/app\//, '')]);
+      }
+      return found;
+    });
+    // The install is done once the shell holds the strings of the last language (Arabic's).
+    for (let i = 0; ; i++) {
+      if ((await kept()).some(([cache, file]) => cache === 'usugami-shell' && file === 'locales/ar/common.js')) break;
+      assert(i < 200, 'the service worker kept the shell');
+      await page.waitForTimeout(100);
+    }
+    const mine = (list) => list.filter(([, file]) => /^vendor\/(noto-sans-arabic\/|tesseract\/lang\/ita\.)/.test(file));
+    assert(mine(await kept()).length === 0, `the install keeps neither: ${JSON.stringify(mine(await kept()))}`);
+    // The app in Arabic draws a screen: the font's weights it paints are fetched, and kept as data.
+    await page.evaluate(async () => {
+      document.documentElement.lang = 'ar';
+      const p = document.createElement('p');
+      p.style.font = 'var(--u-type-body-medium)';
+      p.textContent = 'اختر لغة التطبيق';
+      document.body.append(p);
+      await document.fonts.ready;
+    });
+    for (let i = 0; ; i++) {
+      const found = mine(await kept());
+      if (found.length) {
+        assert(found.every(([cache, file]) => cache === 'usugami-runtime' && /^vendor\/noto-sans-arabic\/noto-sans-arabic-arabic-400-normal\.woff2$/.test(file)), `the font weight painted, in the data cache: ${JSON.stringify(found)}`);
+        break;
+      }
+      assert(i < 100, 'the font was kept when used');
+      await page.waitForTimeout(100);
+    }
+    // Reading in Italian: its data, as data too.
+    await page.evaluate(async () => {
+      document.documentElement.lang = 'en';
+      const { createRecognizer } = await import('./js/engine/ocr.js');
+      (await createRecognizer('it')).terminate();
+    });
+    for (let i = 0; ; i++) {
+      const found = mine(await kept()).filter(([, file]) => file.startsWith('vendor/tesseract/'));
+      if (found.length) {
+        assert(found.every(([cache, file]) => cache === 'usugami-runtime' && file === 'vendor/tesseract/lang/ita.traineddata.gz'), `Italian's data, in the data cache: ${JSON.stringify(found)}`);
+        break;
+      }
+      assert(i < 100, 'Italian\'s data was kept when used');
+      await page.waitForTimeout(100);
+    }
+  }, { serviceWorkers: 'allow' });
 });
 
 await test('site/app/vendor is what npm run vendor makes from node_modules', async () => {

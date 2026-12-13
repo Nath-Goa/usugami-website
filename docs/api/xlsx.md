@@ -263,7 +263,8 @@ once `budget` ms have gone by), `breathe() → Promise` (yieldToUI, then checks 
   and only the rows of the page being drawn are read in full.
 - The app's PagedPdf memory budget and TextScales/EmbeddedFonts passes aren't needed (text engine).
 - Numbers and dates are written in the browser's language (or `options.locale`), with Intl's data
-  (see xlsx-numbers.md); the header date and time are Intl's short date and time.
+  (see xlsx-numbers.md); the header date and time are Intl's short date and time. In Arabic the digits
+  are 0-9 (`numberingSystem: 'latn'`), as the app writes them (`AppLanguage.localeTagOf`).
 - Text that ends in spaces: the text engine leaves trailing spaces out of a line's width, where
   Android's Canvas.drawText counts them, so right-aligned text ending in spaces sits at the edge.
 - A long text cut off at its cell: the app lays out only the part that shows; here the whole line

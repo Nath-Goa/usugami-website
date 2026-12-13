@@ -1544,6 +1544,11 @@
   caret-color: var(--u-primary);
 }
 
+/* A numbers field (ltr) starts at the right edge in a right-to-left page. */
+[dir="rtl"] .ui-field-input[dir="ltr"] {
+  text-align: right;
+}
+
 .ui-field--nolabel .ui-field-input {
   padding-top: 0;
 }

@@ -160,10 +160,15 @@ export async function convertXlsx(input, options = {}, hooks = {}) {
   }
 }
 
-/** `now` written the way `lang` writes it (Java's DateFormat.SHORT). */
+/**
+ * `now` written the way `lang` writes it (Java's DateFormat.SHORT). In Arabic the digits are 0-9,
+ * as in the app (AppLanguage.localeTagOf) and in the cells' numbers (xlsx-numbers.js), not the
+ * Arabic-Indic ones an Arabic region's browser writes by default.
+ */
 function formatNow(lang, now, style) {
+  const options = /^ar(-|$)/i.test(String(lang ?? '')) ? { numberingSystem: 'latn', ...style } : style;
   try {
-    return new Intl.DateTimeFormat(lang, style).format(now);
+    return new Intl.DateTimeFormat(lang, options).format(now);
   } catch {
     return new Intl.DateTimeFormat(undefined, style).format(now);
   }

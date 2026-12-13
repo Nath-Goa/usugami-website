@@ -1,6 +1,7 @@
 // Text recognition (OCR) for "Make text searchable (OCR)" in Images to PDF and Scan document: reads
 // the words on page images with Tesseract (LSTM models for English, French, Spanish, German,
-// Portuguese, Indonesian and Hindi (with English)) and adds them to the PDF as an invisible text layer (PdfOcr.kt in the app).
+// Portuguese, Indonesian, Italian and Hindi (with English); nothing reads Arabic) and adds them to the
+// PDF as an invisible text layer (PdfOcr.kt in the app).
 // Everything runs in this browser; the engine and language data come from this site.
 //
 //   const recognizer = await createRecognizer('en', { onProgress, signal });

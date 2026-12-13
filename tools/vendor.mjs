@@ -140,10 +140,12 @@ function dropSettings(data, names) {
 }
 
 /**
- * Settings that language data names but this engine (tesseract.js-core's LSTM-only build) doesn't
- * have: a worker prints "Warning: Parameter not found: <name>" for each as a console error.
+ * Settings that language data names but this engine (tesseract.js-core's LSTM-only build) can't
+ * use. A worker prints "Warning: Parameter not found: <name>" as a console error for each of the
+ * first two (Hindi's data), and "failed to load ./ita.special-words" for user_words_suffix
+ * (Italian's data), the file that setting names and the data doesn't come with.
  */
-const UNKNOWN_SETTINGS = ['classify_misfit_junk_penalty', 'merge_fragments_in_matrix'];
+const DROPPED_SETTINGS = ['classify_misfit_junk_penalty', 'merge_fragments_in_matrix', 'user_words_suffix'];
 
 // Empty the output folder, but never one that isn't an earlier output (a mistyped --out).
 if (existsSync(out)) {
@@ -227,20 +229,21 @@ for (const f of await readdir(join(nm, 'tesseract.js-core'))) {
   }
 }
 await copy(join(nm, 'tesseract.js-core/LICENSE'), join(out, 'tesseract/core/LICENSE'));
-// The app's text languages (OcrLanguage): English, French, Spanish, Hindi, German, Portuguese and
-// Indonesian.
-for (const lang of ['eng', 'fra', 'spa', 'hin', 'deu', 'por', 'ind']) {
+// The app's text languages (OcrLanguage): English, French, Spanish, Hindi, German, Portuguese,
+// Indonesian and Italian. Arabic is an app language that nothing reads, so it has no data here.
+for (const lang of ['eng', 'fra', 'spa', 'hin', 'deu', 'por', 'ind', 'ita']) {
   const pkg = `@tesseract.js-data/${lang}`;
   versions[pkg] = version(pkg);
   const from = join(nm, pkg, '4.0.0_best_int', `${lang}.traineddata.gz`);
   const to = join(out, 'tesseract/lang', `${lang}.traineddata.gz`);
-  const changed = dropSettings(gunzipSync(await readFile(from)), UNKNOWN_SETTINGS);
+  const original = gunzipSync(await readFile(from));
+  const changed = dropSettings(original, DROPPED_SETTINGS);
   if (changed) {
     const gz = gzipSync(changed, { level: 9 });
     gz[9] = 255; // gzip's "operating system" byte: unknown, the same on every system
     await mkdir(dirname(to), { recursive: true });
     await writeFile(to, gz);
-    console.log(`${lang}.traineddata: removed ${UNKNOWN_SETTINGS.join(', ')} from its config`);
+    console.log(`${lang}.traineddata: removed ${DROPPED_SETTINGS.filter((name) => original.includes(name)).join(', ')} from its config`);
   } else {
     await copy(from, to);
   }
@@ -270,6 +273,16 @@ for (const weight of [400, 500, 700]) {
   await copy(join(nm, '@fontsource/noto-sans-devanagari/files', file), join(out, 'noto-sans-devanagari', file));
 }
 await copy(join(nm, '@fontsource/noto-sans-devanagari/LICENSE'), join(out, 'noto-sans-devanagari/LICENSE'));
+
+// Noto Sans Arabic: the web app's screens in Arabic (tokens.css names these files under a family
+// name of its own, used only when the app is in Arabic; the Android app uses the phone's own fonts,
+// a browser's vary). The Arabic letters only (Roboto has the Latin ones), in the same three weights.
+versions['@fontsource/noto-sans-arabic'] = version('@fontsource/noto-sans-arabic');
+for (const weight of [400, 500, 700]) {
+  const file = `noto-sans-arabic-arabic-${weight}-normal.woff2`;
+  await copy(join(nm, '@fontsource/noto-sans-arabic/files', file), join(out, 'noto-sans-arabic', file));
+}
+await copy(join(nm, '@fontsource/noto-sans-arabic/LICENSE'), join(out, 'noto-sans-arabic/LICENSE'));
 
 // Material icons: tools/build-icons.mjs copies the ones the app draws into js/core/icons.js. Their
 // license (Apache-2.0) is served from here, so the site carries a copy of it.

@@ -834,8 +834,15 @@ async function reviewFixes(page) {
       const c = new text.PdfCanvas(doc.addPage([400, 200]));
       (await text.layoutText('مرحبا', { size: 20 })).draw(c, 20, 40);
       (await text.layoutText('שלום', { size: 20 })).draw(c, 20, 120);
+      (await text.layoutText('مرحبا بالعالم', { size: 20 })).draw(c, 20, 80);
       const bytes = await common.savePdf(doc);
       out.rtl = (await window.T.items(bytes)).map((i) => i.str).filter((s) => s.trim());
+      // Find text reads glyphs, not the letters inside one: each letter is a glyph in drawing order, so a word is found as typed.
+      const { findOnPages } = await import(window.T.base + 'app/js/engine/reader/search.js');
+      const pdf = await window.T.pdfjs.openPdfJs(bytes);
+      out.rtlFound = {};
+      for (const q of ['مرحبا', 'بالعالم', 'مرحبا بالعالم', 'שלום']) out.rtlFound[q] = (await findOnPages(pdf, q, { first: 0, last: 0 })).matches.length;
+      await pdf.loadingTask.destroy();
     }
     // A long document's save gives the browser its turns while the pages are written.
     {
@@ -862,6 +869,8 @@ async function reviewFixes(page) {
   check('a condensed Office font\'s digits come out as wide as its own', Math.abs(r.condensed - 0.456) < 0.002 && Math.abs(r.plain - 0.556) < 0.002, [r.condensed, r.plain]);
   check('a looping page tree is a PDF that can\'t be opened', r.looping === 'pdf_import_failed', r.looping);
   check('Arabic and Hebrew drawn by the browser copy back in reading order', r.rtl.includes('مرحبا') && r.rtl.includes('שלום'), r.rtl);
+  // "مرحبا" is on two lines of the page (alone, and in "مرحبا بالعالم"): two matches.
+  check('Find text finds Arabic and Hebrew drawn by the browser, a word and a phrase', JSON.stringify(r.rtlFound) === JSON.stringify({ 'مرحبا': 2, 'بالعالم': 1, 'مرحبا بالعالم': 1, 'שלום': 1 }), r.rtlFound);
   check('writing a long document gives the browser turns', r.finishMs < 40 || r.turns > 0, [r.finishMs, r.turns]);
 }
 

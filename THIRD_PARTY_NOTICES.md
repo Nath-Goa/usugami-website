@@ -191,12 +191,13 @@ text in `licenses/`:
 | [GIFLIB](https://sourceforge.net/projects/giflib/) | Copyright (c) 1997 Eric S. Raymond | MIT | [licenses/giflib.txt](licenses/giflib.txt) |
 | [OpenLibm](https://github.com/JuliaMath/openlibm) (built with the libraries above) | The Julia Project, and the FreeBSD and OpenBSD authors named in the text | MIT, BSD-2-Clause, ISC and public-domain parts | [licenses/openlibm.txt](licenses/openlibm.txt) |
 
-### Language data: English, French, Spanish, Hindi, German, Portuguese and Indonesian
+### Language data: English, French, Spanish, Hindi, German, Portuguese, Indonesian and Italian
 
 `lang/eng.traineddata.gz`, `lang/fra.traineddata.gz`, `lang/spa.traineddata.gz`,
 `lang/hin.traineddata.gz`, `lang/deu.traineddata.gz`, `lang/por.traineddata.gz`,
-`lang/ind.traineddata.gz`, from the npm packages @tesseract.js-data/eng, /fra, /spa, /hin, /deu,
-/por and /ind 1.0.0 (folder `4.0.0_best_int`).
+`lang/ind.traineddata.gz`, `lang/ita.traineddata.gz`, from the npm packages
+@tesseract.js-data/eng, /fra, /spa, /hin, /deu, /por, /ind and /ita 1.0.0 (folder
+`4.0.0_best_int`). Arabic has no data: the web app does not read Arabic.
 
 - What they are: Tesseract's "best" LSTM models
   ([tessdata_best](https://github.com/tesseract-ocr/tessdata_best)), converted to integers by
@@ -208,8 +209,10 @@ text in `licenses/`:
 - Changed by Usugami: in `lang/hin.traineddata.gz`, `npm run vendor` removes two settings from
   the data's config part, `classify_misfit_junk_penalty 0.125` (with the comment above it) and
   `merge_fragments_in_matrix F`, then compresses the file again. The LSTM-only engine has neither
-  setting and printed a warning for each. Every other part of the data, and the other six
-  files, are unchanged.
+  setting and printed a warning for each. In `lang/ita.traineddata.gz` it removes
+  `user_words_suffix special-words`, which made the engine look for a file `ita.special-words`
+  that the data doesn't come with (and print an error when it wasn't there), and compresses that
+  file again. Every other part of the data, and the other six files, are unchanged.
 
 
 ## 6. libheif, for HEIC photos
@@ -291,6 +294,23 @@ site's own (`Usugami Devanagari`) that only the app in Hindi uses.
 - Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
 - License: SIL Open Font License, Version 1.1. Text:
   `site/app/vendor/noto-sans-devanagari/LICENSE.txt` (the package's own `LICENSE`)
+
+### Noto Sans Arabic, for the screens in Arabic (@fontsource/noto-sans-arabic 5.3.0)
+
+The font the web app's screens draw Arabic letters in when the app is in Arabic, beside Roboto. The
+Android app draws Arabic in the phone's own fonts; browsers' fonts differ from one device to the
+next, so the site carries one.
+`site/app/vendor/noto-sans-arabic/noto-sans-arabic-arabic-400-normal.woff2`, `-500-` and `-700-`:
+the Arabic letters only, in three weights; `site/assets/css/tokens.css` names them in its
+`@font-face` rules, under a family name of the site's own (`Usugami Arabic`) that only the app in
+Arabic uses.
+
+- Source: https://github.com/notofonts/arabic (Noto Sans Arabic 2.012), as web font files cut to
+  the Arabic letters by [Fontsource](https://github.com/fontsource/fontsource) (the npm package
+  @fontsource/noto-sans-arabic 5.3.0, which `npm run vendor` copies them from, unchanged)
+- Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+- License: SIL Open Font License, Version 1.1. Text:
+  `site/app/vendor/noto-sans-arabic/LICENSE.txt` (the package's own `LICENSE`)
 
 ### Fonts written into PDFs
 
@@ -396,10 +416,10 @@ point at is there. When a library's major version changes, also check:
   `fontkit.esm.min.js.LICENSE.txt` and stops when a bundled package ships no license file: then
   add its text to `licenses/` and name it in `LICENSE_FALLBACKS` in `tools/vendor.mjs`. Update the
   table in section 2 to match;
-- the language data: `npm run vendor` removes the settings named in `UNKNOWN_SETTINGS` in
-  `tools/vendor.mjs` from it. If new data names other settings the engine lacks (a
-  "Warning: Parameter not found" console error when a worker starts), add them there and to
-  section 5;
+- the language data: `npm run vendor` removes the settings named in `DROPPED_SETTINGS` in
+  `tools/vendor.mjs` from it. If new data names other settings the engine lacks or can't use (a
+  "Warning: Parameter not found" or "failed to load" console error when a worker starts), add
+  them there and to section 5;
 - pdf-lib's and tesseract.js's bundle contents: their `.js.map` files in `node_modules` list
   every bundled module;
 - tesseract.js-core's libraries: its `third_party/` folder and build scripts on GitHub;
@@ -413,6 +433,7 @@ point at is there. When a library's major version changes, also check:
   rules).
 - Noto Sans Devanagari: the same, with "Version 2.006"; its files are not in `SHELL` (only the app
   in Hindi uses them) but kept as data by `isData` in `site/app/sw.js`, which names their folder.
+- Noto Sans Arabic: the same, with "Version 2.012", for the app in Arabic.
 - A text language added: its package in `package.json`, its code in `tools/vendor.mjs` (the list
   of language data), `OCR_LANGS` in `site/app/js/lib/tesseract.js` and
   `site/app/js/engine/ocr/languages.js`, its size in `APPROXIMATE_SIZES` in

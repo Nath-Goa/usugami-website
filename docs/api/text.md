@@ -428,8 +428,10 @@ joins letters (pdf.js extracts "दुनिया", not "दु िनया");
 letters are also wrapped in `/ActualText` marked content for viewers that use it. Letter spacing is
 counted in each letter's width, so spaced-out words still read as words. Characters the browser
 draws (Arabic, Hebrew, Chinese, emoji…) carry invisible text over their picture; for a right-to-left
-run it is written in drawing order (whole characters reversed), as viewers expect of visual-order
-PDFs, so pdf.js and others turn it back and "مرحبا" copies and is found as typed.
+run it is written in drawing order (whole characters reversed), one glyph for each character with
+the run's width shared between them (Find text and Black out move glyphs, never the letters inside
+one), as viewers expect of visual-order PDFs, so pdf.js and others turn it back and "مرحبا" copies
+and is found as typed, in the reader's Find text too.
 
 ---
 
@@ -627,7 +629,11 @@ const lineHeight = 11 * (officeLineHeight('Calibri') + 0.14);
 - Copying Hindi from the PDF gives the right text (the app's README says it can come out jumbled
   there).
 - Right-to-left text follows the basics of Unicode's bidirectional algorithm (no embeddings or
-  isolates); Hebrew and Arabic are drawn by the browser.
+  isolates); Hebrew and Arabic are drawn by the browser. The web app's Arabic screens use the site's
+  Noto Sans Arabic (`tokens.css`), but that font is for the screens only: the PDFs it writes have no
+  Arabic font in them, so Arabic in a PDF comes from the device's fonts, as a picture with the text
+  kept invisible over it (the order of the letters in the text is checked, never the pixels). A device
+  with no Arabic font draws empty boxes there; the text is still found and copied.
 - Tab stops can also be centre, right and decimal, with leaders; the app's are left stops only.
 - Links in text can be clickable (`link` in a style); the app's converters keep links as plain
   text, so they work the same unless a converter passes `link`.

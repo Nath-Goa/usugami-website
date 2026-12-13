@@ -44,9 +44,9 @@ export const THIRD_PARTY = [
     text: 'vendor/tesseract/core/LICENSE.txt', home: 'https://github.com/naptha/tesseract.js-core',
   },
   {
-    name: 'Tesseract trained data (eng, fra, spa, hin, deu, por, ind)', version: '@tesseract.js-data/eng',
+    name: 'Tesseract trained data (eng, fra, spa, hin, deu, por, ind, ita)', version: '@tesseract.js-data/eng',
     packages: ['@tesseract.js-data/eng', '@tesseract.js-data/fra', '@tesseract.js-data/spa', '@tesseract.js-data/hin',
-      '@tesseract.js-data/deu', '@tesseract.js-data/por', '@tesseract.js-data/ind'],
+      '@tesseract.js-data/deu', '@tesseract.js-data/por', '@tesseract.js-data/ind', '@tesseract.js-data/ita'],
     purpose: 'web_lic_tessdata', license: 'Apache License 2.0',
     copyright: 'Copyright Google and the Tesseract OCR authors (tessdata_best)', text: 'vendor/tesseract/core/LICENSE.txt', home: 'https://github.com/tesseract-ocr/tessdata_best',
   },
@@ -69,6 +69,11 @@ export const THIRD_PARTY = [
     // As Roboto: the font's own version (vendor.test.mjs checks the files say it).
     name: 'Noto Sans Devanagari', fixedVersion: '2.006', packages: ['@fontsource/noto-sans-devanagari'], purpose: 'web_lic_noto_screens', license: 'SIL Open Font License 1.1',
     copyright: 'Copyright 2022 The Noto Project Authors. Web font files by Fontsource.', text: 'vendor/noto-sans-devanagari/LICENSE.txt', home: 'https://github.com/notofonts/devanagari',
+  },
+  {
+    // As Noto Sans Devanagari: the font's own version.
+    name: 'Noto Sans Arabic', fixedVersion: '2.012', packages: ['@fontsource/noto-sans-arabic'], purpose: 'web_lic_noto_arabic', license: 'SIL Open Font License 1.1',
+    copyright: 'Copyright 2022 The Noto Project Authors. Web font files by Fontsource.', text: 'vendor/noto-sans-arabic/LICENSE.txt', home: 'https://github.com/notofonts/arabic',
   },
   {
     name: ICON_SET.name, fixedVersion: ICON_SET.version, purpose: 'web_lic_icons', license: 'Apache License 2.0',
@@ -103,19 +108,19 @@ function link(href, label) {
 export async function mount(ctx) {
   const versions = await vendoredVersions();
   const own = h('li', { class: 'license license--own' },
-    h('h2', null, t('home_title')),
+    h('h2', { dir: 'ltr' }, t('home_title')),
     h('p', null, t('web_license_usugami')),
     // The licence's full name in English; in other languages the app's own short name for it.
-    h('p', { class: 'license-meta' }, `${getLanguage() === 'en' ? 'GNU General Public License v3.0 or later' : t('about_license_detail')} · ${t('about_copyright')}`),
+    h('p', { class: 'license-meta' }, getLanguage() === 'en' ? 'GNU General Public License v3.0 or later' : t('about_license_detail'), ' · ', h('span', { dir: 'ltr' }, t('about_copyright'))),
     h('div', { class: 'license-links' },
       link('https://www.gnu.org/licenses/gpl-3.0.html', t('web_license_text')),
       link(WEBSITE_SOURCE_URL, t('about_source'))));
   const parts = THIRD_PARTY.map((p) => {
     const version = p.fixedVersion ?? (p.version ? versions[p.version] : null);
     return h('li', { class: 'license' },
-      h('h2', { lang: 'en' }, p.name, version ? h('span', { class: 'license-version' }, ' ' + version) : null),
+      h('h2', { lang: 'en', dir: 'ltr' }, p.name, version ? h('span', { class: 'license-version' }, ' ' + version) : null),
       h('p', null, t(p.purpose)),
-      h('p', { class: 'license-meta', lang: getLanguage() === 'en' ? null : 'en' }, `${p.license} · ${p.copyright}`),
+      h('p', { class: 'license-meta', lang: getLanguage() === 'en' ? null : 'en', dir: 'ltr' }, `${p.license} · ${p.copyright}`),
       h('div', { class: 'license-links' },
         link(new URL(p.text, appBase).href, t('web_license_text')),
         link(p.home, t('web_license_project'))));

@@ -3,7 +3,7 @@
 // built from real elements with their roles, works with a keyboard and a screen reader, and takes
 // text already translated. The look is in css/components.css.
 import { h, clear, ensureCss, announce, liveProperty } from './dom.js';
-import { t, tp } from './i18n.js';
+import { t, tp, userDir } from './i18n.js';
 import { icon } from './icons.js';
 import { toFileItems, fileKind, kindOfName, kindOfType, ACCEPT } from './files.js';
 import { listOfNames } from './names.js';
@@ -374,14 +374,14 @@ function onBarScroll(e) {
  * Returns the <header>; el.setTitle(text), el.setSubtitle(text|null), el.actions (the buttons, in
  * order), el.back.
  */
-export function topBar({ title, subtitle, onBack, backLabel, actions = [], menu: items, backDisabled, line = 'scroll', wordmark = false } = {}) {
+export function topBar({ title, subtitle, onBack, backLabel, actions = [], menu: items, backDisabled, line = 'scroll', wordmark = false, userTitle = false } = {}) {
   const bar = el('header', { class: 'ui-topbar' + (line === 'always' ? ' ui-topbar--line' : line === 'never' ? ' ui-topbar--no-line' : '') + (wordmark ? ' ui-topbar--wordmark' : '') });
   let back = null;
   if (onBack) {
     back = iconButton({ icon: 'arrow_back', label: backLabel ?? t('back'), onClick: onBack, cls: 'ui-topbar-nav', disabled: backDisabled });
     bar.append(back);
   }
-  const heading = el('h1', { class: 'ui-topbar-title' }, title ?? '');
+  const heading = el('h1', { class: 'ui-topbar-title', dir: userTitle ? userDir() : null }, title ?? '');
   const sub = el('p', { class: 'ui-topbar-subtitle' }, subtitle ?? '');
   sub.hidden = !subtitle;
   const titles = el('div', { class: 'ui-topbar-titles' }, heading, sub);
@@ -793,13 +793,13 @@ export function slider({ label, min = 0, max = 100, step = 1, value = min, onCha
  * its place (its edge and label in the error colour; announced as it appears).
  * More options: type ('text', 'password', 'number', ...), autocomplete, maxLength, multiline (a
  * <textarea>), disabled, spellcheck, onChange (on blur after a change), compact (44 px, keeping its
- * resting edge while focused: the reader's Find).
+ * resting edge while focused: the reader's Find), ltr (numbers such as "1,3-5", read left to right).
  * el.setValue(v), el.setError(text|null), el.setHelper(text), el.setLabel(text), el.setDisabled(b),
  * el.setSuffix(text|null), el.focus(), el.value, el.input.
  */
 export function textField({
   label, value = '', suffix, prefix, helper, error, placeholder, inputmode, onInput, onEnter, onChange,
-  type = 'text', autocomplete, maxLength, multiline, disabled, spellcheck, rows = 3, compact = false,
+  type = 'text', autocomplete, maxLength, multiline, disabled, spellcheck, rows = 3, compact = false, ltr = false,
 } = {}) {
   const id = uid('field');
   const supportId = id + '-support';
@@ -808,6 +808,7 @@ export function textField({
     ? el('textarea', { class: 'ui-field-input', id, rows: String(rows) })
     : el('input', { class: 'ui-field-input', id, type });
   if (inputmode) input.setAttribute('inputmode', inputmode);
+  if (ltr) input.setAttribute('dir', 'ltr');
   if (autocomplete) input.setAttribute('autocomplete', autocomplete);
   if (maxLength) input.maxLength = maxLength;
   if (placeholder) input.placeholder = placeholder;
@@ -830,13 +831,13 @@ export function textField({
   let suffixSaid = null;
   const box = el('div', { class: 'ui-field-box' },
     labelEl,
-    prefix ? el('span', { class: 'ui-field-prefix' }, prefix) : null,
+    prefix ? el('span', { class: 'ui-field-prefix', dir: 'auto' }, prefix) : null,
     input, outline);
   /** Shows `s` after the value (and says it in the field's description), or no suffix for null. */
   const setSuffix = (s) => {
     if (s) {
       if (!suffixEl) {
-        suffixEl = el('span', { class: 'ui-field-suffix', 'aria-hidden': 'true' });
+        suffixEl = el('span', { class: 'ui-field-suffix', 'aria-hidden': 'true', dir: 'auto' });
         suffixSaid = el('span', { id: suffixId });
         suffixSaid.hidden = true;
         input.after(suffixEl, suffixSaid);
@@ -1052,7 +1053,7 @@ export function fileCard({ name, detail, thumbnail, onRemove, actions, options, 
     else delete thumb.dataset.sheets;
   };
   setPages(pages);
-  const nameEl = el('span', { class: 'ui-file-name' }, name);
+  const nameEl = el('span', { class: 'ui-file-name', dir: userDir() }, name);
   const detailEl = el('span', { class: 'ui-file-detail' }, detail ?? '');
   detailEl.hidden = !detail;
   const head = el('div', { class: 'ui-file-head' }, thumbnail !== null ? thumb : null, el('div', { class: 'ui-file-text' }, nameEl, detailEl));

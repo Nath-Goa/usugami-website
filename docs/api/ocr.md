@@ -2,8 +2,9 @@
 
 "Make text searchable (OCR)" for Images to PDF and Scan document. This reads the words on page
 images with Tesseract (LSTM models: English `eng`, French `fra`, Spanish `spa`, Hindi
-`hin+eng`, so Hindi mode keeps English words too, German `deu`, Portuguese `por` and Indonesian
-`ind`). It then writes them into the PDF as an
+`hin+eng`, so Hindi mode keeps English words too, German `deu`, Portuguese `por`, Indonesian
+`ind` and Italian `ita`). Arabic is not read: nothing the app uses reads it, and the web app's
+screens in Arabic start text recognition on English. It then writes them into the PDF as an
 invisible, searchable and selectable text layer, as the app's `PdfOcr.kt` does. Everything runs
 in the browser. The engine, the language data and the text layer's font come from this site
 (`app/vendor/tesseract/`, `app/fonts/UsugamiOcr-Regular.ttf`). Nothing is uploaded.
@@ -54,14 +55,14 @@ as the user chose: a canvas or ImageBitmap of the cropped, straightened page bef
 
 ## `createRecognizer(lang, { onProgress, signal } = {})` → `Promise<Recognizer>`
 
-- `lang`: one of `OCR_LANGUAGES`, `'en'`, `'fr'`, `'es'`, `'hi'`, `'de'`, `'pt'` or `'id'`
-  (anything else reads English).
+- `lang`: one of `OCR_LANGUAGES`, `'en'`, `'fr'`, `'es'`, `'hi'`, `'de'`, `'pt'`, `'id'` or `'it'`
+  (anything else, `'ar'` too, reads English, with English's data only).
 - The first time in a tab, it downloads the engine and the language's data from this site and
   reports progress with `onProgress(doneBytes, totalBytes)`. `done` only grows and is never more
   than `total`. `total` is exact when the server gives sizes (this site does), and an estimate
   otherwise. The last call has `done === total`. Already loaded in this tab: no progress calls.
   About 7.0 MB for English, 4.7 MB French, 6.1 MB Spanish, 8.4 MB Hindi (with English),
-  5.4 MB German, 5.4 MB Portuguese, 5.2 MB Indonesian: the worker (0.1 MB), the engine (3.9 MB,
+  5.4 MB German, 5.4 MB Portuguese, 5.2 MB Indonesian, 5.7 MB Italian: the worker (0.1 MB), the engine (3.9 MB,
   shared), the language's data and the text layer's font (19 KB). The browser's cache (and the service worker, if it keeps them)
   makes later uses quick.
 - It then starts one Tesseract worker, which reads every page given to this recognizer.
@@ -152,8 +153,8 @@ are left out; 0 means the page was left exactly as it was (no font, no content a
   points are in, whatever size the PDF keeps the image at.
 - How the text is written (PdfOcr.writeTextLayer):
   - Rendering mode 3 (invisible; rendered pixels don't change), with `UsugamiOcr-Regular.ttf`.
-    That font is glyph-less and covers Latin and Devanagari. It has every character the seven
-    models can output, and it is embedded once per document, subset to the glyphs used.
+    That font is glyph-less and covers Latin and Devanagari. It has every character the eight
+    models can output (Italian's accented vowels among them), and it is embedded once per document, subset to the glyphs used.
   - The text size is 0.9 × the line's height (at least 3 pt). Each word starts where its
     baseline starts, at the line's angle, and is stretched to its width (20–200 %).
   - Lines within 0.3° of level (or of a quarter turn) are written exactly level, each word with
@@ -187,13 +188,14 @@ const bytes = await savePdf(doc);
   write them as spaces, which search would then find. `hasGlyph(codePoint) => boolean`.
 - `ocrScale(width, height, longSide, maxEnlarge)` → `number` (OcrScale.of, with the app's tests).
   `ocrScale(4000, 3000, 3000, 2.5) === 0.75`.
-- `OCR_LANGUAGES` = `['en', 'fr', 'es', 'hi', 'de', 'pt', 'id']`, the app's order for "Text
-  language" (`OcrLanguage` in `OcrEngine.kt`).
+- `OCR_LANGUAGES` = `['en', 'fr', 'es', 'hi', 'de', 'pt', 'id', 'it']`, the app's order for "Text
+  language" (`OcrLanguage` in `OcrEngine.kt`). Arabic is an app language but not one of these.
 - `OCR_LANGUAGE_NAMES` = `{ en: 'ocr_english', fr: 'ocr_french', es: 'ocr_spanish', hi: 'ocr_hindi',
-  de: 'ocr_german', pt: 'ocr_portuguese', id: 'ocr_indonesian' }`.
-- `defaultOcrLanguage(appLanguage)` → the app's language if it is one of the seven, else `'en'`
+  de: 'ocr_german', pt: 'ocr_portuguese', id: 'ocr_indonesian', it: 'ocr_italian' }`.
+- `defaultOcrLanguage(appLanguage)` → the app's language if it is one of the eight, else `'en'`
   (README: "Text recognition starts on the same language"). `defaultOcrLanguage('es-MX') === 'es'`,
-  `defaultOcrLanguage('pt-BR') === 'pt'`.
+  `defaultOcrLanguage('pt-BR') === 'pt'`, `defaultOcrLanguage('it') === 'it'` and
+  `defaultOcrLanguage('ar') === 'en'` (as `AppLanguage.ARABIC` is given `OcrLanguage.ENGLISH` in the app).
 - These three are defined in `engine/ocr/languages.js` (no imports), and `engine/ocr.js`
   re-exports them.
 
@@ -214,7 +216,7 @@ Other strings the screens need, from strings.xml: `ocr_title` "Make text searcha
 `ocr_detail` "Recognize words on these images and add searchable text to the PDF.",
 `ocr_language` "Text language", `ocr_english` "English", `ocr_french` "French", `ocr_spanish`
 "Spanish", `ocr_hindi` "Hindi", `ocr_german` "German", `ocr_portuguese` "Portuguese",
-`ocr_indonesian` "Indonesian", `ocr_no_text` "No text was recognized. The PDF was created
+`ocr_indonesian` "Indonesian", `ocr_italian` "Italian", `ocr_no_text` "No text was recognized. The PDF was created
 without a text layer.", `ocr_downloading` "Downloading text recognition…",
 `ocr_download_percent` "{1}% downloaded", `ocr_download_note` "This happens the first time you
 use each language and needs an internet connection.", `ocr_reading` "Reading text…",
@@ -237,5 +239,17 @@ use each language and needs an internet connection.", `ocr_reading` "Reading tex
   starts without any console message (tests/ocr.test.mjs checks it in Chromium, Firefox and
   WebKit), and tests that start Hindi OCR need no allowance. Tesseract's other notes go to
   `/dev/null`. The German, Portuguese and Indonesian data name neither and are vendored unchanged.
+- Italian is read by Tesseract's `ita` data (tessdata_best, 1.6 MB), not by the app's ML Kit Latin
+  model (Usugami) or PaddleOCR Latin model (Usugami OCR), so what it reads differs, as for the other
+  languages. Its first use downloads about 5.7 MB (the worker, the engine, the data, the text layer's
+  font), once per browser (on a host that sends validators or a max-age, as GitHub Pages does; the
+  test server sends neither and every file is then fetched again each run, as for every language),
+  only when Italian is chosen to read: the web app in Italian starts text recognition on Italian,
+  but fetches nothing until a text is read. The package's `ita` config named
+  `user_words_suffix special-words`, a file the data doesn't have, which printed "failed to load
+  ./ita.special-words" to the console; `npm run vendor` takes the setting out (`DROPPED_SETTINGS` in
+  `tools/vendor.mjs`), so the Italian worker starts without a console message.
+- Arabic is not read, in the web app or the app, so there is no Arabic data and no Arabic row in the
+  Text language menu.
 - Tesseract's German data sometimes reads a capital "Ü" as "U" ("Übung" as "Ubung"), depending
   on where the word is in its line; ä, ö, ü, ß and capital Ä and Ö read well.

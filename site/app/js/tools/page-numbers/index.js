@@ -89,6 +89,7 @@ function pageNumberOptions(state) {
   const skip = textField({
     label: t('page_numbers_skip'),
     helper: t('page_numbers_skip_hint'),
+    ltr: true,
     value: state.skip,
     autocomplete: 'off',
     spellcheck: false,

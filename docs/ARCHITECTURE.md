@@ -50,8 +50,10 @@ cases; don't reinvent them.
 - **Fast.** Load only what a screen needs (tool modules, vendor libraries, fonts and OCR data are
   imported on demand). Keep the main thread responsive during long work: `await yieldToUI()`
   between pages and show progress.
-- **The Android app's seven languages**: English, French, Spanish, Hindi, German, Portuguese
-  (Brazil) and Indonesian, chosen on the first launch and in Settings (see Strings).
+- **The Android app's languages**, nine in all: English, French, Spanish, Hindi, German, Portuguese
+  (Brazil) and Indonesian (the app's 4.2.0), and Italian and Arabic (its main branch), chosen on the
+  first launch and in Settings (see Strings). Arabic is written right to left (see Right to left);
+  text recognition reads eight of them, not Arabic.
 - Style: 2-space indent, semicolons, single quotes, `const`/`let`, JSDoc on exported functions,
   short comments that say why. No frameworks. No TypeScript.
 - Never commit or run git commands that change history; the maintainer commits.
@@ -246,8 +248,8 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - Strings live in `site/app/locales/en/<namespace>.js`:
   `export default { key: 'Text with {1} and {2}', plural_key: { one: '{1} page', other: '{1} pages' } }`.
 - **Keys are the app's strings.xml names** wherever the app has the string, with the English text
-  copied exactly, so the other six languages are imported from the app's `values-fr`, `values-es`,
-  `values-hi`, `values-de`, `values-pt` and `values-in` (Indonesian, `id` here). Android's `%1$s` / `%1$d` / `%s` become `{1}`, `{2}`, `{1}`, and `%%` becomes `%`.
+  copied exactly, so the other eight languages are imported from the app's `values-fr`, `values-es`,
+  `values-hi`, `values-de`, `values-pt`, `values-in` (Indonesian, `id` here), `values-it` and `values-ar`. Android's `%1$s` / `%1$d` / `%s` become `{1}`, `{2}`, `{1}`, and `%%` becomes `%`.
   `<plurals>` become objects keyed by CLDR category (`one`, `other`, ...). Strings the app doesn't have
   get keys starting with `web_`.
 - All namespaces of a language share one set of keys, and **each key is defined in exactly one
@@ -261,21 +263,30 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - Engines have no strings file of their own: their API notes list every `UserError` key they throw
   with its English text (from strings.xml), and the screen that calls the engine puts those keys in
   its namespace file.
-- Format sizes, numbers and dates with core/i18n.js (`formatSize`, `formatNumber`, `formatDate`).
+- Format sizes, numbers and dates with core/i18n.js (`formatSize`, `formatNumber`, `formatDate`). In
+  Arabic they are asked of `Intl` as `ar-u-nu-latn`, so every number reads 0-9 as in the app
+  (`AppLanguage.localeTagOf`); a browser's own default for Arabic can be the Arabic-Indic digits. Never
+  call `Intl.NumberFormat` or `DateTimeFormat` with the language code yourself.
 - `node tests/strings.test.mjs` (Node only, part of `npm test`) checks that each key is defined
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
   app-named string is exactly its strings.xml English as the app was released (the tag
   `tests/harness.mjs`'s `APP_TAG` names, v4.2.0, read with `git show`; `USUGAMI_APP_TAG` names
-  another), not as its working tree holds it since; `node tools/import-strings.mjs en --check --app
+  another), not as its working tree holds it since. Italian and Arabic are not released: their
+  strings, and the one key `ocr_italian` the app's main branch added to the other languages, are
+  read from the commit `APP_TAG_NEXT` names (`USUGAMI_APP_TAG_NEXT`), and the test fails if that
+  branch has added or changed anything else in the seven languages' strings (`NEXT_ADDED`: it is
+  how a key added before the release is noticed). When the app releases them, `APP_TAG_NEXT` becomes
+  the release's tag and `NEXT_ADDED` goes. `node tools/import-strings.mjs en --check --app
   <folder>` shows the differences, with `<folder>` holding that release's `res` folders as the
   repository does (`releasedApp` in `tests/harness.mjs` makes one). Redact PDF's screen test checks
   its strings against the same release. In every other language's folder it checks that there are only keys
   English has, each in the file English has it in, with the same `{1}` `{2}`, that every plural has
-  `other` and exactly the forms the language's plural rules pick (French, Spanish and Portuguese
-  also `many`, Indonesian `other` alone), that `tp()` picks the right one for 0, 1, 2 and 1 000 000,
-  that no text is just its key, and that a browser set to `pt-PT`, `pt-BR`, `id-ID` or the old `in`
-  gets `pt` or `id`.
+  `other` and exactly the forms the language's plural rules pick (French, Spanish, Portuguese and
+  Italian also `many`, Indonesian `other` alone, Arabic `zero`, `one`, `two`, `few`, `many` and
+  `other`), that `tp()` picks the right one for 0, 1, 2 and 1 000 000 (and Arabic's for 3, 11, 100, 102
+  and 111), that no text is just its key, and that a browser set to `pt-PT`, `pt-BR`, `id-ID`, the old
+  `in`, `it-IT` or `ar-EG` gets `pt`, `id`, `it` or `ar`.
 - The browser tests open the app with a language chosen: `withPage` (tests/harness.mjs) writes
   `language: 'en'` into `usugami.settings` before the app starts, so that more than one language
   doesn't stop every test at the language screen. A test of the first launch itself passes
@@ -290,30 +301,53 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 
 ### To add a language
 
-The web app has all seven of the Android app's (`locales/languages.js`). When the app gets
-another, or its translations change (step 1 alone then):
+The web app has all nine of the Android app's (`locales/languages.js`): the seven of its 4.2.0 and
+Italian and Arabic, which its main branch has. When the app gets another, or its translations
+change (step 1 alone then):
 
 1. `node tools/import-strings.mjs fr` (with the app's repository at `../pdfer`, or `--app <folder>`)
    writes `site/app/locales/fr/<ns>.js` from the app's `values-fr/strings.xml`, each key in the file
    its English is in (Indonesian is `id` here and `values-in` in the app). It leaves out what the
    app doesn't translate (`translatable="false"`) and any translation whose `{1}` `{2}` don't match
    the English, and lists the `web_` keys still missing.
-   Run it again whenever the app's translations change: it keeps the `web_` translations.
-2. Translate the `web_` strings it lists (about 115, in the namespace file each belongs to; run
+   Run it again whenever the app's translations change: it keeps the `web_` translations. A
+   language the app has not released yet is read from its main branch: take a commit, make a
+   folder with `git archive <commit> app/src/main/res` for `--app`, and name the commit
+   as `APP_TAG_NEXT` in `tests/harness.mjs` (the strings test reads the language from it, and
+   fails if the commit changed a string of a language already released). The app's glossary for the
+   language gives the register (Italian: informal "tu", Arabic: Modern Standard Arabic) and what
+   stays in Latin letters (brand names, PDF, EPUB, Word).
+2. Translate the `web_` strings it lists (about 118, in the namespace file each belongs to; run
    `node tools/import-strings.mjs fr --missing` to see what is left). Start with what is on
    screen everywhere: the file size units `web_size_b` ... `web_size_pb` and `web_size_format`
    (use the units Android shows in that language, such as "ko" and "Mo" in French),
    `web_skip_to_content`, `web_choose_another_pdf`, then About and the licenses' descriptions.
-3. Add the language to `LANGUAGES` in `locales/languages.js` (its own name, `dir`).
+3. Add the language to `LANGUAGES` in `locales/languages.js` (its own name, `dir`: `'rtl'` for a language
+   written right to left, which also needs the list in the first-paint script of `app/index.html`
+   (`tests/rtl.test.mjs` compares the two), and, if the app asks for its numbers in Latin digits as it
+   does for Arabic, `intlLocale` in `core/i18n.js`).
 4. Add the language's code to `LANGUAGES` in `site/app/sw.js`: `SHELL` keeps each language's
    `common.js`, `kit.js` and `mark.js` from it, so the app opens in that language offline
    (`tests/shell.test.mjs` fails until it matches `locales/languages.js`).
-5. `npm test`, then open the app with `npm run serve` in a new private window: with more than one
+5. A script the site's Roboto doesn't have (Devanagari, Arabic) needs its font: `npm i -D --save-exact
+   @fontsource/<font>`, a block for it in `tools/vendor.mjs` (`npm run vendor`), the `@font-face` rules
+   with a `unicode-range` and a `:root:lang(xx)` `--u-font` in `tokens.css` (only that language names the family, so
+   no other language downloads it), `isData()` in `sw.js`, the licenses screen and
+   `THIRD_PARTY_NOTICES.md`.
+6. If text recognition reads the language: add it to `OCR_LANGUAGES` and `OCR_LANGUAGE_NAMES`
+   (`engine/ocr/languages.js`; the key `ocr_<language>` is the app's, and the other languages need it
+   too), `OCR_LANGS` (`lib/tesseract.js`), `APPROXIMATE_SIZES` (`engine/ocr/loader.js`) and the
+   package's data in `tools/vendor.mjs`. If it does not (Arabic), nothing is added: the Text language
+   then starts on English.
+7. `npm test`, then open the app with `npm run serve` in a new private window: with more than one
    language, the first launch shows the language screen (`#/language`), as the Android app does.
-   Check Home, a tool, the result screen and Settings in the new language.
-6. The website's pages stay in English; they name the web app's languages on Home (the Seven
-   languages and text recognition cards) and on the text recognition pages (`tools/tool-pages.mjs`).
-   Translating the pages themselves is described in `docs/website.md`.
+   Check Home, a tool, the result screen and Settings in the new language, and for a right-to-left
+   one look at Right to left below.
+8. The website's pages stay in English; they name the web app's languages on Home (the Languages
+   and text recognition cards), on the text recognition pages (`tools/tool-pages.mjs`, then
+   `node tools/build-tool-pages.mjs`) and in the README. The Android app's statements stay as
+   its latest release makes them true. Translating the pages themselves is described in
+   `docs/website.md`.
 
 ## CSS
 
@@ -322,7 +356,8 @@ another, or its translations change (step 1 alone then):
   custom properties: colours (Usugami's own, such as `--u-ground`, `--u-sheet`, `--u-well`,
   `--u-hairline`, `--u-lilac`, and Material's roles, such as `--u-primary`, `--u-on-surface`,
   `--u-error`), type (`font: var(--u-type-title-medium)` with `letter-spacing:
-  var(--u-track-title-medium)`, and taller lines with no letter spacing in Hindi), shape
+  var(--u-track-title-medium)`, and taller lines with no letter spacing in Hindi and Arabic, whose letters join: the
+  app's `joined` type), shape
   (`--u-radius-*`), space (`--u-space-*`, `--u-content`), motion (`--u-spring`, the easings and
   the `--u-dur-*` durations, all 0 ms under `prefers-reduced-motion`) and the only three shadows
   (`--u-shadow-lift`, `--u-shadow-menu`, `--u-shadow-snackbar`). Use the variables, never raw
@@ -334,14 +369,64 @@ another, or its translations change (step 1 alone then):
   app draws Devanagari in Noto Sans Devanagari 400, 500 and 700 (`site/app/vendor/noto-sans-devanagari/`),
   declared as the family "Usugami Devanagari", which only `:root:lang(hi)`'s `--u-font` names, so
   no other language downloads it. `sw.js` keeps Roboto's three files with the shell and keeps the
-  Devanagari files as data once a Hindi screen has used them.
+  Devanagari files as data once a Hindi screen has used them. In Arabic the web app draws Arabic letters in
+  Noto Sans Arabic 400, 500 and 700 (`site/app/vendor/noto-sans-arabic/`, the family "Usugami Arabic",
+  named only by `:root:lang(ar)`'s `--u-font`; about 50 KB a weight, fetched for the weights a screen
+  paints), kept as data the same way. The app draws Arabic in the phone's fonts, so the web carries one.
 - The browser's bar colour is the ground, `#F1ECFA` light and `#141318` dark, written in the
   `theme-color` metas of every page, the pages' theme scripts, `js/main.js` (`THEME_COLORS`) and
   `manifest.webmanifest`: change them together.
 - `site/app/css/app.css`: shell and shared components (owned by the app shell). A tool's own styles
   go in `js/tools/<tool>/<tool>.css`, loaded with `ensureCss(new URL('./<tool>.css', import.meta.url))`,
   with class names prefixed by the tool id.
-- Logical properties (`margin-inline-start`) so right-to-left languages can come later.
+- Logical properties (`margin-inline-start`, `inset-inline-end`, `padding-inline`), never `margin-left` for
+  something that belongs to the start of a row: Arabic is written right to left, and the layout turns
+  round with `<html dir="rtl">`. Left-to-right pages must not change: write `padding: 8px 24px 8px 20px`
+  as `padding-block: 8px; padding-inline: 20px 24px`.
+
+### Right to left
+
+Arabic mirrors as the app's screens do (`ui/Unmirrored.kt`, `TurnIcon.kt`, the AutoMirrored icons of
+Compose); `tests/rtl.test.mjs` checks the parts that went wrong or could.
+
+- `<html dir>` follows `LANGUAGES[].dir`: set before the first paint by `index.html`'s inline script from
+  the saved language (its hash is in the Content-Security-Policy: `node tools/check-site.mjs
+  --require-csp` prints a new one), and by `core/i18n.js` when the language starts or changes. A first
+  launch in an Arabic browser paints left to right until the app starts (about 90 ms).
+- What turns round: rows, lists, chips, segmented controls, sliders (the fill starts at the right),
+  progress bars, switches, menus (anchored to the end edge), screens (a tool slides in from the
+  left), text alignment, arrow keys in rows and grids, and the icons that point a way:
+  `MIRRORED` in `core/icons.js` is written by `tools/build-icons.mjs` and is the app's
+  `Icons.AutoMirrored` set (arrow back, forward and right, open in new, undo, redo, sort, note add,
+  library books, branding watermark, menu book, view quilt, text snippet) and the two chevrons
+  Annotate uses for the previous and next page. The turn icons (`rotate_left`, `rotate_right`) and the
+  page numbers' list icon stay as they are.
+- What never turns round: a PDF page and everything laid on it (the reader's pages and handles,
+  Annotate's page and its zoom, the crop frame and its handles, Redact's boxes, the Sign placer, the
+  previews and position grids of Page layout and Page numbers, the watermark's preview), the PDF's
+  own text, and the four nudge rows (left, up, down, right: Unmirrored.kt). Their boxes are
+  `direction: ltr`, so `scrollLeft` counts from the left edge there and pointer maths needs no
+  second case. A row that scrolls sideways in the page's own direction (the page strips of Annotate,
+  Redact, Sign, Split, PDF to images or text) has a `scrollLeft` that is zero at its start and
+  negative from there: use its absolute value.
+- Numbers are 0-9 (`formatNumber`, `formatSize`, `formatDate`), and a page list typed with Arabic-Indic
+  digits or the Arabic comma and semicolon is read (`engine/page-selection.js`, as the app's
+  `PdfPageSelection`). A field of numbers, such as a page list, is `ltr` (`textField({ ltr: true })`),
+  aligned to the field's start.
+- A Latin name inside Arabic text (a file name, an address, a brand) keeps its own order: in a right to
+  left language `t()` and `tp()` put each string argument with a Latin letter between isolation marks
+  (U+2068, U+2069), as the web's own addition (the app writes the same strings plain, with a U+200E
+  in 105 of them, which are copied). Where the text is not shown to be read (the tab's title, the name a
+  file is saved under, the clipboard), use `tPlain()`. Elements that show a user's text (a file name on a
+  card or row, the reader's title: `topBar({ userTitle: true })`) take `dir: userDir()`: `auto` in a right to
+  left language (a Latin name then reads left to right, starts at the left and is cut at its end) and
+  nothing in the others, so left-to-right screens stay as they were. A screen's own words never
+  get it (a title that begins with "PDF" would turn round). Latin-only lines inside the Arabic screens
+  (About's name, the copyright, the credit lines of Open-source licenses) are `dir="ltr"`.
+- When the language's `common` strings can't be loaded the screens are English, and `<html lang dir>`
+  says so (`en`, `ltr`; `getDirection()` follows): English isn't laid out right to left.
+- No sideways overflow on the first screens at 360 and 412 px, and no change to left-to-right
+  pages: a change to a rule that both use is checked against the left-to-right screens before and after.
 
 ## Tests
 
@@ -363,7 +448,8 @@ another, or its translations change (step 1 alone then):
   `tests/vendor.test.mjs` checks that `site/app/vendor` is what `npm run vendor` makes (to see
   what a change to `tools/vendor.mjs` does first, `node tools/vendor.mjs --out .tmp/vendor-check`
   writes elsewhere), and that `THIRD_PARTY_NOTICES.md` has a row for each download badge;
-  `tests/strings.test.mjs` checks the strings (see Strings).
+  `tests/strings.test.mjs` checks the strings (see Strings); `tests/rtl.test.mjs` checks Arabic's layout
+  (see Right to left; `--quick` runs Chromium only, `--only=<words>` one check).
 - Fixtures: generate them in the test (pdf-lib can make PDFs; Office and EPUB files are ZIPs of XML,
   fflate can build them) or put small files in `tests/fixtures/`. The app's test images are in
   `pdfer/app/src/androidTest/assets/images/` (copy, don't move). Port the app's unit tests

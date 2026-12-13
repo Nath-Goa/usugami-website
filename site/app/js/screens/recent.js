@@ -4,7 +4,7 @@
 // comes back to the list it was tapped in; other files open as the result's Open opens them. Home
 // shows the last three with the same rows (recentRow).
 import { h } from '../core/dom.js';
-import { t, tWeb, formatSize, formatDate } from '../core/i18n.js';
+import { t, tWeb, formatSize, formatDate, userDir } from '../core/i18n.js';
 import { listRecent, getRecentBytes, removeRecent, clearRecent, onRecentChange } from '../core/recent.js';
 import { topBar, alertDialog, menu, snackbar, iconButton, listItem, note } from '../core/ui.js';
 import { fileItem } from '../core/files.js';
@@ -183,7 +183,9 @@ export function recentRow(file, now = new Date()) {
   const open = row.querySelector('.ui-list-main');
   open.classList.add('recent-open');
   row.querySelector('.ui-list-text')?.classList.add('recent-text');
-  row.querySelector('.ui-list-title')?.classList.add('recent-name');
+  const name = row.querySelector('.ui-list-title');
+  name?.classList.add('recent-name');
+  if (userDir()) name?.setAttribute('dir', 'auto');
   row.querySelector('.ui-list-detail')?.classList.add('recent-detail');
   return h('li', { class: 'recent-row', dataset: { id: file.id } }, row);
 }

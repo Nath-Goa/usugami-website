@@ -99,7 +99,7 @@ export async function chooseLanguage() {
   const value = getLanguage();
   const chosen = await chooseDialog({
     title: t('settings_language'),
-    options: LANGUAGES.map((l) => ({ value: l.code, label: l.name, lang: l.code })),
+    options: LANGUAGES.map((l) => ({ value: l.code, label: nativeName(l), lang: l.code })),
     value,
   });
   // Saved even when it is the language showing: another tab may have saved a different one.

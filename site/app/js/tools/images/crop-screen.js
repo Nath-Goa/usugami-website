@@ -635,7 +635,7 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
     const reset = button({ label: t('crop_reset'), icon: 'restart_alt', variant: 'text', onClick: () => { state.corners = shownQuad(session.found, state.rotation); changed(); } });
     const whole = button({ label: t('crop_whole'), icon: 'crop_free', variant: 'text', onClick: () => { state.corners = WHOLE.map((p) => ({ ...p })); changed(); } });
     const controls = h('div', { class: 'images-step-controls' },
-      h('div', { class: 'images-crop-moves' }, handleName, west, north, south, east),
+      h('div', { class: 'images-crop-moves' }, handleName, h('div', { class: 'images-crop-nudges' }, west, north, south, east)),
       h('div', { class: 'images-crop-resets' }, reset, whole));
     const buttons = stepButtons({
       label: t('crop_next'), icon: 'arrow_forward', iconAfter: true,

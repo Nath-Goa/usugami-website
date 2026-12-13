@@ -6,7 +6,7 @@
 // Recent files. With the PDFs, the Usugami watermark's card (core/result-mark.js): the PDFs show,
 // open, share, save and print with the mark the setting asks for.
 import { h, clear, yieldToUI, ensureCss, liveProperty } from './dom.js';
-import { t, tp, tWeb, formatSize, loadStrings } from './i18n.js';
+import { t, tp, tWeb, formatSize, loadStrings, userDir } from './i18n.js';
 import { icon } from './icons.js';
 import { sanitizeName } from './names.js';
 import { topBar, button, iconButton, menu, snackbar, alertDialog, progressDialog, uid, sheet, listItem } from './ui.js';
@@ -1365,7 +1365,7 @@ function fileRow(file, { single, own, shareable, printable, details, first, onOp
   if (savedMark) savedMark.hidden = true;
   // With Open and Print at the end of a row, the seal lies above them rather than over the details.
   const sealClass = first ? (withPrint && !own ? ' is-sealed is-clear' : ' is-sealed') : '';
-  const text = h('div', { class: 'ui-result-text' + sealClass }, h('span', { class: 'ui-result-name' }, file.name), sizeLine, savedMark);
+  const text = h('div', { class: 'ui-result-text' + sealClass }, h('span', { class: 'ui-result-name', dir: userDir() }, file.name), sizeLine, savedMark);
   const lead = h('span', { class: 'ui-result-icon', 'aria-hidden': 'true' }, icon(typeIcon(file.type), { size: 24 }));
   const top = h('div', { class: 'ui-result-row-top' }, lead, text);
   const sheetEl = h('div', { class: 'ui-result-sheet' }, top);

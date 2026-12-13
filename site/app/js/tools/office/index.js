@@ -15,7 +15,7 @@
 // others are still made.
 // Its classes start with "office-".
 import { h, ensureCss, yieldToUI } from '../../core/dom.js';
-import { t, tp, tWeb, hasString, formatSize, loadStrings } from '../../core/i18n.js';
+import { t, tp, tPlain, tWeb, hasString, formatSize, loadStrings } from '../../core/i18n.js';
 import {
   topBar, button, bottomBar, emptyState, fileCard, textField, linearProgress, dropZone, snackbar,
   segmented, dropdown, switchRow, alertDialog, uid, sheet, divider, sectionHeading, listItem, note as noteText,
@@ -452,7 +452,7 @@ export async function mount(ctx) {
     converter = null;
     loadConverter().catch(() => { /* tried again when the button is pressed */ });
     bar.setTitle(t(info.title));
-    document.title = t('web_page_title', t(info.title));
+    document.title = tPlain('web_page_title', t(info.title));
     const old = empty;
     const hadFocus = old.contains(document.activeElement);
     empty = emptyFor();
@@ -729,7 +729,7 @@ export async function mount(ctx) {
   // The tab is named after the screen as it is by then (Documents to PDF's own, or the converter the
   // files chose, whether they came with the screen or from Home's card, a drop or a share), once the
   // router has named it after the tool. A converter chosen later names it itself (useKind).
-  setTimeout(() => { if (!closed) document.title = t('web_page_title', t(info.title)); }, 0);
+  setTimeout(() => { if (!closed) document.title = tPlain('web_page_title', t(info.title)); }, 0);
 
   return {
     unmount() {

@@ -124,6 +124,8 @@ is a quiet button showing it (class `ui-topbar-text`), as Recent files' "Clear l
 `line`: the hairline along its foot, `'scroll'` (it shows as the content scrolls 0 to 12 px under
 the bar; one listener for every bar, which holds none of them: a screen left behind is freed with
 its bar), `'always'` (the reader) or `'never'`. `wordmark`: Home's "Usugami" in headlineMedium.
+`userTitle`: the title is the user's own text (the reader's file name): in a right to left language it
+takes its direction from its first letter (`dir="auto"`), a Latin name reading left to right.
 `el.setTitle(text)`, `el.setSubtitle(text|null)`, `el.actions` (the action buttons, in order:
 icon buttons or quiet buttons; both take `.disabled` and `setLabel(text)`), `el.back`.
 ```js
@@ -250,7 +252,7 @@ from the middle of the range to the thumb, either way, square ends); the thumb a
 thumb, `onCommit` gets the value once let go. `el.setValue(v)`, `el.value`, `el.input`,
 `el.setDisabled(b)`.
 
-**`textField({ label, value?, suffix?, prefix?, helper?, error?, placeholder?, inputmode?, onInput?(v), onEnter?(v), onChange?(v), type?, autocomplete?, maxLength?, multiline?, rows?, disabled?, spellcheck?, compact? })`**
+**`textField({ label, value?, suffix?, prefix?, helper?, error?, placeholder?, inputmode?, onInput?(v), onEnter?(v), onChange?(v), type?, autocomplete?, maxLength?, multiline?, rows?, disabled?, spellcheck?, compact?, ltr? })`**
 The well field (WellField): a well with 12 px corners and no line under it, 56 px tall; its label
 rests in the value's place (bodyLarge) while it is empty and not focused, and floats above the
 value (bodySmall) otherwise, in primary while focused; the placeholder shows once it is focused
@@ -259,7 +261,10 @@ place (the edge, the label and the helper in the error colour; `aria-invalid`, a
 politely). Focused, the edge is 1.5 px primary. Disabled, the well at 60 % and faint text.
 A screen reader hears the field once: the label names the input (`for=`) but is `aria-hidden` as
 text, and the suffix is drawn `aria-hidden` and said in the description instead, "(.pdf)".
-`compact`: 44 px, keeping its resting edge while focused (the reader's Find). `el.setValue(v)`,
+`compact`: 44 px, keeping its resting edge while focused (the reader's Find). `ltr`: what is typed is
+numbers and signs ("1,3-5"), read left to right in every language: the input is `dir="ltr"`, and in a
+right-to-left language it sits at the field's start edge (page lists). The suffix and prefix are
+`dir="auto"`. `el.setValue(v)`,
 `el.setError(text|null)`, `el.setHelper(text)`, `el.setLabel(text)` (the field and what is typed
 stay), `el.setDisabled(b)`, `el.setSuffix(text|null)` (shown and said anew, or none), `el.focus()`,
 `el.value`, `el.input`.

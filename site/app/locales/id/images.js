@@ -113,6 +113,7 @@ export default {
   ocr_german: 'Jerman',
   ocr_portuguese: 'Portugis',
   ocr_indonesian: 'Indonesia',
+  ocr_italian: 'Italia',
   progress_images: { other: '{1} dari {2} gambar' },
   ocr_downloading: 'Mendownload pengenalan teks…',
   ocr_download_percent: '{1}% didownload',

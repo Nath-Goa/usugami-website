@@ -33,7 +33,7 @@ function middleName() {
   const head = h('span', { class: 'images-name-head' });
   const tail = h('span', { class: 'images-name-tail' });
   const full = h('span', { class: 'ui-visually-hidden' });
-  const el = h('div', { class: 'images-card-name' }, h('span', { class: 'images-name-shown', 'aria-hidden': 'true' }, head, tail), full);
+  const el = h('div', { class: 'images-card-name' }, h('span', { class: 'images-name-shown', 'aria-hidden': 'true', dir: 'auto' }, head, tail), full);
   el.setName = (name) => {
     const cut = Math.min(10, Math.floor(name.length / 2));
     head.textContent = name.slice(0, name.length - cut);

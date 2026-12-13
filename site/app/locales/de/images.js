@@ -113,6 +113,7 @@ export default {
   ocr_german: 'Deutsch',
   ocr_portuguese: 'Portugiesisch',
   ocr_indonesian: 'Indonesisch',
+  ocr_italian: 'Italienisch',
   progress_images: { one: '{1} von {2} Bild', other: '{1} von {2} Bildern' },
   ocr_downloading: 'Texterkennung wird heruntergeladen…',
   ocr_download_percent: '{1} % heruntergeladen',

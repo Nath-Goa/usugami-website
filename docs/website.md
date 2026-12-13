@@ -17,7 +17,7 @@ page.
 | `site/404.html` | Page not found, served by GitHub Pages for any unknown address |
 | `site/robots.txt` | Allows everything and names the sitemap (read only at the domain's root) |
 | `site/sitemap.xml` | Every page's address for search engines, written with the tool pages |
-| `site/assets/css/tokens.css` | The look's tokens (colours, type, shape, space, motion) and the fonts (Roboto; Noto Sans Devanagari for Hindi), shared with the web app (not owned by the pages: a change there changes the web app too) |
+| `site/assets/css/tokens.css` | The look's tokens (colours, type, shape, space, motion) and the fonts (Roboto; Noto Sans Devanagari for Hindi, Noto Sans Arabic for Arabic), shared with the web app (not owned by the pages: a change there changes the web app too) |
 | `site/assets/css/site.css` | The pages' layout and components, phone first |
 | `site/assets/img/` | Icons, screenshots, badges and the social preview image |
 | `tools/build-tool-pages.mjs`, `tools/tool-pages.mjs` | The script that writes the tool pages and the sitemap, and the tool pages' words |
@@ -33,11 +33,20 @@ the latest version and its date on Download (4.2.0, 11 December 2026, the date i
 gives), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 5.0 MB,
 Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
 "developer verification" answer ("As of December 2026"), and the policies' effective dates (the
-Android app's 9 December 2026, the web part's 9 December 2026: they change with the policy, not with
+Android app's 9 December 2026, the web part's 13 December 2026, the day the Arabic screens' font was
+added to it: the web part's changes with its own text, the Android app's with the policy, not with
 every release, and 4.2.0 left `PRIVACY.md` as it was). With the app's repository next
 to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
-languages and the whole policy with it, so it fails on the maintainer's PC until the pages follow
-a change there.
+languages and the whole policy with it as released (the tag `v4.2.0`), so it fails on the maintainer's PC until the pages follow
+a change there. The app's main branch is ahead of its release: it has Italian and Arabic (the commit
+`APP_TAG_NEXT` of `tests/harness.mjs` names), and its `PRIVACY.md` lists Italian among the languages
+the Latin text-recognition model reads. The pages say of the Android app only what its release says;
+the test reads that commit for one thing, the nine languages of its `locales_config.xml`, which the web app's languages
+must equal. When the app releases them: replace `APP_TAG_NEXT` and delete `NEXT_ADDED` as
+`tests/harness.mjs` and `tests/strings.test.mjs` say, then move the pages to the new tag: the version
+and its date, the "Languages" and text recognition cards on Home, Download's "all seven of Usugami's"
+and the text-recognition lists on the tool pages (the Android app reads Italian too), the sizes
+(Lite about 5.2 MB), and, word for word, the Android part of Privacy (which then lists Italian), with its date.
 
 What the pages say of the Android app must be true of each edition. Since 4.0.0, Usugami.apk has
 the internet permission, only so that Android's download manager can fetch Translate PDF's
@@ -65,7 +74,8 @@ the Usugami watermark switch, size and opacity), in IndexedDB (`app/js/core/rece
 the files saved, for Recent files), in the service worker's caches (`app/sw.js`: offline copies;
 `app/js/core/share-inbox.js`: shared files until read), and what it downloads on first use (text
 recognition, about 5 to 8 MB per language with the engine, `docs/api/ocr.md`; fonts, `app/fonts/`,
-and in Hindi the screens' Devanagari font, `app/vendor/noto-sans-devanagari/`).
+and in Hindi and in Arabic the screens' fonts, `app/vendor/noto-sans-devanagari/` and
+`app/vendor/noto-sans-arabic/`).
 When any of that changes, change the page; the tests fail if the app's code starts using a kind of
 browser storage the page doesn't describe, or if the Settings item names a tool choice the app
 doesn't save with `setSetting` (or leaves out one it saves). Other facts about the web app that
@@ -173,7 +183,8 @@ badges and the contrast themes.
 
 It is phone first: the base styles are for 320 px and up, and `min-width` media queries add columns at
 600, 720, 840, 960 and 1080 px. It uses logical properties (`margin-inline-start`,
-`inset-block-start`) so a right-to-left language could come later. No text lives in the CSS.
+`inset-block-start`) so a right-to-left language could come later (the web app has one, Arabic; these pages
+are in English only, and `site.css` has no right-to-left rules). No text lives in the CSS.
 
 Main components: `.btn` (`.btn-filled` the primary, `.btn-tonal`, `.btn-outlined` the paper button;
 pills at least 52 px tall; `.btn-large` is the same; on the lilac Android card a `.btn-tonal` is drawn
@@ -337,16 +348,17 @@ screenshot, encode its WebP again the same way; the tests check that a phone loa
 
 ## Translating the pages
 
-The web app comes in the Android app's seven languages (`site/app/locales/`, chosen on its first
-launch and in Settings). The website's pages are in English only. They name
-the web app's languages on Home (the Seven languages card, and the text recognition card for the
-languages it reads) and on the text recognition pages (`tools/tool-pages.mjs`), which
-`tests/site.test.mjs` checks against `app/locales/languages.js` and `app/js/engine/ocr/languages.js`.
+The web app comes in nine languages (`site/app/locales/`, chosen on its first launch and in
+Settings): the Android app's seven of 4.2.0, and Italian and Arabic, which the app has on its main
+branch and will release. The website's pages are in English only. They name the web app's languages on Home
+(the Languages card, and the text recognition card for the languages it reads: eight, not Arabic) and on the text
+recognition pages (`tools/tool-pages.mjs`), which `tests/site.test.mjs` checks against
+`app/locales/languages.js` and `app/js/engine/ocr/languages.js`.
 Should the pages be translated one day, copy them into a folder per language:
 
 1. Copy the pages: `site/index.html` to `site/fr/index.html`, `site/download/index.html` to
    `site/fr/download/index.html`, and `site/privacy/index.html` to `site/fr/privacy/index.html`.
-   (Likewise `es/`, `hi/`, `de/`, `pt/` and `id/`.) The 404 page stays English only: GitHub Pages
+   (Likewise `es/`, `hi/`, `de/`, `pt/`, `id/`, `it/` and `ar/`.) The 404 page stays English only: GitHub Pages
    serves only the root `404.html`. The tool pages are written by `tools/build-tool-pages.mjs`,
    which writes English only today: it would need each language's words and to copy the translated Download's parts.
 2. Make every relative path one level deeper: `assets/` becomes `../assets/`, `../assets/`
@@ -354,22 +366,26 @@ Should the pages be translated one day, copy them into a folder per language:
    (keep links between the translated pages inside the language folder: from `fr/index.html`,
    `download/` is `fr/download/`). Run `node tools/check-site.mjs`: it reports any path that
    doesn't exist and any `#anchor` that is missing.
-3. Set `<html lang="fr">` (`es`, `hi`, `de`, `pt`, `id`) and translate the text: titles,
+3. Set `<html lang="fr">` (`es`, `hi`, `de`, `pt`, `id`, `it`; `<html lang="ar" dir="rtl">` for Arabic) and translate the text: titles,
    descriptions, headings, paragraphs, `alt` texts and `aria-label`s. Keep the ids (`#install`, `#verify`, ...) in English
    so links keep working, and leave the scripts unchanged (their hashes are in the
    Content-Security-Policy). Use the app's own translations for its words: tool names, details and
    button names are in `pdfer/app/src/main/res/values-fr/strings.xml` (`values-es`, `values-hi`,
-   `values-de`, `values-pt`, and `values-in` for Indonesian).
+   `values-de`, `values-pt`, `values-it`, `values-ar`, and `values-in` for Indonesian).
    Home's feature texts are translated in the app's `fastlane/metadata/android/fr-FR/`, `es-ES/`,
-   `hi-IN/`, `de-DE/`, `pt-BR/` and `id/` (`full_description.txt`, `short_description.txt`). For
+   `hi-IN/`, `de-DE/`, `pt-BR/`, `id/`, `it-IT/` and `ar/` (`full_description.txt`, `short_description.txt`). For
    Hindi, `:root:lang(hi)` in `tokens.css` draws Devanagari in the site's Noto Sans Devanagari
    ("Usugami Devanagari", from `app/vendor/noto-sans-devanagari/`), the same font as the web app in
    Hindi (the site's Roboto has Latin letters only), with taller lines and no letter spacing (so
-   `.eyebrow` has none either).
+   `.eyebrow` has none either). `:root:lang(ar)` does the same for Arabic with the site's Noto Sans
+   Arabic ("Usugami Arabic", from `app/vendor/noto-sans-arabic/`). An Arabic page also reads right to
+   left: `site.css` is written with logical properties but has never been run that way, so look at
+   every page (the fanned screenshots, the swipeable list, the menus, the arrows) and keep Latin
+   names, version numbers and addresses left to right inside the Arabic text, as the app does.
 4. Show the language switcher: in every page's footer, remove `hidden` from
    `<nav class="lang-switch">` and un-comment the links (each page links to the same page in the
    other languages, `aria-current="true"` on its own language). The commented links name French,
-   Spanish and Hindi only: add German, Portuguese and Indonesian the same way, and change the
+   Spanish and Hindi only: add German, Portuguese, Indonesian, Italian and Arabic the same way, and change the
    number of `hreflang`s `tools/build-tool-pages.mjs` expects in Download's footer, which it
    copies.
 5. Add `hreflang` alternates to every page's `<head>`, listing every
@@ -574,7 +590,9 @@ watermark ("Off unless you turn it on") and that files are never uploaded, and l
 Download, Privacy and the website's source and notices, promises offline use only for the tools
 used once, and says the web app is "in English for now" exactly while `app/locales/languages.js`
 lists English alone, and names in its text recognition card and on `ocr-pdf/` every language the
-web app reads (`app/js/engine/ocr/languages.js`); Download links to the three APKs, the
+web app reads (`app/js/engine/ocr/languages.js`: eight) and says there that Arabic is not read;
+names in its Languages card the Android app's seven languages of 4.2.0 and the web app's nine
+(`app/locales/languages.js`, which must be the nine of the app's main branch's `locales_config.xml`); Download links to the three APKs, the
 releases, the three Obtainium links, `nathank.me/usugami/`, the web app and the website's source
 and notices, has the one-tap `fdroidrepos://` link with the repository fingerprint and the
 by-hand steps (Settings → Repositories → +), gives the F-Droid address and fingerprint, what the
@@ -583,7 +601,7 @@ repository serves (Usugami OCR, without Translate PDF) and the signing certifica
 app is the app's 4.2.0: the editions' sizes (about 19, 5.0 and 16 MB on Download, Home's edition
 cards and its hero note), Usugami.apk's internet permission and why (Home, Download, Privacy),
 "no internet permission" only in sentences about Usugami Lite or Usugami OCR (or in their edition
-cards), ARM phones for Usugami.apk and Usugami OCR, the seven languages, Translate PDF's parts on
+cards), ARM phones for Usugami.apk and Usugami OCR, the seven languages (and the web app's nine), Translate PDF's parts on
 Home and Download (Usugami.apk only, the 40 MB pack, no internet after it, scanned pages, what the
 translator can change, the system log) and on no tool page, PDF to EPUB's and PDF to Word's
 cards on Home ("Only in the Android app, in all three editions.", and the web, e-mail and phone
@@ -594,9 +612,10 @@ and the policy's effective date and Translate PDF section, in both lists of sect
 says what 4.0.0 made untrue (the old sizes, "Four languages", a 30 MB pack, Usugami-ocr.apk
 "bigger than Usugami.apk", "works on most phones"). With the app's repository next to this one
 (`../pdfer`, or `USUGAMI_APP_REPO`), the sizes are compared with its README, the version with
-`build.gradle.kts`, its date with `CHANGELOG.md`, the languages with `locales_config.xml`, and the
+`build.gradle.kts`, its date with `CHANGELOG.md`, the languages with `locales_config.xml` (seven
+as released, and the web app's nine with the one of the main branch), and the
 policy, word for word, with `PRIVACY.md`; Privacy's web part names the text-recognition download (about 5 to 8 MB, from
-this same website), fonts, local storage with the Usugami watermark settings, IndexedDB, the
+this same website), fonts (and the Arabic screens' font), local storage with the Usugami watermark settings, IndexedDB, the
 service worker and shared files, files opened with the installed app, Open showing a file in a
 browser tab, and that a share needs the service worker. It also scans the web app's own JavaScript (not `vendor/`,
 comments left out) for `localStorage`, `sessionStorage`, `indexedDB`, `caches.open/match/keys`

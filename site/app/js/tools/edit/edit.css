@@ -183,6 +183,8 @@
   inset: 0;
   overflow: hidden;
   background: var(--u-page);
+  /* The page lies as it is in any language, and scrollLeft counts from its left edge. */
+  direction: ltr;
 }
 
 /* Zoomed in, a swipe pans the page and stops at its edges rather than scrolling the screen on. */
@@ -315,7 +317,8 @@
 .edit-props-head {
   display: flex;
   align-items: center;
-  padding: 4px 4px 4px var(--u-space-sheet);
+  padding-block: 4px;
+  padding-inline: var(--u-space-sheet) 4px;
 }
 
 .edit-props-title {
@@ -345,9 +348,11 @@
   padding-block: 4px 10px;
 }
 
+/* The four arrows keep their places, left, up, down, right, in any language (Unmirrored.kt). */
 .edit-nudges {
   display: flex;
   justify-content: center;
+  direction: ltr;
 }
 
 /* Against an edge of the page: looks off, as disabled, but keeps the keyboard focus it has. */

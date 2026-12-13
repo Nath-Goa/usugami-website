@@ -702,6 +702,9 @@ async function picturesAndHeaders(page) {
     const texts = await pageTexts(headed.bytes);
     const first = await render(headed.bytes, 1);
     out.headers = { texts, red: first.count(54, 792 - 40, 200, 792 - 5, [255, 0, 0], 80) };
+    // The date and time of a header in an Arabic browser's language are written with the digits 0-9.
+    const arabic = await convert(workbook([{ name: 'Sales 2024', body: `<sheetData>${rows}</sheetData>${hf}` }]), { now: new Date(2026, 0, 2, 9, 30), locale: 'ar-EG' }, {}, 'Report.xlsx');
+    out.headers.arabic = await pageTexts(arabic.bytes);
     return out;
   });
   const p = r.pictures;
@@ -717,6 +720,8 @@ async function picturesAndHeaders(page) {
   check('headers: even pages', t[1].includes('Even 2') && t[1].includes('Report.xlsx') && t[1].includes('Sales 2024') && t[1].includes('1/2/26') && t[1].includes('9:30'), t[1]);
   check('headers: odd pages', t[2].includes('Odd 3 of 3'), t[2]);
   check('headers: coloured text', r.headers.red > 10, r.headers);
+  const ar = r.headers.arabic.join('\n');
+  check('headers: in an Arabic locale the date and time have the digits 0-9', /\b2026\b/.test(ar) && /\b(9[:.]30|30[:.]9)\b/.test(ar) && !/[\u0660-\u0669\u06F0-\u06F9]/.test(ar), JSON.stringify(r.headers.arabic[1].slice(-120)));
 }
 
 async function gridlines(page) {

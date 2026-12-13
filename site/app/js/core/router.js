@@ -5,7 +5,7 @@
 // the screen has unsaved work; with a dialog or menu open it closes that instead, as Android's Back.
 import { TOOLS, MOVED_TOOLS, MOVED_PARAMS } from './tools.js';
 import { h } from './dom.js';
-import { t, onLanguageChange } from './i18n.js';
+import { t, tPlain, onLanguageChange } from './i18n.js';
 import { icon } from './icons.js';
 
 const jsBase = new URL('../', import.meta.url);
@@ -315,7 +315,7 @@ function setTitle(route, root) {
   let name = null;
   if (route.name === 'tool') name = t(TOOLS[route.id].title);
   else if (route.name !== 'home') name = root?.querySelector('h1')?.textContent?.trim() || null;
-  document.title = name ? t('web_page_title', name) : t(route.name === 'home' ? 'web_home_title' : 'app_name');
+  document.title = name ? tPlain('web_page_title', name) : t(route.name === 'home' ? 'web_home_title' : 'app_name');
 }
 
 function queryString(query) {

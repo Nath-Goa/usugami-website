@@ -14,7 +14,7 @@ The shell throws no `UserError`s. It defines `pdf_import_failed` (thrown by
 
 | File | What it is |
 |---|---|
-| `index.html` | The page: a Content-Security-Policy `<meta>` first (only this site, `blob:`/`data:` for images, fonts, workers and fetches, `'wasm-unsafe-eval'` for pdf.js, libheif and Tesseract, `'unsafe-inline'` styles for the kit's style attributes, the inline script by its hash: `node tools/check-site.mjs` prints the new hash when it changes), `referrer` `no-referrer`, tokens.css, css/app.css, css/components.css, a `modulepreload` for every module Home starts with (tests/shell.test.mjs checks the list against the imports), js/main.js; theme and language set before the first paint from `localStorage['usugami.settings']`, and plain-http `usugami.com` sent to https; manifest, icons, theme colours, a noscript message. |
+| `index.html` | The page: a Content-Security-Policy `<meta>` first (only this site, `blob:`/`data:` for images, fonts, workers and fetches, `'wasm-unsafe-eval'` for pdf.js, libheif and Tesseract, `'unsafe-inline'` styles for the kit's style attributes, the inline script by its hash: `node tools/check-site.mjs` prints the new hash when it changes), `referrer` `no-referrer`, tokens.css, css/app.css, css/components.css, a `modulepreload` for every module Home starts with (tests/shell.test.mjs checks the list against the imports), js/main.js; theme, language and direction (`dir="rtl"` for a language written right to left) set before the first paint from `localStorage['usugami.settings']`, and plain-http `usugami.com` sent to https; manifest, icons, theme colours, a noscript message. |
 | `js/main.js` | Boot: appearance, `initI18n()` + the `kit` and `mark` strings, skip link, the floating "Buy me a coffee" button (`core/coffee.js`, added after `#app`), router, share inbox, service worker; installed (`display-mode: standalone`, or on `appinstalled`) it asks for `navigator.storage.persist()`, so the service worker that keeps shared files on the device isn't cleared away. With more than one language and none chosen, the first launch shows `#/language?next=<the address opened>`. Sets `<html data-ready="true">` once started (tests wait for it). |
 | `js/core/{dom,i18n,settings,router,icons,coffee,recent,names,search,share-inbox,print}.js`, `js/core/tools.js` | Below. |
 | `js/lib/{pdfjs,tesseract}.js` | Wrappers of the vendored pdf.js and Tesseract (below). |
@@ -70,15 +70,20 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
 ## core/i18n.js
 
 - `initI18n(): Promise<void>`: picks the language (Settings `language`, else the first of
-  `navigator.languages` in `LANGUAGES`, else `'en'`), sets `<html lang dir>`, loads `common`
+  `navigator.languages` in `LANGUAGES`, by its language alone: `ar-EG` is `ar`, `it-IT` is `it`, else `'en'`), sets `<html lang dir>`, loads `common`
   (when the language's `common.js` can't be loaded, offline say, `<html lang>` goes back to `en`,
   as the screens are then in English).
 - `loadStrings(...namespaces): Promise<void>`: loads `locales/<lang>/<ns>.js` (and English for
   what is missing). Rejects when the English file is missing. `await loadStrings('split')`.
 - `t(key, ...args): string`: `{1}`, `{2}`... replaced; a plural object gives its `other` form; an
-  unknown key comes back as the key. `t('remove_file', 'Report.pdf')` → "Remove Report.pdf".
+  unknown key comes back as the key. `t('remove_file', 'Report.pdf')` → "Remove Report.pdf". In a
+  language written right to left (Arabic), an argument that is a string with a Latin letter in it is
+  put between U+2068 and U+2069 (first strong isolate, pop), so a file name or an address keeps its
+  own order inside the Arabic round it (*extra*: the app does not isolate).
+- `tPlain(key, ...args): string` *extra*: as `t`, without those marks, where the text is not read on the
+  screen: the tab's title, a name a file is saved under, the clipboard.
 - `tp(key, count, ...args): string`: the plural form for `count` (`Intl.PluralRules` in the
-  current language). **With no args, `{1}` is the count**; with args they fill `{1}`, `{2}`... as
+  current language: Italian `one`, `many`, `other`; Arabic `zero`, `one`, `two`, `few`, `many`, `other`). **With no args, `{1}` is the count**; with args they fill `{1}`, `{2}`... as
   Android's `getQuantityString(res, n, args...)`:
   `tp('page_count', 3)` → "3 pages"; `tp('share_unsupported', 2, 2, 'a.txt, b.txt')`.
 - `tWeb(key, ...args)` *extra*: `web_<key>` when it exists, else `key`. For the app's strings that
@@ -89,18 +94,54 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
   `web_ocr_download_note`, `web_sign_pad_hint`, `web_sign_place_hint`) must be translated before a
   language ships.
 - `hasString(key): boolean` *extra*.
-- `getLanguage(): string` (`'en'`), `getDirection(): 'ltr'|'rtl'` *extra*.
+- `getLanguage(): string` (`'en'`), `getDirection(): 'ltr'|'rtl'` *extra*: the direction the page
+  reads; when a language's `common` strings can't be loaded, English stands in and `<html lang dir>`
+  and `getDirection()` say `en` and `ltr` until they load.
+- `userDir(): 'auto'|null` *extra*: the `dir` for an element that shows the user's own text (a file
+  name): `auto` in a right to left language, so a Latin name reads left to right there, else none.
 - `setLanguage(code): Promise<void>`: saves it, reloads the namespaces loaded so far, sets
   `<html lang dir>`, then the router draws the current screen again.
 - `onLanguageChange(fn(code)): unsubscribe` *extra*.
-- `LANGUAGES`: the seven of AppLanguage.kt, in its order, each under its own name (`en` English,
+- `LANGUAGES`: the nine of AppLanguage.kt, in its order, each under its own name and `dir` (`en` English,
   `fr` Français, `es` Español, `hi` हिन्दी, `de` Deutsch, `pt` Português (Brasil), `id` Bahasa
-  Indonesia), from `locales/languages.js`.
+  Indonesia, `it` Italiano, `ar` العربية, the one with `dir: 'rtl'`), from `locales/languages.js`. The
+  Android app has Italian and Arabic on its main branch, not in its release 4.2.0.
 - `formatSize(bytes)`: as Android's `formatShortFileSize`: 1000-based, 2 decimals below 1, 1
   below 10, none from 10: "532 B", "619 kB", "2.4 MB", "0.96 MB". Units are strings
   (`web_size_b` ... `web_size_pb`, `web_size_format`).
 - `formatNumber(n, options?)`, `formatDate(date|ms, options = { dateStyle: 'medium' })`: `Intl`
-  in the current language (number formats are made once per language and options).
+  in the current language (number formats are made once per language and options). In Arabic the
+  locale is `ar-u-nu-latn` (the app's `AppLanguage.localeTagOf`), so numbers and dates use the digits 0-9
+  whatever the browser's default for Arabic is; `Intl.PluralRules` takes the plain code. Excel's
+  headers and footers (`engine/office/xlsx.js`) do the same.
+
+### Differences from the app (Italian and Arabic)
+
+The app's strings, its Home search words and its Arabic rules are the app's own (read from its main
+branch, the commit `APP_TAG_NEXT` of `tests/harness.mjs` names, until it is released). What the web
+cannot do as the app does, or does otherwise:
+
+- **Arabic is not read** by text recognition: nothing the app uses reads it either. In Arabic the
+  Text language starts on English and Arabic is not on its list (`defaultOcrLanguage('ar') === 'en'`).
+- **Italian** is read by Tesseract's `ita` data (about 1.6 MB, 5.7 MB with the engine, fetched when
+  Italian is first chosen to read), not by the app's ML Kit or PaddleOCR Latin model: see `ocr.md`.
+- **The Arabic screen font** is carried by the site (Noto Sans Arabic, about 50 KB a weight, fetched
+  only while the page is in Arabic); the app draws its screens in the phone's fonts. A browser that
+  fails to load it draws Arabic in the device's own.
+- **Arabic in the PDFs the web makes** is drawn from the device's fonts, as a picture with the text
+  kept invisible over it (`text.md`); the app draws it as text with the phone's fonts. A device with no
+  Arabic font draws empty boxes, and the text is still found and copied.
+- **Native controls follow the browser, not the app's language**: the file picker, the print screen,
+  the context menu, the share sheet, scroll bars and a browser's own prompts. A `<input type=number>`
+  would show the digits of the browser's locale (the web app has none: page numbers are typed in
+  text fields and read in any script's digits). What the app mirrors natively in Compose (its
+  switches, sliders, bars and sheets), the web mirrors with `dir`, rule by rule (see ARCHITECTURE.md,
+  Right to left).
+- **Latin names inside Arabic text are isolated** (U+2068 ... U+2069 in `t()` and `tp()`) so a file
+  name keeps its order; the app does not do this, and writes only U+200E in 105 of its strings, which
+  are copied as they are.
+- A first launch in an Arabic browser paints left to right until the app starts (about 90 ms, before
+  any language is saved).
 
 ## core/settings.js
 
@@ -227,8 +268,12 @@ your internet connection and try again.") or `web_tool_crashed`, with Try again 
 - `icon(name, { size = 24, label })`: inline `<svg class="icon">` in `currentColor` from Google's
   Material Icons (Round style, from @material-design-icons/svg, Apache-2.0; icons.js's header says
   so); `aria-hidden` unless `label` names it (`role="img"`).
-  Icons that point a way (arrow_back, arrow_forward, open_in_new, undo, redo, rotate_left/right,
-  sort, chevrons, and the app's AutoMirrored ones: menu_book, view_quilt, text_snippet...) get `icon-mirrored` and turn round in right-to-left languages. An unknown
+  Icons that point a way get `icon-mirrored` and turn round in right-to-left languages: the app's
+  AutoMirrored ones (arrow_back, arrow_forward, arrow_right_alt, open_in_new, undo, redo, sort, note_add,
+  library_books, branding_watermark, menu_book, view_quilt, text_snippet) and the chevrons Annotate's
+  panel uses for the previous and next page. Not rotate_left and rotate_right (the app draws its turn
+  icons the same in every language) nor format_list_numbered (`tools/build-icons.mjs` writes the list;
+  `tests/rtl.test.mjs` compares it with the app's). An unknown
   name draws a rounded-square placeholder and warns once in the console.
 - `hasIcon(name)`, `iconNames()` *extra*.
 - `ICON_SET` *extra*: `{ name: 'Material Icons', style: 'Round', package: '@material-design-icons/svg',
@@ -378,10 +423,13 @@ FileNames.kt, ported with its unit tests.
 
 ## core/search.js
 
-ToolSearch.kt, ported with its unit tests (French, Spanish and Hindi cases included).
+ToolSearch.kt, ported with its unit tests (French, Spanish, Hindi and Arabic cases included).
 - `words(text): string[]`: lower case, accents, nukta and zero-width joiners dropped, candrabindu
-  as anusvara, split at anything but letters, digits and marks.
-- `matches(query, text): boolean`: every word typed begins a word of the text.
+  as anusvara, split at anything but letters, digits and marks. Arabic is folded as people type it:
+  vowel marks and the tatweel dropped, أ إ آ ٱ as ا, ؤ as و, ئ and ى as ي, ة as ه.
+- `matches(query, text): boolean`: every word typed begins a word of the text; a word of the text
+  that begins with the Arabic article ال (and has more than three letters) also counts without it
+  ("ملف" finds "الملفات").
 - `search(items, query, name(item), moreText(item)): items`: found by name first, then by
   description and keywords, each group in the items' order.
 
@@ -464,7 +512,8 @@ the tool. Open it with `openPdf(item, { password: item.password })` so the user 
   document with `doc.loadingTask.destroy()` (a PdfSource's `close()` does that). `pdfjsLib` is
   exported too.
 - `createOcrWorker(lang, { logger, errorHandler, config } = {})`: a tesseract.js worker for
-  `'en' | 'fr' | 'es' | 'hi'` (`OCR_LANGS`: `eng`, `fra`, `spa`, `hin+eng`), LSTM only, its worker,
+  `'en' | 'fr' | 'es' | 'hi' | 'de' | 'pt' | 'id' | 'it'` (`OCR_LANGS`: `eng`, `fra`, `spa`, `hin+eng`, `deu`,
+  `por`, `ind`, `ita`; Arabic is not read), LSTM only, its worker,
   engine and data from this site (`cacheMethod: 'none'`; the service worker keeps them).
   `logger(message)` gets its progress. `errorHandler(error)`, when given, gets a failed job's
   error (the job's promise still rejects) instead of tesseract.js throwing it in the worker's
@@ -522,8 +571,9 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   website's source code and its third-party notices as ordinary links (new tab), as the
   MIT/BSD/IJG/Leptonica licenses of code inside the libraries want their notices reachable.
 - `language.js` (LanguageScreen.kt): no top bar; the app icon, "Choose your language" (display),
-  its line, then one sheet of the languages' own names as rows (each marked with its language,
-  hairlines from 16 px). After the choice (a second tap is ignored), goes on to `ctx.params.next`
+  its line, then one sheet of the languages' own names as rows (each marked with its language and
+  written in its own direction, `nativeName()` of settings.js, so the Arabic row reads right to left
+  on a left-to-right screen and the others left to right on an Arabic one; hairlines from 16 px). Nine rows. After the choice (a second tap is ignored), goes on to `ctx.params.next`
   (the address the app was opened at), else Home.
 - `licenses.js`: `THIRD_PARTY` rows `{ name, version (a vendor/VERSIONS.json package, whose version
   shows) or fixedVersion, packages? (every VERSIONS.json package the row covers, when more than
@@ -676,9 +726,10 @@ me a coffee" (the button's words), `web_licenses_notices`,
   Strings a tool newly loads (`loadStrings`) are not found that way. Activating it deletes the old
   versions' shells and code (and code an older worker left in `usugami-runtime`). Offline the
   shell answers first.
-- `const LANGUAGES = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];` in sw.js lists the codes of `locales/languages.js` (the test checks
+- `const LANGUAGES = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id', 'it', 'ar'];` in sw.js lists the codes of `locales/languages.js` (the test checks
   they agree): each language's `common`, `kit` and `mark` strings are in `SHELL`, so the app opens
-  offline in the language chosen.
+  offline in the language chosen. The Devanagari and Arabic fonts and the text recognition data are
+  not in `SHELL`: `isData()` keeps them when a screen first uses them.
 - Install: keeps the shell in `usugami-shell-<VERSION>`: index, CSS (`mark.css` too), every module
   main.js and the shell's screens import (core, screens, the kit with output.js's result-mark.js and
   print.js,
@@ -700,7 +751,7 @@ me a coffee" (the button's words), `web_licenses_notices`,
   that already say how to use the cache (a reload) and data that is the same in every version
   are asked as the browser asks them. A whole good answer (200, same origin) is kept (code in
   `usugami-code-<VERSION>`, data in `usugami-runtime`) as it is first fetched, not before: vendor libraries, fonts
-  (`fonts/*.ttf`), text recognition's engine and language data (`vendor/tesseract/**`, 4.8–8.4 MB a
+  (`fonts/*.ttf`, and `vendor/noto-sans-devanagari/` and `vendor/noto-sans-arabic/` for the screens in Hindi and Arabic), text recognition's engine and language data (`vendor/tesseract/**`, 4.8–8.4 MB a
   language, fetched by the page and by Tesseract's worker), tool modules and their CSS. So text
   recognition in a language, a font or a tool used once works offline afterwards; one never used
   doesn't. On a first visit the page is used before the worker is installed and has taken control:

@@ -48,14 +48,17 @@ const ANDROID_ICONS = [
 // The Android app's Icons.Outlined ones, from the outlined set, by these names.
 const OUTLINED = { settings_outline: 'settings', info_outline: 'info' };
 
-// Icons that point a way, which turn round for right-to-left languages (Android's AutoMirrored).
+// Icons that point a way, which turn round for right-to-left languages: the app's
+// Icons.AutoMirrored.Rounded ones (arrow back, forward and right, open in new, undo and redo, sort,
+// note add, library books, branding watermark, menu book, view quilt, text snippet), and the
+// chevrons the web app's Annotate has for its previous and next page (the app turns its arrows
+// for earlier and later pages the same way). Not the turn icons (the app draws them left to right
+// whichever way the text runs: TurnIcon.kt), nor the page numbers' list icon (Icons.Rounded, not
+// mirrored); tests/rtl.test.mjs compares this list with the app's.
 const MIRRORED = [
-  'arrow_back', 'arrow_forward', 'arrow_right_alt', 'open_in_new', 'undo', 'redo', 'rotate_left',
-  'rotate_right', 'sort', 'note_add', 'library_books', 'branding_watermark', 'chevron_left',
-  'chevron_right', 'navigate_before', 'navigate_next', 'first_page', 'last_page', 'keyboard_arrow_left',
-  'keyboard_arrow_right', 'arrow_back_ios', 'arrow_forward_ios', 'send', 'launch', 'logout', 'login',
-  'format_list_numbered', 'format_list_bulleted', 'short_text', 'wrap_text', 'notes', 'subject',
-  'help', 'help_outline', 'menu_book', 'view_quilt', 'text_snippet',
+  'arrow_back', 'arrow_forward', 'arrow_right_alt', 'open_in_new', 'undo', 'redo', 'sort', 'note_add',
+  'library_books', 'branding_watermark', 'menu_book', 'view_quilt', 'text_snippet',
+  'chevron_left', 'chevron_right',
 ];
 
 // More the web app's screens may need (desktop, files, editing), on top of those found in its code.

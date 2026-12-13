@@ -3,7 +3,7 @@
 // buttons, a drag, or sorted by name), or in page mode their pages reordered, turned and left out,
 // then joined into one PDF named as typed ("Merged_PDF").
 import { h, ensureCss } from '../../core/dom.js';
-import { t, tp, loadStrings } from '../../core/i18n.js';
+import { t, tp, loadStrings, userDir } from '../../core/i18n.js';
 import {
   topBar, button, iconButton, bottomBar, textField, emptyState, dropZone, linearProgress, snackbar, uid,
 } from '../../core/ui.js';
@@ -162,7 +162,7 @@ export async function mount(ctx) {
     const el = h('div', { class: 'merge-file' },
       number,
       h('div', { class: 'merge-file-text' },
-        h('span', { class: 'merge-file-name' }, input.name),
+        h('span', { class: 'merge-file-name', dir: userDir() }, input.name),
         h('span', { class: 'merge-file-detail' }, tp('page_count', input.pageCount))),
       up, down, remove);
     return {

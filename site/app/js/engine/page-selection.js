@@ -1,6 +1,8 @@
 // Page numbers as people type them on the PDF screens: "1,3,5-8" for a list of pages and
 // "1-3;5;7-9" for Split's separate ranges (the app's PdfPageSelection.kt). Typed numbers count from
-// 1; the page indexes returned count from 0.
+// 1; the page indexes returned count from 0. What is typed may use the digits of another script
+// (Arabic-Indic "٣", Devanagari "३") and the Arabic comma and semicolon, as an Arabic keyboard
+// writes them: they read as 3, "," and ";".
 import { UserError } from '../core/errors.js';
 import { withSuffix, withSuffixes, sanitizeName, uniqueName, baseName } from '../core/names.js';
 
@@ -73,7 +75,7 @@ function range(text, pageCount) {
 export function parsePageSelection(text, pageCount) {
   checkCount(pageCount);
   const result = new Set();
-  for (const part of String(text ?? '').split(',')) {
+  for (const part of normalized(String(text ?? '')).split(',')) {
     for (const page of range(part, pageCount)) result.add(page);
   }
   return [...result];
@@ -88,7 +90,7 @@ export function parsePageSelection(text, pageCount) {
  */
 export function parseRanges(text, pageCount) {
   checkCount(pageCount);
-  return String(text ?? '').split(';').map((part) => {
+  return normalized(String(text ?? '')).split(';').map((part) => {
     try {
       return range(part, pageCount);
     } catch (e) {
@@ -138,6 +140,26 @@ function digitValue(code) {
   let zero = code;
   while (code - zero < 9 && DIGIT.test(String.fromCharCode(zero - 1))) zero--;
   return code - zero;
+}
+
+const ARABIC_COMMA = '\u060C';
+const ARABIC_SEMICOLON = '\u061B';
+
+/**
+ * `text` with every digit written as 0-9 and the Arabic comma and semicolon as the ones page lists
+ * use (PdfPageSelection.normalized). Kotlin reads one UTF-16 character at a time, so a digit beyond
+ * U+FFFF (two of them) stays as it is, and is no page number.
+ */
+function normalized(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === ARABIC_COMMA) out += ',';
+    else if (c === ARABIC_SEMICOLON) out += ';';
+    else if (DIGIT.test(c)) out += digitValue(text.charCodeAt(i));
+    else out += c;
+  }
+  return out;
 }
 
 /**

@@ -161,6 +161,8 @@
 .redact-viewport {
   position: relative;
   width: 100%;
+  /* The page lies as it is in any language, and scrollLeft counts from its left edge. */
+  direction: ltr;
 }
 
 .redact-viewport.is-zoomed {
@@ -359,6 +361,8 @@
   flex-wrap: wrap;
   justify-content: center;
   padding-block: 4px;
+  /* Left, up, down, right in any language (Unmirrored.kt). */
+  direction: ltr;
 }
 
 .redact-sizes {

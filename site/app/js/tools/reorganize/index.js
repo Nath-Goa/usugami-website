@@ -115,6 +115,7 @@ export async function mount(ctx) {
   const pagesField = textField({
     label: t('reorganize_pages_field'),
     helper: t('reorganize_pages_hint'),
+    ltr: true,
     autocomplete: 'off',
     spellcheck: false,
     onInput: (text) => typedPages(text),
