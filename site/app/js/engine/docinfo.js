@@ -1547,7 +1547,7 @@ function fits(ctx, value, bytes) {
  * signatures): a signature field's value, or one of the catalog's /Perms (a certification, usage
  * rights), with a /ByteRange that fits the file.
  */
-function isSigned(doc, bytes) {
+export function isSigned(doc, bytes) {
   const ctx = doc.context;
   const found = [];
   const seen = new Set();

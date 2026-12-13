@@ -301,7 +301,7 @@ in what order: HomeScreen.kt's sections, tool by tool.
 | View (`home_section_view`) | Read and annotate |
 | Create PDF (`home_section_create`) | Images to PDF, Documents to PDF |
 | Organize (`home_section_organize`) | Merge PDF, Split PDF, Reorganize PDF, Page layout |
-| Edit and sign (`home_section_edit`) | Sign PDF, Add page numbers, Add watermark |
+| Edit and sign (`home_section_edit`) | Fill PDF form, Sign PDF, Add page numbers, Add watermark |
 | Optimize and protect (`home_section_optimize`) | Compress PDF, Redact PDF, Flatten PDF, Document info |
 | Convert from PDF (`home_section_from_pdf`) | PDF to images or text |
 
@@ -648,7 +648,7 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   PDFs for one PDF, `takesPdfs`, Read and annotate among them; Merge PDF and the batch tools for
   several), `toolsForShared(count)`: under Home's headings in the app's order (PdfToolSections),
   those with no tool for PDFs left out (Create PDF always). For one PDF: View (Read and annotate),
-  Organize (Merge, Split, Reorganize, Page layout), Edit and sign (Sign, Add page numbers, Add
+  Organize (Merge, Split, Reorganize, Page layout), Edit and sign (Fill PDF form, Sign, Add page numbers, Add
   watermark), Optimize and protect (Compress, Redact, Flatten, Document info), Convert from PDF (PDF
   to images or text). For several: Merge PDF; Add page numbers, Add watermark; Compress PDF,
   Flatten PDF. The reader's Tools opens it in the reader's place with the reader's PDF. The screen (ShareScreen.kt):

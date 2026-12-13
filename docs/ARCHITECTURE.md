@@ -112,6 +112,7 @@ site/app/
                           (where they go, the choices), all a screen needs until a PDF is made
     edit.js               Edit PDF's engine (Annotate saves with it); edit/ holds its items and
                           their geometry, drawing, history (Undo, Redo), text and pictures
+    fill-form.js          Fill PDF form, sharing the field tree and appearance code with Flatten
     sign.js               Sign PDF; signature.js is its part without pdf-lib (the drawing, where
                           it goes and how big)
     layout.js             Page layout (Crop, Pages per sheet); layout/ holds its geometry, which
@@ -142,6 +143,7 @@ site/app/
     merge/, split/        Merge PDF, Split PDF
     reorganize/           Reorganize PDF
     page-layout/          Page layout
+    fill-form/            Fill PDF form
     sign/                 Sign PDF
     page-numbers/         Add page numbers
     watermark/            Add watermark
@@ -151,7 +153,7 @@ site/app/
     document-info/        Document info
     from-pdf/             PDF to images or text
     split/frame.js        the host for a tool that works on one PDF (Split PDF, Page layout,
-                          Document info, PDF to images or text, Sign PDF)
+                          Document info, PDF to images or text, Fill PDF form, Sign PDF)
   locales/<lang>/<ns>.js  strings
   fonts/                  Noto fonts (OFL) and UsugamiOcr-Regular.ttf (glyph-less OCR font), for PDFs
   vendor/                 libraries, roboto/ (the text font of the app and the pages) and

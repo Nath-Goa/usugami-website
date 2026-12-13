@@ -63,6 +63,10 @@ export const TOOLS = {
     id: 'page-layout', title: 'tool_page_layout', detail: 'tool_page_layout_detail', keywords: 'search_keywords_page_layout',
     icon: 'view_quilt', module: 'tools/page-layout/index.js', accepts: 'pdf',
   },
+  'fill-form': {
+    id: 'fill-form', title: 'tool_fill_form', detail: 'tool_fill_form_detail', keywords: 'search_keywords_fill_form',
+    icon: 'checklist', module: 'tools/fill-form/index.js', accepts: 'pdf',
+  },
   sign: {
     id: 'sign', title: 'tool_sign', detail: 'tool_sign_detail', keywords: 'search_keywords_sign',
     icon: 'draw', module: 'tools/sign/index.js', accepts: 'pdf',
@@ -118,7 +122,7 @@ export const SECTIONS = [
   { id: 'view', heading: 'home_section_view', tools: ['reader'] },
   { id: 'create', heading: 'home_section_create', tools: ['images', 'documents'] },
   { id: 'organize', heading: 'home_section_organize', tools: ['merge', 'split', 'reorganize', 'page-layout'] },
-  { id: 'edit', heading: 'home_section_edit', tools: ['sign', 'page-numbers', 'watermark'] },
+  { id: 'edit', heading: 'home_section_edit', tools: ['fill-form', 'sign', 'page-numbers', 'watermark'] },
   { id: 'optimize', heading: 'home_section_optimize', tools: ['compress', 'redact', 'flatten', 'document-info'] },
   { id: 'from-pdf', heading: 'home_section_from_pdf', tools: ['from-pdf'] },
 ];

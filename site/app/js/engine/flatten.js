@@ -529,4 +529,4 @@ function detach(env, tree, field, widget) {
   if (siblings) for (let i = siblings.size() - 1; i >= 0; i--) if (resolve(ctx, siblings.get(i)) === field.dict) siblings.remove(i);
 }
 
-export { placementMatrix, pageArea };
+export { placementMatrix, pageArea, environment as fieldEnvironment, annotationsOf };

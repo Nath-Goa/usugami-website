@@ -1,0 +1,62 @@
+/* The strip follows the language. The PDF always keeps its own coordinate system. */
+.fill-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u-space-gap);
+  min-width: 0;
+}
+
+.form-paper {
+  position: relative;
+  margin-inline: auto;
+  width: 100%;
+}
+
+.form-paper .ui-page-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A translucent target over the original widget until the answer changes. */
+.form-widget {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--u-paper-ink);
+  border-radius: var(--u-radius-paper);
+  color: var(--u-paper-ink);
+  background: color-mix(in srgb, var(--u-paper-ink) 15%, transparent);
+  text-align: start;
+  overflow: hidden;
+  cursor: pointer;
+  container-type: size;
+}
+
+.form-widget:focus-visible {
+  outline: 2px solid var(--u-paper-ink);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+.form-widget.is-edited { background: var(--u-page); }
+.form-widget[aria-pressed] { text-align: center; }
+
+.form-widget bdi {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--u-type-body-small);
+  font-size: min(65cqh, 1rem);
+  line-height: 1.2;
+}
+
+.form-list .ui-list-detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.form-list .ui-check-row { padding-inline: var(--u-space-screen); }

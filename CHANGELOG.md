@@ -11,3 +11,5 @@
 - Tool pages and Download offer editable feedback drafts. The edition guide explains which
   APK to choose for a small download, searchable scans or translation.
 - Start a scan, sign a form or shrink an attachment directly from the website’s Home page.
+- **Fill PDF form** lets you type in fields and tick boxes on the page or in a list.
+  The saved copy stays editable. The new guide links straight to the tool from Home.

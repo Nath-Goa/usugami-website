@@ -271,7 +271,7 @@ await test('the registry: Home\'s sections as the app\'s, Read and annotate in p
     ['view', ['reader']],
     ['create', ['images', 'documents']],
     ['organize', ['merge', 'split', 'reorganize', 'page-layout']],
-    ['edit', ['sign', 'page-numbers', 'watermark']],
+    ['edit', ['fill-form', 'sign', 'page-numbers', 'watermark']],
     ['optimize', ['compress', 'redact', 'flatten', 'document-info']],
     ['from-pdf', ['from-pdf']],
   ], 'the sections and their tools, in the app\'s order');
@@ -1468,7 +1468,7 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     const one = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-list-title'), (c) => c.textContent)));
     // As the app lists them (ShareScreen.takesShared): Read and annotate too, never Create PDF.
     eq(await page.$$eval('.choose-tools section', (els) => els.map((s) => s.querySelector('h2').textContent)), [common.home_section_view, common.home_section_organize, common.home_section_edit, common.home_section_optimize, common.home_section_from_pdf], "Home's headings but Create PDF");
-    eq(one, [['Read and annotate'], ['Merge PDF', 'Split PDF', 'Reorganize PDF', 'Page layout'], ['Sign PDF', 'Add page numbers', 'Add watermark'], ['Compress PDF', 'Redact PDF', 'Flatten PDF', 'Document info'], ['PDF to images or text']], 'every PDF tool');
+    eq(one, [['Read and annotate'], ['Merge PDF', 'Split PDF', 'Reorganize PDF', 'Page layout'], ['Fill PDF form', 'Sign PDF', 'Add page numbers', 'Add watermark'], ['Compress PDF', 'Redact PDF', 'Flatten PDF', 'Document info'], ['PDF to images or text']], 'every PDF tool');
     // A tool opened from here gets the PDFs, and goes back here.
     await page.click('.choose-tools .ui-list-main:has-text("Split PDF")');
     await onScreen(page, 'tool', 'split');

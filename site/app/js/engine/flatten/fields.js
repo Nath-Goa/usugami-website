@@ -588,11 +588,7 @@ function buttonLook(env, node, widget, index) {
   // No look for this state: draw one, so a ticked box isn't lost.
   const rect = rectOf(ctx, widget.get(N('Rect')));
   if (!rect) return change;
-  const mk = getDict(ctx, widget, 'MK');
-  const { bbox, matrix } = newBox(rect, rotationOf(ctx, mk));
-  const ops = backgroundAndBorder(ctx, widget, mk, bbox);
-  if (on) ops.push(...buttonSymbol(env, node, widget, mk, bbox));
-  const raw = makeStream(env, ops.join('\n') + '\n', { BBox: bbox, ...(matrix ? { Matrix: matrix } : {}), Resources: ctx.obj({}) });
+  const raw = buttonAppearance(env, node, widget, rect, on);
   const newN = n instanceof PDFDict ? copyDict(ctx, n) : ctx.obj({});
   newN.set(N(state), raw);
   const newAp = copyDict(ctx, ap);
@@ -600,6 +596,35 @@ function buttonLook(env, node, widget, index) {
   change.ap = newAp;
   change.as = state;
   return change;
+}
+
+/** The same tick, border and rotation for a new check box look in an editable form. */
+export function buttonAppearance(env, node, widget, rect, on) {
+  const { ctx } = env;
+  const mk = getDict(ctx, widget, 'MK');
+  const { bbox, matrix } = newBox(rect, rotationOf(ctx, mk));
+  const ops = backgroundAndBorder(ctx, widget, mk, bbox);
+  if (on) ops.push(...buttonSymbol(env, node, widget, mk, bbox));
+  return makeStream(env, ops.join('\n') + '\n', { BBox: bbox, ...(matrix ? { Matrix: matrix } : {}), Resources: ctx.obj({}) });
+}
+
+/**
+ * The field font cannot show the answer. Wrap a text canvas in a widget appearance with the
+ * same background, border and rotation a field drawn in its own font would have.
+ */
+export async function textAppearance(env, widget, paint) {
+  const { ctx } = env;
+  const rect = rectOf(ctx, widget.get(N('Rect')));
+  if (!rect) return;
+  const mk = getDict(ctx, widget, 'MK');
+  const { bbox, matrix } = newBox(rect, rotationOf(ctx, mk));
+  const ops = backgroundAndBorder(ctx, widget, mk, bbox);
+  const answer = await paint(width(bbox), height(bbox));
+  ops.push('/Tx BMC', '/Answer Do', 'EMC');
+  const raw = makeStream(env, ops.join('\n') + '\n', {
+    BBox: bbox, Matrix: matrix, Resources: { XObject: { Answer: answer } },
+  });
+  widget.set(N('AP'), ctx.obj({ N: raw }));
 }
 
 /** The tick, dot, cross... of a selected button, drawn in the field's colour (/MK /CA picks it). */
