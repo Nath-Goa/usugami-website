@@ -64,8 +64,7 @@ these come (strings.xml texts; `_many` keys for several files are in office-core
 | `office_convert_failed` | Couldn't convert this file. Check the file and free storage. |
 | `web_fonts_unavailable` | Usugami couldn't load its fonts. Check your connection and try again. |
 
-Progress: `progress_slides` ("%1$d of %2$d slide(s)", a plural) and `creating_pdf` ("Creating and
-compressing PDF…").
+Progress: `progress_slides` ("%1$d of %2$d slide(s)", a plural) and `creating_pdf` ("Creating PDF…").
 
 ---
 

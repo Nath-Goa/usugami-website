@@ -337,7 +337,7 @@ sides, which share one: `pages()` / `pagesOf(items)`. Items are never changed in
 (batched to one call a turn), `onMessage(text)` for snackbars, `onImagesComing()` as images start
 to be added (the result screen goes), `onForget(image)` when an image is no longer shown.
 
-State: `items`, `layout` (`{ pageSize, orientation, margin }`), `merge`, `compression`, `pending`
+State: `items`, `layout` (`{ pageSize, orientation, margin }`), `merge`, `compression`, `compressPictures`, `pending`
 (images being added and pages being cropped), `crop` (the crop session: `{ itemId, fromCamera,
 rotation, start, found, foundPage, opened, look, adjustments, staged, side, cardScan }`; `staged`: an
 image of a scan; `side`: `'front'`, `'back'` or null, which side of its card the image is, by its
@@ -358,14 +358,14 @@ Actions (MainViewModel's): `addImages(files)`, `scanImages(files)`, `startScan()
 holding image `id`: a card's sides together), `clearAll()` (ends a card's flow too), `pages()`,
 `pageOf(id)`, `move(from, to)` and `moveBy(id, ±1)` (places among the pages), `sort('name_asc' |
 'name_desc' | 'reverse')` (pages, by their first image's name), `setLayout(layout)`, `setMerge(b)`,
-`setCompression(level)`, `openCrop(id)` (not during a scan), `finishCrop({ corners, look, allPages,
+`setCompression(level, enabled)`, `openCrop(id)` (not during a scan), `finishCrop({ corners, look, allPages,
 adjustments, rotation })` → boolean (false: the corners make no page; a scan's image takes its
 corners and turn alone, and the scan goes on), `closeCrop()`, `scanUnderWay()`, `initialChoices()`,
 `defaultFileName()` (one page: its first image's name), `canConvert()` (false during a scan or a card's flow), `setConverting(b)`, `dispose()`.
 
 Settings kept (as the app's SettingsStore): `images.pageSize`, `images.orientation`,
 `images.margin`, `images.merge` (only changed when making a PDF of several pages),
-`images.compression`. Nothing of a scan is remembered beyond it: as in the app's 4.0.0, which
+`images.compression` and `images.compressPictures`. The last level stays selected while the switch is off. Nothing of a scan is remembered beyond it: as in the app's 4.0.0, which
 dropped the "look chosen last", every scan's pages start on Enhanced. A scan isn't kept across a
 reload (nor are the images; the app keeps both when Android stops it).
 
@@ -374,7 +374,7 @@ reload (nor are the images; the app keeps both when Android stops it).
 ```js
 const sheet = openConvertSheet(model, (choice) => convert(model, choice, { say: snackbar, signal }));
 // The language is chosen on a drop-down chip (the kit's dropdown) in `.images-sheet-ocr`.
-// choice: { merge, fileName, compression, ocrLanguage (null: OCR off) }
+// choice: { merge, fileName, compression, compressPictures, ocrLanguage (null: OCR off) }
 // sheet: { update(), close(), open, closed (a promise, resolved once it has closed) }
 const made = await convert(model, choice, { say, signal }); // → { files, name } or null
 ```
@@ -385,11 +385,15 @@ them without waiting. `say(text)` is called only once the progress dialog has cl
 announced under a modal dialog is never heard, the rest of the page being inert); the result's
 saving messages are the app editor's (`showResult`'s `wording: 'images'`).
 
-`convert` makes the PDFs with `engine/images/build-pdf.js` (pages: `{ name, bytes, rotation, look,
-brightness, contrast, card }`, `bytes` being the page's stored image: the upright JPEG or PNG
-`engine/images/decode.js`'s `importImage` made of it, so a HEIC photo, decoded with libheif where
-the browser can't, is never handed to `createImageBitmap` as HEIC), with the progress dialog
-("Downloading text recognition…" with "45% downloaded", "Creating and compressing PDF…" with
+`convert` makes the PDFs with `engine/images/build-pdf.js`. With picture compression on,
+each page uses the editor's upright JPEG or PNG. With it off, `originalPage` uses the source
+kept in memory while the editor copy lives. It maps saved corners back through the EXIF
+orientation and applies the crop at full resolution, before the page's look and rotation.
+This applies to separate PDFs and to each side of a card. The switch and the level are
+remembered as soon as they change.
+
+The progress dialog shows the stages
+("Downloading text recognition…" with "45% downloaded", "Creating PDF…" with
 "2 of 5 images", "Reading text…" with "1 of 5 pages", "Adding searchable text…") and Cancel.
 With OCR it first starts the recognizer (as the app's `ensureReady`), then reads each page from
 the page's own image as it shows (cropped and straightened, turned), in colour whatever its look,

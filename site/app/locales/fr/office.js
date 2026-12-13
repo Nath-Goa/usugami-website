@@ -26,7 +26,7 @@ export default {
   sheet_gridlines: 'Quadrillage',
   sheet_gridlines_detail: 'Des lignes gris clair entre les cellules, comme à l\'écran. Les bordures apparaissent toujours, tout comme le quadrillage d\'une feuille réglée pour l\'imprimer.',
   convert_many: { one: 'Convertir {1} fichier en PDF', many: 'Convertir {1} fichiers en PDF', other: 'Convertir {1} fichiers en PDF' },
-  creating_pdfs: 'Création et compression des PDF…',
+  creating_pdfs: 'Création des PDF…',
   progress_slides: { one: '{1} sur {2} diapositive', many: '{1} sur {2} diapositives', other: '{1} sur {2} diapositives' },
   progress_chapter: 'Chapitre {1} sur {2}',
   office_legacy_word: 'C\'est un ancien fichier Word (.doc). Enregistrez-le au format .docx dans Word ou une autre application, puis réessayez.',

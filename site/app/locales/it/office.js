@@ -26,7 +26,7 @@ export default {
   sheet_gridlines: 'Linee della griglia',
   sheet_gridlines_detail: 'Linee grigio chiaro tra le celle, come sullo schermo. I bordi compaiono sempre, così come le linee della griglia impostate per la stampa nel foglio.',
   convert_many: { one: 'Converti {1} file in PDF', many: 'Converti {1} file in PDF', other: 'Converti {1} file in PDF' },
-  creating_pdfs: 'Creazione e compressione dei PDF…',
+  creating_pdfs: 'Creazione dei PDF…',
   progress_slides: { one: '{1} di {2} diapositiva', many: '{1} di {2} diapositive', other: '{1} di {2} diapositive' },
   progress_chapter: 'Capitolo {1} di {2}',
   office_legacy_word: 'Questo è un vecchio file Word (.doc). Salvalo come .docx in Word o in un\'altra app, poi riprova.',

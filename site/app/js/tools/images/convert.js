@@ -4,10 +4,12 @@
 // (and the text read), and what to say when something goes wrong.
 import { h } from '../../core/dom.js';
 import { t, tp, getLanguage } from '../../core/i18n.js';
-import { bottomSheet, switchRow, textField, segmented, dropdown, divider, button, progressDialog, alertDialog, uid } from '../../core/ui.js';
+import { bottomSheet, switchRow, textField, dropdown, divider, button, progressDialog, alertDialog } from '../../core/ui.js';
+import { pictureCompression } from '../../core/picture-compression.js';
 import { UserError, CancelledError, checkCancelled } from '../../core/errors.js';
 import { baseName, withSuffix, uniqueName } from '../../core/names.js';
 import { loadImage } from '../../engine/images/decode.js';
+import { originalPage } from '../../engine/images/crop.js';
 import { defaultOcrLanguage, OCR_LANGUAGES, OCR_LANGUAGE_NAMES } from '../../engine/ocr/languages.js';
 import { ocrScale } from '../../engine/ocr/scale.js';
 import { DEFAULT_NAME, shownSize, pagesOf } from './model.js';
@@ -43,7 +45,6 @@ export function preloadConvert() {
   loadEngines().catch(() => {});
 }
 
-const COMPRESSIONS = ['less', 'recommended', 'extreme'];
 const PAGE_SIZE_LABEL = { fit: 'size_fit', a4: 'size_a4', letter: 'size_letter', legal: 'size_legal', a3: 'size_a3', a5: 'size_a5' };
 const ORIENTATION_LABEL = { auto: 'orientation_auto', portrait: 'orientation_portrait', landscape: 'orientation_landscape' };
 const MARGIN_LONG = { none: 'margin_none', small: 'margin_small_long', big: 'margin_big_long' };
@@ -60,7 +61,7 @@ export function summary(count, layout) {
 }
 
 /**
- * Opens the Create PDF sheet. `onCreate({ merge, fileName, compression, ocrLanguage })` is called
+ * Opens the Create PDF sheet. `onCreate({ merge, fileName, compression, compressPictures, ocrLanguage })` is called
  * with the choices (ocrLanguage null with OCR off). Returns { update(), close() }: update() follows
  * the images (shared images arriving meanwhile, which Create waits for).
  * @param {import('./model.js').ImagesModel} model
@@ -69,7 +70,6 @@ export function openConvertSheet(model, onCreate) {
   const initial = model.initialChoices();
   let merge = model.merge;
   let name = initial.fileName;
-  let compression = model.compression;
   let ocrOn = initial.ocrLanguage != null;
   // Text recognition reads the app's language unless another was picked for these images.
   let ocrLanguage = initial.ocrLanguage ?? defaultOcrLanguage(getLanguage());
@@ -87,14 +87,10 @@ export function openConvertSheet(model, onCreate) {
   nameField.input.setAttribute('autocapitalize', 'off');
   nameField.input.setAttribute('enterkeyhint', 'done');
   const nameBox = h('div', { class: 'images-sheet-name' }, nameField);
-  const compressionId = uid('images-compression');
-  const compressionTitle = h('h3', { class: 'images-sheet-heading', id: compressionId }, t('compression_title'));
-  const levels = segmented({
-    labelledBy: compressionId, value: compression,
-    options: COMPRESSIONS.map((c) => ({ value: c, label: t(`compression_${c}`) })),
-    onChange: (v) => { compression = v; render(); },
+  const pictures = pictureCompression({
+    enabled: model.compressPictures, level: model.compression, noteClass: 'images-sheet-note',
+    onChange: (level, enabled) => model.setCompression(level, enabled),
   });
-  const levelSummary = h('p', { class: 'images-sheet-note', 'aria-live': 'polite' });
   const ocrRow = switchRow({ label: t('ocr_title'), detail: t('ocr_detail'), checked: ocrOn, onChange: (on) => { ocrOn = on; render(); } });
   // The languages don't fit a row of buttons: a chip that opens a menu of them (OcrLanguageChip).
   const languages = dropdown({
@@ -112,7 +108,7 @@ export function openConvertSheet(model, onCreate) {
     title: t('convert_title'),
     cls: 'images-sheet',
     // Hairlines under the summary and over text recognition, as ConvertSheet's SheetDividers.
-    content: [summaryEl, divider(), mergeRow, nameBox, compressionTitle, levels, levelSummary, divider(), ocrRow, ocrBox],
+    content: [summaryEl, divider(), mergeRow, nameBox, pictures, divider(), ocrRow, ocrBox],
     actions: [adding, createButton],
   });
   let open = true;
@@ -131,7 +127,6 @@ export function openConvertSheet(model, onCreate) {
     summaryEl.textContent = summary(count, model.layout);
     mergeRow.hidden = pages < 2;
     nameBox.hidden = !oneFile;
-    levelSummary.textContent = t(`compression_${compression}_summary`);
     ocrBox.hidden = !ocrOn;
     adding.hidden = !importing();
     createButton.disabled = importing();
@@ -140,7 +135,7 @@ export function openConvertSheet(model, onCreate) {
 
   function create() {
     if (!open || importing()) return;
-    const choice = { merge, fileName: name, compression, ocrLanguage: ocrOn ? ocrLanguage : null };
+    const choice = { merge, fileName: name, compression: model.compression, compressPictures: model.compressPictures, ocrLanguage: ocrOn ? ocrLanguage : null };
     sheet.close();
     onCreate(choice);
   }
@@ -243,17 +238,17 @@ export function ocrProblemDialog(key) {
  * What goes wrong (or OCR's "No text was recognized") is said once the progress dialog has closed:
  * a message announced while it is up is never heard, the rest of the screen being inert.
  * @param {import('./model.js').ImagesModel} model
- * @param {{ merge: boolean, fileName: string, compression: string, ocrLanguage: string|null }} choice
+ * @param {{ merge: boolean, fileName: string, compression: string, compressPictures: boolean, ocrLanguage: string|null }} choice
  * @param {{ say(text: string), signal?: AbortSignal }} hooks  signal: the screen has gone, the work stops
  */
 export async function convert(model, choice, { say: sayNow, signal: gone }) {
   const snapshot = model.items;
   if (!model.canConvert() || gone?.aborted) return null;
-  const { merge, fileName, compression, ocrLanguage } = choice;
+  const { merge, fileName, compression, compressPictures = true, ocrLanguage } = choice;
   // The setting and the sheet count pages: an ID card's sides make one.
   const single = pagesOf(snapshot).length === 1;
   if (!single) model.setMerge(merge);
-  model.setCompression(compression);
+  model.setCompression(compression, compressPictures);
   model.lastChoices = { fileName, ocrLanguage };
   model.setConverting(true);
   const controller = new AbortController();
@@ -285,11 +280,13 @@ export async function convert(model, choice, { say: sayNow, signal: gone }) {
       dialog.update(0, tp('progress_images', count, 0, count), null);
     }
     const pages = snapshot.map((p) => ({
-      name: p.name, bytes: p.image.bytes, rotation: p.rotation, look: p.look, brightness: p.brightness, contrast: p.contrast, card: p.card ?? 0, page: p,
+      ...(compressPictures ? { bytes: p.image.bytes } : originalPage(p.original?.image ?? p.image, p.original?.corners, signal)),
+      name: p.name, rotation: p.rotation, look: p.look, brightness: p.brightness, contrast: p.contrast, card: p.card ?? 0, page: p,
     }));
     let files = await buildImagesPdf(pages, {
       ...model.layout,
       compression,
+      compressPictures,
       merge: merge || single,
       name: fileName,
     }, {

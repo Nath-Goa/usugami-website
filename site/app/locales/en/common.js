@@ -376,6 +376,11 @@ export default {
   web_lic_icons: 'Icons',
 
   // ---- Shared by several tools ----
+  compress_pictures: 'Compress pictures',
+  original_resolution_note: 'Keeps the original resolution. The PDF may be much larger.',
+  compression_less_summary: 'Best quality, smaller file (200 dpi)',
+  compression_recommended_summary: 'Good quality, much smaller file (150 dpi)',
+  compression_extreme_summary: 'Smallest file, lower quality (100 dpi)',
   compression_title: 'Compression',
   compression_less: 'Less',
   compression_recommended: 'Recommended',
@@ -428,6 +433,6 @@ export default {
   orientation_portrait: 'Portrait',
   orientation_landscape: 'Landscape',
   // ---- Making the PDF ----
-  creating_pdf: 'Creating and compressing PDF…',
+  creating_pdf: 'Creating PDF…',
   pdf_reset_pages: 'Reset pages',
 };

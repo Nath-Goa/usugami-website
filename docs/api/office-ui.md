@@ -78,7 +78,7 @@ lead here (`MOVED_TOOLS`).
   name: the kind's, "Document"), two asking for one name told apart ("Report", "Report (2)"),
   as OfficeConverter.convertEach. Files are converted one after another in the dialog below; one
   that fails doesn't stop the others.
-- **Progress** (OfficeProgressDialog, after 400 ms): "Creating and compressing PDF…" (one) or
+- **Progress** (OfficeProgressDialog, after 400 ms): "Creating PDF…" (one) or
   "…PDFs…" (several), the bar, for several "PDF 2 of 5" (read out as it changes) and the file's
   name, then the page being drawn (its parts 12 px apart, the kit's empty lines taking no room for
   one file; the page in the dialog's text colour, as the app's): "Page 3" (Word, its count unknown until the end), "2 of 6
@@ -186,7 +186,7 @@ sortDocuments([deck, notes, garden, talk])   // { kind: 'powerpoint', taken: [de
 ### `progress.js`
 
 **`officeProgressDialog({ kind, many = false, onCancel?, delay? })`** → `{ el, dialog, next(number, total, name), progress(done, total, info), close() }`
-The kit's `progressDialog` titled "Creating and compressing PDF…" / "PDFs…", with a line of its own
+The kit's `progressDialog` titled "Creating PDF…" / "PDFs…", with a line of its own
 for the page, slide or chapter (`.office-progress-step`, not a live region). `next` when file
 `number` of `total` starts (several files), `progress` as `convertOffice`'s `onProgress` reports,
 `close()` → Promise. `delay` as the kit's (400 ms).

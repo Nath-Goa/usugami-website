@@ -15,3 +15,6 @@
   The saved copy stays editable. The new guide links straight to the tool from Home.
 - **Compress PDF** can aim for a size in MB for each file. The result shows when a limit
   could not be met and checks the size again if you add a watermark.
+- **Images to PDF and scans** can keep original resolution. Turn off **Compress pictures**
+  for photos, cropped scans and ID cards. The switch and last level are remembered. Hidden
+  photo metadata and motion video stay out of the PDF.

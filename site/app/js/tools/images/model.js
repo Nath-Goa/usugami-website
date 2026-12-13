@@ -141,6 +141,7 @@ export class ImagesModel {
     this.items = [];
     this.layout = readLayout();
     this.merge = getSetting('images.merge', true) !== false;
+    this.compressPictures = getSetting('images.compressPictures', true) !== false;
     const compression = getSetting('images.compression', 'recommended');
     this.compression = compression in COMPRESSION ? compression : 'recommended';
     /** Images being added, and pages being cropped: a PDF waits for them. */
@@ -552,7 +553,9 @@ export class ImagesModel {
     setSetting('images.merge', this.merge);
   }
 
-  setCompression(level) {
+  setCompression(level, enabled = this.compressPictures) {
+    this.compressPictures = enabled;
+    setSetting('images.compressPictures', enabled);
     this.compression = level;
     setSetting('images.compression', level);
   }

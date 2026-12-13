@@ -26,7 +26,7 @@ export default {
   sheet_gridlines: 'Garis kisi',
   sheet_gridlines_detail: 'Garis abu-abu muda di antara sel, seperti di layar. Batas sel selalu ditampilkan, begitu juga garis kisi yang diatur untuk dicetak di sheet.',
   convert_many: { other: 'Konversi {1} file ke PDF' },
-  creating_pdfs: 'Membuat dan mengompres PDF…',
+  creating_pdfs: 'Membuat beberapa PDF…',
   progress_slides: { other: '{1} dari {2} slide' },
   progress_chapter: 'Bab {1} dari {2}',
   office_legacy_word: 'Ini file Word versi lama (.doc). Simpan sebagai .docx di Word atau aplikasi lain, lalu coba lagi.',

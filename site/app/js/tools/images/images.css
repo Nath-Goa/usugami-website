@@ -1581,13 +1581,6 @@
   display: none;
 }
 
-.images-sheet-heading {
-  margin: 20px 0 8px;
-  color: var(--u-on-surface);
-  font: var(--u-type-title-medium);
-  letter-spacing: var(--u-track-title-medium);
-}
-
 .images-sheet-note {
   margin: 6px 0 0;
   color: var(--u-on-surface-variant);

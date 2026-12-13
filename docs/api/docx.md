@@ -107,8 +107,7 @@ Throws (convertOffice turns these into `UserError`s with the keys below):
 | `office_convert_failed` | Couldn't convert this file. Check the file and free storage. | — |
 | `web_fonts_unavailable` | Usugami couldn't load its fonts. Check your connection and try again. | — |
 
-Around the conversion: `pdf_page_number` "Page %1$d" (progress), `creating_pdf` "Creating and
-compressing PDF…".
+Around the conversion: `pdf_page_number` "Page %1$d" (progress), `creating_pdf` "Creating PDF…".
 
 ---
 

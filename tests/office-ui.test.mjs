@@ -776,7 +776,7 @@ async function testHelpers(page, url) {
     'messages in the web wording where the app says "on a phone"');
 
   const [start, first, part, squeezed, second] = out.seen;
-  eq(start.title, say('creating_pdfs'), 'several: "Creating and compressing PDFs…"');
+  eq(start.title, say('creating_pdfs'), 'several: "Creating PDFs…"');
   eq([start.label, start.detail, start.step, start.bar], [null, null, null, null], 'before the first: only a bar without end');
   eq([first.label, first.detail, first.step, first.bar], [say('batch_progress', 1, 2), 'deck.pptx', null, '0'], 'PDF 1 of 2 and its name');
   eq([part.label, part.detail, part.step, part.bar], [say('batch_progress', 1, 2), 'deck.pptx', sayN('progress_slides', 4, 1, 4), '13'], 'its slides under it, the bar an eighth on');
@@ -789,7 +789,7 @@ async function testHelpers(page, url) {
     { title: say('creating_pdf'), step: null, label: null, indeterminate: true },
     { title: say('creating_pdf'), step: say('pdf_page_number', 2), label: null, indeterminate: true },
     { title: say('creating_pdf'), step: null, label: null, indeterminate: true },
-  ], 'one Word file: "Creating and compressing PDF…", "Page 2", the bar without end');
+  ], 'one Word file: "Creating PDF…", "Page 2", the bar without end');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1393,7 +1393,7 @@ async function testSharedAndProgress(page, url, { touch }) {
   await watchProgress(page, say('batch_progress', 3, 3));
   await press(page, '.office-run', { touch });
   await page.waitForSelector('dialog.ui-dialog--progress.is-shown', { timeout: 20000 });
-  eq(await page.textContent('dialog.ui-dialog--progress .ui-dialog-title'), say('creating_pdfs'), 'progress: "Creating and compressing PDFs…"');
+  eq(await page.textContent('dialog.ui-dialog--progress .ui-dialog-title'), say('creating_pdfs'), 'progress: "Creating PDFs…"');
   await page.waitForFunction((label) => document.querySelector('dialog.ui-dialog--progress .ui-progress-label')?.textContent === label, say('batch_progress', 3, 3), { timeout: 60000, polling: 50 });
   eq(await page.textContent('dialog.ui-dialog--progress .ui-progress-detail'), 'Long.docx', 'progress: the file being converted');
   // The line and the layout checked are those seen as the page shows: read again, they may
@@ -1556,7 +1556,7 @@ async function testOneFileProgress(page, url, { touch, browser }) {
   await watchProgress(page);
   await press(page, '.office-run', { touch });
   await page.waitForSelector('dialog.ui-dialog--progress.is-shown', { timeout: 20000 });
-  eq(await page.textContent('dialog.ui-dialog--progress .ui-dialog-title'), say('creating_pdf'), `${browser}: one file: "Creating and compressing PDF…"`);
+  eq(await page.textContent('dialog.ui-dialog--progress .ui-dialog-title'), say('creating_pdf'), `${browser}: one file: "Creating PDF…"`);
   checkProgressLayout((await progressSeen(page)).geometry, { many: false });
   if (!QUICK && browser === 'chromium') await page.screenshot({ path: join(shots, 'progress-one.png') });
   await press(page, 'dialog.ui-dialog--progress .ui-btn', { touch });

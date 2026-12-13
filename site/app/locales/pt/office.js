@@ -26,7 +26,7 @@ export default {
   sheet_gridlines: 'Linhas de grade',
   sheet_gridlines_detail: 'Linhas em cinza-claro entre as células, como na tela. Bordas e linhas de grade que a aba está configurada para imprimir sempre aparecem.',
   convert_many: { one: 'Converter {1} arquivo para PDF', many: 'Converter {1} arquivos para PDF', other: 'Converter {1} arquivos para PDF' },
-  creating_pdfs: 'Criando e compactando os PDFs…',
+  creating_pdfs: 'Criando PDFs…',
   progress_slides: { one: '{1} de {2} slide', many: '{1} de {2} slides', other: '{1} de {2} slides' },
   progress_chapter: 'Capítulo {1} de {2}',
   office_legacy_word: 'Este é um arquivo antigo do Word (.doc). Salve-o como .docx no Word ou em outro app e tente novamente.',

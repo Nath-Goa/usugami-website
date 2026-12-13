@@ -15,6 +15,7 @@ Tests: `node tests/images-looks.test.mjs`.
 | `encode.js` | `encodeJpeg` (colour or grey), `encodeGrayJpeg`, `flateRaster`, `flateBits` |
 | `ccitt.js` | `encodeCcittG4` |
 | `jpeg.js` | JPEG headers, stripping metadata, EXIF orientation, sRGB check |
+| `page-image.js` | common picture encoding for pages and both sides of a card |
 | `page-layout.js` | page sizes, margins, compression levels, layout, placement, PDF numbers |
 | `page-source.js` | decoding a page's picture, drawing it smaller or turned |
 | `canvas.js` | canvas helpers and the pause/run helpers for long work |
@@ -62,7 +63,7 @@ const files = await buildImagesPdf(pages, settings, { onProgress, signal, onPage
 | `brightness`, `contrast` | −100 to 100, default 0 |
 | `card` | the number of the ID card the image is a side of (default 0, none); a card's sides, front first, share one page at the card's real size (see `docs/api/id-card.md`) |
 
-**settings** — `{ pageSize, orientation, margin, compression, merge, name, created }` as in the
+**settings** — `{ pageSize, orientation, margin, compressPictures, compression, merge, name, created }` as in the
 table above; `name` is the merged PDF's name as the user typed it (made safe with `sanitizeName`;
 default: for one page, that image's own name, or for a card its front's; else
 `Usugami_yyyyMMdd_HHmmss`); `created` a `Date` for the PDF's dates (default now). One page always
@@ -115,7 +116,12 @@ per page (a card's two sides are one page), named after its first image, for a c
 `pageCount`, `originalSize` (bytes of the images given), `images` (`[{ item, placement }]` per page,
 as the app's `PdfFile.images`).
 
-**What goes in the PDF**, as the app does it:
+**With `compressPictures: false`**, the level has no effect. An unedited sRGB JPEG suitable for
+embedding keeps its encoded pixels after metadata and motion-photo cleanup. Other images keep
+their resolution and use Flate for RGB or grey and lossless one-bit encoding for black and white.
+There is no smaller fallback if a browser runs out of memory. The page layout is unchanged.
+
+**With picture compression on** (default):
 
 - Each image is sized for the space it fills on its page at the level's dpi (`scaleFor`), never
   enlarged, decoded no larger than needed (as Android's `inSampleSize`) and stepped down by halves.

@@ -26,7 +26,7 @@ export default {
   sheet_gridlines: 'Líneas de cuadrícula',
   sheet_gridlines_detail: 'Líneas gris claro entre las celdas, como en pantalla. Los bordes siempre se ven, igual que las líneas de cuadrícula de una hoja configurada para imprimirlas.',
   convert_many: { one: 'Convertir {1} archivo a PDF', many: 'Convertir {1} archivos a PDF', other: 'Convertir {1} archivos a PDF' },
-  creating_pdfs: 'Creando y comprimiendo los PDF…',
+  creating_pdfs: 'Creando archivos PDF…',
   progress_slides: { one: '{1} de {2} diapositiva', many: '{1} de {2} diapositivas', other: '{1} de {2} diapositivas' },
   progress_chapter: 'Capítulo {1} de {2}',
   office_legacy_word: 'Es un archivo antiguo de Word (.doc). Guárdalo como .docx en Word u otra app y vuelve a intentarlo.',

@@ -39,7 +39,7 @@ async function test(name, fn) {
 const locales = join(root, 'site/app/locales');
 const appJs = join(root, 'site/app/js');
 // Keep one reproducible source for all nine languages even before the Android tag is published.
-const STRINGS_REF = process.env.USUGAMI_STRINGS_REF || '7aae7902';
+const STRINGS_REF = process.env.USUGAMI_STRINGS_REF || 'af848bca3a711af87c88e50b396ed1509cb444eb';
 const LANGS = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id', 'it', 'ar'];
 
 const released = await releasedApp(LANGS.map(valuesFolder), STRINGS_REF);

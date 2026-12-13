@@ -108,7 +108,7 @@ Converts `input` (`{ name, bytes }`, a FileItem will do) of `kind` (`'word'`, `'
 - `hooks`: `{ onProgress(done, total, info), signal }`. `done` of `total` pages (Excel), slides
   (PowerPoint) or chapters (EPUB); for Word `total` is `null` (the page count isn't known until the
   end: the app shows "Page 3"). Last comes `onProgress(n, n, { compressing: true })` while the PDF
-  is saved (the app's "Creating and compressing PDF…" bar, full).
+  is saved (the app's "Creating PDF…" bar, full).
 - Resolves to `{ name, bytes, type: 'application/pdf', pageCount }`.
 - Throws `UserError` with the app's message (see [Errors](#errors-and-strings)), `CancelledError`
   when `hooks.signal` aborts, `RangeError` for an unknown kind.
@@ -212,8 +212,7 @@ Check your connection and try again."). Which problem gives which key: `legacy` 
 `epub_protected`. A converter's damaged part (a `ZipError` or `XmlError` it doesn't catch) gives
 `office_convert_failed`, except an Excel part too large to inflate: `office_too_large`.
 
-Strings the screens need around a conversion (strings.xml): `creating_pdf` "Creating and
-compressing PDF…", `creating_pdfs`, `pdf_page_number` "Page %1$d" (Word), `progress_slides`
+Strings the screens need around a conversion (strings.xml): `creating_pdf` "Creating PDF…", `creating_pdfs`, `pdf_page_number` "Page %1$d" (Word), `progress_slides`
 ("%1$d of %2$d slide(s)"), `progress_pages` ("%1$d of %2$d page(s)"), `progress_chapter` "Chapter
 %1$d of %2$d", `file_problem` "%1$s: %2$s".
 

@@ -36,6 +36,29 @@ export const CONVERTED_JPEG_QUALITY = 0.95;
  */
 const MAX_DECODE_PIXELS = 220_000_000;
 
+// Only a re-encoded editor copy needs a second source. Keep it in memory for exactly
+// as long as that copy lives. Never put the source file on a result or in browser storage.
+const originals = new WeakMap();
+
+/** Full-size pixels, or a cleaned JPEG when the caller can use its encoded data. */
+export function pictureSource(image, signal, keepJpeg) {
+  const original = originals.get(image.bytes);
+  const { bytes, type } = original ?? { bytes: image.bytes, type: image.format };
+  const info = readImageInfo(bytes, type);
+  const decode = async () => {
+    checkCancelled(signal);
+    const clean = withoutExifOrientation(bytes, type, info);
+    const { bitmap } = await decodeBitmap(clean, type, { signal });
+    if (signal?.aborted) {
+      bitmap.close();
+      throw new CancelledError();
+    }
+    return bitmap;
+  };
+  const jpeg = keepJpeg && type === 'jpeg' ? (original ? strippedJpeg(bytes) : bytes) : null;
+  return { jpeg, orientation: info.orientation, decode };
+}
+
 /**
  * @typedef {object} StoredImage
  * @property {string} name       its name: the file's, or Photo_ and when it was taken (photoName())
@@ -165,6 +188,7 @@ async function storeImage(bytes, type, signal) {
       const format = lossless || decoded.alpha ? 'png' : 'jpeg';
       checkCancelled(signal);
       const out = await drawn(decoded.bitmap, upright, width, height, format);
+      originals.set(out, { bytes, type });
       return {
         name: '', bytes: out, type: IMAGE_MIME[format], format,
         width: swapsAxes(upright) ? height : width,

@@ -36,7 +36,7 @@ export default {
 
   // With several files (never fewer than 2).
   convert_many: { one: 'Convert {1} file to PDF', other: 'Convert {1} files to PDF' },
-  creating_pdfs: 'Creating and compressing PDFs…',
+  creating_pdfs: 'Creating PDFs…',
   progress_slides: { one: '{1} of {2} slide', other: '{1} of {2} slides' },
   progress_chapter: 'Chapter {1} of {2}',
 

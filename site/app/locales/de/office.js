@@ -26,7 +26,7 @@ export default {
   sheet_gridlines: 'Gitternetzlinien',
   sheet_gridlines_detail: 'Hellgraue Linien zwischen den Zellen, wie auf dem Bildschirm. Rahmenlinien erscheinen immer, ebenso Gitternetzlinien, die im Blatt zum Drucken eingestellt sind.',
   convert_many: { one: '{1} Datei in PDF umwandeln', other: '{1} Dateien in PDF umwandeln' },
-  creating_pdfs: 'PDFs werden erstellt und komprimiert…',
+  creating_pdfs: 'PDFs werden erstellt…',
   progress_slides: { one: '{1} von {2} Folie', other: '{1} von {2} Folien' },
   progress_chapter: 'Kapitel {1} von {2}',
   office_legacy_word: 'Das ist eine alte Word-Datei (.doc). Speichere sie in Word oder einer anderen App als .docx und versuche es dann noch einmal.',

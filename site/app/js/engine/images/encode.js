@@ -356,7 +356,7 @@ export function isGray(imageData) {
 }
 
 /**
- * The FlateDecode stream body for RGBA `imageData` flattened onto white, as grey (one byte a pixel,
+ * The FlateDecode stream for a grey pixel plane or RGBA flattened onto white, as grey (one byte,
  * the red channel) or RGB, through the PNG row filters. The image dictionary needs
  * /DecodeParms << /Predictor 15 /Colors (1|3) /BitsPerComponent 8 /Columns width >>.
  */
@@ -371,7 +371,9 @@ export function flateRaster(imageData, gray) {
   const flat = (v, a) => (a === 255 ? v : Math.trunc((v * a + 255 * (255 - a) + 127) / 255));
   for (let y = 0; y < height; y++) {
     let i = y * width * 4;
-    if (gray) {
+    if (gray && imageData.pixels) {
+      current.set(imageData.pixels.subarray(y * width, (y + 1) * width));
+    } else if (gray) {
       for (let x = 0; x < width; x++, i += 4) current[x] = flat(data[i], data[i + 3]);
     } else {
       for (let x = 0, j = 0; x < width; x++, i += 4) {

@@ -8,8 +8,8 @@ import {
   outputSize, storedCorners, isUsable, isWhole, inset, transformed, ordered, MAX_SIDE, INSET,
 } from './crop-quad.js';
 import { findPage, CONFIDENT } from './outline.js';
-import { rotation, inverse, IDENTITY } from './image-transform.js';
-import { loadImage, IMAGE_MIME } from './decode.js';
+import { rotation, inverse, IDENTITY, fromExif, swapsAxes } from './image-transform.js';
+import { loadImage, IMAGE_MIME, pictureSource } from './decode.js';
 import { readImageInfo } from './image-meta.js';
 import { straightenOnto } from './crop-warp.js';
 import { makeCanvas, releaseCanvas, context2d, encodeCanvas, pixelsOf } from './image-canvas.js';
@@ -284,6 +284,39 @@ async function decodeRegion(image, format, left, top, width, height, sample, sig
   } finally {
     whole.close?.();
   }
+}
+
+/**
+ * The PDF source for a scan or photo with picture compression off. Map the saved upright
+ * corners to the file, then apply the crop once at its native size, without an intermediate
+ * JPEG. Only the uncropped case can hand the PDF writer the original JPEG.
+ */
+export function originalPage(image, corners, signal) {
+  const { jpeg, orientation, decode } = pictureSource(image, signal, !corners);
+  if (!corners) {
+    return jpeg ? { bytes: jpeg, exifOrientation: orientation } : { source: decode, exifOrientation: orientation };
+  }
+  return {
+    async source() {
+      const bitmap = await decode();
+      try {
+        const upright = fromExif(orientation);
+        const { width, height } = bitmap;
+        const [w, h] = swapsAxes(upright) ? [height, width] : [width, height];
+        const [outWidth, outHeight] = outputSize(corners, w, h, Infinity);
+        const quad = storedCorners(corners, upright, width, height);
+        const page = await straightenOnto(bitmap, quad, outWidth, outHeight, { signal });
+        try {
+          checkCancelled(signal);
+          return await createImageBitmap(page);
+        } finally {
+          releaseCanvas(page);
+        }
+      } finally {
+        bitmap.close();
+      }
+    },
+  };
 }
 
 // ---- Straightening a preview ----

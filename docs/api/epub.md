@@ -280,8 +280,7 @@ laid out as pages", `pick_epub` "Choose EPUB files", `add_epub` "Add EPUB files"
 "EPUB e-book", `office_note_epub` "Chapters, headings, text styles, lists, tables and pictures
 convert, and the table of contents becomes bookmarks. Your phone's fonts are used.",
 `book_page_note` "A5 is about the size of a paperback; A4 suits printing.", `size_a5` "A5",
-`size_a4` "A4", `progress_chapter` "Chapter %1$d of %2$d", `creating_pdf` "Creating and
-compressing PDF…", `creating_pdfs` "Creating and compressing PDFs…".
+`size_a4` "A4", `progress_chapter` "Chapter %1$d of %2$d", `creating_pdf` "Creating PDF…", `creating_pdfs` "Creating PDFs…".
 
 ---
 

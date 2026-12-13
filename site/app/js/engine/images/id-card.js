@@ -17,14 +17,9 @@ import {
   PAGE_SIZES, MARGINS, COMPRESSION, MIN_PAGE_SIDE, layoutSettings, scaledSize, imagePlacement,
   imageTransform, swapsAxes, pdfNumber, pdfRound,
 } from './page-layout.js';
-import { lookGen, lookAdjustments, isBilevel, isColour, LOOKS } from './looks.js';
-import { encodeJpeg, flateRaster, flateBits, isGray } from './encode.js';
-import { encodeBitImage } from './ccitt.js';
-import {
-  parseJpeg, stripJpeg, jpegStrippedSize, jpegIsSrgb, isLossyOpaqueWebp, InvalidJpegError,
-} from './jpeg.js';
-import { openPageSource, renderShown, release } from './page-source.js';
-import { context2d, runAsync } from './canvas.js';
+import { lookAdjustments, LOOKS } from './looks.js';
+import { openPicture, pageImage, imageStream } from './page-image.js';
+import { openPageSource, renderShown } from './page-source.js';
 
 /** An ID-1 card's long edge (ISO/IEC 7810: 85.60 mm x 53.98 mm): ID cards, driving licences, bank cards. */
 export const CARD_LONG_MM = 85.6;
@@ -49,12 +44,6 @@ const DEFAULT_NAME = 'Usugami';
 
 /** What the PDF's Producer and Creator say (build-pdf.js's PRODUCER). */
 const PRODUCER = 'Usugami';
-
-/** At most this many pixels are drawn for a side; a larger one is halved until it fits. */
-const MAX_PIXELS = 40_000_000;
-
-/** How many times a side is halved, at most, when the browser runs out of memory for it. */
-const MAX_HALVINGS = 5;
 
 const points = (mm) => (mm * 72) / 25.4;
 
@@ -211,14 +200,14 @@ export function withAddedImage(items, added, cardOf = cardNumber) {
 
 /**
  * Adds the page of an ID card with `sides` (front first; one or two) to `doc`, at the card's real
- * size (idCardLayout), each side shrunk for the room it takes there, keeping DETAIL times the
- * compression level's resolution (PdfExporter.writeCard). The sides are held, made small, until
- * their page is written. The front is drawn first, as /Im0, the back as /Im1.
+ * size (idCardLayout). Each side keeps DETAIL times the compression level's resolution,
+ * or its full size with compressPictures off (PdfExporter.writeCard). The front is drawn first,
+ * as /Im0, the back as /Im1.
  *
  * @param {import('../../lib/pdf-lib.js').PDFDocument} doc pdf-lib's document (createPdf())
  * @param {object[]} sides each as buildImagesPdf takes a page: { name, bytes?, source?,
  *   exifOrientation?, rotation?, look?, brightness?, contrast? }
- * @param {{ pageSize?: string, orientation?: string, margin?: string, compression?: string }} [settings]
+ * @param {{ pageSize?: string, orientation?: string, margin?: string, compressPictures?: boolean, compression?: string }} [settings]
  * @param {{ signal?: AbortSignal, onPage?: (pdfDoc: any, page: any, info: object) => (void | Promise<void>) }} [hooks]
  *   onPage is called once for each side, front first, once the page is drawn, with the info
  *   buildImagesPdf gives (index: the page's place in `doc`) and `side` (0 the front, 1 the back)
@@ -236,14 +225,14 @@ export async function addCardPage(doc, sides, settings = {}, hooks = {}) {
   try {
     for (const side of sides) {
       checkCancelled(signal);
-      sources.push(await openSide(side, compression));
+      sources.push(await openSide(side, compression, settings.compressPictures, onPage));
     }
     const geometries = idCardLayout(sources.map((s) => [s.shownWidth, s.shownHeight]), layout);
     const images = [];
     for (let i = 0; i < sides.length; i++) {
       checkCancelled(signal);
       const scale = cardScaleFor(sources[i].shownWidth, geometries[i].imageWidth, compression);
-      images.push(await sideImage(sides[i], sources[i], scale, compression, signal));
+      images.push(await pageImage(sides[i], sources[i], scale, compression, signal, settings.compressPictures));
       // Its pixels are needed again only to read text from (onPage).
       if (!onPage) sources[i].close();
     }
@@ -271,7 +260,7 @@ export async function addCardPage(doc, sides, settings = {}, hooks = {}) {
  * page, or one PDF per page. Named `settings.name`, or else after the front, as the app suggests.
  *
  * @param {object[]} sides front first; one or two, as addCardPage takes them
- * @param {{ pageSize?: string, orientation?: string, margin?: string, compression?: string,
+ * @param {{ pageSize?: string, orientation?: string, margin?: string, compressPictures?: boolean, compression?: string,
  *   name?: string, created?: Date }} [settings] as buildImagesPdf takes them
  * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal,
  *   onPage?: (pdfDoc: any, page: any, info: object) => (void | Promise<void>) }} [hooks]
@@ -291,7 +280,7 @@ export async function buildIdCardPdf(sides, settings = {}, hooks = {}) {
   const name = sanitizeName(settings.name ?? baseName(sides[0].name ?? ''), DEFAULT_NAME);
   const created = settings.created ?? new Date();
   const doc = await createPdf();
-  const { placements } = await addCardPage(doc, sides, { ...layout, compression }, { signal, onPage: hooks.onPage });
+  const { placements } = await addCardPage(doc, sides, { ...layout, compression, compressPictures: settings.compressPictures }, { signal, onPage: hooks.onPage });
   hooks.onProgress?.(total, total);
   doc.setTitle(name);
   doc.setCreator(PRODUCER);
@@ -327,7 +316,7 @@ function checkSides(sides) {
  * page's layout is known, so no smaller than the largest it can be drawn (a long edge of
  * LARGE_LONG_MM), at the nearest larger power-of-two reduction, as Android decodes it.
  */
-async function openSide(item, compression) {
+async function openSide(item, compression, compressPictures, onPage) {
   const sizeHint = (width, height, exif) => {
     const t = imageTransform(exif, item.rotation ?? 0);
     const [sw, sh] = swapsAxes(t) ? [height, width] : [width, height];
@@ -335,9 +324,10 @@ async function openSide(item, compression) {
     return scaledSize(width, height, cardScaleFor(sw, widest, compression));
   };
   try {
-    return await openPageSource(item, { sizeHint });
+    return await openPicture(item, { sizeHint, compressPictures, onPage });
   } catch (e) {
     if (e instanceof UserError || e instanceof CancelledError) throw e;
+    if (e instanceof RangeError) throw new UserError('msg_out_of_memory');
     throw new UserError('msg_image_unreadable', item.name);
   }
 }
@@ -387,144 +377,6 @@ function sideInfo(index, side, item, source, placement) {
   };
 }
 
-// ---- Each side's picture (build-pdf.js's pageImage and what it uses, at the side's scale) ----
-
-/**
- * The picture for a side (PdfExporter.loadPage) shrunk by `scale`: the smaller of the compressed
- * picture and the original (when the original can be kept as it is), or the picture with its look.
- * Returns { kind: 'jpeg' | 'raster' | 'bilevel', width, height, transform, ... }.
- */
-async function sideImage(item, source, scale, compression, signal) {
-  const quality = COMPRESSION[compression].jpegQuality;
-  const look = item.look ?? 'original';
-  const adjustments = lookAdjustments(item);
-  const styled = look !== 'original' || adjustments.brightness !== 0 || adjustments.contrast !== 0;
-  if (styled) return halving(scale, (s) => withLook(source, s, look, adjustments, quality, signal));
-  const compressed = await halving(scale, (s) => compressedJpeg(source, s, quality));
-  checkCancelled(signal);
-  if (source.type === 'jpeg' && source.bytes) {
-    return originalJpeg(source, item, compressed.data.length) ?? compressed;
-  }
-  // Small PNGs (screenshots of plain colours, diagrams) can beat JPEG; keep those lossless. The
-  // app stores GIF, BMP and lossless or see-through WebP as PNG when they are picked, so they count too.
-  const lossless = source.type === 'png' || source.type === 'gif' || source.type === 'bmp' ||
-    (source.type === 'webp' && !isLossyOpaqueWebp(source.bytes));
-  if (lossless && source.bytes && source.bytes.length <= compressed.data.length && scale >= 1) {
-    try {
-      return raster(source);
-    } catch (e) {
-      if (!isOutOfMemory(e)) throw e;
-    }
-  }
-  return compressed;
-}
-
-/** Runs make(scale), halving the scale while the browser runs out of memory for the picture. */
-async function halving(scale, make) {
-  let s = scale;
-  for (let halvings = 0; ; halvings++) {
-    try {
-      return await make(s);
-    } catch (e) {
-      if (!isOutOfMemory(e) || halvings >= MAX_HALVINGS) {
-        if (isOutOfMemory(e)) throw new UserError('msg_out_of_memory');
-        throw e;
-      }
-      s /= 2;
-    }
-  }
-}
-
-function isOutOfMemory(e) {
-  return (e instanceof UserError && e.key === 'msg_out_of_memory') || (e instanceof RangeError && /memory|allocat|buffer|size/i.test(e.message));
-}
-
-/** The size the pixels are drawn at for `scale` of the picture's full size, at most MAX_PIXELS. */
-function targetSize(source, scale) {
-  let [w, h] = scaledSize(source.fullWidth, source.fullHeight, scale);
-  while (w * h > MAX_PIXELS) {
-    w = Math.max(1, Math.floor(w / 2));
-    h = Math.max(1, Math.floor(h / 2));
-  }
-  return [w, h];
-}
-
-/** The picture drawn at `scale`, flattened onto white and encoded as JPEG. */
-async function compressedJpeg(source, scale, quality) {
-  const [w, h] = targetSize(source, scale);
-  const canvas = source.draw(w, h);
-  try {
-    const data = await encodeJpeg(canvas, { quality });
-    return jpegImage(data, source.transform);
-  } finally {
-    release(canvas);
-  }
-}
-
-function jpegImage(data, transform) {
-  const info = parseJpeg(data);
-  return { kind: 'jpeg', data, info, width: info.width, height: info.height, transform };
-}
-
-/**
- * The original JPEG, stripped for embedding, if a PDF can show it as it is, its colours are sRGB
- * and it is no bigger than `maxSize` bytes; otherwise null.
- */
-function originalJpeg(source, item, maxSize) {
-  const bytes = source.bytes;
-  // A PDF says how to read the colours (/DeviceRGB, as sRGB), and viewers ignore a profile in the
-  // JPEG, so a wide-gamut photo would look dull. The compressed copy has been converted to sRGB.
-  if (!jpegIsSrgb(bytes)) return null;
-  try {
-    const info = parseJpeg(bytes);
-    // Sized first, so a big photo that can't beat the compressed copy isn't copied as well.
-    if (!info.canEmbedDirectly || jpegStrippedSize(bytes) > maxSize) return null;
-    // As stored: the PDF turns it by its EXIF orientation, then the user's rotation.
-    return { kind: 'jpeg', data: stripJpeg(bytes), info, width: info.width, height: info.height, transform: imageTransform(source.exif, item.rotation ?? 0) };
-  } catch (e) {
-    if (e instanceof InvalidJpegError) return null;
-    throw e;
-  }
-}
-
-/** The picture at its full size, stored losslessly. */
-function raster(source) {
-  const canvas = source.draw(source.fullWidth, source.fullHeight);
-  try {
-    const pixels = context2d(canvas, { willRead: true }).getImageData(0, 0, canvas.width, canvas.height);
-    const gray = isGray(pixels);
-    return { kind: 'raster', data: flateRaster(pixels, gray), gray, width: pixels.width, height: pixels.height, transform: source.transform };
-  } finally {
-    release(canvas);
-  }
-}
-
-/**
- * The picture shrunk by `scale` with its look and adjustments: black and white a bit a pixel, grey
- * as a grey JPEG, the colour looks as a colour JPEG, at the compression level's quality.
- */
-async function withLook(source, scale, look, adjustments, quality, signal) {
-  const [w, h] = targetSize(source, scale);
-  const canvas = source.draw(w, h);
-  let pixels;
-  try {
-    pixels = context2d(canvas, { willRead: true }).getImageData(0, 0, canvas.width, canvas.height);
-  } catch (e) {
-    release(canvas);
-    if (e instanceof RangeError) throw new UserError('msg_out_of_memory');
-    throw e;
-  }
-  release(canvas);
-  // A colour look is made in the pixels themselves, rather than in a second picture as large.
-  const result = await runAsync(lookGen(pixels, look, adjustments, { inPlace: true }), { signal });
-  const transform = source.transform;
-  if (isBilevel(look)) return { kind: 'bilevel', bits: result.bits, width: result.bits.width, height: result.bits.height, transform };
-  if (!isColour(look)) {
-    return jpegImage(await encodeJpeg(result.gray, { quality, gray: true, signal }), transform);
-  }
-  return jpegImage(await encodeJpeg(result.imageData, { quality }), transform);
-}
-
 // ---- The page ----
 
 /**
@@ -544,35 +396,4 @@ function drawPage(doc, images, geometries) {
   const content = placements.map((p, i) => `q\n${p.matrix.map(pdfNumber).join(' ')} cm\n/Im${i} Do\nQ\n`).join('');
   page.node.addContentStream(context.register(context.stream(content)));
   return { page, placements };
-}
-
-/** The image XObject for a side's picture (ImagePdfBuilder.writeImage). */
-function imageStream(context, image) {
-  const size = { Type: 'XObject', Subtype: 'Image', Width: image.width, Height: image.height };
-  if (image.kind === 'jpeg') {
-    const dict = { ...size, BitsPerComponent: 8, ColorSpace: image.info.components === 1 ? 'DeviceGray' : 'DeviceRGB', Filter: 'DCTDecode' };
-    if (image.info.isPlainRgb) dict.DecodeParms = { ColorTransform: 0 };
-    return context.stream(image.data, dict);
-  }
-  if (image.kind === 'raster') {
-    return context.stream(image.data, {
-      ...size,
-      BitsPerComponent: 8,
-      ColorSpace: image.gray ? 'DeviceGray' : 'DeviceRGB',
-      Filter: 'FlateDecode',
-      DecodeParms: { Predictor: 15, Colors: image.gray ? 1 : 3, BitsPerComponent: 8, Columns: image.width },
-    });
-  }
-  const g4 = encodeBitImage(image.bits);
-  const flate = flateBits(image.bits);
-  const bilevel = { ...size, BitsPerComponent: 1, ColorSpace: 'DeviceGray' };
-  if (g4.length <= flate.length) {
-    // 0 is black, as in DeviceGray (/BlackIs1 false).
-    return context.stream(g4, { ...bilevel, Filter: 'CCITTFaxDecode', DecodeParms: { K: -1, Columns: image.width, Rows: image.height } });
-  }
-  return context.stream(flate, {
-    ...bilevel,
-    Filter: 'FlateDecode',
-    DecodeParms: { Predictor: 15, Colors: 1, BitsPerComponent: 1, Columns: image.width },
-  });
 }

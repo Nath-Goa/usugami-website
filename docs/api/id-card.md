@@ -33,7 +33,7 @@ import {
   they do (a passport's pages on A5 with the big margin); nothing is enlarged past the real size and
   nothing is cut. On **Fit**, the page is the sides at real size with the gap, plus the margin in
   proportion to the content as Fit pages have it, at least 3 pt a side.
-- **Pixels.** Each side is shrunk for the width it is drawn at, keeping **twice** (`DETAIL`) the
+- **Pixels.** With `compressPictures: false` each side keeps its own resolution, even when scaled to fit the paper. By default each side is shrunk for the width it is drawn at, keeping **twice** (`DETAIL`) the
   compression level's dpi (its print is small): a 1712 px wide side becomes 1011 px at Recommended,
   1348 at Less, 674 at Extreme; never enlarged.
 - **Stored as Images to PDF stores a page** (build-pdf.js, `PdfExporter.loadPage`): with its look
