@@ -46,7 +46,7 @@ work is done by `engine/compress.js` (docs/api/compress.md) and `engine/flatten.
   apart, one column: each with its own name field, and for Compress PDF its own "Compression"
   level), then the paper Add PDFs at its own width.
   - Compress PDF: "Compression for all PDFs" over the same sheet: no thumb while the PDFs' levels
-    differ, "Change one below to give it a level of its own. Text and drawings stay sharp. …", and
+    differ, "Choose a level or size for each PDF below. Text and drawings stay sharp. …", and
     Black and white with "Turn the colors of all PDFs into shades of gray". A PDF added later gets
     the level for all (`BatchChoices.following`).
 - **Black and white** (the app's `blackAndWhite`): one switch for one PDF or all of them, off each
@@ -159,6 +159,14 @@ The opening bar is named by `web_opening_pdfs` ("Opening the PDFs…", common.js
 
 ### `compress/index.js`
 
+**Target size** is next to the level heading, both for the whole list and on each card.
+`targetHeading` in `compress/target-size.js` wraps the heading with a button and a dialog
+for a preset or a typed limit in MB. Cancelling keeps the previous choice. A negative choice
+stores a limit in kB. A level (zero or positive) replaces it. `BatchChoices` carries both
+kinds of choice with the file when a neighbour is removed, and supplies the common choice
+when files are added. The switch for Black and white still applies to every file.
+`core/output.js` checks the result size again whenever the user changes the watermark.
+
 - `mount(ctx)`: Compress PDF.
 - `LEVELS` → `['less', 'recommended', 'extreme']` (the app's `PdfCompression` order; a level's
   number in `BatchChoices` is its index).
@@ -185,7 +193,7 @@ flatten.md and kit.md): `pdf_import_failed`, `pdf_process_failed`, `flatten_noth
 `pdf_compress_action_many` (one "Compress {1} PDF", other "Compress {1} PDFs"), `compression_title`
 "Compression", `compression_less` "Less", `compression_recommended` "Recommended",
 `compression_extreme` "Extreme", `pdf_compress_note`, `compression_for_all` "Compression for all
-PDFs", `compression_for_all_hint` "Change one below to give it a level of its own.",
+PDFs", `compression_for_all_hint` "Choose a level or size for each PDF below.",
 `pdf_no_reduction`, `pdf_not_smaller`, `batch_not_smaller`, and Black and white's
 `compress_gray` "Black and white", `compress_gray_detail` "Turn colors into shades of gray",
 `compress_gray_detail_many` "Turn the colors of all PDFs into shades of gray",

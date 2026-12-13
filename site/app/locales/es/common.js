@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'firma, firmar, rúbrica, rubricar, iniciales, firmar un formulario, contrato',
   search_keywords_page_numbers: 'numeración, paginación, número, pie de página, encabezado',
   search_keywords_watermark: 'sello, confidencial, borrador, copyright, marca',
-  search_keywords_compress: 'reducir, achicar, tamaño, más pequeño, optimizar, peso, correo, email, blanco y negro, escala de grises, gris, monocromo, monocromático, reducir para enviar por correo, adjunto',
+  search_keywords_compress: 'reducir, achicar, tamaño, más pequeño, optimizar, peso, correo, email, blanco y negro, escala de grises, gris, monocromo, monocromático, reducir para enviar por correo, adjunto, tamaño objetivo, límite, menos de 1 MB',
   search_keywords_redact: 'censurar, tachar, ocultar, tapar, esconder, anonimizar, confidencial',
   search_keywords_flatten: 'formulario, campos, anotaciones, comentarios, bloquear, aplanar',
   search_keywords_reader: 'abrir, ver, visor, visualizar, lector, leer, mirar, editar, anotación, anotar, notas, escribir, teclear, lápiz, bolígrafo, marcar, resaltar, formas, flechas, imagen, seleccionar, buscar, zoom, ampliar',

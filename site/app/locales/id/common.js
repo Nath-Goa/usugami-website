@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'tanda tangan, ttd, teken, paraf, inisial, gambar, e-sign, tanda tangan formulir, kontrak',
   search_keywords_page_numbers: 'penomoran, angka, paginasi, header, footer, kepala halaman, kaki halaman',
   search_keywords_watermark: 'watermark, stempel, cap, rahasia, konfidensial, draf, draft, contoh, salinan, hak cipta, copyright',
-  search_keywords_compress: 'perkecil, kecilkan, kurangi ukuran, ukuran file, optimalkan, ringankan, email, compress, hitam putih, skala abu-abu, abu-abu, grayscale, monokrom, perkecil untuk kirim email, lampiran',
+  search_keywords_compress: 'perkecil, kecilkan, kurangi ukuran, ukuran file, optimalkan, ringankan, email, compress, hitam putih, skala abu-abu, abu-abu, grayscale, monokrom, perkecil untuk kirim email, lampiran, ukuran target, batas, di bawah 1 MB',
   search_keywords_redact: 'sensor, hitamkan, tutupi, sembunyikan, samarkan, rahasia, pribadi, sensitif, redaksi',
   search_keywords_flatten: 'formulir, kolom, isian, anotasi, komentar, kunci, flatten',
   search_keywords_reader: 'buka, lihat, tampilkan, penampil, viewer, pembaca, reader, edit, anotasi, catatan, tulis, ketik, pena, markup, bentuk, panah, gambar, pilih, cari, temukan, zoom, perbesar',

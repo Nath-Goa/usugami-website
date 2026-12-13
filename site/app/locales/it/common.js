@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'firma, sigla, iniziali, autografo, firma elettronica, firmare un modulo, contratto',
   search_keywords_page_numbers: 'numerazione, paginazione, numera, piè di pagina, intestazione',
   search_keywords_watermark: 'timbro, confidenziale, bozza, copyright, sovrapposizione, marchio',
-  search_keywords_compress: 'riduci, riduci dimensioni, rimpicciolisci, ottimizza, dimensione file, email, bianco e nero, scala di grigi, grigio, monocromatico, ridurre per inviare via email, allegato',
+  search_keywords_compress: 'riduci, riduci dimensioni, rimpicciolisci, ottimizza, dimensione file, email, bianco e nero, scala di grigi, grigio, monocromatico, ridurre per inviare via email, allegato, dimensione desiderata, limite, meno di 1 MB',
   search_keywords_redact: 'redigi, oscura, annerisci, censura, nascondi, privato, riservato, sensibile',
   search_keywords_flatten: 'modulo, campi, annotazioni, commenti, blocca, compilabile',
   search_keywords_reader: 'apri, visualizza, visualizzatore, lettore, leggi, guarda, modifica, annotazione, nota, scrivi, digita, penna, evidenzia, forma, freccia, immagine, seleziona, trova, cerca, zoom',

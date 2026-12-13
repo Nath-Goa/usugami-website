@@ -13,3 +13,5 @@
 - Start a scan, sign a form or shrink an attachment directly from the website’s Home page.
 - **Fill PDF form** lets you type in fields and tick boxes on the page or in a list.
   The saved copy stays editable. The new guide links straight to the tool from Home.
+- **Compress PDF** can aim for a size in MB for each file. The result shows when a limit
+  could not be met and checks the size again if you add a watermark.

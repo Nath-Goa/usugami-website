@@ -78,6 +78,31 @@
   margin: 8px 0 0;
 }
 
+/* A size instead of a level, on every heading. Let a translated caption take a second row. */
+.compress-target-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: var(--u-space-gap);
+}
+
+.compress-target-heading .compress-heading { margin: 0; }
+.compress-target { min-width: 0; max-width: 100%; }
+.compress-target .ui-btn-label { overflow-wrap: anywhere; }
+
+.compress-limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u-space-gap);
+  min-width: 0;
+}
+
+.compress-limits .ui-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 /* The levels and their note, 16 px inside the sheet and 12 px apart; then a hairline across it and
    the Black and white switch row. */
 .compress-levels {

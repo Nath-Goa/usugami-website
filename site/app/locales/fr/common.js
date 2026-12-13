@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'signature, signer, parapher, paraphe, initiales, signer un formulaire, contrat',
   search_keywords_page_numbers: 'numérotation, pagination, numéro, pied de page, en-tête',
   search_keywords_watermark: 'tampon, cachet, confidentiel, brouillon, copyright',
-  search_keywords_compress: 'réduire, alléger, taille, plus petit, optimiser, poids, e-mail, noir et blanc, niveaux de gris, nuances de gris, gris, monochrome, réduire pour envoyer par mail, pièce jointe',
+  search_keywords_compress: 'réduire, alléger, taille, plus petit, optimiser, poids, e-mail, noir et blanc, niveaux de gris, nuances de gris, gris, monochrome, réduire pour envoyer par mail, pièce jointe, taille cible, limite, moins de 1 Mo',
   search_keywords_redact: 'caviarder, noircir, masquer, cacher, censurer, anonymiser, confidentiel',
   search_keywords_flatten: 'formulaire, champs, annotations, commentaires, verrouiller, figer',
   search_keywords_reader: 'ouvrir, afficher, voir, visionneuse, lecteur, lecture, consulter, regarder, modifier, éditer, annotation, annoter, note, commentaire, écrire, taper, saisir, texte, stylo, dessiner, surligner, forme, flèche, image, sélectionner, rechercher, chercher, trouver, zoom, agrandir',

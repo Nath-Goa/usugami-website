@@ -102,7 +102,7 @@ export default {
   search_keywords_sign: 'signature, initials, autograph, e-sign, sign a form, sign a contract',
   search_keywords_page_numbers: 'numbering, paginate, pagination, footer, header',
   search_keywords_watermark: 'stamp, confidential, draft, copyright, overlay',
-  search_keywords_compress: 'shrink, reduce size, smaller, optimize, file size, email, black and white, grayscale, gray, grey, monochrome, make a PDF smaller to email, attachment, upload',
+  search_keywords_compress: 'shrink, reduce size, smaller, optimize, file size, email, black and white, grayscale, gray, grey, monochrome, make a PDF smaller to email, attachment, upload, target size, file limit, under 1 MB',
   search_keywords_redact: 'redact, black out, hide, censor, conceal, private, sensitive',
   search_keywords_flatten: 'form, fields, annotations, comments, lock, fillable',
   search_keywords_reader: 'open, view, viewer, reader, look at, edit, annotation, note, write, type, pen, markup, shape, arrow, picture, select, find, zoom',

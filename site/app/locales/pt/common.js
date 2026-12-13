@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'assinatura, assinar, rubrica, rubricar, iniciais, autógrafo, assinatura eletrônica, assinar formulário, contrato',
   search_keywords_page_numbers: 'numeração, paginar, paginação, número, número de página, rodapé, cabeçalho',
   search_keywords_watermark: 'carimbo, selo, confidencial, rascunho, cópia, copyright, direitos autorais, sobreposição, marca de água, marca dágua',
-  search_keywords_compress: 'comprimir, reduzir tamanho, diminuir, menor, mais leve, otimizar, tamanho do arquivo, peso, pesado, e-mail, email, preto e branco, escala de cinza, tons de cinza, cinza, cinzento, monocromático, reduzir para enviar por email, anexo',
+  search_keywords_compress: 'comprimir, reduzir tamanho, diminuir, menor, mais leve, otimizar, tamanho do arquivo, peso, pesado, e-mail, email, preto e branco, escala de cinza, tons de cinza, cinza, cinzento, monocromático, reduzir para enviar por email, anexo, tamanho desejado, limite, menos de 1 MB',
   search_keywords_redact: 'tarja, tarjar, cobrir com tarja preta, ocultar, esconder, censurar, riscar, anonimizar, privado, sigiloso, confidencial, sensível',
   search_keywords_flatten: 'formulário, campos, anotações, comentários, bloquear, travar, fixar, preenchível',
   search_keywords_reader: 'abrir, ver, visualizar, visualizador, leitor, olhar, editar, anotação, nota, escrever, digitar, caneta, marcação, formas, seta, imagem, selecionar, buscar, procurar, pesquisar, localizar, zoom, ampliar',

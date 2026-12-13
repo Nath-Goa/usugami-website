@@ -7,7 +7,19 @@ export default {
   pdf_compress_action_many: { one: 'Compress {1} PDF', other: 'Compress {1} PDFs' },
   pdf_compress_note: 'Text and drawings stay sharp. Images are reduced where it saves space.',
   compression_for_all: 'Compression for all PDFs',
-  compression_for_all_hint: 'Change one below to give it a level of its own.',
+  compression_for_all_hint: 'Choose a level or size for each PDF below.',
+
+  // A decimal upload limit for a single file or a batch.
+  size_target: 'Target size',
+  size_limit: 'Make it smaller than',
+  size_mb: '{1} MB',
+  size_limit_mb: 'Limit (MB)',
+  size_limit_detail: 'Choose a size or enter one. If the PDF can’t fit, you’ll get the smallest copy Usugami can make.',
+  size_invalid: 'Enter a number above zero with up to three decimal places.',
+  size_under: 'Under {1}',
+  size_original: 'Already under {1}. Original kept.',
+  size_missed: 'Couldn’t get below {1}. This is the smallest result.',
+  size_marked_over: 'With the watermark, this PDF is not under {1}.',
 
   // After compressing one PDF that didn't get smaller.
   pdf_no_reduction: 'This PDF is already compact; the original size was kept.',

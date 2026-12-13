@@ -167,7 +167,7 @@ function normalized(text) {
  * number, also in the digits of another script, or 0 for anything else and for a number that
  * doesn't fit in an Int.
  */
-function parseCount(text) {
+export function parseCount(text) {
   const match = WHOLE_NUMBER.exec(text.replace(BLANK_ENDS, ''));
   if (!match) return 0;
   let value = 0;

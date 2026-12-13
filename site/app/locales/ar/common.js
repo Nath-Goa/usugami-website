@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'توقيع, إمضاء, توقيع إلكتروني, أحرف أولى, sign, signature, e-sign, initials, توقيع نموذج, عقد',
   search_keywords_page_numbers: 'ترقيم, أرقام الصفحات, رقم الصفحة, تذييل, ترويسة, رأس الصفحة, تذييل الصفحة, numbering, footer, header',
   search_keywords_watermark: 'ختم, علامة مائية, سري, مسودة, حقوق النشر, طبقة, watermark, stamp, confidential, draft',
-  search_keywords_compress: 'ضغط, تصغير, تقليل الحجم, أصغر, تحسين, حجم الملف, بريد إلكتروني, أبيض وأسود, رمادي, تدرج رمادي, compress, shrink, email, grayscale, تصغير للإرسال بالبريد, مرفق',
+  search_keywords_compress: 'ضغط, تصغير, تقليل الحجم, أصغر, تحسين, حجم الملف, بريد إلكتروني, أبيض وأسود, رمادي, تدرج رمادي, compress, shrink, email, grayscale, تصغير للإرسال بالبريد, مرفق، الحجم المطلوب، حد، أقل من 1 ميغابايت',
   search_keywords_redact: 'تنقيح, تعتيم, إخفاء, حجب, طمس, خاص, حساس, سري, redact, black out, hide, censor',
   search_keywords_flatten: 'تسطيح, نموذج, حقول, تعليقات توضيحية, تعليقات, قفل, قابل للتعبئة, flatten, form, fields',
   search_keywords_reader: 'فتح, عرض, قارئ, قراءة, عارض, اطلع, تحرير, تعليق, ملاحظة, كتابة, قلم, تمييز, شكل, سهم, صورة, تحديد, بحث, تكبير, open, view, reader, edit, annotate, search, zoom',

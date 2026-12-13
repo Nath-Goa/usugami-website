@@ -1212,7 +1212,7 @@ export function showResult(root, {
 function defaultExtra(file) {
   const pct = savedPercent(file.originalSize, file.bytes.length);
   if (pct != null) return t('compressed_from', formatSize(file.originalSize), pct);
-  if (file.keptOriginal) return t('original_kept');
+  if (file.keptOriginal && (file.targetKB == null || file.bytes.length >= file.targetKB * 1000)) return t('original_kept');
   return null;
 }
 
@@ -1361,6 +1361,7 @@ function fileRow(file, { single, own, shareable, printable, details, first, onOp
   const sizeLine = h('span', { class: 'ui-result-details' });
   const extraEl = h('span', { class: 'ui-result-extra' });
   const warningEl = h('span', { class: 'ui-result-warning' });
+  const limitEl = file.targetKB ? h('span', { class: 'ui-result-limit', 'aria-live': 'polite' }) : null;
   const savedMark = own ? h('span', { class: 'ui-result-saved' }, icon('check', { size: 16 }), h('span', {}, t('msg_saved'))) : null;
   if (savedMark) savedMark.hidden = true;
   // With Open and Print at the end of a row, the seal lies above them rather than over the details.
@@ -1386,13 +1387,23 @@ function fileRow(file, { single, own, shareable, printable, details, first, onOp
       extraEl.classList.toggle('is-plain', !!row.file.keptOriginal && !details);
       if (extraEl.parentNode !== text) sizeLine.after(extraEl);
     }
+    // Use the actual bytes on this row each time the Usugami mark goes on or comes off.
+    if (limitEl) {
+      const { targetKB, keptOriginal, marked } = row.file;
+      const fits = size < targetKB * 1000;
+      const key = fits ? (keptOriginal ? 'size_original' : 'size_under') : (marked ? 'size_marked_over' : 'size_missed');
+      limitEl.textContent = t(key, t('size_mb', String(targetKB / 1000)));
+      limitEl.classList.toggle('ui-result-warning', !fits);
+      limitEl.classList.toggle('ui-result-details', fits);
+      if (limitEl.parentNode !== text) (extraEl.parentNode === text ? extraEl : sizeLine).after(limitEl);
+    }
     // The pages Black and white left partly in colour, after the size and that line, before "Saved".
     const warning = grayLine(row.file);
     if (!warning) {
       warningEl.remove();
     } else {
       warningEl.textContent = warning;
-      if (warningEl.parentNode !== text) (extraEl.parentNode === text ? extraEl : sizeLine).after(warningEl);
+      if (warningEl.parentNode !== text) (limitEl ?? (extraEl.parentNode === text ? extraEl : sizeLine)).after(warningEl);
     }
   };
   render();

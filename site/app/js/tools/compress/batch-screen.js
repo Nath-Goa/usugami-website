@@ -127,6 +127,7 @@ export async function mountPdfBatchTool(ctx, spec) {
   // under a hairline the switch for all of them), or the tool's note.
   const options = h('section', { class: 'compress-options' });
   let allChoice = null;
+  let allHeading = null;
   let optionsTitle = null;
   let optionsNote = null;
   let toggle = null;
@@ -153,7 +154,8 @@ export async function mountPdfBatchTool(ctx, spec) {
       toggle.classList.add('compress-switch');
       parts.push(divider(), toggle);
     }
-    options.append(optionsTitle, sheet({ content: parts, cls: 'compress-sheet' }));
+    allHeading = spec.choice.heading?.(optionsTitle, (v) => setForAll(v));
+    options.append(allHeading ?? optionsTitle, sheet({ content: parts, cls: 'compress-sheet' }));
   } else {
     options.append(h('p', { class: 'compress-text' }, spec.note ?? ''));
   }
@@ -212,21 +214,29 @@ export async function mountPdfBatchTool(ctx, spec) {
       onRemove: (id) => remove(id),
       choice: spec.choice ? {
         label: spec.choice.title,
+        heading: spec.choice.heading,
         options: spec.choice.options,
         valueOf: (id) => choices.choiceOf(id),
         onChange: (id, v) => {
           choices = choices.withChoice(id, v);
-          // None is chosen for all while the PDFs' levels differ.
-          allChoice.setValue(choices.common);
+          list.refreshChoices();
+          // Neither a level nor a limit is selected for all while the PDFs differ.
+          showChoice(choices.common);
         },
       } : undefined,
     });
     return list;
   };
 
+  function showChoice(value) {
+    allChoice?.setValue(value);
+    allHeading?.setValue(value);
+  }
+
   /** Every PDF, and those added later, get `v` (setBatchChoiceForAll). */
   const setForAll = (v) => {
     choices = choices.withAll(v);
+    showChoice(v);
     list?.refreshChoices();
   };
 
@@ -261,7 +271,7 @@ export async function mountPdfBatchTool(ctx, spec) {
       // they all have, or none while they differ (CompressBatch).
       optionsTitle.textContent = count > 1 ? spec.choice.forAllTitle : spec.choice.title;
       optionsNote.textContent = count > 1 ? spec.choice.forAllNote : spec.choice.note;
-      allChoice.setValue(count === 1 ? choices.choiceOf(sources[0].id) : choices.common);
+      showChoice(count === 1 ? choices.choiceOf(sources[0].id) : choices.common);
       // One switch for all the PDFs: none has one of its own (CompressBatch).
       toggle?.setDetail(count > 1 ? spec.choice.switch.forAllDetail : spec.choice.switch.detail);
     }

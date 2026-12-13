@@ -1,8 +1,8 @@
 // Compress PDF: the app's PdfToolsEngine.compress. Only images are made smaller: text stays text and
 // drawings stay drawings. Each image is shrunk to the level's resolution for the largest space it
 // fills on a page (and never past what the largest page needs, as in the app), stored again as JPEG
-// at the level's quality, and kept as it was unless that is smaller. A PDF that doesn't get at
-// least 1% smaller is handed back as it was, unless it had a password, was locked against changes
+// at the level's quality, and kept as it was unless that is smaller. With a fixed level, a saving
+// below 1% keeps the original PDF, unless it had a password, was locked against changes
 // (an owner password) or carried Usugami's own watermark: then it is always saved again, without
 // them, as every tool's PDFs are (the app's compressTo).
 //
@@ -37,6 +37,12 @@ export const LEVELS = {
 /** The levels in the order the app shows them, and the one it starts on. */
 export const LEVEL_ORDER = ['less', 'recommended', 'extreme'];
 export const DEFAULT_LEVEL = 'recommended';
+
+// Each trial starts from the original PDF. The first one that fits keeps the most detail.
+const TARGET_STEPS = [
+  { dpi: 240, quality: 92 }, LEVELS.less, { dpi: 175, quality: 77 }, LEVELS.recommended,
+  { dpi: 125, quality: 58 }, LEVELS.extreme, { dpi: 75, quality: 38 }, { dpi: 50, quality: 28 },
+];
 
 /** No image is kept larger than this on its long side (the app's limit). */
 export const MAX_IMAGE_SIDE = 4000;
@@ -77,20 +83,42 @@ export function maxDimensionFor(maxPageSide, dpi) {
 }
 
 /**
- * Compresses a PDF.
+ * Compresses a PDF at a fixed level or to strictly below targetKB × 1,000 bytes.
+ * A size target takes precedence over a level. The smallest result is kept if no trial fits.
  * @param {{ name: string, bytes: Uint8Array, password?: string }} input
- * @param {{ level?: 'less'|'recommended'|'extreme', name?: string, fileName?: string, gray?: boolean }} [options]
+ * @param {{ level?: 'less'|'recommended'|'extreme', targetKB?: number, name?: string, fileName?: string, gray?: boolean }} [options]
  *   name (or fileName): the new PDF's name as typed, without .pdf (default defaultCompressName(input));
  *   gray: Black and white, every colour turned into a shade of gray (default false)
  * @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [hooks]
  * @returns {Promise<{ name: string, bytes: Uint8Array, type: 'application/pdf', pageCount: number,
- *   keptOriginal: boolean, originalSize: number, imagesReduced: number,
+ *   keptOriginal: boolean, originalSize: number, imagesReduced: number, targetKB?: number,
  *   gray: { changed: boolean, colorPages: number[] } | null }>}
  */
 export async function compressPdf(input, options = {}, hooks = {}) {
   const levelId = options.level ?? DEFAULT_LEVEL;
   const level = LEVELS[levelId];
   if (!level) throw new RangeError(`Unknown compression level ${levelId}`);
+  const { targetKB } = options;
+  if (targetKB == null) return (await tryCompression(input, options, level, hooks)).file;
+  if (!Number.isInteger(targetKB) || targetKB < 1 || targetKB > 2147483647) throw new RangeError('Invalid targetKB');
+  // Keep only the best complete copy and the current trial. A lower quality can give more bytes.
+  const total = TARGET_STEPS.length * 100;
+  let best;
+  for (const [i, step] of TARGET_STEPS.entries()) {
+    checkCancelled(hooks.signal);
+    const { file, canShrink } = await tryCompression(input, options, step, {
+      signal: hooks.signal,
+      onProgress: (d, n) => hooks.onProgress?.(i * 100 + Math.floor(100 * d / n), total),
+    });
+    checkCancelled(hooks.signal);
+    if (!best || file.bytes.length < best.bytes.length) best = file;
+    if (best.bytes.length < targetKB * 1000 || !canShrink) break;
+  }
+  hooks.onProgress?.(total, total);
+  return { ...best, targetKB };
+}
+
+async function tryCompression(input, options, level, hooks) {
   const gray = options.gray === true;
   const { onProgress, signal } = hooks;
   const typed = options.name ?? options.fileName ?? input.outputName ?? defaultCompressName(input);
@@ -105,6 +133,15 @@ export async function compressPdf(input, options = {}, hooks = {}) {
   // picked); without pages that can be found it is as damaged as one that can't be read.
   const pages = viewerPages(doc);
   const pageCount = pages.length;
+  const canKeep = !hasPassword && !wasEncrypted(doc) && !wasUnmarked(doc) && !wasMended(doc);
+  const base = { name, type: 'application/pdf', pageCount, originalSize: original.length };
+  if (canKeep && !gray && options.targetKB != null && original.length < options.targetKB * 1000) {
+    return {
+      file: { ...base, bytes: original.slice(), keptOriginal: true, imagesReduced: 0, gray: null },
+      canShrink: false,
+    };
+  }
+  let canShrink;
   let bytes;
   let imagesReduced = 0;
   let outcome = null;
@@ -113,6 +150,7 @@ export async function compressPdf(input, options = {}, hooks = {}) {
     const maxPageSide = pages.reduce((m, page) => Math.max(m, pageSide(ctx, page.node)), 0);
     const maxDimension = maxDimensionFor(maxPageSide, level.dpi);
     const images = findImages(ctx, pages);
+    canShrink = images.size > 0 || gray;
     const total = pages.length + images.size + (gray ? pages.length : 0) + 1;
     let done = 0;
     onProgress?.(0, total);
@@ -159,22 +197,13 @@ export async function compressPdf(input, options = {}, hooks = {}) {
     if (e instanceof UserError || e instanceof PasswordError || e?.name === 'CancelledError') throw e;
     throw new UserError('pdf_process_failed');
   }
-  // A saving under 1% isn't worth a re-encoded copy: the original is kept, and says so. Not one
-  // restricted by an owner password, which every tool takes off, nor one with Usugami's own
-  // watermark, which no tool keeps (the app's asItIs); nor one whose page tree had to be mended,
-  // which the app keeps only as its mended copy; nor one Black and white turned gray: the user asked
-  // for gray.
-  const keptOriginal = !outcome?.changed && !hasPassword && !wasEncrypted(doc) && !wasUnmarked(doc) && !wasMended(doc)
-    && savedPercent(original.length, bytes.length) == null;
+  // With a limit even a fraction of a percent can matter. Preserve password removal,
+  // removal of an old Usugami mark, a repaired page tree and a requested change to gray.
+  const keptOriginal = canKeep && !outcome?.changed && (options.targetKB == null
+    ? savedPercent(original.length, bytes.length) == null : bytes.length >= original.length);
   return {
-    name,
-    bytes: keptOriginal ? original.slice() : bytes,
-    type: 'application/pdf',
-    pageCount,
-    keptOriginal,
-    originalSize: original.length,
-    imagesReduced,
-    gray: outcome,
+    file: { ...base, bytes: keptOriginal ? original.slice() : bytes, keptOriginal, imagesReduced, gray: outcome },
+    canShrink,
   };
 }
 
@@ -229,7 +258,7 @@ export function compressNotes(outcomes) {
     // nothing had happened; made gray and no smaller: that it is gray now.
     const messages = [];
     if (colorLeft(result)) messages.push({ key: 'pdf_gray_partial', args: [] });
-    if (notSmaller(result)) {
+    if (result.targetKB == null && notSmaller(result)) {
       const key = result.keptOriginal ? 'pdf_no_reduction' : madeGray(result) ? 'pdf_gray_not_smaller' : 'pdf_not_smaller';
       messages.push({ key, args: [] });
     }
@@ -239,7 +268,7 @@ export function compressNotes(outcomes) {
   const partial = outcomes.filter((o) => o.result && colorLeft(o.result)).map((o) => o.name);
   // A PDF kept as it was says so under its name; those not kept that came out no smaller are named:
   // first those made gray, then the others (those with a password).
-  const unchanged = outcomes.filter((o) => o.result && !o.result.keptOriginal && notSmaller(o.result));
+  const unchanged = outcomes.filter((o) => o.result && o.result.targetKB == null && !o.result.keptOriginal && notSmaller(o.result));
   const grayed = unchanged.filter((o) => madeGray(o.result)).map((o) => o.name);
   const others = unchanged.filter((o) => !madeGray(o.result)).map((o) => o.name);
   const messages = [];

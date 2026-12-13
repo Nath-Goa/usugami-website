@@ -33,7 +33,7 @@ What it does to a PDF:
   flatten.md), and the PDF made has a sound tree.
 - **Black and white** (`gray: true`, off by default): every colour the PDF draws turned into a shade
   of gray, text staying text and drawings staying drawings; see "Black and white" below.
-- **Never bigger:** a PDF that doesn't get at least 1% smaller is handed back byte for byte
+- At a fixed level a PDF that doesn't get at least 1% smaller is handed back byte for byte
   (`keptOriginal: true`). A PDF opened with a password is always saved again, **without the
   password**, even if no smaller (as every tool's PDFs are). A PDF locked only against changes
   (an owner password, none to open it) opens without asking but is never kept as it was either:
@@ -73,6 +73,17 @@ const out = await compressPdf(
 - `input`: `{ name, bytes, password? }` (a PdfSource's `name`, `bytes` and `password` fit). An empty
   password counts as none. `input.outputName` is another way to give the name.
 - `options.level`: one of `LEVEL_ORDER` (default `'recommended'`); anything else is a `RangeError`.
+- `options.targetKB` is an optional positive integer up to 2147483647. It overrides the
+  level for this PDF. The limit is exclusive and one kB is 1,000 bytes. The screen reads MB
+  with `targetFromMB` in `engine/compress/target-size.js`. It accepts local digits, a decimal
+  comma, a point or the Arabic decimal separator, down to 0.001 MB.
+- Keep a fitting original byte for byte when possible. Removing passwords and marks, repairing
+  page trees and converting to gray still take precedence. Otherwise try 240, 200, 175, 150,
+  125, 100, 75 and 50 dpi at JPEG quality 92, 85, 77, 68, 58, 48, 38 and 28. Each trial uses
+  the original bytes. Stop at the first fit, or return the smallest measured copy. Even a
+  saving below 1% counts toward a limit. When no picture can shrink, one trial suffices.
+  The result carries `targetKB` so the file row checks its current bytes, including any
+  new watermark. See `tests/target-size.test.mjs`.
 - `options.gray`: `true` for Black and white (the screen's switch, the app's `gray` argument of
   `compress` and `CompressJob`); anything else, or none, is off. With several PDFs the one switch
   goes for all of them: pass the same value to every call.
@@ -81,7 +92,9 @@ const out = await compressPdf(
   `defaultCompressName(input)`. For several PDFs the screen makes the names unique first:
   `uniqueNames(names, 'Compressed')` (core/names.js), as the app's `compressEach` does; a ZIP of
   them is named `Compressed_PDFs`.
-- `hooks.onProgress(done, total)`: `total` = pages + images + 1 (saving), plus the pages again with
+- `hooks.onProgress(done, total)` covers the trials in 100 steps apiece for a size target,
+  ending on completion even when a trial fits early. At a fixed level `total` is the number
+  of pages plus images plus one for saving, plus the pages again with
   Black and white (each counted as it is turned gray). It starts at `(0, total)`, counts each page
   as its drawing is followed (all of them at once when there are no images to measure) and each
   image as it is done, and ends at `(total, total)`. It never goes back. Use it as a fraction.
@@ -93,7 +106,7 @@ const out = await compressPdf(
   stored again in slices, a pause between the steps: a 50-page scan (1654 × 2339 JPEG pages) at 4x
   CPU throttling went from a ~300 ms task on every page to a few over 200 ms in all.
 - Returns an OutputFile plus:
-  - `keptOriginal`: the PDF couldn't be made at least 1% smaller, so `bytes` is a copy of the input,
+  - `keptOriginal` means that `bytes` is a copy of the input,
     byte for byte (never for a PDF that had a password, was restricted by an owner password,
     carried Usugami's watermark or had its page tree mended: those are saved anew).
   - `originalSize`: the input's size in bytes.
@@ -215,7 +228,7 @@ Where the app decides it (`PdfToolsEngine.compressTo`, `ResultMarker.bringTo`, `
 `pdf_compress_action_many` (one "Compress {1} PDF", other "Compress {1} PDFs"), `compression_title`
 "Compression", the level labels above, `pdf_compress_note` "Text and drawings stay sharp. Images are
 reduced where it saves space.", `compression_for_all` "Compression for all PDFs",
-`compression_for_all_hint` "Change one below to give it a level of its own.", the Black and white
+`compression_for_all_hint` "Choose a level or size for each PDF below.", the Black and white
 switch row `compress_gray` "Black and white" with its detail `compress_gray_detail` "Turn colors
 into shades of gray" (several PDFs: `compress_gray_detail_many` "Turn the colors of all PDFs into
 shades of gray"), and for the result `compressed_from`, `original_kept`, `gray_color_left`,

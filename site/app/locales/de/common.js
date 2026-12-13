@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'Unterschrift, unterzeichnen, Signatur, signieren, E-Signatur, Initialen, Kürzel, paraphieren, Formular unterschreiben, Vertrag',
   search_keywords_page_numbers: 'Nummerierung, nummerieren, Seitennummerierung, Zahlen, paginieren, Paginierung, Fußzeile, Fusszeile, Kopfzeile',
   search_keywords_watermark: 'Stempel, vertraulich, Entwurf, Muster, Kopie, Copyright, Überlagerung',
-  search_keywords_compress: 'verkleinern, kleiner, Größe reduzieren, Grösse, Dateigröße, Dateigrösse, Komprimierung, optimieren, schrumpfen, E-Mail, schwarz-weiß, Schwarzweiß, schwarz-weiss, Graustufen, grau, monochrom, für den Versand verkleinern, Anhang, Upload',
+  search_keywords_compress: 'verkleinern, kleiner, Größe reduzieren, Grösse, Dateigröße, Dateigrösse, Komprimierung, optimieren, schrumpfen, E-Mail, schwarz-weiß, Schwarzweiß, schwarz-weiss, Graustufen, grau, monochrom, für den Versand verkleinern, Anhang, Upload, Zielgröße, Größenlimit, unter 1 MB',
   search_keywords_redact: 'schwärzen, unkenntlich machen, verbergen, verstecken, zensieren, verdecken, abdecken, anonymisieren, privat, vertraulich, geheim, sensibel',
   search_keywords_flatten: 'Formular, Formularfelder, Felder, Anmerkungen, Annotationen, Kommentare, sperren, fixieren, ausfüllbar',
   search_keywords_reader: 'öffnen, ansehen, anzeigen, betrachten, Viewer, Reader, bearbeiten, Anmerkung, Notiz, schreiben, tippen, Stift, markieren, Formen, Pfeil, Bild, auswählen, suchen, finden, zoomen, vergrößern, vergrössern',

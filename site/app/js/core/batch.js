@@ -22,7 +22,7 @@ import { listOfNames } from './names.js';
  * @param {(id, name: string) => void} o.onRename   as typed
  * @param {(id) => void} o.onRemove
  * @param {() => void} [o.onAdd]
- * @param {{ label?: string, options: { value, label }[], valueOf(id), onChange(id, value) }} [o.choice]
+ * @param {{ label?: string, options: { value, label }[], valueOf(id), onChange(id, value), heading?: Function }} [o.choice]
  * @returns {HTMLElement} el.setItems(items), el.refreshChoices(), el.setAddDisabled(b)
  */
 export function batchList({ items, nameOf, onRename, onRemove, onAdd, addLabel, choice, options, suffix = '.pdf', thumbnails = true } = {}) {
@@ -38,6 +38,7 @@ export function batchList({ items, nameOf, onRename, onRemove, onAdd, addLabel, 
   const makeCard = (item) => {
     const parts = [];
     let choiceEl = null;
+    let choiceHeading = null;
     if (options) {
       const extra = options(item.id);
       if (extra) parts.push(extra);
@@ -51,9 +52,10 @@ export function batchList({ items, nameOf, onRename, onRemove, onAdd, addLabel, 
         label: choice.label ? undefined : choice.ariaLabel,
         onChange: (v) => choice.onChange(item.id, v),
       });
-      parts.push(h('div', { class: 'ui-batch-choice' },
-        choice.label ? h('span', { class: 'ui-batch-choice-label', id: labelId }, choice.label) : null,
-        choiceEl));
+      const label = choice.label ? h('span', { class: 'ui-batch-choice-label', id: labelId }, choice.label) : null;
+      choiceHeading = choice.heading?.(label, (v) => choice.onChange(item.id, v), item.name);
+      choiceHeading?.setValue(choice.valueOf(item.id));
+      parts.push(h('div', { class: 'ui-batch-choice' }, choiceHeading ?? label, choiceEl));
     }
     const field = textField({
       label: t('file_name'),
@@ -76,7 +78,7 @@ export function batchList({ items, nameOf, onRename, onRemove, onAdd, addLabel, 
       pages: item.pages,
     });
     const wrap = h('div', { class: 'ui-batch-item', role: 'listitem' }, cardEl);
-    return { wrap, card: cardEl, field, choiceEl, item };
+    return { wrap, card: cardEl, field, choiceEl, choiceHeading, item };
   };
 
   const setItems = (next) => {
@@ -130,7 +132,11 @@ export function batchList({ items, nameOf, onRename, onRemove, onAdd, addLabel, 
   };
   root.refreshChoices = () => {
     if (!choice) return;
-    for (const [id, c] of cards) c.choiceEl?.setValue(choice.valueOf(id));
+    for (const [id, c] of cards) {
+      const value = choice.valueOf(id);
+      c.choiceEl?.setValue(value);
+      c.choiceHeading?.setValue(value);
+    }
   };
   root.refreshNames = () => {
     for (const [id, c] of cards) if (document.activeElement !== c.field.input) c.field.setValue(nameOf(id) ?? '');

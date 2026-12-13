@@ -208,7 +208,7 @@ export class ResultMarker {
         const { markPdf } = await engine();
         const bytes = await markPdf(made.bytes, wanted, { signal });
         // Saved anew, a PDF Compress kept as it was isn't that PDF any more.
-        const file = bytes ? { ...made, bytes, keptOriginal: false } : made;
+        const file = bytes ? { ...made, bytes, keptOriginal: false, marked: true } : made;
         e.state.marked = { key, file };
         updates.push({ e, file, mark: wanted });
       } catch (err) {

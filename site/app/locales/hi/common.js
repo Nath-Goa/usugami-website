@@ -90,7 +90,7 @@ export default {
   search_keywords_sign: 'हस्ताक्षर, दस्तख़त, साइन, sign, signature, फ़ॉर्म पर साइन, अनुबंध, sign a form',
   search_keywords_page_numbers: 'नंबर, क्रमांक, पेज संख्या, page numbers, numbering',
   search_keywords_watermark: 'मुहर, स्टैम्प, गोपनीय, watermark, stamp',
-  search_keywords_compress: 'छोटा करें, साइज़ घटाएं, कम करें, ब्लैक एंड व्हाइट, श्वेत-श्याम, ग्रेस्केल, ग्रे, स्लेटी, मोनोक्रोम, compress, shrink, reduce size, black and white, grayscale, gray, grey, monochrome, ईमेल के लिए छोटा, अटैचमेंट, email, attachment, upload',
+  search_keywords_compress: 'छोटा करें, साइज़ घटाएं, कम करें, ब्लैक एंड व्हाइट, श्वेत-श्याम, ग्रेस्केल, ग्रे, स्लेटी, मोनोक्रोम, compress, shrink, reduce size, black and white, grayscale, gray, grey, monochrome, ईमेल के लिए छोटा, अटैचमेंट, email, attachment, upload, आकार सीमा, 1 MB से कम',
   search_keywords_redact: 'छिपाएं, काला करें, गोपनीय, सेंसर, redact, hide, censor',
   search_keywords_flatten: 'फ़ॉर्म, फ़ील्ड, टिप्पणी, लॉक, flatten, form',
   search_keywords_reader: 'खोलें, खोलना, देखें, देखना, व्यूअर, रीडर, पढ़ना, एडिट, संपादित, एनोटेशन, टिप्पणी, नोट, लिखें, टाइप, पेन, मार्कअप, निशान, शेप, तीर, ऐरो, तस्वीर, सिलेक्ट, ढूंढें, ज़ूम, open, view, viewer, reader, look at, edit, annotation, note, write, type, pen, markup, shape, arrow, picture, select, find, zoom',
