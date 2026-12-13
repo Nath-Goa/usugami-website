@@ -105,7 +105,7 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
 - `LANGUAGES`: the nine of AppLanguage.kt, in its order, each under its own name and `dir` (`en` English,
   `fr` Français, `es` Español, `hi` हिन्दी, `de` Deutsch, `pt` Português (Brasil), `id` Bahasa
   Indonesia, `it` Italiano, `ar` العربية, the one with `dir: 'rtl'`), from `locales/languages.js`. The
-  Android app has Italian and Arabic on its main branch, not in its release 4.2.0.
+  Android app has the same nine since its release 4.3.0.
 - `formatSize(bytes)`: as Android's `formatShortFileSize`: 1000-based, 2 decimals below 1, 1
   below 10, none from 10: "532 B", "619 kB", "2.4 MB", "0.96 MB". Units are strings
   (`web_size_b` ... `web_size_pb`, `web_size_format`).
@@ -117,12 +117,12 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
 
 ### Differences from the app (Italian and Arabic)
 
-The app's strings, its Home search words and its Arabic rules are the app's own (read from its main
-branch, the commit `APP_TAG_NEXT` of `tests/harness.mjs` names, until it is released). What the web
-cannot do as the app does, or does otherwise:
+The app's strings, its Home search words and its Arabic rules are the app's own (read from its release
+4.3.0, the tag `APP_TAG` of `tests/harness.mjs` names). Arabic is not read by text recognition, in
+the app or on the web (neither ML Kit nor Usugami OCR's models read it), so that is no difference: in
+Arabic the Text language starts on English and Arabic is not on its list, as in the app
+(`defaultOcrLanguage('ar') === 'en'`). What the web cannot do as the app does, or does otherwise:
 
-- **Arabic is not read** by text recognition: nothing the app uses reads it either. In Arabic the
-  Text language starts on English and Arabic is not on its list (`defaultOcrLanguage('ar') === 'en'`).
 - **Italian** is read by Tesseract's `ita` data (about 1.6 MB, 5.7 MB with the engine, fetched when
   Italian is first chosen to read), not by the app's ML Kit or PaddleOCR Latin model: see `ocr.md`.
 - **The Arabic screen font** is carried by the site (Noto Sans Arabic, about 50 KB a weight, fetched
@@ -564,7 +564,7 @@ Each exports `mount(ctx)`. Also exported, for reuse:
 - `sponsors.js` (`GitHubSponsorsScreen`): the other way, in four steps, the first with "Open
   GitHub" to `ANDROID_SOURCE_URL`: the app's repository, whose Sponsor button the second step
   names (its `.github/FUNDING.yml` lists both ways), as in the app.
-- `about.js`: `APP_VERSION` (`'4.2.0'`, the version of the Android app the web app follows: change
+- `about.js`: `APP_VERSION` (`'4.3.0'`, the version of the Android app the web app follows: change
   it with each release the web app catches up with), `ANDROID_SOURCE_URL`, `appIcon()`. The name under the
   icon is `about_edition_name_standard` ("Usugami™"), the one place in the app where the name
   carries the trademark sign, as on the Android app's About screen. About links the

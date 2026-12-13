@@ -43,16 +43,13 @@ export const outputDir = join(root, 'tests', 'output');
 
 /**
  * The Android app's repository (next to this one, or where USUGAMI_APP_REPO says) and the release
- * the web app's strings come from (USUGAMI_APP_TAG, else v4.2.0): the strings checks compare with
- * the text the app was released with, not with what its working tree holds since.
+ * the web app's strings, version, languages, sizes and privacy policy come from (USUGAMI_APP_TAG, else
+ * v4.3.0): the checks compare with the text the app was released with, not with what its working tree
+ * holds since. When the app releases another version, move this tag to it and run the three import
+ * checks again (docs/ARCHITECTURE.md).
  */
 export const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
-export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.2.0';
-
-// The app's main branch, unreleased: it stands in for the next release's tag. The strings of Italian and
-// Arabic (and the one key `ocr_italian` added to the other languages) are read from this commit; when the
-// app is released, replace it by that tag and delete NEXT_ADDED (tests/strings.test.mjs).
-export const APP_TAG_NEXT = process.env.USUGAMI_APP_TAG_NEXT || '326899e0';
+export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.3.0';
 
 /**
  * The app's res/`folder`/strings.xml as released (APP_TAG, or `tag`), or null where the repository or

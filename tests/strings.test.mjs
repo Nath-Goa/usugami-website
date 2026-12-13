@@ -4,11 +4,9 @@
 // - tools/import-strings.mjs reads Android's strings.xml the way the app does;
 // - when the Android app's repository is next to this one (../pdfer, not on GitHub's runners),
 //   every app-named English string equals its strings.xml text as the app was released (its tag,
-//   harness.mjs's APP_TAG, not its working tree), and its six translations (French, Spanish,
-//   Hindi, German, Portuguese and Indonesian) import cleanly from it. Italian and Arabic are not
-//   released yet: they, and the one key (ocr_italian) the app's main branch added to the seven
-//   languages, are read from APP_TAG_NEXT, a commit of that branch; the main branch may add nothing
-//   else to the seven before the release, or the test says so (NEXT_ADDED);
+//   harness.mjs's APP_TAG, not its working tree), and its eight translations (French, Spanish,
+//   Hindi, German, Portuguese, Indonesian, Italian and Arabic) import cleanly from it and are what
+//   its strings.xml says; with no repository or tag the comparisons are skipped, with a message;
 // - in every language folder: only keys English has, each in the file English has it in, the same
 //   {1} {2} as English, every web_ string English has, a plural with "other" and every form its
 //   language's plural rules pick, and no text that is just its key; tp() picks the right form for
@@ -19,12 +17,12 @@
 //   node tests/strings.test.mjs
 //   USUGAMI_APP_REPO=<folder> node tests/strings.test.mjs   the app's repository is elsewhere
 //   USUGAMI_APP_TAG=<tag> node tests/strings.test.mjs       another release of the app
-//   USUGAMI_APP_TAG_NEXT=<commit> node tests/strings.test.mjs   another commit for Italian and Arabic
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, cp } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { assert, root, appRepo, APP_TAG, APP_TAG_NEXT, releasedApp, releasedStringsXml } from './harness.mjs';
+import { execFileSync } from 'node:child_process';
+import { assert, root, appRepo, APP_TAG, releasedApp, releasedStringsXml } from './harness.mjs';
 import { stripJsComments } from '../tools/check-site.mjs';
 import {
   parseStringsXml, androidUnescape, androidToPlaceholders, placeholders, importLanguage, readLocale,
@@ -43,42 +41,20 @@ async function test(name, fn) {
 const locales = join(root, 'site/app/locales');
 const appJs = join(root, 'site/app/js');
 // The Android app's strings as released (harness.mjs's appRepo and APP_TAG), laid out as its
-// repository is, or null where the repository or the tag isn't here: the seven languages of the
-// release, with the keys the app's main branch has added to them since (NEXT_ADDED); and Italian and
-// Arabic, which are not released yet, from that branch (APP_TAG_NEXT).
-const LANGS = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id'];
-const NEXT_LANGS = ['it', 'ar'];
-// The keys the main branch has added to the seven languages since APP_TAG: the Italian name of the
-// text recognition language. When the app is released, APP_TAG_NEXT becomes that tag and this list goes.
-const NEXT_ADDED = ['ocr_italian'];
+// repository is, or null where the repository or the tag isn't here: the nine languages of the release.
+const LANGS = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id', 'it', 'ar'];
 
-/** An Android <string> or <plurals> element of `xml` by name, or null. */
-function resourceElement(xml, name) {
-  const m = new RegExp(`^[ \\t]*<(string|plurals)\\s+name="${name}"[^>]*?(?:/>|>[\\s\\S]*?</\\1>)[ \\t]*\\r?\\n?`, 'm').exec(xml);
-  return m ? m[0] : null;
-}
-
-/** The released app folder (APP_TAG) with the NEXT_ADDED elements of APP_TAG_NEXT added to each strings.xml. */
-async function releasedWithNextAdded(folders) {
-  const dir = await releasedApp(folders);
-  if (!dir) return null;
-  for (const folder of folders) {
-    const file = join(dir, 'app/src/main/res', folder, 'strings.xml');
-    const next = releasedStringsXml(folder, APP_TAG_NEXT);
-    if (next === null) return null;
-    let xml = await readFile(file, 'utf8');
-    for (const key of NEXT_ADDED) {
-      const element = resourceElement(next, key);
-      if (element === null) throw new Error(`${folder}/strings.xml at ${APP_TAG_NEXT} has no ${key}`);
-      xml = xml.replace(/<\/resources>/, () => element.endsWith('\n') ? `${element}</resources>` : `${element}\n</resources>`);
-    }
-    await writeFile(file, xml);
+const released = await releasedApp(LANGS.map(valuesFolder));
+// The tag is there but is a release older than the web app's languages (or has no strings.xml for one): not a missing
+// repository to skip for, but a pin that is wrong.
+const tagIsThere = (() => {
+  try {
+    execFileSync('git', ['-C', appRepo, 'rev-parse', '--verify', '--quiet', `${APP_TAG}^{commit}`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
   }
-  return dir;
-}
-
-const released = await releasedWithNextAdded(LANGS.map(valuesFolder));
-const next = released && await releasedApp(['values', ...NEXT_LANGS.map(valuesFolder)], APP_TAG_NEXT);
+})();
 const appXml = released && join(released, 'app/src/main/res/values/strings.xml');
 
 /** Every locales/<lang>/*.js file, as lang -> ns -> strings. */
@@ -195,7 +171,7 @@ await test('plurals: each language has the forms its rules pick, and tp() gives 
     for (const f of ['i18n.js', 'settings.js']) await cp(join(appJs, 'core', f), join(dir, 'js/core', f));
     await cp(locales, join(dir, 'locales'), { recursive: true });
     const codes = ['en', ...[...all.keys()].filter((c) => c !== 'en')];
-    for (const code of [...LANGS, ...NEXT_LANGS]) assert(codes.includes(code), `locales/${code} is there`);
+    for (const code of LANGS) assert(codes.includes(code), `locales/${code} is there`);
     await writeFile(join(dir, 'locales/languages.js'), `export const LANGUAGES = ${JSON.stringify(codes.map((code) => ({ code, name: code, dir: 'ltr' })))};\n`);
     const i18n = await import(pathToFileURL(join(dir, 'js/core/i18n.js')).href);
 
@@ -403,7 +379,12 @@ await test('import-strings writes each key into its English file, keeps web_ tra
   }
 });
 
-if (!released) {
+if (!released && tagIsThere) {
+  await test(`the app at ${APP_TAG} has a strings.xml for each of the web app's nine languages`, async () => {
+    const lacking = LANGS.map(valuesFolder).filter((folder) => releasedStringsXml(folder) === null);
+    assert(!lacking.length, `the app's tag ${APP_TAG} has no res/${lacking.join(', res/')}/strings.xml, so it is not the release the web app's nine languages come from: move APP_TAG in tests/harness.mjs to the release that has them`);
+  });
+} else if (!released) {
   console.log(`skip - the comparisons with the Android app's strings.xml: ${appRepo} or its tag ${APP_TAG} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
 } else {
   await test(`every app-named English string is the app's strings.xml text as released (${APP_TAG}), exactly (plurals too)`, async () => {
@@ -415,10 +396,10 @@ if (!released) {
     assert(result.translated === appNamed && appNamed > 500, `app strings compared: ${result.translated} of ${appNamed}`);
   });
 
-  await test('the app\'s six translations import with every placeholder in place (Indonesian from values-in)', async () => {
+  await test('the app\'s eight translations import with every placeholder in place (Indonesian from values-in)', async () => {
     assert(valuesFolder('id') === 'values-in' && valuesFolder('pt') === 'values-pt' && valuesFolder('en') === 'values', 'the resource folders');
     const { untranslatable } = parseStringsXml(await readFile(appXml, 'utf8'));
-    for (const lang of ['fr', 'es', 'hi', 'de', 'pt', 'id']) {
+    for (const lang of LANGS.filter((l) => l !== 'en')) {
       const result = await importLanguage({ lang, appDir: released, localesDir: locales, existingDir: join(tmpdir(), 'usugami-no-such-folder') });
       assert(!result.problems.length, `${lang}: ${result.problems.join('\n')}`);
       const app = result.missing.filter((k) => !k.startsWith('web_'));
@@ -430,28 +411,10 @@ if (!released) {
       }
     }
   });
-}
 
-if (!released || !next) {
-  console.log(`skip - Italian and Arabic against the app's strings.xml: ${appRepo} or its commit ${APP_TAG_NEXT} isn't here`);
-} else {
-  await test(`the app's main branch (${APP_TAG_NEXT}) has added to the seven languages only ${NEXT_ADDED.join(', ')}, and changed none of their strings`, async () => {
-    for (const lang of LANGS) {
-      const folder = valuesFolder(lang);
-      const was = parseStringsXml(releasedStringsXml(folder)).strings;
-      const now = parseStringsXml(releasedStringsXml(folder, APP_TAG_NEXT)).strings;
-      const added = [...now.keys()].filter((k) => !was.has(k));
-      assert(added.join() === NEXT_ADDED.join(), `${folder}: the main branch has added ${added.join() || '(nothing)'} since ${APP_TAG}, not ${NEXT_ADDED.join()}: import it, then list it in NEXT_ADDED (or wait for the release)`);
-      const gone = [...was.keys()].filter((k) => !now.has(k));
-      assert(!gone.length, `${folder}: the main branch has dropped ${gone}`);
-      const changed = [...was].filter(([k, v]) => JSON.stringify(now.get(k)) !== JSON.stringify(v)).map(([k]) => k);
-      assert(!changed.length, `${folder}: the main branch has changed ${changed} since ${APP_TAG}`);
-    }
-  });
-
-  await test(`every language's strings are what its strings.xml says: the seven as released plus ${NEXT_ADDED.join(', ')}, Italian and Arabic as of ${APP_TAG_NEXT}`, async () => {
-    for (const [lang, appDir] of [...LANGS.filter((l) => l !== 'en').map((l) => [l, released]), ...NEXT_LANGS.map((l) => [l, next])]) {
-      const result = await importLanguage({ lang, appDir, localesDir: locales });
+  await test(`every language's strings are what its strings.xml says as released (${APP_TAG}): the eight translations, nine languages with English`, async () => {
+    for (const lang of LANGS.filter((l) => l !== 'en')) {
+      const result = await importLanguage({ lang, appDir: released, localesDir: locales });
       assert(!result.problems.length, `${lang}: ${result.problems.join('\n')}`);
       const app = result.missing.filter((k) => !k.startsWith('web_'));
       assert(!app.length, `${lang}: app strings not translated in the app: ${app}`);
@@ -463,7 +426,7 @@ if (!released || !next) {
 
   await test('Italian and Arabic carry the app\'s plurals: Italian one, many and other; Arabic zero, one, two, few, many and other', async () => {
     for (const [lang, forms] of [['it', 'many,one,other'], ['ar', 'few,many,one,other,two,zero']]) {
-      const result = await importLanguage({ lang, appDir: next, localesDir: locales, existingDir: join(tmpdir(), 'usugami-no-such-folder') });
+      const result = await importLanguage({ lang, appDir: released, localesDir: locales, existingDir: join(tmpdir(), 'usugami-no-such-folder') });
       const plurals = [...result.files.values()].flatMap((strings) => Object.entries(strings)).filter(([, v]) => !isString(v));
       assert(plurals.length >= 44, `${lang}: plurals: ${plurals.length}`);
       for (const [k, v] of plurals) assert(Object.keys(v).sort().join() === forms, `${lang}: ${k} has ${Object.keys(v)}`);
@@ -472,5 +435,4 @@ if (!released || !next) {
 }
 
 if (released) await rm(released, { recursive: true, force: true });
-if (next) await rm(next, { recursive: true, force: true });
 console.log(`${count} tests passed in ${((Date.now() - started) / 1000).toFixed(1)} s`);

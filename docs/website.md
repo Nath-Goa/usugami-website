@@ -29,24 +29,27 @@ The content comes from the Android app's repository: `README.md` (features, edit
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
 version) and `fastlane/metadata/android/en-US/`. When those change (a new release, a new size, a
 new edition, a new install note, a policy update), change the pages to match. Things that date:
-the latest version and its date on Download (4.2.0, 11 December 2026, the date its CHANGELOG.md
-gives), the editions' sizes (Usugami.apk about 19 MB, Usugami-lite.apk about 5.0 MB,
-Usugami-ocr.apk about 16 MB; Home's hero note, copied into the tool pages, gives Usugami.apk's), the
-"developer verification" answer ("As of December 2026"), and the policies' effective dates (the
-Android app's 9 December 2026, the web part's 13 December 2026, the day the Arabic screens' font was
-added to it: the web part's changes with its own text, the Android app's with the policy, not with
-every release, and 4.2.0 left `PRIVACY.md` as it was). With the app's repository next
-to this one, `tests/site.test.mjs` compares the sizes, the version and its date, the seven
-languages and the whole policy with it as released (the tag `v4.2.0`), so it fails on the maintainer's PC until the pages follow
-a change there. The app's main branch is ahead of its release: it has Italian and Arabic (the commit
-`APP_TAG_NEXT` of `tests/harness.mjs` names), and its `PRIVACY.md` lists Italian among the languages
-the Latin text-recognition model reads. The pages say of the Android app only what its release says;
-the test reads that commit for one thing, the nine languages of its `locales_config.xml`, which the web app's languages
-must equal. When the app releases them: replace `APP_TAG_NEXT` and delete `NEXT_ADDED` as
-`tests/harness.mjs` and `tests/strings.test.mjs` say, then move the pages to the new tag: the version
-and its date, the "Languages" and text recognition cards on Home, Download's "all seven of Usugami's"
-and the text-recognition lists on the tool pages (the Android app reads Italian too), the sizes
-(Lite about 5.2 MB), and, word for word, the Android part of Privacy (which then lists Italian), with its date.
+the latest version and its date on Download (4.3.0, 13 December 2026, the date its CHANGELOG.md
+gives), the editions' sizes (Usugami.apk about 20 MB, Usugami-lite.apk about 5.2 MB,
+Usugami-ocr.apk about 17 MB: the real size of each file of the GitHub release, in whole MB for the
+two big editions and with one decimal for Lite; Home's hero note, copied into the tool pages, gives
+Usugami.apk's), the "developer verification" answer ("As of December 2026"), and the policies'
+effective dates (the Android app's 9 December 2026, the web part's 13 December 2026, the day the
+Arabic screens' font was added to it: the web part's changes with its own text, the Android app's
+with the policy's own date, not with every release; 4.2.0 left `PRIVACY.md` as it was, and 4.3.0
+changed only its list of the languages the Latin text-recognition model reads, which gained
+Italian, and kept its date). With the app's repository next to this one, `tests/site.test.mjs`
+compares the version and its date, the nine languages and the whole policy with it as released
+(the tag `v4.3.0`, `APP_TAG` of `tests/harness.mjs`), so it fails on the maintainer's PC until the
+pages follow a change there; the editions' sizes it compares with the release's real bytes, which
+are in the test (the GitHub release assets, with the date they were read), and with the app's
+README only within 1 MB, because the README's figures are rounded and are not always updated with
+the release. The pages say of the Android app only what its release says: the app's main branch
+may go on (a new language, a changed policy) before its next release without the test failing on
+a page that is right. When the app releases a new version, move `APP_TAG` (and the bytes in the
+test), then move the pages to that tag: the version and its date, the sizes, what Home's cards and
+Download say of the languages and of text recognition, and, word for word, the Android part of
+Privacy.
 
 What the pages say of the Android app must be true of each edition. Since 4.0.0, Usugami.apk has
 the internet permission, only so that Android's download manager can fetch Translate PDF's
@@ -349,8 +352,8 @@ screenshot, encode its WebP again the same way; the tests check that a phone loa
 ## Translating the pages
 
 The web app comes in nine languages (`site/app/locales/`, chosen on its first launch and in
-Settings): the Android app's seven of 4.2.0, and Italian and Arabic, which the app has on its main
-branch and will release. The website's pages are in English only. They name the web app's languages on Home
+Settings): the Android app's nine since its 4.3.0 (English, French, Spanish, Hindi, German,
+Portuguese (Brazil), Indonesian, Italian and Arabic). The website's pages are in English only. They name the web app's languages on Home
 (the Languages card, and the text recognition card for the languages it reads: eight, not Arabic) and on the text
 recognition pages (`tools/tool-pages.mjs`), which `tests/site.test.mjs` checks against
 `app/locales/languages.js` and `app/js/engine/ocr/languages.js`.
@@ -591,17 +594,21 @@ Download, Privacy and the website's source and notices, promises offline use onl
 used once, and says the web app is "in English for now" exactly while `app/locales/languages.js`
 lists English alone, and names in its text recognition card and on `ocr-pdf/` every language the
 web app reads (`app/js/engine/ocr/languages.js`: eight) and says there that Arabic is not read;
-names in its Languages card the Android app's seven languages of 4.2.0 and the web app's nine
-(`app/locales/languages.js`, which must be the nine of the app's main branch's `locales_config.xml`); Download links to the three APKs, the
+names in its Languages card the nine languages of both apps (`app/locales/languages.js`, which must be
+the nine of the app's `locales_config.xml` at the tag, in its order), that Arabic reads right to left
+in both, and that the web app sets Arabic in Noto Sans Arabic where the Android app uses the phone's fonts;
+Download links to the three APKs, the
 releases, the three Obtainium links, `nathank.me/usugami/`, the web app and the website's source
 and notices, has the one-tap `fdroidrepos://` link with the repository fingerprint and the
 by-hand steps (Settings → Repositories → +), gives the F-Droid address and fingerprint, what the
 repository serves (Usugami OCR, without Translate PDF) and the signing certificate, and every
 `<pre>` either wraps (`select-all`) or is focusable and named; what the pages say of the Android
-app is the app's 4.2.0: the editions' sizes (about 19, 5.0 and 16 MB on Download, Home's edition
+app is the app's 4.3.0: the editions' sizes (about 20, 5.2 and 17 MB on Download, Home's edition
 cards and its hero note), Usugami.apk's internet permission and why (Home, Download, Privacy),
 "no internet permission" only in sentences about Usugami Lite or Usugami OCR (or in their edition
-cards), ARM phones for Usugami.apk and Usugami OCR, the seven languages (and the web app's nine), Translate PDF's parts on
+cards), ARM phones for Usugami.apk and Usugami OCR, the nine languages and the eight that text recognition reads (Italian
+since 4.3.0, never Arabic: Home's cards, Download's notes on text recognition, Usugami OCR's and Translate PDF's
+languages), Translate PDF's parts on
 Home and Download (Usugami.apk only, the 40 MB pack, no internet after it, scanned pages, what the
 translator can change, the system log) and on no tool page, PDF to EPUB's and PDF to Word's
 cards on Home ("Only in the Android app, in all three editions.", and the web, e-mail and phone
@@ -611,10 +618,10 @@ date on Download,
 and the policy's effective date and Translate PDF section, in both lists of sections; and no page
 says what 4.0.0 made untrue (the old sizes, "Four languages", a 30 MB pack, Usugami-ocr.apk
 "bigger than Usugami.apk", "works on most phones"). With the app's repository next to this one
-(`../pdfer`, or `USUGAMI_APP_REPO`), the sizes are compared with its README, the version with
-`build.gradle.kts`, its date with `CHANGELOG.md`, the languages with `locales_config.xml` (seven
-as released, and the web app's nine with the one of the main branch), and the
-policy, word for word, with `PRIVACY.md`; Privacy's web part names the text-recognition download (about 5 to 8 MB, from
+(`../pdfer`, or `USUGAMI_APP_REPO`), the sizes are compared with the release's bytes (and its README
+within 1 MB), the version with `build.gradle.kts`, its date with `CHANGELOG.md`, the languages with
+`locales_config.xml` (nine, equal to the web app's in its order) and with the README's sentences on
+text recognition, and the policy, word for word, with `PRIVACY.md`; Privacy's web part names the text-recognition download (about 5 to 8 MB, from
 this same website), fonts (and the Arabic screens' font), local storage with the Usugami watermark settings, IndexedDB, the
 service worker and shared files, files opened with the installed app, Open showing a file in a
 browser tab, and that a share needs the service worker. It also scans the web app's own JavaScript (not `vendor/`,

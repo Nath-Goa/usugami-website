@@ -436,7 +436,7 @@ function pageChoiceTests() {
   equal(pagesProblem('1\u00a0,2', 6), FORMAT, 'a no-break space among the numbers');
   // An empty part, and anything that isn't a number or a range.
   for (const input of ['1,,2', '2,', ',', ',2', '1;2', '1-2-3', '-3', '3-', '1 2', '+1', '1.5']) equal(pagesProblem(input, 6), FORMAT, `"${input}": the format`);
-  // The digits and the comma of an Arabic keyboard are read (PdfPageSelection.normalized, as of the app's main branch).
+  // The digits and the comma of an Arabic keyboard are read (PdfPageSelection.normalized, as of the app's 4.3.0).
   equal(readPages('\u0663', 6), [2], 'an Arabic-Indic digit is a page number');
   equal(readPages('\u0661\u060C \u0663-\u0665', 6), [0, 2, 3, 4], 'Arabic-Indic digits and the Arabic comma');
   // Out of range: 0, above the count, a range that leaves it, a number too long for an Int.

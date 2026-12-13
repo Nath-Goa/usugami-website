@@ -50,9 +50,9 @@ cases; don't reinvent them.
 - **Fast.** Load only what a screen needs (tool modules, vendor libraries, fonts and OCR data are
   imported on demand). Keep the main thread responsive during long work: `await yieldToUI()`
   between pages and show progress.
-- **The Android app's languages**, nine in all: English, French, Spanish, Hindi, German, Portuguese
-  (Brazil) and Indonesian (the app's 4.2.0), and Italian and Arabic (its main branch), chosen on the
-  first launch and in Settings (see Strings). Arabic is written right to left (see Right to left);
+- **The Android app's languages**, nine in all (the app's since 4.3.0): English, French, Spanish,
+  Hindi, German, Portuguese (Brazil), Indonesian, Italian and Arabic, chosen on the first launch and
+  in Settings (see Strings). Arabic is written right to left (see Right to left);
   text recognition reads eight of them, not Arabic.
 - Style: 2-space indent, semicolons, single quotes, `const`/`let`, JSDoc on exported functions,
   short comments that say why. No frameworks. No TypeScript.
@@ -270,23 +270,26 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - `node tests/strings.test.mjs` (Node only, part of `npm test`) checks that each key is defined
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
-  app-named string is exactly its strings.xml English as the app was released (the tag
-  `tests/harness.mjs`'s `APP_TAG` names, v4.2.0, read with `git show`; `USUGAMI_APP_TAG` names
-  another), not as its working tree holds it since. Italian and Arabic are not released: their
-  strings, and the one key `ocr_italian` the app's main branch added to the other languages, are
-  read from the commit `APP_TAG_NEXT` names (`USUGAMI_APP_TAG_NEXT`), and the test fails if that
-  branch has added or changed anything else in the seven languages' strings (`NEXT_ADDED`: it is
-  how a key added before the release is noticed). When the app releases them, `APP_TAG_NEXT` becomes
-  the release's tag and `NEXT_ADDED` goes. `node tools/import-strings.mjs en --check --app
-  <folder>` shows the differences, with `<folder>` holding that release's `res` folders as the
-  repository does (`releasedApp` in `tests/harness.mjs` makes one). Redact PDF's screen test checks
-  its strings against the same release. In every other language's folder it checks that there are only keys
-  English has, each in the file English has it in, with the same `{1}` `{2}`, that every plural has
-  `other` and exactly the forms the language's plural rules pick (French, Spanish, Portuguese and
-  Italian also `many`, Indonesian `other` alone, Arabic `zero`, `one`, `two`, `few`, `many` and
-  `other`), that `tp()` picks the right one for 0, 1, 2 and 1 000 000 (and Arabic's for 3, 11, 100, 102
-  and 111), that no text is just its key, and that a browser set to `pt-PT`, `pt-BR`, `id-ID`, the old
-  `in`, `it-IT` or `ar-EG` gets `pt`, `id`, `it` or `ar`.
+  app-named string is exactly its strings.xml English as the app was released, and that each of the
+  eight other languages is what its strings.xml says, all nine read from the one tag
+  `tests/harness.mjs`'s `APP_TAG` names (v4.3.0, read with `git show`; `USUGAMI_APP_TAG` names
+  another), not from the app's working tree, which may be ahead of it; with no repository or no such
+  tag the comparisons are skipped, with a message (`tests/site.test.mjs` and `tests/rtl.test.mjs`
+  each say so too, in their own words, when they skip theirs). `APP_TAG` is the only pin
+  (`tests/site.test.mjs` and `tests/rtl.test.mjs` read the app's version, languages, README, privacy
+  policy and icons from the same tag): when the app releases a new version, move `APP_TAG` to its tag
+  and run the import checks again, `node tools/import-strings.mjs <lang> --check` for each language,
+  `node tools/import-mark-glyphs.mjs --check` and `node tests/strings.test.mjs`. `node
+  tools/import-strings.mjs en --check --app <folder>` shows the differences, with `<folder>` holding
+  that release's `res` folders as the repository does (`releasedApp` in `tests/harness.mjs` makes
+  one). Redact PDF's screen test checks its strings against the same release. In every other
+  language's folder it checks that there are only keys English has, each in the file English has it
+  in, with the same `{1}` `{2}`, that every plural has `other` and exactly the forms the language's
+  plural rules pick (French, Spanish, Portuguese and Italian also `many`, Indonesian `other` alone,
+  Arabic `zero`, `one`, `two`, `few`, `many` and `other`), that `tp()` picks the right one for 0, 1, 2
+  and 1 000 000 (and Arabic's for 3, 11, 100, 102 and 111), that no text is just its key, and that a
+  browser set to `pt-PT`, `pt-BR`, `id-ID`, the old `in`, `it-IT` or `ar-EG` gets `pt`, `id`, `it` or
+  `ar`.
 - The browser tests open the app with a language chosen: `withPage` (tests/harness.mjs) writes
   `language: 'en'` into `usugami.settings` before the app starts, so that more than one language
   doesn't stop every test at the language screen. A test of the first launch itself passes
@@ -301,9 +304,8 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 
 ### To add a language
 
-The web app has all nine of the Android app's (`locales/languages.js`): the seven of its 4.2.0 and
-Italian and Arabic, which its main branch has. When the app gets another, or its translations
-change (step 1 alone then):
+The web app has all nine of the Android app's (`locales/languages.js`, in the app's order). When the
+app gets another, or its translations change (step 1 alone then):
 
 1. `node tools/import-strings.mjs fr` (with the app's repository at `../pdfer`, or `--app <folder>`)
    writes `site/app/locales/fr/<ns>.js` from the app's `values-fr/strings.xml`, each key in the file
@@ -311,10 +313,10 @@ change (step 1 alone then):
    app doesn't translate (`translatable="false"`) and any translation whose `{1}` `{2}` don't match
    the English, and lists the `web_` keys still missing.
    Run it again whenever the app's translations change: it keeps the `web_` translations. A
-   language the app has not released yet is read from its main branch: take a commit, make a
-   folder with `git archive <commit> app/src/main/res` for `--app`, and name the commit
-   as `APP_TAG_NEXT` in `tests/harness.mjs` (the strings test reads the language from it, and
-   fails if the commit changed a string of a language already released). The app's glossary for the
+   language the app has not released yet can be read from its main branch: take a commit and make a
+   folder with `git archive <commit> app/src/main/res` for `--app`. The strings test reads every
+   language from the release `APP_TAG` names, so it fails on the new one until `APP_TAG` moves to the
+   release that has it. The app's glossary for the
    language gives the register (Italian: informal "tu", Arabic: Modern Standard Arabic) and what
    stays in Latin letters (brand names, PDF, EPUB, Word).
 2. Translate the `web_` strings it lists (about 118, in the namespace file each belongs to; run

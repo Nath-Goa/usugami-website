@@ -17,12 +17,12 @@
 // tools/build-tool-pages.mjs makes them (Home linking to each tool's, and a page about one kind of
 // file following its tool's), the mistakes in tools/tool-pages.mjs and in Home's cards the script
 // refuses, Home's features in the web app's sections and order (core/tools.js's SECTIONS, with a
-// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.2.0; with ../pdfer,
+// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.3.0; with ../pdfer,
 // compared with its README, version, changelog, languages and PRIVACY.md), and a Privacy page that
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
 import { chromium } from 'playwright';
-import { withPage, root, outputDir, APP_TAG, APP_TAG_NEXT } from './harness.mjs';
+import { withPage, root, outputDir, APP_TAG } from './harness.mjs';
 import { checkSite, stripJsComments } from '../tools/check-site.mjs';
 import { startServer } from '../tools/serve.mjs';
 import { buildToolPages, buttonLabel } from '../tools/build-tool-pages.mjs';
@@ -769,9 +769,9 @@ function checkContent() {
     const webCard = pageText(part(main, /<article class="card way" aria-labelledby="way-web">[\s\S]*?<\/article>/));
     const offline = webCard.split(/(?<=\.)\s+/).filter((s) => /offline/i.test(s));
     check(offline.length && offline.every((s) => /\bused\b/.test(s)), `home: the web app's card should promise offline use only for the tools used once: "${offline.join(' ')}"`);
-    // Languages: the Android app's seven (4.2.0), and the web app's own languages
-    // (site/app/locales/languages.js) as they are: the card names each of them, and says which are
-    // written right to left.
+    // Languages: nine in the Android app (4.3.0) and in the web app (site/app/locales/languages.js,
+    // which checkAppFacts compares with the app's locales_config.xml): the card names each of them,
+    // and says which are written right to left.
     const webApp = webLanguages();
     const codes = webApp.map((l) => l.code);
     check(codes.includes('en'), `home: couldn't read the web app's languages (${codes.join(', ')})`);
@@ -1015,18 +1015,17 @@ function checkHomeSections(main) {
 }
 
 /**
- * What the pages say of the Android app is what the app says of itself (4.2.0): the editions'
- * sizes, Usugami.apk's internet permission and why, ARM phones, the seven languages (the web app's: nine), Translate PDF
- * on Home and Download only, PDF to EPUB and PDF to Word on Home only, the version, and the
- * privacy policy (all of PRIVACY.md, with its effective date). Old facts that 4.0.0 made untrue
- * must not come back. With the app's repository next to this one (../pdfer, or USUGAMI_APP_REPO;
- * not on GitHub's runners), the sizes, version, dates, languages and policy are also compared with
- * its README.md, build.gradle.kts, CHANGELOG.md, locales_config.xml and PRIVACY.md as they were
- * released (the tag APP_TAG of harness.mjs, read with git show), not as its working tree holds them:
- * the app's main branch goes on (a new language, a changed policy) before its next release, and the
- * pages follow the release. The one thing read from the main branch (APP_TAG_NEXT) is its
- * locales_config.xml: the web app's languages must be its nine (Italian and Arabic are the web app's
- * before they are released).
+ * What the pages say of the Android app is what the app says of itself (4.3.0): the editions'
+ * sizes, Usugami.apk's internet permission and why, ARM phones, the nine languages (both apps') and
+ * the eight the text recognition reads, Translate PDF on Home and Download only, PDF to EPUB and PDF
+ * to Word on Home only, the version, and the privacy policy (all of PRIVACY.md, with its effective
+ * date). Old facts that 4.0.0 made untrue must not come back. With the app's repository next to
+ * this one (../pdfer, or USUGAMI_APP_REPO; not on GitHub's runners), the sizes, version, dates,
+ * languages and policy are also compared with its README.md, build.gradle.kts, CHANGELOG.md,
+ * locales_config.xml and PRIVACY.md as they were released (the tag APP_TAG of harness.mjs, read
+ * with git show), not as its working tree holds them: the app's main branch goes on (a new
+ * language, a changed policy) before its next release, and the pages follow the release. With no
+ * repository, or no such tag, those comparisons are skipped and a line says so.
  */
 function checkAppFacts(pages, part) {
   const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
@@ -1037,34 +1036,56 @@ function checkAppFacts(pages, part) {
       return null;
     }
   };
-  // What the pages say of the Android app is its release (APP_TAG), not its main branch.
-  const appFile = (...path) => appFileAt(APP_TAG, ...path);
+  // What the pages say of the Android app is its release (APP_TAG), not its main branch. With no
+  // repository, or no such tag, none of it is compared and a line says so (as strings.test.mjs does),
+  // so a mistyped USUGAMI_APP_TAG is not a quiet pass; a tag that is there but lacks one of the files
+  // is a wrong pin, and fails.
+  const tagIsThere = appFileAt(APP_TAG, 'README.md') !== null;
+  if (!tagIsThere) {
+    console.log(`skip - the comparisons with the Android app (its README's sizes, locales_config.xml, build.gradle.kts, CHANGELOG.md and PRIVACY.md): ${appRepo} or its tag ${APP_TAG} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
+  }
+  const appFile = (...path) => {
+    if (!tagIsThere) return null;
+    const text = appFileAt(APP_TAG, ...path);
+    check(text !== null, `the app's tag ${APP_TAG} has no ${path.join('/')}, so it is not the release the pages follow: move APP_TAG in tests/harness.mjs to it`);
+    return text;
+  };
+  // A file of the app's with its lines joined, a quote's "> " and its curly apostrophes as on the pages, to find a sentence in.
+  const appSentences = (text) => text?.replace(/\r?\n(?:> ?)?/g, ' ').replace(/\s+/g, ' ').replace(/'/g, '’');
   const mainText = (html) => pageText(part(html, /<main[\s\S]*?<\/main>/));
   const home = mainText(pages.home);
   const download = mainText(pages.download);
   const privacy = mainText(pages.privacy);
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  // The editions' sizes, as the app's README gives them (its Download row).
-  const sizes = { 'Usugami.apk': '19', 'Usugami-lite.apk': '5.0', 'Usugami-ocr.apk': '16' };
+  // The editions' sizes: the real size of each file of the release, said as the pages always say it,
+  // in whole MB for Usugami.apk and Usugami-ocr.apk and with one decimal for Usugami-lite.apk. The
+  // bytes are the sizes of the GitHub release assets of v4.3.0, read on 13 December 2026 (a decimal
+  // MB is 1,000,000 bytes); a new release means new bytes here and a new APP_TAG in harness.mjs.
+  // The app's README still said about 19, 5.0 and 16 MB at that tag (it was not updated for the
+  // new sizes), so it is only a sanity check: its figures must be within 1 MB of the pages'.
+  const RELEASE_BYTES = { 'Usugami.apk': 19678387, 'Usugami-lite.apk': 5215735, 'Usugami-ocr.apk': 16534384 };
+  const sizes = Object.fromEntries(Object.entries(RELEASE_BYTES).map(([apk, bytes]) => [apk, apk === 'Usugami-lite.apk' ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6))]));
+  check(JSON.stringify(sizes) === JSON.stringify({ 'Usugami.apk': '20', 'Usugami-lite.apk': '5.2', 'Usugami-ocr.apk': '17' }), `the sizes the release's bytes give: ${JSON.stringify(sizes)}`);
   const readme = appFile('README.md');
   if (readme) {
     const row = readme.match(/^\| Download \|.*$/m)?.[0] ?? '';
     for (const [apk, mb] of Object.entries(sizes)) {
       const said = row.match(new RegExp(`${esc(apk)}\\]\\([^)]*\\)\\*\\*, about ([\\d.]+) MB`))?.[1];
-      check(said === mb, `the app's README gives ${apk} as about ${said} MB; the pages say about ${mb} MB`);
+      check(said !== undefined && Math.abs(Number(said) - Number(mb)) <= 1, `the app's README gives ${apk} as about ${said} MB; the pages say about ${mb} MB (the release's file is ${RELEASE_BYTES[apk]} bytes): they should be within 1 MB`);
     }
   }
   for (const [apk, mb] of Object.entries(sizes)) {
     const found = download.match(new RegExp(`${esc(apk)} ?, about ${esc(mb)} MB`, 'g')) ?? [];
     check(found.length >= 2, `download: should give ${apk} as about ${mb} MB in the comparison and in the GitHub links (found ${found.length})`);
   }
-  for (const [card, mb] of [['e-main', '19'], ['e-lite', '5.0'], ['e-ocr', '16']]) {
+  for (const [card, mb] of [['e-main', sizes['Usugami.apk']], ['e-lite', sizes['Usugami-lite.apk']], ['e-ocr', sizes['Usugami-ocr.apk']]]) {
     const text = pageText(part(pages.home, new RegExp(`<article class="card edition[^"]*" aria-labelledby="${card}">[\\s\\S]*?</article>`)));
     check(text.includes(`About ${mb} MB`), `home: the edition card ${card} should say About ${mb} MB`);
   }
   // The hero's note on the Android app (copied into every tool page) is Usugami.apk's size.
-  check(pageText(part(pages.home, /<ul class="cta-list">[\s\S]*?<\/ul>/)).includes('Free, for Android 8.0 or newer, on Google Play or as an APK file (about 19 MB).'), 'home: the hero should say "Free, for Android 8.0 or newer, on Google Play or as an APK file (about 19 MB)."');
+  check(pageText(part(pages.home, /<ul class="cta-list">[\s\S]*?<\/ul>/)).includes(`Free, for Android 8.0 or newer, on Google Play or as an APK file (about ${sizes['Usugami.apk']} MB).`), `home: the hero should say "Free, for Android 8.0 or newer, on Google Play or as an APK file (about ${sizes['Usugami.apk']} MB)."`);
+  check(!/\babout (?:19|5\.0|16) MB\b/i.test(download + home), `the pages give an edition's size as of 4.2.0 (about 19, 5.0 or 16 MB): ${(download + home).match(/\babout (?:19|5\.0|16) MB\b/i)?.[0]}`);
 
   // Usugami.apk has the internet permission, and why; Usugami Lite and Usugami OCR don't. A
   // sentence that says "no internet permission" is about Usugami Lite or Usugami OCR (or sits in
@@ -1089,22 +1110,35 @@ function checkAppFacts(pages, part) {
   }
   check(download.includes('Usugami.apk and Usugami-ocr.apk need an ARM phone (virtually all phones are)'), 'download: the install steps should say that Usugami.apk and Usugami-ocr.apk need an ARM phone');
 
-  // Languages: seven in the Android app as released (4.2.0), and in the web app those and Italian and Arabic.
-  check(home.includes('Languages The Android app comes in English, French, Spanish, Hindi, German, Brazilian Portuguese and Indonesian. The web app comes in those and in Italian and Arabic; Arabic reads right to left.'),
-    'home: the Languages card should name the Android app’s seven languages (4.2.0) and say that the web app comes in those and in Italian and Arabic');
+  // Languages: nine, in the Android app (4.3.0) and in the web app, and eight of them read by text
+  // recognition in both (Arabic is read by neither). What differs stays said: the web app sets Arabic
+  // in Noto Sans Arabic, the Android app uses the phone's fonts.
+  check(home.includes('Languages Both the Android app and the web app come in nine languages: English, French, Spanish, Hindi, German, Brazilian Portuguese, Indonesian, Italian and Arabic. Arabic reads right to left in both: the screens turn round, and a PDF’s pages, crop handles and pictures stay as they are. The web app sets Arabic in Noto Sans Arabic, which it downloads from this website only once you choose Arabic; the Android app uses your phone’s fonts.'),
+    'home: the Languages card should say that both apps come in nine languages (en fr es hi de pt id it ar), that Arabic reads right to left in both, and that the web app sets Arabic in Noto Sans Arabic where the Android app uses the phone’s fonts');
+  check(!/seven (?:of|languages)|first seven|those and (?:in )?Italian/i.test(home + download), `the pages still count seven languages for the Android app: ${(home + download).match(/.{40}(?:seven (?:of|languages)|first seven|those and (?:in )?Italian).{40}/i)?.[0]}`);
+  const readLanguages = 'English, French, Spanish, German, Portuguese, Indonesian and Italian';
+  for (const [where, text, said] of [
+    ['download: the note on internet access', download, `one model reads ${readLanguages}, and Hindi has a second one`],
+    ['download: How Usugami OCR reads text', download, `then ${readLanguages} are read by PaddleOCR’s Latin-script model, and Hindi by its Devanagari model`],
+    ['download: the Translate PDF languages', download, 'among them all nine of Usugami’s, Chinese, Japanese, Korean and Russian'],
+    ['home: the text recognition card', home, 'searchable PDF in English, French, Spanish, Hindi, German, Portuguese, Indonesian or Italian, in the Android app and the web app. Hindi mode also keeps any English text. Arabic is not read in either, and with the app in Arabic, text recognition starts on English.'],
+  ]) {
+    check(text.includes(said), `${where} should say "${said}" (Android 4.3.0 reads Italian, not Arabic)`);
+  }
+  const readmeText = appSentences(readme);
+  if (readmeText) {
+    for (const said of [`one model reads ${readLanguages}, and Hindi has a second one`, `${readLanguages} are read by PaddleOCR’s Latin-script model, and Hindi by its Devanagari model`, 'among them all nine of Usugami’s, Chinese, Japanese, Korean and Russian', 'Comes in nine languages', 'Arabic can’t be read']) {
+      check(readmeText.includes(said), `the app's README at ${APP_TAG} doesn't say "${said}", which the pages say`);
+    }
+  }
+  // The app's locales_config.xml lists the languages it comes in: the web app's, nine, in the same order
+  // (the app's code for Portuguese is pt-BR and the old one for Indonesian "in").
   const localeCodes = (xml) => [...xml.matchAll(/<locale android:name="([^"]+)"/g)].map((m) => m[1]);
   const locales = appFile('app', 'src', 'main', 'res', 'xml', 'locales_config.xml');
   if (locales) {
-    const n = localeCodes(locales).length;
-    check(n === 7, `the app's locales_config.xml at ${APP_TAG} lists ${n} languages; Home says the Android app has seven`);
-  }
-  // The app's main branch (APP_TAG_NEXT, harness.mjs), where Italian and Arabic are, lists the web app's languages: the app's
-  // code for Portuguese is pt-BR and the old one for Indonesian "in".
-  const next = appFileAt(APP_TAG_NEXT, 'app', 'src', 'main', 'res', 'xml', 'locales_config.xml');
-  if (next) {
-    const app = localeCodes(next).map((c) => (c.split('-')[0] === 'in' ? 'id' : c.split('-')[0]));
+    const app = localeCodes(locales).map((c) => (c.split('-')[0] === 'in' ? 'id' : c.split('-')[0]));
     const web = webLanguages().map((l) => l.code);
-    check(app.length === 9 && JSON.stringify(app) === JSON.stringify(web), `the web app's languages (${web.join(' ')}) should be the app's at ${APP_TAG_NEXT} (${app.join(' ')}), nine, in its order`);
+    check(app.length === 9 && JSON.stringify(app) === JSON.stringify(web), `the web app's languages (${web.join(' ')}) should be the app's at ${APP_TAG} (${app.join(' ')}), nine, in its order`);
   }
 
   // Translate PDF: a part of Home and of Download, and nowhere else (no tool page, not in the web
@@ -1209,7 +1243,8 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.2.0' && latest?.[2] === '11 December 2026', `download: should say "The latest version is 4.2.0, from 11 December 2026" (says ${latest?.[0]})`);
+  check(latest?.[1] === '4.3.0' && latest?.[2] === '13 December 2026', `download: should say "The latest version is 4.3.0, from 13 December 2026" (says ${latest?.[0]})`);
+  check(download.includes('Usugami comes in Italian and Arabic, with Arabic screens reading right to left, and text recognition now reads Italian (it can’t read Arabic).'), 'download: the latest version should say what 4.3.0 brings: Italian and Arabic, Arabic right to left, text recognition in Italian and not in Arabic');
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];

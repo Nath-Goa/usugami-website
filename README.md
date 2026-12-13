@@ -173,8 +173,8 @@ only the tests. After updating `@material-design-icons/svg`, run `node tools/bui
 ## Languages
 
 The web app comes in nine languages: English, French, Spanish, Hindi, German, Portuguese (Brazil),
-Indonesian, Italian and Arabic. The Android app has the first seven in its latest release (4.2.0)
-and Italian and Arabic on its main branch. Arabic is written right to left; its numbers are 0-9.
+Indonesian, Italian and Arabic: the nine of the Android app (since its 4.3.0). Arabic is written right
+to left; its numbers are 0-9.
 The web app reads eight of them with text recognition: Arabic is not read, by the web app or by the
 Android app. It asks for a language the first time it opens, as the app does, and it can be changed in
 Settings. Its strings are in `site/app/locales/<language>/`, with the same keys as the app's

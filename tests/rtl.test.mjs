@@ -1,6 +1,6 @@
 // Right to left (Arabic): what must turn round does, and what must not does not. The first language
 // written right to left in the web app; the Android app's rules are in ui/Unmirrored.kt, TurnIcon.kt
-// and the AutoMirrored icons (read here from the app's main branch, APP_TAG_NEXT of harness.mjs).
+// and the AutoMirrored icons (read here from the app as released, APP_TAG of harness.mjs).
 //   node tests/rtl.test.mjs            everything (the geometry checks also in Firefox and WebKit)
 //   node tests/rtl.test.mjs --quick    Chromium only
 //   node tests/rtl.test.mjs --only=<words in a check's name>   that check only
@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { PDFDocument, StandardFonts, rgb, PDFName, decodePDFRawStream } from '@cantoo/pdf-lib';
-import { withPage, assert, appRepo, APP_TAG_NEXT } from './harness.mjs';
+import { withPage, assert, appRepo, APP_TAG } from './harness.mjs';
 import ar from '../site/app/locales/ar/common.js';
 import { LANGUAGES } from '../site/app/locales/languages.js';
 
@@ -115,7 +115,7 @@ const ISOLATES = /[⁦-⁩]/;
 /** The Android app's AutoMirrored icons, as the web's snake_case names, or null where the app's repository isn't here. */
 function appMirroredIcons() {
   try {
-    const out = execFileSync('git', ['-C', appRepo, 'grep', '-h', '-o', '-E', 'Icons\\.AutoMirrored\\.Rounded\\.[A-Za-z0-9]+', APP_TAG_NEXT, '--', 'app/src/main/java'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 24 });
+    const out = execFileSync('git', ['-C', appRepo, 'grep', '-h', '-o', '-E', 'Icons\\.AutoMirrored\\.Rounded\\.[A-Za-z0-9]+', APP_TAG, '--', 'app/src/main/java'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 24 });
     return [...new Set(out.split('\n').map((l) => l.trim().replace(/^.*Rounded\./, '')).filter(Boolean))]
       .map((n) => n.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase());
   } catch {
