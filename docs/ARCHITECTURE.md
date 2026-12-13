@@ -270,14 +270,11 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - `node tests/strings.test.mjs` (Node only, part of `npm test`) checks that each key is defined
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
-  app-named string is exactly its strings.xml English as the app was released, and that each of the
-  eight other languages is what its strings.xml says, all nine read from the one tag
-  `tests/harness.mjs`'s `APP_TAG` names (v4.3.0, read with `git show`; `USUGAMI_APP_TAG` names
-  another), not from the app's working tree, which may be ahead of it; with no repository or no such
-  tag the comparisons are skipped, with a message (`tests/site.test.mjs` and `tests/rtl.test.mjs`
-  each say so too, in their own words, when they skip theirs). `APP_TAG` is the only pin
-  (`tests/site.test.mjs` and `tests/rtl.test.mjs` read the app's version, languages, README, privacy
-  policy and icons from the same tag): when the app releases a new version, move `APP_TAG` to its tag
+  app-named string in all nine languages matches the Android commit in `STRINGS_REF`
+  (`tests/strings.test.mjs`, overridden by `USUGAMI_STRINGS_REF`). That commit supplies the
+  tools ahead of release. The public download, privacy and icon checks still use `APP_TAG`
+  in `tests/harness.mjs`. A missing repository or revision is reported. When the Android
+  release is published, move both references to its tag
   and run the import checks again, `node tools/import-strings.mjs <lang> --check` for each language,
   `node tools/import-mark-glyphs.mjs --check` and `node tests/strings.test.mjs`. `node
   tools/import-strings.mjs en --check --app <folder>` shows the differences, with `<folder>` holding

@@ -667,6 +667,14 @@ h2[tabindex="-1"]:focus,
 
 /* ---- Settings and About: one sheet of rows ---- */
 
+.feedback-choices p {
+  margin: 0 0 var(--u-space-gap);
+}
+
+.feedback-choices .ui-list-title {
+  overflow-wrap: anywhere;
+}
+
 /* The "opens elsewhere" glyph: 20 px in the quiet colour, 16 px after the words. */
 .settings-external {
   display: inline-flex;

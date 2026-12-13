@@ -20,6 +20,7 @@ import { pickFiles, fileKind, ACCEPT } from '../core/files.js';
 import { listOfNames } from '../core/names.js';
 import { recentRow, keepRowFocus, focusOpenedRow } from './recent.js';
 import { showSection, reducedMotion } from './section.js';
+import { feedbackRow } from './settings.js';
 
 /** How many of the files saved last Home shows. */
 const HOME_RECENT_FILES = 3;
@@ -368,6 +369,7 @@ export async function mount(ctx) {
     count.classList.toggle('is-none', total === 0);
     count.textContent = total ? tp('home_search_results', total) : t('home_search_none', query.trim());
     found.replaceChildren(
+      ...(!total ? [sheet({ content: feedbackRow(t('feedback_ask')) })] : []),
       ...(scan ? [h('div', { class: 'home-found-scan' }, scanBlock())] : []),
       ...(tools.length ? [toolSheet(tools)] : []));
   };

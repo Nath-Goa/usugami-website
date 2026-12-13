@@ -6,7 +6,7 @@ import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { icon } from '../core/icons.js';
 import { topBar, listItem, sheet } from '../core/ui.js';
-import { externalRow, WEBSITE_SOURCE_URL, WEBSITE_NOTICES_URL } from './settings.js';
+import { externalRow, feedbackRow, WEBSITE_SOURCE_URL, WEBSITE_NOTICES_URL } from './settings.js';
 
 /** The web app's version, shown on About: the version of the Android app it follows. */
 export const APP_VERSION = '4.3.0';
@@ -40,6 +40,7 @@ export async function mount(ctx) {
     ],
   });
   const rows = [
+    feedbackRow(),
     externalRow({ icon: 'policy', title: t('about_privacy_policy'), href: site('../privacy/') }),
     listItem({ icon: 'library_books', title: t('about_licenses'), detail: t('about_licenses_detail'), onClick: () => ctx.navigate('/settings/about/licenses') }),
     externalRow({ icon: 'article', title: t('web_about_notices'), detail: t('web_about_notices_detail'), href: WEBSITE_NOTICES_URL }),

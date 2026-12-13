@@ -1,5 +1,5 @@
 // Settings (SettingsScreen.kt): the language the app shows, its appearance (as the device is set,
-// light or dark), its source code on GitHub, how to donate, and About. Language and Appearance
+// light or dark), feedback, source code, donations and About. Language and Appearance
 // open a dialog of choices, applied at once and saved.
 import { h } from '../core/dom.js';
 import { t, getLanguage, setLanguage, LANGUAGES } from '../core/i18n.js';
@@ -127,6 +127,26 @@ export function externalRow({ icon: name, title, detail, href }) {
   return row;
 }
 
+/**
+ * Open an editable draft in the visitor's own mail app or in a public discussion. Both links
+ * use only the translated prompts. In particular, Home never hands over the search text.
+ */
+export function feedbackRow(title = t('feedback_title')) {
+  return listItem({ title, icon: 'feedback', onClick() {
+    const address = 'support@usugami.com';
+    const subject = encodeURIComponent(t('feedback_subject'));
+    const body = encodeURIComponent(t('feedback_body'));
+    const mail = listItem({ icon: 'mail', title: t('feedback_email', address),
+      href: 'mailto:' + address + '?subject=' + subject + '&body=' + body });
+    const thread = externalRow({ icon: 'comment', title: t('feedback_public'),
+      href: 'https://github.com/Nath-Goa/usugami/discussions/new?category=ideas&title=' + subject + '&body=' + body });
+    alertDialog({
+      title, confirm: t('cancel'), describe: false,
+      message: h('div', { class: 'feedback-choices' }, h('p', null, t('feedback_note')), mail, thread),
+    });
+  } });
+}
+
 /** Renders Settings. */
 export async function mount(ctx) {
   const language = () => LANGUAGES.find((l) => l.code === getLanguage()) ?? LANGUAGES[0];
@@ -134,10 +154,11 @@ export async function mount(ctx) {
 
   const appearanceRow = () => listItem({ icon: 'brightness_medium', title: t('settings_appearance'), detail: appearanceLabel(), onClick: chooseAppearance });
   let appearance = appearanceRow();
-  // One sheet of five rows, with hairlines between them from 56 px.
+  // One sheet of rows, with hairlines between them from 56 px.
   const list = sheet({ cls: 'settings-list', divided: true, content: [
     listItem({ icon: 'language', title: t('settings_language'), detail: nativeName(language()), onClick: chooseLanguage }),
     appearance,
+    feedbackRow(),
     externalRow({ icon: 'code', title: t('settings_github'), detail: t('web_source_detail'), href: WEBSITE_SOURCE_URL }),
     listItem({ icon: 'volunteer_activism', title: t('settings_donate'), onClick: () => ctx.navigate('/settings/donate') }),
     listItem({ icon: 'info_outline', title: t('about'), detail: t('settings_about_detail'), onClick: () => ctx.navigate('/settings/about') }),

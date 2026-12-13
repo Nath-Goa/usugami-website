@@ -911,13 +911,73 @@ await test('a tool screen that is missing or fails to load says so, with a way b
   }, { ignoreProblems: true, browser: BROWSER });
 });
 
+await test('feedback: the search stays private, and only editable drafts leave Settings, About or Home', async () => {
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    const ask = async (label) => {
+      const action = page.getByRole('button', { name: label, exact: true });
+      assert(await action.isVisible(), label);
+      await action.click();
+      const dialog = page.getByRole('alertdialog');
+      const links = await dialog.locator('a').evaluateAll((els) => els.map((a) => [a.href, a.target, a.rel]));
+      eq(links.length, 2, 'email and public discussion');
+      const mail = new URL(links[0][0]);
+      const thread = new URL(links[1][0]);
+      const draft = "I'd like to use Usugami to…";
+      eq([mail.protocol, mail.pathname, [...mail.searchParams]], ['mailto:', 'support@usugami.com',
+        [['subject', 'A tool for Usugami'], ['body', draft]]], 'no search, attachment or other recipient');
+      eq([thread.origin, thread.pathname, [...thread.searchParams], ...links[1].slice(1)],
+        ['https://github.com', '/Nath-Goa/usugami/discussions/new',
+          [['category', 'ideas'], ['title', 'A tool for Usugami'], ['body', draft]], '_blank', 'noopener noreferrer'], 'public Ideas draft');
+      assert((await dialog.textContent()).includes('GitHub Discussions (public)'), 'public is explicit');
+      assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1 && d.querySelector('.ui-dialog-body').scrollWidth <= d.querySelector('.ui-dialog-body').clientWidth + 1), 'fits on a narrow screen');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+    };
+    const privateName = 'zqprivate.pdf&cc=other@example.org';
+    await page.fill('#home-search', privateName);
+    await ask('Ask for this tool');
+    eq(await page.inputValue('#home-search'), privateName, 'cancelling leaves search alone');
+    await page.fill('#home-search', 'make a PDF smaller to email');
+    eq(await page.locator('.home-results .ui-list-title').allTextContents(), ['Compress PDF'], 'a job finds the tool');
+    assert(!await page.getByText('Ask for this tool').count(), 'no prompt with matches');
+    await page.click('.ui-topbar button[aria-label="Settings"]');
+    await onScreen(page, 'settings');
+    await ask("Tell us what's missing");
+    await page.click('.ui-list-main:has-text("About Usugami")');
+    await onScreen(page, 'about');
+    await ask("Tell us what's missing");
+  }, { browser: BROWSER, viewport: { width: 320, height: 640 } });
+});
+
+await test('feedback: find the tool by the task in each language', async () => {
+  const jobs = {
+    en: ['sign a form', 'make a PDF smaller to email'],
+    fr: ['signer un formulaire', 'réduire pour envoyer par mail'],
+    es: ['firmar un formulario', 'reducir para enviar por correo'],
+    hi: ['फ़ॉर्म पर साइन', 'ईमेल के लिए छोटा'],
+    de: ['Formular unterschreiben', 'für den Versand verkleinern'],
+    pt: ['assinar formulário', 'reduzir para enviar por email'],
+    id: ['tanda tangan formulir', 'perkecil untuk kirim email'],
+    it: ['firmare un modulo', 'ridurre per inviare via email'],
+    ar: ['توقيع نموذج', 'تصغير للإرسال بالبريد'],
+  };
+  const missing = [];
+  for (const [language, [sign, shrink]] of Object.entries(jobs)) {
+    const strings = (await import('../site/app/locales/' + language + '/common.js')).default;
+    if (!matches(sign, strings.search_keywords_sign)) missing.push(sign);
+    if (!matches(shrink, strings.search_keywords_compress)) missing.push(shrink);
+  }
+  eq(missing, [], 'missing jobs');
+});
+
 await test('Settings: Appearance changes the theme at once and is kept; Language; About; licenses', async () => {
   await withPage(async (page, url) => {
     await openApp(page, url);
     await page.click('.ui-topbar button[aria-label="Settings"]');
     await onScreen(page, 'settings');
     const items = await page.$$eval('.settings-list .ui-list-title', (els) => els.map((e) => e.textContent.trim()));
-    eq(items, ['Language', 'Appearance', 'Source code on GitHub (opens in a new tab)', 'Donate', 'About Usugami'], 'rows');
+    eq(items, ['Language', 'Appearance', "Tell us what's missing", 'Source code on GitHub (opens in a new tab)', 'Donate', 'About Usugami'], 'rows');
     await page.click('.ui-list-main:has-text("Appearance")');
     await page.waitForSelector('dialog[open] [role="radiogroup"]');
     eq(await page.$$eval('dialog[open] .ui-radio-row', (els) => els.map((e) => [e.textContent, e.querySelector('input[type="radio"]').checked])),
