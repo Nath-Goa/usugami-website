@@ -226,7 +226,9 @@ async function checkNoOverflow() {
       for (const route of routes) {
         await page.goto(url + 'app/#' + route);
         await page.waitForSelector('html[data-ready="true"]');
-        await page.waitForTimeout(350);
+        // The screen slides in over 360 ms, and a slow browser takes longer: measure once every animation that ends has ended.
+        await page.waitForTimeout(60);
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
         const m = await page.evaluate(() => {
           const over = document.documentElement.scrollWidth - innerWidth;
           const outside = [...document.querySelectorAll('body *')].filter((e) => {
