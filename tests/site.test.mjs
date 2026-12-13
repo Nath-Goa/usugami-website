@@ -159,7 +159,7 @@ async function checkPage(page, url, p, run, label) {
     check(shots.length === 7 && shots.every((s) => s.endsWith('.webp')), `${where}: screenshots not shown as WebP: ${shots.join(', ')}`);
     await checkFeatureRows(page, where);
   }
-  if (p.tool || p.name === 'download') {
+  if (p.tool || p.name === 'download' || p.name === 'home') {
     const drafts = await page.locator('[data-feedback] a').evaluateAll((links) => links.map((link) => {
       const u = new URL(link.href);
       return [u.protocol, u.hostname, u.pathname, [...u.searchParams]];
@@ -769,6 +769,11 @@ function checkContent() {
     const hero = part(main, /<section class="hero"[\s\S]*?<\/section>/);
     check(hrefs(hero)[0] === 'app/', 'home: the first link in the hero should open the web app (app/)');
     check(pageText(hero).includes('Use Usugami in your browser'), 'home: the hero should offer the web app');
+    const jobs = part(hero, /<ul class="quick-tasks"[\s\S]*?<\/ul>/);
+    for (const [id, task] of [['compress', 'Make a PDF smaller to email'], ['sign', 'Sign a form'], ['scan', 'Scan a document']]) {
+      const link = part(jobs, new RegExp('<a href="app/#/tool/' + id + '">[\\s\\S]*?</a>'));
+      check(TOOLS[id] && pageText(link).trim() === task, 'home: no direct tool link for ' + task);
+    }
     const links = hrefs(main);
     for (const l of ['app/', 'download/', 'privacy/', SOURCE, NOTICES]) check(links.includes(l), `home: no link to ${l}`);
     const text = pageText(main);

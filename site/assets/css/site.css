@@ -498,6 +498,26 @@ li + li { margin-block-start: 0.35em; }
   text-align: center;
 }
 
+.quick-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--page-space-5);
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--page-space-4);
+}
+
+.quick-tasks li { margin: 0; }
+.quick-tasks a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--page-space-2);
+  min-height: var(--page-touch);
+  font-weight: 500;
+}
+
+.quick-tasks .icon { width: 20px; height: 20px; }
+
 /* Chips that say a thing, not do one: paper with the strong hairline, 40 px pills, labelLarge. */
 .pills {
   display: flex;

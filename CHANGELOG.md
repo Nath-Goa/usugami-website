@@ -10,3 +10,4 @@
 - Find tools in all nine languages by the task, such as signing a form or shrinking a PDF to email.
 - Tool pages and Download offer editable feedback drafts. The edition guide explains which
   APK to choose for a small download, searchable scans or translation.
+- Start a scan, sign a form or shrink an attachment directly from the website’s Home page.
