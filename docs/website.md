@@ -395,6 +395,13 @@ Should the pages be translated one day, copy them into a folder per language:
    language including its own and `x-default` (absolute URLs are allowed here):
    `<link rel="alternate" hreflang="fr" href="https://usugami.com/fr/">`.
 
+## Suggestions and choosing an edition
+
+Download and each tool page offer a draft addressed to support@usugami.com and a public
+GitHub Ideas link. Both contain only the prompt. The site uses ordinary links and keeps
+its no-referrer setting. The guide above the comparison on Download helps readers choose
+by task. Only the OCR edition appears on Google Play.
+
 ## The tool pages
 
 Each tool the web app has gets a page of its own at the site's root, named for what people search

@@ -159,6 +159,19 @@ async function checkPage(page, url, p, run, label) {
     check(shots.length === 7 && shots.every((s) => s.endsWith('.webp')), `${where}: screenshots not shown as WebP: ${shots.join(', ')}`);
     await checkFeatureRows(page, where);
   }
+  if (p.tool || p.name === 'download') {
+    const drafts = await page.locator('[data-feedback] a').evaluateAll((links) => links.map((link) => {
+      const u = new URL(link.href);
+      return [u.protocol, u.hostname, u.pathname, [...u.searchParams]];
+    }));
+    const body = ['body', "I'd like to use Usugami to…"];
+    const subject = 'A tool for Usugami';
+    const expected = [
+      ['mailto:', '', 'support@usugami.com', [['subject', subject], body]],
+      ['https:', 'github.com', '/Nath-Goa/usugami/discussions/new', [['category', 'ideas'], ['title', subject], body]],
+    ];
+    check(JSON.stringify(drafts) === JSON.stringify(expected), where + ': missing or misdirected feedback drafts');
+  }
   if (p.name === 'download') await checkDownloadBlocks(page, where);
 }
 
@@ -801,6 +814,12 @@ function checkContent() {
       for (const name of unread) check(words.includes(`${name} is not read`), `${where} doesn't say that ${name} is not read, which the web app's text recognition does not read`);
       for (const code of readCodes) check(!words.includes(`${languageName(code)} is not read`), `${where} says ${languageName(code)} is not read, which the web app's text recognition reads`);
     }
+  }
+
+  const guide = part(pages.download, /<section [^>]*id="editions"[\s\S]*?<ul class="editions compare">/);
+  for (const [name, words] of [['Usugami Lite', 'smallest'], ['Usugami OCR', 'searchable'], ['Usugami.apk', 'translate']]) {
+    check(pageText(guide).split(/\.(?=\s|$)/).some((line) => line.includes(name) && line.toLowerCase().includes(words)),
+      'Download: missing help choosing ' + name + ' by task');
   }
 
   // Each tool's feature card on Home leads to its page (the name is the link), and each tool page

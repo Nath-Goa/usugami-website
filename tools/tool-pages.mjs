@@ -39,7 +39,7 @@ const PAGES = [
     title: 'Scan documents to PDF in your browser: Usugami',
     description: 'Scan documents to PDF from your phone’s camera or photos: crop and straighten each page, then clean it up. Free, and nothing is uploaded.',
     h1: 'Scan documents to PDF',
-    lead: 'Take a photo of a paper page and Usugami looks for the page on it, lets you adjust its corners and straightens it. Choose a look such as <strong>Enhanced</strong> or <strong>Black &amp; white</strong>, then turn your pages into a PDF.',
+    lead: 'Scan a receipt or a paper form with your phone. Usugami finds the page and straightens it after you adjust the corners. Choose a look such as <strong>Enhanced</strong> or <strong>Black &amp; white</strong>, then turn your pages into a PDF.',
     howToHeading: 'How to scan a document to PDF',
     steps: [
       { title: 'Take a photo of the first page', html: 'Scan document starts on the <strong>Images to PDF</strong> screen, where scans and images become a PDF. Press <strong>Take photo</strong> there: on a phone it opens your camera app, and on a computer it lets you pick an image instead. The photo comes onto the <strong>Photos</strong> screen.' },
@@ -733,7 +733,7 @@ const PAGES = [
     title: 'Sign PDF with a drawn signature, no uploads: Usugami',
     description: 'Sign PDF files in your browser for free: draw your signature, drag it into place and set its size. Nothing is uploaded; files stay on your device.',
     h1: 'Sign PDF files',
-    lead: 'Draw your signature with a finger, a pen or the mouse, then drag it into place on a page of your PDF and choose its size. Usugami adds it to the page as a picture.',
+    lead: 'Sign a form or a contract without printing it. Draw your signature with a finger, a pen or the mouse, then move and resize it on the page. Usugami adds it as a picture.',
     howToHeading: 'How to sign a PDF',
     steps: [
       { title: 'Choose your PDF', html: 'Press <strong>Choose PDF</strong> and pick the PDF to sign, or drop it there on a computer. If it’s protected with a password, Usugami asks for it first.' },
@@ -841,7 +841,7 @@ const PAGES = [
     title: 'Compress PDF files in your browser, no uploads: Usugami',
     description: 'Compress PDF files for free in your browser. Images are reduced where it saves space, while text stays sharp and selectable. Nothing is uploaded.',
     h1: 'Compress PDF files',
-    lead: 'Make PDF files smaller in your browser by reducing the images inside them. Text and drawings stay sharp, and you can compress one PDF or several at once, each with its own level and file name.',
+    lead: 'Make a PDF smaller to email or upload by reducing the images inside it. Text and drawings stay sharp, and you can compress one PDF or several at once, each with its own level and file name.',
     howToHeading: 'How to compress a PDF',
     steps: [
       { title: 'Choose your PDFs', html: 'Press <strong>Choose PDFs</strong> and pick one PDF or several at once. On a computer you can also drop PDFs onto it, and <strong>Add PDFs</strong> adds more later.' },

@@ -8,3 +8,5 @@
   and About. **Ask for this tool** offers the same choice when a search finds nothing.
   The draft leaves out the search, files and device details.
 - Find tools in all nine languages by the task, such as signing a form or shrinking a PDF to email.
+- Tool pages and Download offer editable feedback drafts. The edition guide explains which
+  APK to choose for a small download, searchable scans or translation.

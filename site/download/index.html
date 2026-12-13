@@ -137,7 +137,9 @@
       <div class="wrap">
         <div class="section-head">
           <h2 id="editions-title">Three editions</h2>
-          <p>In every edition, the reader, images, Word, PowerPoint, Excel and EPUB to PDF, and every other PDF tool work fully offline. The editions differ in Translate PDF, which only Usugami has, in text recognition (OCR) and in the internet permission. If you’re not sure, take Usugami.</p>
+          <p>Choose <strong>Usugami Lite</strong> for the smallest download if you scan, sign or shrink PDFs and don’t need text recognition.</p>
+          <p>Choose <strong>Usugami OCR</strong> for searchable scans with text recognition built in. This is the edition called Usugami on Google Play and in Usugami’s F-Droid repository.</p>
+          <p>Choose <strong>Usugami.apk</strong> if you want to translate a PDF. You can get it from GitHub or with Obtainium.</p>
         </div>
         <ul class="editions compare">
           <li><article class="card edition edition-main" aria-labelledby="ed-main">
@@ -414,6 +416,17 @@ Get-FileHash Usugami.apk -Algorithm SHA256            # Windows PowerShell: comp
         <p>Your APK must show <code>OK</code>. (<code>SHA256SUMS.txt</code> lists all three editions; <code>--ignore-missing</code> skips the ones you didn’t download.) GitHub also shows each file’s SHA-256 next to it on the release page.</p>
         <p><strong>Build provenance:</strong> release APKs are built from Usugami’s source by the <a href="https://github.com/Nath-Goa/usugami/blob/main/.github/workflows/release.yml">release workflow</a> on GitHub Actions, which publishes a signed build-provenance attestation for each one. Check it with the <a href="https://cli.github.com/">GitHub CLI</a>:</p>
         <pre tabindex="0" role="region" aria-label="GitHub CLI command"><code>gh attestation verify Usugami.apk --repo Nath-Goa/usugami</code></pre>
+      </div>
+    </section>
+
+    <section class="section section-band" aria-labelledby="feedback-title">
+      <div class="wrap narrow">
+          <h2 id="feedback-title">Tell us what’s missing</h2>
+          <p>What did you want to do with your PDF? Choose a draft and edit it before sending. Leave out files and personal details.</p>
+          <ul class="link-list" data-feedback>
+            <li><a href="mailto:support@usugami.com?subject=A%20tool%20for%20Usugami&amp;body=I%27d%20like%20to%20use%20Usugami%20to%E2%80%A6">Email support@usugami.com</a></li>
+            <li><a href="https://github.com/Nath-Goa/usugami/discussions/new?category=ideas&amp;title=A%20tool%20for%20Usugami&amp;body=I%27d%20like%20to%20use%20Usugami%20to%E2%80%A6">GitHub Discussions (public)</a></li>
+          </ul>
       </div>
     </section>
 

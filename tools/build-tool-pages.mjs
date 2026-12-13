@@ -295,6 +295,12 @@ ${SHARED.privacy.map((p) => `          <p>${p}</p>`).join('\n')}
         <ul class="link-list">
           <li><a href="../privacy/#on-the-web">${esc(SHARED.privacyLink)} ${ICON_CHEVRON}</a></li>
         </ul>
+        <h3>Tell us what’s missing</h3>
+        <p>What did you want to do with your PDF? Choose a draft and edit it before sending. Leave out files and personal details.</p>
+        <ul class="link-list" data-feedback>
+          <li><a href="mailto:support@usugami.com?subject=A%20tool%20for%20Usugami&amp;body=I%27d%20like%20to%20use%20Usugami%20to%E2%80%A6">Email support@usugami.com</a></li>
+          <li><a href="https://github.com/Nath-Goa/usugami/discussions/new?category=ideas&amp;title=A%20tool%20for%20Usugami&amp;body=I%27d%20like%20to%20use%20Usugami%20to%E2%80%A6">GitHub Discussions (public)</a></li>
+        </ul>
       </div>
     </section>
 
