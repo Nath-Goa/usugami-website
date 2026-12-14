@@ -118,7 +118,7 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
 ### Differences from the app (Italian and Arabic)
 
 The app's strings, its Home search words and its Arabic rules are the app's own (read from its release
-4.3.0, the tag `APP_TAG` of `tests/harness.mjs` names). Arabic is not read by text recognition, in
+4.4.0, the tag `APP_TAG` of `tests/harness.mjs` names). Arabic is not read by text recognition, in
 the app or on the web (neither ML Kit nor Usugami OCR's models read it), so that is no difference: in
 Arabic the Text language starts on English and Arabic is not on its list, as in the app
 (`defaultOcrLanguage('ar') === 'en'`). What the web cannot do as the app does, or does otherwise:
@@ -567,7 +567,7 @@ Each exports `mount(ctx)`. Also exported, for reuse:
 - `feedbackRow(title?)` in `settings.js` opens the same two links from Settings, About and an
   empty search on Home. The email draft and the public GitHub Ideas draft carry only the
   translated subject and prompt. Both leave the final edit and send to the visitor.
-- `about.js`: `APP_VERSION` (`'4.3.0'`, the version of the Android app the web app follows: change
+- `about.js`: `APP_VERSION` (`'4.4.0'`, the version of the Android app the web app follows: change
   it with each release the web app catches up with), `ANDROID_SOURCE_URL`, `appIcon()`. The name under the
   icon is `about_edition_name_standard` ("Usugami™"), the one place in the app where the name
   carries the trademark sign, as on the Android app's About screen. About links the

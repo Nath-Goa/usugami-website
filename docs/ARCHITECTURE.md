@@ -272,11 +272,11 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - `node tests/strings.test.mjs` (Node only, part of `npm test`) checks that each key is defined
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
-  app-named string in all nine languages matches the Android commit in `STRINGS_REF`
-  (`tests/strings.test.mjs`, overridden by `USUGAMI_STRINGS_REF`). That commit supplies the
-  tools ahead of release. The public download, privacy and icon checks still use `APP_TAG`
-  in `tests/harness.mjs`. A missing repository or revision is reported. When the Android
-  release is published, move both references to its tag
+  app-named string in all nine languages matches its Android `strings.xml` at the tag
+  `APP_TAG` in `tests/harness.mjs` (`v4.4.0`, or `USUGAMI_APP_TAG` to check another release).
+  The same tag supplies the version, language list, README, privacy policy and icons for
+  `tests/site.test.mjs` and `tests/rtl.test.mjs`. Each test reports a missing repository or tag.
+  When the Android release changes, move `APP_TAG` to its tag
   and run the import checks again, `node tools/import-strings.mjs <lang> --check` for each language,
   `node tools/import-mark-glyphs.mjs --check` and `node tests/strings.test.mjs`. `node
   tools/import-strings.mjs en --check --app <folder>` shows the differences, with `<folder>` holding

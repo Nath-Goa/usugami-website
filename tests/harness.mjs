@@ -43,13 +43,13 @@ export const outputDir = join(root, 'tests', 'output');
 
 /**
  * The Android app's repository (next to this one, or where USUGAMI_APP_REPO says) and the release
- * the site's version, languages, sizes and privacy policy come from (USUGAMI_APP_TAG, else
- * v4.3.0): the checks compare with the text the app was released with, not with what its working tree
+ * the web app's strings, version, languages, sizes and privacy policy come from (USUGAMI_APP_TAG, else
+ * v4.4.0): the checks compare with the text the app was released with, not with what its working tree
  * holds since. When the app releases another version, move this tag to it and run the three import
- * checks again (docs/ARCHITECTURE.md). The unreleased tools use STRINGS_REF in strings.test.mjs.
+ * checks again (docs/ARCHITECTURE.md).
  */
 export const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
-export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.3.0';
+export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.4.0';
 
 /**
  * The app's res/`folder`/strings.xml as released (APP_TAG, or `tag`), or null where the repository or

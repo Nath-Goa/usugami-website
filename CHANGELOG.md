@@ -21,3 +21,8 @@
 - **Documents to PDF** can keep the original resolution of pictures in Word, PowerPoint,
   Excel and EPUB files. Whole pictures, including any cropped areas, can be extracted
   when compression is off. Documents and the reader share a separate switch and level.
+
+### Changed
+
+- About and Download follow Android 4.4.0. The edition sizes come from the signed APKs
+  on GitHub. Privacy explains feedback drafts and form answers on Android and the web.
