@@ -20,16 +20,18 @@ const dir = dirname(fileURLToPath(import.meta.url));
  */
 const SECONDS = {
   'batch-ui.test.mjs': 99, 'compress.test.mjs': 92, 'docinfo.test.mjs': 9, 'document-info-ui.test.mjs': 33,
-  'docx.test.mjs': 13, 'edit.test.mjs': 71, 'epub.test.mjs': 37, 'flatten.test.mjs': 5,
+  'document-pictures.test.mjs': 20, 'docx.test.mjs': 13, 'edit.test.mjs': 71, 'epub.test.mjs': 37,
+  'fill-form.test.mjs': 11, 'flatten.test.mjs': 5,
   'from-pdf-ui.test.mjs': 74, 'from-pdf.test.mjs': 30, 'harness.test.mjs': 16, 'id-card.test.mjs': 14,
   'images-detect.test.mjs': 29, 'images-looks.test.mjs': 22, 'images-ui.test.mjs': 245, 'kit.test.mjs': 171,
   'layout.test.mjs': 6, 'mark.test.mjs': 60, 'ocr.test.mjs': 29, 'office-core.test.mjs': 14,
   'office-ui.test.mjs': 120, 'organize-ui-a.test.mjs': 78, 'organize-ui-b.test.mjs': 185,
-  'organize.test.mjs': 19, 'page-layout-ui.test.mjs': 24, 'pdf-common.test.mjs': 3, 'pptx.test.mjs': 17,
+  'organize.test.mjs': 19, 'original-pictures.test.mjs': 12, 'page-layout-ui.test.mjs': 24,
+  'pdf-common.test.mjs': 3, 'pptx.test.mjs': 17,
   'reader-ui.test.mjs': 49, 'reader.test.mjs': 1, 'redact-renumber.test.mjs': 40, 'redact-ui.test.mjs': 68,
   'redact.test.mjs': 100, 'renumber.test.mjs': 2, 'rtl.test.mjs': 300, 'shell.test.mjs': 133, 'sign.test.mjs': 72,
   'site-look.test.mjs': 6, 'site.test.mjs': 72,
-  'stamps.test.mjs': 150, 'strings.test.mjs': 1, 'text.test.mjs': 8, 'vendor.test.mjs': 2,
+  'stamps.test.mjs': 150, 'strings.test.mjs': 1, 'target-size.test.mjs': 17, 'text.test.mjs': 8, 'vendor.test.mjs': 2,
   'xlsx-numbers.test.mjs': 4, 'xlsx.test.mjs': 15,
 };
 const DEFAULT_SECONDS = 60;
