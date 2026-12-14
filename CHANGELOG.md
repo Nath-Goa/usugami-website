@@ -18,3 +18,6 @@
 - **Images to PDF and scans** can keep original resolution. Turn off **Compress pictures**
   for photos, cropped scans and ID cards. The switch and last level are remembered. Hidden
   photo metadata and motion video stay out of the PDF.
+- **Documents to PDF** can keep the original resolution of pictures in Word, PowerPoint,
+  Excel and EPUB files. Whole pictures, including any cropped areas, can be extracted
+  when compression is off. Documents and the reader share a separate switch and level.

@@ -28,6 +28,8 @@
 //   featuresHeading, features   what the tool can do, one item each
 //   faq         questions and answers about this tool (the shared ones follow them)
 
+const DOCUMENT_PICTURES = 'Turn off <strong>Compress pictures</strong> to keep whole pictures at their original resolution. The PDF can be much larger and cropped areas can still be extracted. The switch and your last level are remembered for documents.';
+
 const PAGES = [
   {
     id: 'scan',
@@ -267,13 +269,14 @@ const PAGES = [
     howToHeading: 'How to convert documents to PDF',
     steps: [
       { title: 'Choose your documents', html: 'Press <strong>Choose documents</strong> and pick one or more Word, PowerPoint, Excel or EPUB files; on a computer you can also drop them there. Usugami converts files of one kind at a time: the kind most of the files you pick are. It names any file it leaves out.' },
-      { title: 'Check the choices', html: 'The screen is now that kind’s converter, such as Word to PDF. Excel workbooks and EPUB books have a few choices, such as the <strong>Page size</strong>; Word and PowerPoint files need none. To add more files of the same kind, press the add button, such as <strong>Add Word files</strong>.' },
+      { title: 'Check the choices', html: 'The screen is now that kind’s converter, such as Word to PDF. Choose a level under <strong>Compress pictures</strong> or turn it off to keep the original resolution. Excel and EPUB have page options too. To add more files of the same kind, press the add button, such as <strong>Add Word files</strong>.' },
       { title: 'Convert to PDF', html: 'Check each <strong>File name</strong>, then press <strong>Convert to PDF</strong>. With several files the button says how many, such as <strong>Convert 3 files to PDF</strong>, and each one becomes a PDF of its own.' },
       { title: 'Save your PDFs', html: 'Press <strong>Save to Downloads</strong>. Several PDFs can also go into one ZIP file with <strong>Share or save as ZIP</strong>.' },
     ],
     featuresHeading: 'What you can do with Documents to PDF',
     features: [
       'One place for four kinds of file: pick Word, PowerPoint, Excel or EPUB files and the right converter takes them. Each kind has a page of its own, under More PDF tools below, with what it keeps.',
+      DOCUMENT_PICTURES,
       'Files are checked as you add them. One that can’t be converted, such as an old .doc file or one with a password, is left out and named, with the reason.',
       'Several files are converted one after another, each into a PDF of its own, and one that fails doesn’t stop the others. Their ZIP file is <code>Converted_PDFs.zip</code>.',
       'Text stays real text that you can search and select. Usugami’s own fonts stand in for the document’s, so some lines may break in other places.',
@@ -308,10 +311,11 @@ const PAGES = [
     featuresHeading: 'What you can do with Word to PDF',
     features: [
       'Keeps the page size and margins, portrait and landscape sections, headings and other Word styles, bold, italic, underlined and colored text, bulleted and numbered lists, and page breaks.',
+      DOCUMENT_PICTURES,
       'Tables keep their column widths, merged cells, borders and shading, and their header rows repeat on each page.',
       'Headers and footers carry over with their page numbers, including different first-page and even-page ones.',
       'Links stay clickable, both to web addresses and to places inside the document, such as the lines of a table of contents.',
-      'Text stays searchable and selectable. Only the letters the document uses are embedded, and pictures are stored at no more than 150 pixels per inch.',
+      'Text stays searchable and selectable. Only the letters the document uses are embedded.',
       'Convert several documents at once: each becomes its own PDF, with a name you can change before converting.',
       'Charts, SmartArt and pictures in formats the browser can’t decode, such as EMF and WMF, show as light gray boxes.',
     ],
@@ -343,6 +347,7 @@ const PAGES = [
     featuresHeading: 'What you can do with PowerPoint to PDF',
     features: [
       'One page per slide, in the presentation’s order and at the size of its slides. Slide numbers still count the hidden slides that are left out.',
+      DOCUMENT_PICTURES,
       'Keeps slide backgrounds, shapes with their fill and outline, pictures cropped as on the slide, and the shapes and pictures of the slide master and layout behind each slide.',
       'Text keeps its alignment, spacing, bold, italic, underline, size and color, with bullets, numbering and slide numbers, and stays searchable and selectable.',
       'Text too long for its box shrinks to fit, when PowerPoint would shrink it.',
@@ -378,6 +383,7 @@ const PAGES = [
     featuresHeading: 'What you can do with Excel to PDF',
     features: [
       'Each visible sheet starts a new page and prints as Excel prints it: print area, title rows and columns, page breaks, paper size, orientation, margins, scale and Fit to.',
+      DOCUMENT_PICTURES,
       'Numbers, currencies, percentages, dates and times show as their number formats show them, and formulas show the last values saved in the file.',
       'Keeps font sizes, bold, italic, colors, fills, borders, merged cells, wrapped text, column widths, row heights and pictures, and prints headers and footers with page numbers, dates and sheet names.',
       '<strong>Page size</strong>: <strong>As in the file</strong>, <strong>A4</strong>, <strong>US Letter</strong>, <strong>US Legal</strong>, <strong>A3</strong> or <strong>A5</strong>. <strong>Orientation</strong>: <strong>As in the file</strong>, <strong>Portrait</strong> or <strong>Landscape</strong>.',
@@ -413,6 +419,7 @@ const PAGES = [
     featuresHeading: 'What you can do with EPUB to PDF',
     features: [
       'Each page size has its own margins and type size: 11-point text on <strong>A5</strong> and 12-point text on <strong>A4</strong>.',
+      DOCUMENT_PICTURES,
       'The cover comes first, on a page of its own, then the chapters in the book’s reading order, each starting on a new page.',
       'Keeps headings, paragraphs, bold, italic and underlined text, lists, block quotes, simple tables (with header rows repeated across pages) and pictures.',
       'Follows the book’s own style sheets for alignment, bold and italic, font size, indents, margins and page breaks.',
