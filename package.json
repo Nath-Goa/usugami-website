@@ -15,9 +15,9 @@
   "devDependencies": {
     "@cantoo/fontkit": "2.0.12",
     "@cantoo/pdf-lib": "2.11.1",
-    "@fontsource/noto-sans-arabic": "5.3.0",
-    "@fontsource/noto-sans-devanagari": "5.3.0",
-    "@fontsource/roboto": "5.3.0",
+    "@fontsource/noto-sans-arabic": "5.3.1",
+    "@fontsource/noto-sans-devanagari": "5.3.2",
+    "@fontsource/roboto": "5.3.1",
     "@material-design-icons/svg": "0.14.15",
     "@tesseract.js-data/deu": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
@@ -28,9 +28,9 @@
     "@tesseract.js-data/por": "1.0.0",
     "@tesseract.js-data/spa": "1.0.0",
     "esbuild": "0.28.2",
-    "fflate": "0.8.3",
-    "libheif-js": "1.23.5",
-    "pdfjs-dist": "6.4.299",
+    "fflate": "0.8.4",
+    "libheif-js": "1.23.7",
+    "pdfjs-dist": "6.5.438",
     "playwright": "1.65.0",
     "tesseract.js": "7.0.0"
   }
