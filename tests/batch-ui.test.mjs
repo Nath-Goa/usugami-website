@@ -689,12 +689,14 @@ async function testCompress(page, url, fx, { touch, label }) {
   eq(await nameFields(page), ['scan_compressed'], 'its name');
   eq(await runLabel(page), S.pdf_compress_action, 'Compress PDF');
   ok(await page.isVisible('.compress-card .compress-foot .compress-add'), 'Add PDFs at the foot of its sheet');
-  // As the app lays it out: the PDF's sheet with its foot, "Compression" over the sheet of levels,
-  // their note, a hairline and Black and white, then File name.
+  // The file card comes first. Compression and Target size share the heading row above
+  // the levels, their note and Black and white. The file name follows the sheet.
   eq(await page.$$eval('.compress-content > *', (els) => els.map((e) => e.className.split(' ')[0])), ['ui-file-card', 'compress-options', 'ui-field'], 'its sheet, the options, File name');
   eq(await page.$eval('.compress-card .compress-foot', (f) => [...f.children].map((c) => c.className.split(' ')[0])), ['ui-divider', 'ui-list-item'], 'a hairline, then the Add PDFs row');
   eq(await page.textContent('.compress-card .compress-foot .ui-list-title'), common.add_pdfs, 'Add PDFs');
-  eq(await page.$eval('.compress-options', (o) => [...o.children].map((c) => c.className.split(' ').pop())), ['compress-heading', 'compress-sheet'], 'the heading over its sheet');
+  eq(await page.locator('.compress-options h2.compress-heading + button.compress-target[aria-haspopup="dialog"]').count(),
+    1, 'one Target size button next to the heading opens a dialog');
+  eq(await page.$eval('.compress-options', (o) => [...o.children].map((c) => c.className.split(' ').pop())), ['compress-target-heading', 'compress-sheet'], 'the heading row over its sheet');
   eq(await page.$eval('.compress-sheet', (o) => [...o.children].map((c) => c.className.split(' ')[0])), ['compress-levels', 'ui-divider', 'ui-switch-row'], 'levels and note, a hairline, the switch');
   eq(await page.$eval('.compress-options .compress-heading', (h) => h.tagName), 'H2', 'a real heading');
   eq(await grayState(page), { checked: 'false', name: S.compress_gray, detail: S.compress_gray_detail }, 'Black and white, off');
