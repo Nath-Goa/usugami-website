@@ -26,6 +26,7 @@ export default {
   sheet_gridlines: 'Garis kisi',
   sheet_gridlines_detail: 'Garis abu-abu muda di antara sel, seperti di layar. Batas sel selalu ditampilkan, begitu juga garis kisi yang diatur untuk dicetak di sheet.',
   convert_many: { other: 'Konversi {1} file ke PDF' },
+  original_document_pictures: 'Gambar disimpan utuh dengan resolusi asli. Bagian yang dipotong masih bisa diekstrak. Ukuran PDF bisa jauh lebih besar.',
   creating_pdfs: 'Membuat beberapa PDF…',
   progress_slides: { other: '{1} dari {2} slide' },
   progress_chapter: 'Bab {1} dari {2}',

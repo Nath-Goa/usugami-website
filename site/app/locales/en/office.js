@@ -36,6 +36,7 @@ export default {
 
   // With several files (never fewer than 2).
   convert_many: { one: 'Convert {1} file to PDF', other: 'Convert {1} files to PDF' },
+  original_document_pictures: 'Keeps whole pictures at original resolution. Cropped areas can still be extracted. The PDF may be much larger.',
   creating_pdfs: 'Creating PDFs…',
   progress_slides: { one: '{1} of {2} slide', other: '{1} of {2} slides' },
   progress_chapter: 'Chapter {1} of {2}',

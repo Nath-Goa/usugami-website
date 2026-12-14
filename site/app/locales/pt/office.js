@@ -26,6 +26,7 @@ export default {
   sheet_gridlines: 'Linhas de grade',
   sheet_gridlines_detail: 'Linhas em cinza-claro entre as células, como na tela. Bordas e linhas de grade que a aba está configurada para imprimir sempre aparecem.',
   convert_many: { one: 'Converter {1} arquivo para PDF', many: 'Converter {1} arquivos para PDF', other: 'Converter {1} arquivos para PDF' },
+  original_document_pictures: 'Mantém as imagens inteiras na resolução original. As partes cortadas ainda podem ser extraídas. O PDF pode ficar muito maior.',
   creating_pdfs: 'Criando PDFs…',
   progress_slides: { one: '{1} de {2} slide', many: '{1} de {2} slides', other: '{1} de {2} slides' },
   progress_chapter: 'Capítulo {1} de {2}',

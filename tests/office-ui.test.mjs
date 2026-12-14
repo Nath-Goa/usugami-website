@@ -326,6 +326,7 @@ const layout = (page) => page.$$eval('.office-content > *', (els) => els.map((e)
   if (c.contains('office-book-page')) return 'sizes';
   if (c.contains('office-detail')) return 'detail';
   if (c.contains('office-excel')) return 'excel';
+  if (c.contains('ui-picture-compression')) return 'pictures';
   if (c.contains('office-name')) return 'name';
   if (c.contains('office-list')) return 'list';
   return e.className;
@@ -840,7 +841,7 @@ async function testDocuments(page, url, { touch, label }) {
   eq(await runLabel(page), sayN('convert_many', 2), `${at}: "Convert 2 files to PDF"`);
   eq((await handleState(page)).kind, 'powerpoint', `${at}: the converter`);
   await checkNoSideways(page, `${at} many`);
-  await checkColumn(page, `${at} many`, ['note', 'list', 'add']);
+  await checkColumn(page, `${at} many`, ['note', 'pictures', 'list', 'add']);
   await checkSeveral(page, `${at} many`, { count: 2, text: say('add_powerpoint'), glyph: 'slideshow' });
   // Added there: PowerPoint files, as its own picker offers them.
   const [more] = await Promise.all([page.waitForEvent('filechooser'), press(page, '.office-add', { touch })]);
@@ -853,7 +854,7 @@ async function testDocuments(page, url, { touch, label }) {
   await page.waitForFunction((t) => document.querySelector('.ui-topbar h1')?.textContent === t, say('tool_excel'));
   await listed(page, 1);
   eq(await cardNames(page), ['Budget.xlsx'], `${at}: Excel to PDF with the workbook, the presentations gone`);
-  await checkColumn(page, `${at} excel`, ['card', 'note', 'excel', 'name']);
+  await checkColumn(page, `${at} excel`, ['card', 'note', 'excel', 'pictures', 'name']);
   await checkFoot(page, `${at} excel`, say('add_excel'));
   await checkPaperIcon(page, `${at} excel`, '.office-card .ui-file-thumb', 'table_chart');
   await tabIs(page, say('tool_excel'), `${at}: the tab says Excel to PDF too`);
@@ -958,7 +959,7 @@ async function testWord(page, url, { touch, label }) {
   eq(await page.getAttribute('.office-card .ui-file-head .ui-icon-btn', 'aria-label'), say('remove_file', 'Garden report.docx'), `${at}: Remove names it`);
   eq(await nameFields(page), ['Garden report'], `${at}: the PDF is named after it`);
   eq(await page.textContent('.office-note'), say('web_office_note_word'), `${at}: what converts`);
-  await checkColumn(page, `${at} one`, ['card', 'note', 'name']);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'pictures', 'name']);
   eq(await page.textContent('.office-add'), say('add_word'), `${at}: "Add Word files"`);
   await checkFoot(page, `${at} one`, say('add_word'));
   eq(await runLabel(page), say('convert'), `${at}: one file's button`);
@@ -998,7 +999,7 @@ async function testWord(page, url, { touch, label }) {
   if (!touch) {
     ok(await page.evaluate(() => document.activeElement?.matches('.ui-btn.office-add')), `${at}: the focus moves from the foot's Add to the paper Add`);
   }
-  await checkColumn(page, `${at} many`, ['note', 'list', 'add']);
+  await checkColumn(page, `${at} many`, ['note', 'pictures', 'list', 'add']);
   await checkSeveral(page, `${at} many`, { count: 3, text: say('add_word'), glyph: 'description' });
   eq(await cardNames(page), ['Garden report.docx', 'Second.docx', 'broken.docx'], `${at}: in the order picked`);
   eq(await nameFields(page), ['My plan', 'Second', 'broken'], `${at}: each with its name`);
@@ -1084,7 +1085,7 @@ async function testPowerPoint(page, url, { touch, label }) {
   eq(await cardDetails(page), [say('result_details', say('document_powerpoint'), await sizeText(page, FX.deck.buffer.length))], `${at}: "PowerPoint presentation · size"`);
   eq(await page.textContent('.office-note'), say('web_office_note_powerpoint'), `${at}: what converts`);
   eq(await page.textContent('.office-add'), say('add_powerpoint'), `${at}: "Add PowerPoint files"`);
-  await checkColumn(page, `${at} one`, ['card', 'note', 'name']);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'pictures', 'name']);
   await checkFoot(page, `${at} one`, say('add_powerpoint'));
   await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'slideshow');
   await themes(page, `powerpoint-${label}-one`);
@@ -1139,7 +1140,7 @@ async function testExcel(page, url, { touch, label }) {
   await snack(page, say('file_problem', 'ledger.xls', say('office_legacy_excel')), `${at}: an old .xls`);
   await snack(page, say('file_problem', 'salaries.xlsx', say('office_encrypted_excel')), `${at}: a protected workbook, Excel's wording`);
   await listed(page, 1);
-  await checkColumn(page, `${at} one`, ['card', 'note', 'excel', 'name']);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'excel', 'pictures', 'name']);
   await checkFoot(page, `${at} one`, say('add_excel'));
   await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'table_chart');
   eq(await page.textContent('.office-note'), say('web_office_note_excel'), `${at}: what converts`);
@@ -1200,7 +1201,7 @@ async function testExcel(page, url, { touch, label }) {
   eq((await handleState(page)).options.paper, 'a4', `${at}: the choices stay while the screen shows`);
   await pickWith(page, '.ui-empty', [FX.wide, FX.budget], { touch });
   await listed(page, 2);
-  await checkColumn(page, `${at} many`, ['note', 'excel', 'list', 'add']);
+  await checkColumn(page, `${at} many`, ['note', 'excel', 'pictures', 'list', 'add']);
   await checkExcelOptions(page, `${at} many`);
   await checkSeveral(page, `${at} many`, { count: 2, text: say('add_excel'), glyph: 'table_chart' });
   await themes(page, `excel-${label}-many`);
@@ -1236,7 +1237,7 @@ async function testEpub(page, url, { touch, label, browser = 'chromium' }) {
   eq(await cardNames(page), ['Tiny Tales.epub'], `${at}: the book's card`);
   eq(await cardDetails(page), [say('result_details', say('document_epub'), await sizeText(page, FX.tiny.buffer.length))], `${at}: "EPUB e-book · size"`);
   eq(await nameFields(page), ['Tiny Tales'], `${at}: the file name`);
-  await checkColumn(page, `${at} one`, ['card', 'note', 'heading', 'sizes', 'detail', 'name']);
+  await checkColumn(page, `${at} one`, ['card', 'note', 'heading', 'sizes', 'detail', 'pictures', 'name']);
   await checkFoot(page, `${at} one`, say('add_epub'));
   await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'auto_stories');
   await checkBookOptions(page, `${at} one`);
@@ -1265,7 +1266,7 @@ async function testEpub(page, url, { touch, label, browser = 'chromium' }) {
   eq(await segments(), [[say('size_a5'), 'false'], [say('size_a4'), 'true']], `${at}: A4 chosen`);
   await pickWith(page, '.office-add', [FX.stories], { touch, browser });
   await listed(page, 2);
-  await checkColumn(page, `${at} many`, ['note', 'heading', 'sizes', 'detail', 'list', 'add']);
+  await checkColumn(page, `${at} many`, ['note', 'heading', 'sizes', 'detail', 'pictures', 'list', 'add']);
   await checkBookOptions(page, `${at} many`);
   await checkSeveral(page, `${at} many`, { count: 2, text: say('add_epub'), glyph: 'auto_stories' });
   eq(await segments(), [[say('size_a5'), 'false'], [say('size_a4'), 'true']], `${at}: A4 still chosen`);
@@ -1770,14 +1771,14 @@ await withPage(async (page, url) => {
   await pickWith(page, '.ui-empty', [FX.budget], { touch: true });
   await listed(page, 1);
   await checkNoSideways(page, 'excel one at 320 px');
-  await checkColumn(page, 'excel one at 320 px', ['card', 'note', 'excel', 'name']);
+  await checkColumn(page, 'excel one at 320 px', ['card', 'note', 'excel', 'pictures', 'name']);
   await checkFoot(page, 'excel one at 320 px', say('add_excel'));
   await checkExcelOptions(page, 'excel one at 320 px');
   await openTool(page, url, 'epub');
   await pickWith(page, '.ui-empty', [FX.tiny], { touch: true });
   await listed(page, 1);
   await checkNoSideways(page, 'epub one at 320 px');
-  await checkColumn(page, 'epub one at 320 px', ['card', 'note', 'heading', 'sizes', 'detail', 'name']);
+  await checkColumn(page, 'epub one at 320 px', ['card', 'note', 'heading', 'sizes', 'detail', 'pictures', 'name']);
   await checkBookOptions(page, 'epub one at 320 px');
 }, { viewport: PHONE });
 

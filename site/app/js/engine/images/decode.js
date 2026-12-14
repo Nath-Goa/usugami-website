@@ -259,7 +259,7 @@ function tiny(width, height) {
  * at `resize` if given: { bitmap: ImageBitmap, alpha: boolean (known to have transparency) }.
  * Throws UnsupportedImage for AVIF in a browser without AVIF.
  */
-async function decodeBitmap(bytes, type, { resize, signal } = {}) {
+export async function decodeBitmap(bytes, type, { resize, signal } = {}) {
   const blob = new Blob([bytes], { type: IMAGE_MIME[type] });
   try {
     return { bitmap: await bitmapOf(blob, resize), alpha: false };

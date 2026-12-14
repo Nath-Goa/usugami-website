@@ -105,7 +105,7 @@ export async function convertXlsx(input, options = {}, hooks = {}) {
     const strings = await SharedStrings.read(pkg, pkg.targetOfType(main, '/sharedStrings'), pace);
     const texts = new CellTexts(styles, theme, numbers, date1904);
     const pdf = await OfficePdf.create();
-    const images = new OfficeImages(pkg, pdf.doc, { signal });
+    const images = new OfficeImages(pkg, pdf.doc, { ...options, signal });
     const painter = new SheetPainter(styles, texts, images, opts.gridlines);
     const planner = new SheetPlanner(pkg, styles, strings, texts, theme, date1904, pace);
 

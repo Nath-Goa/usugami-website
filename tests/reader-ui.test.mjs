@@ -17,6 +17,8 @@ import { readFile, mkdir, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withPage, assert, root, fixture } from './harness.mjs';
 import { PDFDocument, StandardFonts, rgb } from '../site/app/vendor/pdf-lib/pdf-lib.esm.min.js';
+import { unzipSync } from '../site/app/js/lib/fflate.js';
+import { stripJpeg } from '../site/app/js/engine/images/jpeg.js';
 
 const QUICK = process.argv.includes('--quick');
 const shots = join(root, '.tmp', 'reader-ui', 'screens');
@@ -384,6 +386,8 @@ async function testCapped(page, url, fx, { touch }) {
 }
 
 async function testWord(page, url, fx, { touch }) {
+  // Use the choice saved by Documents to PDF, even though the reader opens no options.
+  await page.evaluate(async () => (await import('./js/core/settings.js')).setSetting('office.compressPictures', false));
   await handOver(page, url, 'report.docx', fx.docx, DOCX);
   await page.waitForSelector(`dialog[open] .ui-dialog-title:has-text("${S.converting}")`, { timeout: 15000 });
   checks++;
@@ -396,6 +400,16 @@ async function testWord(page, url, fx, { touch }) {
   // Save as PDF: a result named after the document; Back to editing returns to the reader.
   await press(page, '.reader-note .reader-note-save', { touch });
   await page.waitForSelector(`text=${S.ready}`);
+  const jpeg = stripJpeg(unzipSync(fx.docx)['word/media/image1.jpg']);
+  const original = await page.$eval('.ui-result', async (result, encoded) => {
+    const { PDFDocument } = await import('./js/lib/pdf-lib.js');
+    const pdf = await PDFDocument.load(result.files[0].bytes);
+    const expected = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    return pdf.context.enumerateIndirectObjects().some(([, stream]) =>
+      stream.contents?.length === expected.length && expected.every((b, i) => b === stream.contents[i]));
+  }, Buffer.from(jpeg).toString('base64'));
+  ok(original, 'Save as PDF keeps the original JPEG when document compression is off');
+  await page.evaluate(async () => (await import('./js/core/settings.js')).setSetting('office.compressPictures', undefined));
   ok((await page.textContent('#app .screen')).includes('report.pdf'), 'the result is report.pdf');
   await page.goBack();
   await page.waitForSelector('.reader .reader-note');

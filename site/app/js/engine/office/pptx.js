@@ -539,7 +539,7 @@ export async function convertPptx(input, options = {}, hooks = {}) {
   const pkg = await OfficePackage.open(input.bytes, { signal: hooks.signal });
   try {
     const pdf = await OfficePdf.create();
-    const images = new OfficeImages(pkg, pdf.doc, { signal: hooks.signal });
+    const images = new OfficeImages(pkg, pdf.doc, { ...options, signal: hooks.signal });
     const { bytes, pageCount } = await new PptxConverter(pkg, pdf, images, hooks).convert();
     return { name: officeOutputName(input, 'powerpoint', options?.name ?? null), bytes, type: 'application/pdf', pageCount };
   } finally {

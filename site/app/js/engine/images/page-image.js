@@ -5,9 +5,7 @@ import { COMPRESSION, imageTransform, scaledSize, swapsAxes } from './page-layou
 import { lookGen, lookAdjustments, isBilevel, isColour } from './looks.js';
 import { encodeJpeg, flateRaster, flateBits, isGray } from './encode.js';
 import { encodeBitImage } from './ccitt.js';
-import {
-  isJpeg, exifOrientation, parseJpeg, stripJpeg, jpegStrippedSize, jpegIsSrgb, isLossyOpaqueWebp, InvalidJpegError,
-} from './jpeg.js';
+import { isJpeg, exifOrientation, parseJpeg, jpegForPdf, jpegStream, isLossyOpaqueWebp } from './jpeg.js';
 import { openPageSource, release } from './page-source.js';
 import { context2d, runAsync } from './canvas.js';
 
@@ -134,20 +132,9 @@ function jpegImage(data, transform) {
  * and it is no bigger than `maxSize` bytes; otherwise null.
  */
 function originalJpeg(source, item, maxSize) {
-  const bytes = source.bytes;
-  // A PDF says how to read the colours (/DeviceRGB, as sRGB), and viewers ignore a profile in the
-  // JPEG, so a wide-gamut photo would look dull. The compressed copy has been converted to sRGB.
-  if (!jpegIsSrgb(bytes)) return null;
-  try {
-    const info = parseJpeg(bytes);
-    // Sized first, so a big photo that can't beat the compressed copy isn't copied as well.
-    if (!info.canEmbedDirectly || (maxSize !== Infinity && jpegStrippedSize(bytes) > maxSize)) return null;
-    // As stored: the PDF turns it by its EXIF orientation, then the user's rotation.
-    return { kind: 'jpeg', data: stripJpeg(bytes), info, width: info.width, height: info.height, transform: imageTransform(source.exif, item.rotation ?? 0) };
-  } catch (e) {
-    if (e instanceof InvalidJpegError) return null;
-    throw e;
-  }
+  const jpeg = jpegForPdf(source.bytes, maxSize);
+  if (!jpeg) return null;
+  return { kind: 'jpeg', ...jpeg, transform: imageTransform(source.exif, item.rotation ?? 0) };
 }
 
 /** The picture at its full size, stored losslessly. */
@@ -196,11 +183,7 @@ async function withLook(source, scale, look, adjustments, quality, signal) {
 /** The image XObject for a page's image (ImagePdfBuilder.writeImage). */
 export function imageStream(context, image) {
   const size = { Type: 'XObject', Subtype: 'Image', Width: image.width, Height: image.height };
-  if (image.kind === 'jpeg') {
-    const dict = { ...size, BitsPerComponent: 8, ColorSpace: image.info.components === 1 ? 'DeviceGray' : 'DeviceRGB', Filter: 'DCTDecode' };
-    if (image.info.isPlainRgb) dict.DecodeParms = { ColorTransform: 0 };
-    return context.stream(image.data, dict);
-  }
+  if (image.kind === 'jpeg') return jpegStream(context, image);
   if (image.kind === 'raster') {
     return context.stream(image.data, {
       ...size,

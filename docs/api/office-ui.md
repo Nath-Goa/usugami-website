@@ -17,6 +17,7 @@ lead here (`MOVED_TOOLS`).
 |---|---|
 | `js/tools/office/index.js` | `mount(ctx)` and the helpers below |
 | `js/tools/office/documents.js` | picking and sorting Documents to PDF's files: `documentsAccept`, `sortDocuments`, `sayLeftOut` |
+| `js/tools/office/pictures.js` | the document switch and remembered level, also read by the reader |
 | `js/tools/office/progress.js` | the conversion dialog: `officeProgressDialog`, `officeProgressView` |
 | `js/tools/office/office.css` | its styles (classes `office-*`), loaded by `mount` |
 | `locales/en/office.js` | its strings |
@@ -73,7 +74,12 @@ lead here (`MOVED_TOOLS`).
     fit (`.office-chips`); then one sheet (`.office-sheet`) of two switch rows with a hairline
     between them: "Fit columns to page width" (on; its detail says what on and off do) and
     "Gridlines" (off).
-  - Word and PowerPoint have none.
+- **Compress pictures** applies to the entire batch. `pictures.js` reads
+  `office.compressPictures` and `office.compression` for the four converters and the reader.
+  The switch starts on with Recommended. Changes are saved immediately, separately from
+  scans. An open batch uses its own displayed choice even if another tab changes the defaults.
+  Turning it off hides the levels and warns that cropped areas remain extractable
+  and the PDF may be larger. The level is kept for the next time the switch is on.
 - **Convert**: "Convert to PDF" / "Convert 3 files to PDF". The PDFs are named as typed (a blank
   name: the kind's, "Document"), two asking for one name told apart ("Report", "Report (2)"),
   as OfficeConverter.convertEach. Files are converted one after another in the dialog below; one
@@ -223,7 +229,7 @@ strings.xml (keys and English texts as the app's): `pick_word`, `pick_powerpoint
 `document_powerpoint`, `document_excel`, `document_epub`, `office_note_word`,
 `office_note_powerpoint`, `office_note_excel`, `office_note_epub`, `book_page_note`,
 `sheet_as_file`, `sheet_fit_width`, `sheet_fit_width_on`, `sheet_fit_width_off`,
-`sheet_gridlines`, `sheet_gridlines_detail`, `convert_many` (plural), `creating_pdfs`,
+`sheet_gridlines`, `sheet_gridlines_detail`, `convert_many` (plural), `creating_pdfs`, `original_document_pictures`,
 `progress_slides` (plural), `progress_chapter`, every office message with its `_many`
 (`office_legacy_word|powerpoint|excel`, `office_encrypted`, `office_encrypted_excel`,
 `office_not_word|powerpoint|excel`, `epub_not_recognized`, `epub_protected`, `office_no_slides`,
@@ -241,6 +247,8 @@ The screen also uses, from `common.js`: the tool names (`tool_documents`, `tool_
 `share_unsupported`, `share_other_kind`, `option_page_size`, `option_orientation`,
 `size_a4`, `size_letter`, `size_legal`, `size_a3`, `size_a5`, `orientation_portrait`,
 `orientation_landscape`, `convert`, `creating_pdf`, `pick_several_hint`, `remove_file`,
+`compress_pictures`, `compression_title`, `compression_less|recommended|extreme`,
+`compression_less_summary`, `compression_recommended_summary`, `compression_extreme_summary`,
 `result_details`, `progress_pages`, `batch_progress`, `batch_failed`, `file_problem`,
 `share_waits`, `pdf_discard_title`, `share_discard_body`, `discard`, `keep`, `cancelling`,
 `web_fonts_unavailable` (the text engine's) and `web_tool_load_failed`; from `kit.js`:

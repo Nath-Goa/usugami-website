@@ -47,7 +47,7 @@ export async function convertDocx(input, options = {}, hooks = {}) {
   const pkg = await OfficePackage.open(input.bytes, { signal });
   try {
     const pdf = await OfficePdf.create();
-    const images = new OfficeImages(pkg, pdf.doc, { signal });
+    const images = new OfficeImages(pkg, pdf.doc, { ...options, signal });
     const main = pkg.mainPart() ?? 'word/document.xml';
     const theme = await OfficeTheme.read(pkg, pkg.targetOfType(main, '/theme'));
     const styles = await DocxStyles.read(pkg, pkg.targetOfType(main, '/styles'), theme);

@@ -8,7 +8,8 @@
 // index.js (convertOffice('epub', ...)) is the way in for screens: it checks the file with
 // verifyEpub, calls convertEpub and turns every problem into the app's message.
 import { ZipArchive } from './zip.js';
-import { OfficePdf, OfficeImages, ImagePicture } from './office-pdf.js';
+import { OfficePdf, OfficeImages, ImagePicture, MAX_DECODE_PIXELS } from './office-pdf.js';
+import { tiffInfo } from './office-tiff.js';
 import { StackBlock, Spaced } from './blocks.js';
 import { Border, CellBox, RowBlock, TableBlock } from './tables.js';
 import { OfficeNothingToConvert } from './problems.js';
@@ -22,6 +23,8 @@ import { addOutline } from '../text/canvas.js';
 import { firstStrong } from '../text/bidi.js';
 import { imageFileType, IMAGE_MIME } from '../images/image-type.js';
 import { readImageInfo } from '../images/image-meta.js';
+import { decodeBitmap } from '../images/decode.js';
+import { fromExif, swapsAxes } from '../images/image-transform.js';
 import { checkCancelled } from '../../core/errors.js';
 
 const BUFFER = 48;
@@ -364,7 +367,7 @@ export class EpubConverter {
   imageSize(path) {
     let found = this.sizes.get(path);
     if (!found) {
-      found = pictureSize(this.zip, path).catch((e) => {
+      found = pictureSize(this.zip, path, this.images.original, this.signal).catch((e) => {
         rethrowCancel(e);
         return null;
       });
@@ -727,20 +730,34 @@ export class EpubConverter {
  * Android's BitmapFactory reads bounds), or null when it isn't one the browser can draw: SVG
  * drawings, damaged files, and HEIF or AVIF pictures this browser can't decode.
  */
-async function pictureSize(zip, path) {
+async function pictureSize(zip, path, original, signal) {
   let bytes = await zip.bytes(path, { maxBytes: IMAGE_HEAD });
   if (!bytes || !bytes.length) return null;
   const type = imageFileType(bytes.subarray(0, 64));
-  if (!type) return null;
+  if (!type) {
+    if (!original || (bytes[0] !== 73 && bytes[0] !== 77)) return null;
+    if (bytes.length >= IMAGE_HEAD) bytes = await zip.bytes(path, { signal });
+    const image = tiffInfo(bytes, MAX_DECODE_PIXELS);
+    if (!image) return null;
+    return swapsAxes(fromExif(image.orientation)) ? [image.height, image.width] : [image.width, image.height];
+  }
   let info = readImageInfo(bytes, type);
   if (!(info.width > 0 && info.height > 0) && bytes.length >= IMAGE_HEAD) {
     bytes = await zip.bytes(path);
     info = readImageInfo(bytes, type);
   }
   let size = info.width > 0 && info.height > 0 ? [info.width, info.height] : null;
+  if (size && size[0] * size[1] > MAX_DECODE_PIXELS) return null;
+  if (original && size && !info.turnedByFile) return swapsAxes(fromExif(info.orientation)) ? size.reverse() : size;
   // Formats not every browser decodes, and headers that didn't say: decoded once to see.
   if (!size || type === 'heif' || type === 'avif') {
     if (bytes.length >= IMAGE_HEAD) bytes = (await zip.bytes(path)) ?? bytes;
+    if (original) {
+      const { bitmap } = await decodeBitmap(bytes, type, { signal });
+      const dimensions = [bitmap.width, bitmap.height];
+      bitmap.close();
+      return dimensions;
+    }
     try {
       const bitmap = await createImageBitmap(new Blob([bytes], { type: IMAGE_MIME[type] }));
       size ??= [bitmap.width, bitmap.height];
@@ -795,7 +812,7 @@ export async function convertEpub(input, options = {}, hooks = {}) {
   try {
     const book = await EpubBook.read(zip, check);
     const pdf = await OfficePdf.create();
-    const images = new OfficeImages(zip, pdf.doc, { signal });
+    const images = new OfficeImages(zip, pdf.doc, { ...options, signal });
     const converter = new EpubConverter(zip, book, pdf, images, paperSize(bookPage(options)), check, (chapter, total) => onProgress?.(chapter, total), signal);
     const info = await converter.convert();
     check();

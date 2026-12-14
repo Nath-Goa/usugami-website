@@ -224,11 +224,12 @@ export async function mount(ctx) {
     let out = null;
     let failure = null;
     try {
-      const [engine, progress] = await Promise.all([
+      const [engine, progress, pictures] = await Promise.all([
         import('../../engine/office/index.js'),
         import('../office/progress.js'),
+        import('../office/pictures.js'),
       ]);
-      out = await engine.convertOffice(kind, item, kind === 'epub' ? { bookPage: 'a5' } : {}, {
+      out = await engine.convertOffice(kind, item, pictures.documentPictures(), {
         signal: controller.signal,
         onProgress: (done, total, info) => {
           const v = progress.officeProgressView({ done, total: total ?? null, compressing: !!info?.compressing }, kind);

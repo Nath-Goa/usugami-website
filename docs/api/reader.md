@@ -34,8 +34,9 @@ Annotate's and Save PDF's), which the screen loads.
   ("Opening…" with a bar and Cancel, which leaves; its password asked with the kit's dialog, Cancel
   leaving too). A Word, Excel, PowerPoint or EPUB file is first made into a PDF:
   "Making a PDF of this file to show it…" with the converters' bar and line and Cancel (leaves),
-  `convertOffice(kind, item, epub ? { bookPage: 'a5' } : {})`, named after it (`report.docx` →
-  `report.pdf`), then shown with the note. Any other file: "Usugami can't open notes.txt. …".
+  `convertOffice(kind, item, pictures.documentPictures())` uses the compression choice from
+  Documents to PDF and the usual A5 pages for EPUB. The PDF takes the file's name
+  (`report.docx` → `report.pdf`) and opens with the note. Any other file: "Usugami can't open notes.txt. …".
 - **Kept in the module** while the app is open: the PDF (the file, or the one made of a
   document), its password, the document's name, the page showing and the zoom. Opened again with no
   file (`#/tool/reader`), the reader shows it again where it was (the PDF is read again; the

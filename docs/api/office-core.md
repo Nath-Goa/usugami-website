@@ -105,6 +105,8 @@ Converts `input` (`{ name, bytes }`, a FileItem will do) of `kind` (`'word'`, `'
 
 - `options`: the kind's options (below), plus `name`: the PDF's name as typed, without `.pdf`
   (default: the file's own name, "Report.docx" → "Report.pdf"). Checked with `officeOptions`.
+  All four converters also accept `compressPictures` (default `true`) and `compression`
+  (`'less'`, `'recommended'` by default, or `'extreme'`).
 - `hooks`: `{ onProgress(done, total, info), signal }`. `done` of `total` pages (Excel), slides
   (PowerPoint) or chapters (EPUB); for Word `total` is `null` (the page count isn't known until the
   end: the app shows "Page 3"). Last comes `onProgress(n, n, { compressing: true })` while the PDF
@@ -530,12 +532,11 @@ const { bytes, pageCount } = await pdf.finish({ onProgress, signal });   // save
 ### Pictures
 
 ```js
-const images = new OfficeImages(pkgOrZipOrFunction, pdf.doc, { signal });
+const images = new OfficeImages(pkgOrZipOrFunction, pdf.doc, { signal, compressPictures, compression });
 const pic = await images.picture('word/media/image1.png', widthPt, heightPt, crop /* [l, t, r, b] or null */);
 pic.draw(canvas, rect);                       // ImagePicture: the picture, cropped; a grey box when it can't be decoded
 await images.image(path, widthPt, heightPt)   // { ref, width, height } for canvas.drawImage, or null
-await images.image(path, widthPt, heightPt, crop)   // only the part the crop leaves is stored ({ ..., cut: true }):
-                                              // what was cropped away is not in the PDF. ImagePicture.load() does this.
+await images.image(path, widthPt, heightPt, crop)   // with compression on, a positive crop is removed (cut: true)
 new ImagePicture(images, path, w, h, crop); await picture.load();   // the same in two steps
 rich.appendObject(inlinePicture(pic, w, h), style);   // a picture in a line of text (PictureSpan)
 const chart = await StandInPicture.create('Sales by region'); chart.draw(canvas, rect);   // grey box with its title
@@ -544,20 +545,27 @@ new BitmapPicture(imageBitmapOrCanvas, crop /* { x, y, width, height } px */).dr
 decodedSize(w, h, targetW, targetH) → [w, h]  // the size a picture is decoded at
 ```
 - Pictures must be loaded (awaited) before drawing: drawing is synchronous.
-- Each picture is decoded once per size shown, no larger than **150 pixels per inch** where it is
-  shown (`DPI`), at most `MAX_SIDE` (2400) on a side and `MAX_PIXELS` (12 MP), and stored once in
-  the PDF: as a JPEG at quality 0.75 (`JPEG_QUALITY`) when that is smaller than the picture stored
-  losslessly and the lossless stream is 2 KB (`MIN_JPEG_BYTES`) or more; losslessly (Flate)
-  otherwise, and always with its transparency when it has any. That is what the app's PDF has
-  after its Compress PDF (Recommended) pass, which replaces a picture only by a smaller JPEG and
-  leaves streams under 2 KB and masked pictures alone: small flat pictures shown large (logos,
-  diagrams) keep sharp edges, photos become JPEGs.
+- With compression on, pictures are cached by path, size and crop. Less, Recommended and
+  Extreme target 200, 150 and 100 pixels per inch with JPEG quality 0.85, 0.75 and 0.55.
+  As in the app, after sampling, a further resize is skipped when it would shrink the
+  dimensions by 20% or less.
+  `MAX_SIDE` (2400) and `MAX_PIXELS` (12 MP) limit decoding. Pictures keep transparency,
+  and lossless streams under 2 KB or smaller than their JPEG stay lossless.
+- With compression off, `original-picture.js` stores the whole picture once per path.
+  Crops are PDF clips, so hidden areas can still be extracted. Shape clipping, rotation,
+  flips and the photo's orientation compose at draw time. Baseline and progressive sRGB
+  JPEGs keep their encoded pixels after metadata and motion-video removal. PNG colours
+  and opacity are stored separately. Other decodable pictures use lossless streams.
+  Font subsetting and text layout are independent of this option.
 - `deflateBelow(bytes, limit = Infinity) → Uint8Array | null`: `bytes` as a zlib (FlateDecode)
   stream, or null as soon as it reaches `limit` bytes (how a picture's lossless size is told from
   its JPEG's without deflating all of a photo).
-- Decoded as Android decodes pictures for the app: without turning them by their EXIF orientation.
-  JPEG, PNG, GIF, BMP, WebP (and AVIF/HEIF where the browser decodes them) are drawn; EMF, WMF,
-  TIFF, pictures over `MAX_DECODE_PIXELS` and damaged files show as the grey stand-in, as in the app.
+- JPEG, PNG, GIF, BMP and WebP use the browser's decoders when needed. AVIF depends on
+  the browser. With compression off HEIC can also use the Images to PDF decoder and
+  `office-tiff.js` reads the first picture in classic strip-based TIFFs. This covers
+  interleaved 8-bit grey and RGB with optional opacity, plain, PackBits, Deflate and LZW
+  strips, plus single-strip Group 3 and Group 4 fax pictures. Unsupported formats,
+  pictures above `MAX_DECODE_PIXELS` and damaged files can show a grey placeholder.
 - Pictures draw on a PdfCanvas only (not on a screen canvas).
 
 ---

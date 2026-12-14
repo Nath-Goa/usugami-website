@@ -26,6 +26,7 @@ export default {
   sheet_gridlines: 'Gitternetzlinien',
   sheet_gridlines_detail: 'Hellgraue Linien zwischen den Zellen, wie auf dem Bildschirm. Rahmenlinien erscheinen immer, ebenso Gitternetzlinien, die im Blatt zum Drucken eingestellt sind.',
   convert_many: { one: '{1} Datei in PDF umwandeln', other: '{1} Dateien in PDF umwandeln' },
+  original_document_pictures: 'Ganze Bilder bleiben in Originalauflösung erhalten. Abgeschnittene Bereiche lassen sich weiterhin extrahieren. Die PDF-Datei kann deutlich größer werden.',
   creating_pdfs: 'PDFs werden erstellt…',
   progress_slides: { one: '{1} von {2} Folie', other: '{1} von {2} Folien' },
   progress_chapter: 'Kapitel {1} von {2}',

@@ -96,6 +96,32 @@ export function stripJpeg(bytes) {
   return out.array;
 }
 
+/**
+ * A cleaned JPEG a PDF can use as it stands. Colour profiles other than sRGB need
+ * a colour conversion by the decoder first. Count before copying for a size limit.
+ */
+export function jpegForPdf(bytes, limit = Infinity) {
+  if (!jpegIsSrgb(bytes)) return null;
+  try {
+    const info = parseJpeg(bytes);
+    if (!info.canEmbedDirectly || (limit !== Infinity && jpegStrippedSize(bytes) > limit)) return null;
+    return { data: stripJpeg(bytes), info, width: info.width, height: info.height };
+  } catch (e) {
+    if (e instanceof InvalidJpegError) return null;
+    throw e;
+  }
+}
+
+/** The image stream for a prepared JPEG, in its stored orientation. */
+export function jpegStream(context, { data, info, width, height }) {
+  const dict = {
+    Type: 'XObject', Subtype: 'Image', Width: width, Height: height, BitsPerComponent: 8,
+    ColorSpace: info.components === 1 ? 'DeviceGray' : 'DeviceRGB', Filter: 'DCTDecode',
+  };
+  if (info.isPlainRgb) dict.DecodeParms = { ColorTransform: 0 };
+  return context.stream(data, dict);
+}
+
 /** The size of what stripJpeg returns, worked out without copying anything. */
 export function jpegStrippedSize(bytes) {
   const out = new Output(null);

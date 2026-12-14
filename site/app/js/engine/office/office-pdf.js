@@ -1,16 +1,16 @@
 // The PDF the converters draw, and the pictures in it: a port of the app's OfficePdf.kt (PagedPdf,
 // OfficeImages, ImagePicture) and of OfficeText.kt's BitmapPicture and StandInPicture.
 //
-// The app draws pictures at 200 dpi and then runs the whole PDF through Compress PDF
-// (Recommended: 150 dpi, JPEG quality 75). Here each picture is decoded once, straight to what that
-// gives (no more than 150 pixels per inch where it is shown; JPEG at quality 75 when that is
-// smaller, as Compress PDF only replaces a picture of 2 KB or more with a smaller JPEG; lossless,
-// with its transparency, otherwise), so there is no second pass. Pages are drawn with the text
-// engine (PdfCanvas), in points, with the origin at the top-left corner.
+// At the selected compression level each picture is decoded once, at the resolution
+// needed for its frame. With compression off the PDF keeps one original per part and
+// applies the crop at draw time. Pages are drawn with the text engine (PdfCanvas).
 import { createPdf, savePdf } from '../pdf-common.js';
 import { PdfCanvas, embedImage, ensureFonts, fontsReady, layoutParagraphSync } from '../text/index.js';
 import { imageFileType, IMAGE_MIME } from '../images/image-type.js';
 import { readImageInfo, withoutExifOrientation } from '../images/image-meta.js';
+import { COMPRESSION } from '../images/page-layout.js';
+import { originalPicture, drawOriginal } from './original-picture.js';
+import { tiffInfo, storeTiff } from './office-tiff.js';
 import { makeCanvas, releaseCanvas, context2d, encodeCanvas } from '../images/image-canvas.js';
 import { Zlib } from '../../lib/fflate.js';
 import { checkCancelled } from '../../core/errors.js';
@@ -19,12 +19,12 @@ import { box } from './drawingml.js';
 const f = Math.fround;
 
 /** Pixels per inch a picture keeps where it is shown (Compress PDF's Recommended level). */
-export const DPI = 150;
+export const DPI = COMPRESSION.recommended.dpi;
 
 /** JPEG quality pictures are stored at (Recommended's). */
-export const JPEG_QUALITY = 0.75;
+export const JPEG_QUALITY = COMPRESSION.recommended.jpegQuality / 100;
 
-/** No picture is decoded larger than this on a side, or than MAX_PIXELS in all (OfficeImages). */
+/** Limits for pictures decoded with compression on (OfficeImages). */
 export const MAX_SIDE = 2400;
 export const MAX_PIXELS = 12000000;
 
@@ -119,12 +119,15 @@ export function decodedSize(w, h, targetW, targetH) {
 }
 
 /**
- * Pictures from the document, decoded no bigger than they are shown, and put into the PDF once
- * each (per size shown). `source` gives a part's bytes: an OfficePackage, a ZipArchive, or
+ * Pictures from the document, once per size and crop or once per original. `source` gives a part's bytes: an OfficePackage, a ZipArchive, or
  * `(path) => Promise<Uint8Array | null>`.
  */
 export class OfficeImages {
-  constructor(source, doc, { signal } = {}) {
+  constructor(source, doc, { signal, compressPictures = true, compression = 'recommended' } = {}) {
+    this.original = compressPictures === false;
+    const level = Object.hasOwn(COMPRESSION, compression) ? COMPRESSION[compression] : COMPRESSION.recommended;
+    this.dpi = level.dpi;
+    this.quality = level.jpegQuality / 100;
     this.open = opener(source);
     this.doc = doc;
     this.signal = signal;
@@ -134,16 +137,15 @@ export class OfficeImages {
   /**
    * The picture in part `path`, to be shown `width` × `height` points big, decoded and put into the
    * PDF: { ref, width, height } (pixels) to draw with canvas.drawImage, or null when the browser
-   * can't decode it (EMF and WMF drawings, TIFF, damaged files). With `crop` (the share of each
-   * side cut off, [left, top, right, bottom]) only the part left is put into the PDF, and the
-   * result says so (`cut: true`): what the document's author cropped away is not in the file for
-   * anyone to take out again.
+   * can't decode it (EMF and WMF drawings, damaged files). With compression on,
+   * the part hidden by a positive crop is removed from the PDF (cut: true). With
+   * compression off, the original image is shared across frames, clipped on the page.
    */
   image(path, width, height, crop = null) {
-    const targetW = clampInt(roundToInt((width / 72) * DPI) || 1, 1, MAX_SIDE);
-    const targetH = clampInt(roundToInt((height / 72) * DPI) || 1, 1, MAX_SIDE);
+    const targetW = clampInt(roundToInt((width / 72) * this.dpi) || 1, 1, MAX_SIDE);
+    const targetH = clampInt(roundToInt((height / 72) * this.dpi) || 1, 1, MAX_SIDE);
     const cut = crop && crop.some((v) => v > 0) ? crop : null;
-    const key = `${path}@${targetW}×${targetH}${cut ? '#' + cut.join(',') : ''}`;
+    const key = this.original ? path : `${path}@${targetW}×${targetH}${cut ? '#' + cut.join(',') : ''}`;
     let found = this.cache.get(key);
     if (!found) {
       found = this.decode(path, targetW, targetH, cut).catch((e) => {
@@ -166,9 +168,13 @@ export class OfficeImages {
     checkCancelled(this.signal);
     if (!bytes || !bytes.length) return null;
     const type = imageFileType(bytes.subarray(0, 64));
-    if (!type) return null;
+    if (!type) {
+      const tiff = this.original && tiffInfo(bytes, MAX_DECODE_PIXELS);
+      return tiff ? storeTiff(this.doc.context, bytes, tiff, this.signal) : null;
+    }
     const info = readImageInfo(bytes, type);
     if (info.width > 0 && info.height > 0 && info.width * info.height > MAX_DECODE_PIXELS) return null;
+    if (this.original) return originalPicture(this.doc, bytes, type, info, this.signal);
     // As Android decodes pictures for the app: without turning them by their EXIF orientation.
     const plain = type === 'jpeg' || type === 'webp' || type === 'png' ? withoutExifOrientation(bytes, type, info) : bytes;
     const blob = new Blob([plain], { type: IMAGE_MIME[type] });
@@ -200,13 +206,13 @@ export class OfficeImages {
       bitmap.close?.();
       bitmap = null;
       const part = crop ? cropPixels(crop, w, h) : null;
-      if (!part) return await storePicture(this.doc, canvas, ctx.getImageData(0, 0, w, h).data, w, h);
+      if (!part) return await storePicture(this.doc, canvas, ctx.getImageData(0, 0, w, h).data, w, h, this.quality);
       // Only the part that shows, on a canvas of its own.
       const shown = makeCanvas(part.width, part.height);
       try {
         const sctx = context2d(shown, { willReadFrequently: true });
         sctx.drawImage(canvas, part.x, part.y, part.width, part.height, 0, 0, part.width, part.height);
-        const stored = await storePicture(this.doc, shown, sctx.getImageData(0, 0, part.width, part.height).data, part.width, part.height);
+        const stored = await storePicture(this.doc, shown, sctx.getImageData(0, 0, part.width, part.height).data, part.width, part.height, this.quality);
         return { ...stored, cut: true };
       } finally {
         releaseCanvas(shown);
@@ -235,13 +241,13 @@ function cropPixels(crop, w, h) {
 
 /**
  * Puts the picture on `canvas` (its RGBA `data`, `w` × `h`) into `doc` as Compress PDF's
- * Recommended level leaves the app's: as a JPEG at JPEG_QUALITY when that is smaller than the
+ * selected level does, as a JPEG when that is smaller than the
  * picture stored losslessly and the lossless stream is MIN_JPEG_BYTES or more
  * (PdfToolsEngine.compressResources), else losslessly; with transparency, always losslessly with
  * its soft mask (Compress PDF leaves masked pictures as they are). Returns { ref, width, height,
  * format } for PdfCanvas.drawImage.
  */
-async function storePicture(doc, canvas, data, w, h) {
+async function storePicture(doc, canvas, data, w, h, quality) {
   let alpha = false;
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] !== 255) {
@@ -258,7 +264,7 @@ async function storePicture(doc, canvas, data, w, h) {
   }
   let jpeg = null;
   try {
-    jpeg = await encodeCanvas(canvas, 'jpeg', JPEG_QUALITY);
+    jpeg = await encodeCanvas(canvas, 'jpeg', quality);
   } catch {
     jpeg = null;
   }
@@ -400,6 +406,7 @@ export class ImagePicture {
     const image = this.image;
     if (!image) return StandInPicture.EMPTY.draw(canvas, r);
     const c = this.crop;
+    if (image.transform) return drawOriginal(canvas, image, r, c);
     // A picture stored already cut to its crop (OfficeImages.image) is drawn whole.
     const source = c && !image.cut ? cropPixels(c, image.width, image.height) : null;
     // A side cropped by a negative share (Crop > Fit) leaves that much of the frame empty, rather

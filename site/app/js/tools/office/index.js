@@ -34,6 +34,7 @@ import {
 } from '../../engine/office/kinds.js';
 import { OfficeNotRecognized } from '../../engine/office/problems.js';
 import { officeProgressDialog } from './progress.js';
+import { documentPictures, pictureOptions } from './pictures.js';
 import { documentsAccept, sortDocuments, sayLeftOut } from './documents.js';
 
 /** The office engine (engine/office/index.js), loaded once, again after a failure (offline). */
@@ -131,6 +132,8 @@ export async function mount(ctx) {
   let choices = new BatchChoices([], 0);
   // The choices for all of them, for as long as the converter shows (rememberSaveable in the app).
   let options = kind ? defaultOfficeOptions(kind) : {};
+  // Use the choice shown here even if another tab changes its own defaults.
+  const pictures = documentPictures();
   let importing = 0;
   let adding = Promise.resolve();
   // Starting over abandons the files still being checked (PdfToolsViewModel's importGeneration).
@@ -267,6 +270,7 @@ export async function mount(ctx) {
         grid.setChecked(options.gridlines);
       };
     }
+    if (kind) optionParts.push(pictureOptions(pictures));
   };
   makeOptions();
 
@@ -584,7 +588,7 @@ export async function mount(ctx) {
     const runKind = kind;
     // Each into a PDF of its own name, two asking for one told apart: "Report" and "Report (2)".
     const names = officeNames(taken, runKind, taken.map((d) => choices.nameOf(d.id)));
-    const chosen = { ...options };
+    const chosen = { ...options, ...pictures };
     processing = true;
     refreshButton();
     let engine;

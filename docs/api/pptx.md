@@ -90,7 +90,7 @@ Progress: `progress_slides` ("%1$d of %2$d slide(s)", a plural) and `creating_pd
   flipped, nested), hidden shapes left out.
 - **Pictures**: cropped (`a:srcRect`, negative crops leave the frame partly empty), flipped, in
   their geometry, with their outline; decoded no larger than shown (office-pdf.js); pictures that
-  can't be decoded (EMF, WMF, TIFF, damaged) as a light grey box.
+  can't be decoded (EMF, WMF, unsupported TIFF variants, damaged files) as a light grey box.
 - **Text**: paragraphs, runs (size, bold, italic, underline, strike, colour, gradient's first
   colour, highlight, superscript/subscript, capitals, letter spacing, Latin font or theme font),
   line breaks, levels 1–9, indents, alignment (right to left too), line spacing (multiple and
@@ -161,6 +161,6 @@ Other converters don't need these; they are listed for whoever works on PowerPoi
   conversion, as in the app.
 - Hebrew, Arabic, Chinese, Japanese and Korean text is drawn by the browser into the page as
   pictures with invisible text over it (the text engine's way), not as embedded fonts.
-- Pictures follow office-pdf.js (decoded once at 150 pixels per inch, JPEG at quality 75 when that
-  is smaller and the picture takes 2 KB or more, else lossless); see office-core.md.
+- Pictures follow the chosen compression level or stay at original resolution, including
+  backgrounds and shape fills. See `office-core.md`.
 - Links look as in the app (theme colour, underlined) and, as in the app, aren't clickable.

@@ -24,9 +24,8 @@ E-books (`.epub`, EPUB 2 and EPUB 3) laid out as PDF pages, in the browser: a po
 - The table of contents (EPUB 3 navigation document, else the EPUB 2 NCX) becomes the PDF's
   **bookmarks**, each leading to the page and height of its place; without one, each document's
   first main heading. The title, author and language go into the PDF.
-- Text stays real, searchable text with only the letters used embedded; pictures are stored at
-  no more than 150 pixels per inch, JPEG at quality 75 when that is smaller and the picture takes
-  2 KB or more, lossless otherwise (OfficeImages, office-core).
+- Text stays searchable, with only the letters used embedded. Pictures use the document
+  picture settings, including the option to keep original resolution.
 - Books with DRM, other files, damaged and hostile books get the app's messages (below); a
   chapter that can't be read is left out and the rest converted, as in the app.
 
@@ -290,11 +289,9 @@ convert, and the table of contents becomes bookmarks. Your phone's fonts are use
   Android's own. Where they could differ: a "<" that starts no tag is text here (Android reads a
   tag of it), unknown references stay as written, invalid numeric ones become U+FFFD, a tag over a
   megabyte long ends the document.
-- Pictures: sizes are read from the file's header for JPEG, PNG, GIF, BMP and WebP; HEIF and AVIF
-  pictures count only where the browser decodes them (else their `alt` text shows, as for SVG).
-  They are stored as office-core's OfficeImages stores them (150 pixels per inch where shown, JPEG
-  quality 75 when that is smaller and the picture takes 2 KB or more, as Compress PDF leaves them)
-  rather than drawn at 200 dpi and then compressed.
+- Pictures use `OfficeImages` as described in `office-core.md`. At original resolution,
+  the dimensions used for layout account for the picture's orientation. HEIC can use the
+  bundled decoder, and supported TIFF strips are read directly.
 - Fonts are the bundled Noto fonts (serif, sans-serif, monospace) on every device; characters they
   lack (Chinese, Japanese, Arabic, Hebrew...) are drawn by the browser (see docs/api/text.md).
 - Lengths are laid out in fractional points rather than Android's tenths, so a line or page can
