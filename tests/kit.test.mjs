@@ -1397,6 +1397,7 @@ async function testPageGrid(page, { wide }) {
   await page.waitForTimeout(400);
   const a = await tileCenter(page, 0);
   const b = await tileCenter(page, 3);
+  const before = { model: await modelOrder(page), dom: await domOrder(page), under: await page.evaluate(({ x, y }) => { const t = document.elementFromPoint(x, y); const tile = t?.closest('.ui-page-tile'); return [t?.className, tile ? [...grid.querySelectorAll('.ui-page-tile')].indexOf(tile) : -1, window.scrollY, grid.getAnimations({ subtree: true }).map((n) => n.playState).join()]; }, a), a };
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(a.x + 10, a.y + 2, { steps: 2 });
@@ -1405,7 +1406,7 @@ async function testPageGrid(page, { wide }) {
   await page.mouse.up();
   await page.waitForTimeout(300);
   r = { model: await modelOrder(page), dom: await domOrder(page), log: await page.evaluate(() => log.slice()) };
-  check('dragging with a mouse moves the page', lifted && r.model.slice(0, 5).join() === '1,2,3,0,4' && r.dom.slice(0, 5).join() === '1,2,3,0,4', JSON.stringify({ lifted, ...r, model: r.model.slice(0, 6), dom: r.dom.slice(0, 6) }));
+  check('dragging with a mouse moves the page', lifted && r.model.slice(0, 5).join() === '1,2,3,0,4' && r.dom.slice(0, 5).join() === '1,2,3,0,4', JSON.stringify({ lifted, ...r, model: r.model.slice(0, 6), dom: r.dom.slice(0, 6), before: { ...before, model: before.model.slice(0, 6), dom: before.dom.slice(0, 6) } }));
   check('one drag start and end', r.log[0] === 'start' && r.log[r.log.length - 1] === 'end:0>3' && !r.log.some((l) => l.startsWith('toggle')), JSON.stringify(r.log));
   // Let go outside the grid, a drag gives the grid no click of its own to swallow: a page clicked
   // straight after is still chosen (only the click that ends a drag is eaten, not the next press).
