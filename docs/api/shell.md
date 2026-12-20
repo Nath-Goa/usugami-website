@@ -508,7 +508,7 @@ the tool. Open it with `openPdf(item, { password: item.password })` so the user 
   option in `more` is passed through and wins over the defaults (`useWorkerFetch: true`,
   `isEvalSupported: false`, `enableXfa: false`, `stopAtErrors: false`, `cMapPacked: true`), e.g.
   `openPdfJs(bytes, { fontExtraProperties: true })`. Rejects with `pdfjsLib.PasswordException`
-  (code 1 needed, 2 wrong). **pdf.js 6.4.299's PDFDocumentProxy has no `destroy()`**: free a
+  (code 1 needed, 2 wrong). **pdf.js 6.5.438's PDFDocumentProxy has no `destroy()`**: free a
   document with `doc.loadingTask.destroy()` (a PdfSource's `close()` does that). `pdfjsLib` is
   exported too.
 - `createOcrWorker(lang, { logger, errorHandler, config } = {})`: a tesseract.js worker for

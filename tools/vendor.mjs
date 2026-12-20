@@ -203,9 +203,10 @@ for (const d of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
   await copy(join(nm, 'pdfjs-dist', d), join(out, 'pdfjs', d));
 }
 await copy(join(nm, 'pdfjs-dist/LICENSE'), join(out, 'pdfjs/LICENSE'));
-// pdfjs-dist ships no license for its QuickJS build; pdf.js added these texts later (commit
-// a3beacc), under these names. Use the copies in licenses/ until a release includes them. (Like
-// every bare LICENSE file, they are served with .txt added: see addTxtToLicenses below.)
+// pdfjs-dist 6.5 ships the licenses of its QuickJS build in wasm/; 6.4 and earlier shipped none,
+// and pdf.js added these texts in commit a3beacc, under these names. Use the copies in licenses/
+// when a release has none. (Like every bare LICENSE file, they are served with .txt added: see
+// addTxtToLicenses below.)
 if (existsSync(join(out, 'pdfjs/wasm/quickjs-eval.wasm'))) {
   for (const [name, text] of [['LICENSE_QUICKJS', 'QuickJS.txt'], ['LICENSE_PDFJS_QUICKJS', 'pdf.js.quickjs.txt']]) {
     const there = [name, name + '.txt'].some((n) => existsSync(join(out, 'pdfjs/wasm', n)));

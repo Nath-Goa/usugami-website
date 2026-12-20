@@ -67,7 +67,7 @@ export const THIRD_PARTY = [
   },
   {
     // As Roboto: the font's own version (vendor.test.mjs checks the files say it).
-    name: 'Noto Sans Devanagari', fixedVersion: '2.006', packages: ['@fontsource/noto-sans-devanagari'], purpose: 'web_lic_noto_screens', license: 'SIL Open Font License 1.1',
+    name: 'Noto Sans Devanagari', fixedVersion: '2.007', packages: ['@fontsource/noto-sans-devanagari'], purpose: 'web_lic_noto_screens', license: 'SIL Open Font License 1.1',
     copyright: 'Copyright 2022 The Noto Project Authors. Web font files by Fontsource.', text: 'vendor/noto-sans-devanagari/LICENSE.txt', home: 'https://github.com/notofonts/devanagari',
   },
   {

@@ -1,11 +1,3 @@
-QuickJS, compiled into site/app/vendor/pdfjs/wasm/quickjs-eval.wasm (pdf.js's sandbox for PDF
-JavaScript). pdfjs-dist 6.4.299 does not include this file; it is taken from pdf.js commit
-a3beacc1a35f2d285f0505c5489d8cb4a9ebcc89 (external/quickjs/LICENSE_QUICKJS), which added it.
-npm run vendor copies this file next to it, as site/app/vendor/pdfjs/wasm/LICENSE_QUICKJS.
-Source: https://bellard.org/quickjs/
-
-------------------------------------------------------------------------
-
 QuickJS Javascript Engine
 
 Copyright (c) 2017-2021 Fabrice Bellard

@@ -1,8 +1,8 @@
 {
   "@cantoo/pdf-lib": "2.11.1",
   "@cantoo/fontkit": "2.0.12",
-  "fflate": "0.8.3",
-  "pdfjs-dist": "6.4.299",
+  "fflate": "0.8.4",
+  "pdfjs-dist": "6.5.438",
   "tesseract.js": "7.0.0",
   "tesseract.js-core": "7.0.0",
   "@tesseract.js-data/eng": "1.0.0",
@@ -13,8 +13,8 @@
   "@tesseract.js-data/por": "1.0.0",
   "@tesseract.js-data/ind": "1.0.0",
   "@tesseract.js-data/ita": "1.0.0",
-  "libheif-js": "1.23.5",
-  "@fontsource/roboto": "5.3.0",
-  "@fontsource/noto-sans-devanagari": "5.3.0",
-  "@fontsource/noto-sans-arabic": "5.3.0"
+  "libheif-js": "1.23.7",
+  "@fontsource/roboto": "5.3.1",
+  "@fontsource/noto-sans-devanagari": "5.3.2",
+  "@fontsource/noto-sans-arabic": "5.3.1"
 }
