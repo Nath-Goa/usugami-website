@@ -31,7 +31,7 @@
     "fflate": "0.8.4",
     "libheif-js": "1.23.7",
     "pdfjs-dist": "6.5.438",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "tesseract.js": "7.0.0"
   }
 }
