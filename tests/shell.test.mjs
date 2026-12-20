@@ -1044,7 +1044,7 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
     for (const part of ['pdf-lib', 'fontkit', 'fflate', 'PDF.js', 'Tesseract.js', 'Tesseract trained data', 'libheif', 'Noto Sans', 'Material Icons', 'Tesseract.js core', 'GNU General Public License v3.0 or later']) {
       assert(text.includes(part), `licenses name ${part}`);
     }
-    assert(text.includes('6.4.299'), 'versions from vendor/VERSIONS.json');
+    assert(text.includes('6.5.438'), 'versions from vendor/VERSIONS.json');
     // Each license text the site serves is there, as text the browser shows (not a download).
     const local = await page.$$eval('.licenses-list a', (els) => els.map((a) => a.href).filter((h) => h.startsWith(location.origin)));
     for (const href of local) {

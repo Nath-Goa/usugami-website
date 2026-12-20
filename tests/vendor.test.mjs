@@ -9,7 +9,7 @@ import { readFile, readdir, mkdtemp, writeFile, rm, mkdir } from 'node:fs/promis
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { gunzipSync } from 'node:zlib';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -103,9 +103,13 @@ await test('fontkit\'s license file covers every package esbuild bundles into it
 await test('PDF.js\'s QuickJS build has its licenses next to it', async () => {
   const wasm = await readdir(join(vendor, 'pdfjs/wasm'));
   assert(wasm.includes('quickjs-eval.wasm') && wasm.includes('quickjs-eval.js'), 'QuickJS files');
+  // pdfjs-dist 6.5 ships both texts itself; an older one ships none, and npm run vendor copies
+  // the ones in licenses/ instead.
   for (const [name, text] of [['LICENSE_QUICKJS.txt', 'QuickJS.txt'], ['LICENSE_PDFJS_QUICKJS.txt', 'pdf.js.quickjs.txt']]) {
     const shipped = await readFile(join(vendor, 'pdfjs/wasm', name), 'utf8');
-    assert(shipped === await readFile(join(root, 'licenses', text), 'utf8'), `${name} is licenses/${text}`);
+    const own = join(root, 'node_modules/pdfjs-dist/wasm', name.replace(/\.txt$/, ''));
+    const expected = existsSync(own) ? own : join(root, 'licenses', text);
+    assert(shipped === await readFile(expected, 'utf8'), `${name} is ${relative(root, expected)}`);
   }
 });
 

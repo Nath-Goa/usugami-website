@@ -85,14 +85,14 @@ packages esbuild reports bundling.
 | [dfa](https://github.com/devongovett/dfa) 1.2.0 | Devon Govett | MIT | [licenses/dfa.txt](licenses/dfa.txt) |
 | [brotli](https://github.com/devongovett/brotli.js) 1.3.3 (the decoder, for WOFF2 fonts) | Devon Govett; decoder files Copyright 2013 Google Inc. | MIT; decoder files Apache-2.0 | [licenses/brotli.js.txt](licenses/brotli.js.txt), [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt) |
 | [base64-js](https://github.com/beatgammit/base64-js) 1.5.1 | Copyright (c) 2014 Jameson Little | MIT | [licenses/base64-js.txt](licenses/base64-js.txt) |
-| fflate 0.8.3 | see section 3 | MIT | `site/app/vendor/fflate/LICENSE.txt` |
+| fflate 0.8.4 | see section 3 | MIT | `site/app/vendor/fflate/LICENSE.txt` |
 | @cantoo/unicode-trie 1.0.5 and @cantoo/unicode-properties 1.0.5 (part of fontkit's source) | Copyright 2018, Devon Govett | MIT | [licenses/unicode-trie-and-unicode-properties.txt](licenses/unicode-trie-and-unicode-properties.txt) |
 | Character property and shaping tables generated from the [Unicode Character Database](https://www.unicode.org/ucd/) | Copyright © 1991-2026 Unicode, Inc. | Unicode-3.0 | [licenses/Unicode-3.0.txt](licenses/Unicode-3.0.txt) |
 
 
 ## 3. fflate
 
-### fflate 0.8.3
+### fflate 0.8.4
 
 Reads and writes ZIP files (Word, PowerPoint, Excel and EPUB files are ZIPs; "Share or save as
 ZIP") and compresses data. `site/app/vendor/fflate/fflate.esm.js`.
@@ -104,12 +104,12 @@ ZIP") and compresses data. `site/app/vendor/fflate/fflate.esm.js`.
 
 ## 4. PDF.js, with its data files and decoders
 
-### PDF.js (pdfjs-dist 6.4.299)
+### PDF.js (pdfjs-dist 6.5.438)
 
 Shows pages, finds text positions and renders pages to images.
 `site/app/vendor/pdfjs/pdf.min.mjs` and `site/app/vendor/pdfjs/pdf.worker.min.mjs`.
 
-- Source: https://github.com/mozilla/pdf.js (tag v6.4.299, build d0991a0d5)
+- Source: https://github.com/mozilla/pdf.js (tag v6.5.438, build 0a4153349)
 - Copyright Mozilla Foundation (the files say "Copyright 2024 Mozilla Foundation")
 - License: Apache-2.0. Text: `site/app/vendor/pdfjs/LICENSE.txt`
 
@@ -126,10 +126,10 @@ These files come with it, in `site/app/vendor/pdfjs/`:
 | `wasm/qcms_bg.wasm` | [qcms](https://github.com/FirefoxGraphics/qcms), colour management, with pdf.js's wrapper | Copyright (C) 2009-2024 Mozilla Corporation; Copyright (C) 1998-2007 Marti Maria | MIT | `wasm/LICENSE_QCMS.txt`, `wasm/LICENSE_PDFJS_QCMS.txt` |
 | `wasm/quickjs-eval.js`, `wasm/quickjs-eval.wasm` | [QuickJS](https://bellard.org/quickjs/), the sandbox pdf.js uses for JavaScript inside PDFs, built by [pdf.js.quickjs](https://github.com/mozilla/pdf.js.quickjs) | Copyright (c) 2017-2021 Fabrice Bellard; Copyright (c) 2017-2021 Charlie Gordon; pdf.js.quickjs Copyright (c) 2026 Mozilla Foundation | MIT | `wasm/LICENSE_QUICKJS.txt`, `wasm/LICENSE_PDFJS_QUICKJS.txt` (copies of [licenses/QuickJS.txt](licenses/QuickJS.txt) and [licenses/pdf.js.quickjs.txt](licenses/pdf.js.quickjs.txt)) |
 
-pdfjs-dist 6.4.299 ships no license file for QuickJS; the two texts in `licenses/` are the ones
-pdf.js added later (commit a3beacc). `npm run vendor` copies them next to the QuickJS files under
-the names pdf.js gives them (with `.txt` added, like the other license files), unless pdfjs-dist
-ships those files itself.
+pdfjs-dist 6.5.438 ships the two QuickJS license files itself, and `npm run vendor` copies them
+next to the QuickJS files (with `.txt` added, like the other license files). The texts in
+`licenses/` are the same ones, from pdf.js commit a3beacc; the script falls back to them for a
+pdfjs-dist that ships none.
 
 
 ## 5. Tesseract.js, its engine and language data
@@ -217,7 +217,7 @@ text in `licenses/`:
 
 ## 6. libheif, for HEIC photos
 
-### libheif 1.23.5, with libde265 1.0.15 (libheif-js 1.23.5)
+### libheif 1.23.7, with libde265 1.0.15 (libheif-js 1.23.7)
 
 Decodes HEIC photos in browsers that can't (Chrome, Firefox). `site/app/vendor/libheif/libheif-bundle.mjs`.
 
@@ -233,15 +233,15 @@ Decodes HEIC photos in browsers that can't (Chrome, Firefox). `site/app/vendor/l
 How Usugami meets the LGPL:
 
 - **A separate file.** libheif is not built into Usugami's own code. It stays in its own file,
-  `site/app/vendor/libheif/libheif-bundle.mjs`, unmodified as published in libheif-js 1.23.5, and
+  `site/app/vendor/libheif/libheif-bundle.mjs`, unmodified as published in libheif-js 1.23.7, and
   the app loads it (a dynamic `import()`) only when a HEIC photo is opened. Anyone can replace
   that file with their own build of libheif-js that has the same exports; the rest of the site
   works unchanged.
-- **Corresponding source.** The file is libheif-js 1.23.5
-  (https://github.com/catdad-experiments/libheif-js/tree/1.23.5), which packages the release of
-  libheif-emscripten v1.23.5
-  (https://github.com/catdad-experiments/libheif-emscripten/tree/v1.23.5). That compiles libheif
-  v1.23.5 (https://github.com/strukturag/libheif/tree/v1.23.5, commit 413e2a8) and libde265 1.0.15
+- **Corresponding source.** The file is libheif-js 1.23.7
+  (https://github.com/catdad-experiments/libheif-js/tree/1.23.7), which packages the release of
+  libheif-emscripten v1.23.7
+  (https://github.com/catdad-experiments/libheif-emscripten/tree/v1.23.7). That compiles libheif
+  v1.23.7 (https://github.com/strukturag/libheif/tree/v1.23.7, commit 12a259a) and libde265 1.0.15
   (https://github.com/strukturag/libde265/releases/tag/v1.0.15) with Emscripten 3.1.61, using
   libheif's `build-emscripten.sh`. The source of everything else on the site is this repository.
 
@@ -265,7 +265,7 @@ Apache-2.0).
 
 ## 8. Fonts
 
-### Roboto (@fontsource/roboto 5.3.0)
+### Roboto (@fontsource/roboto 5.3.1)
 
 The font the web app and the website pages are shown in, as the Android app is on stock Android
 (it uses the phone's own font). `site/app/vendor/roboto/roboto-latin-400-normal.woff2`, `-500-`
@@ -274,12 +274,12 @@ and `-700-`: Latin only, in three weights; `site/assets/css/tokens.css` names th
 
 - Source: https://github.com/googlefonts/roboto-classic (Roboto 3.015), as web font files cut to
   the Latin letters by [Fontsource](https://github.com/fontsource/fontsource) (the npm package
-  @fontsource/roboto 5.3.0, which `npm run vendor` copies them from, unchanged)
+  @fontsource/roboto 5.3.1, which `npm run vendor` copies them from, unchanged)
 - Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
 - License: SIL Open Font License, Version 1.1. Text: `site/app/vendor/roboto/LICENSE.txt` (the
   package's own `LICENSE`)
 
-### Noto Sans Devanagari, for the screens in Hindi (@fontsource/noto-sans-devanagari 5.3.0)
+### Noto Sans Devanagari, for the screens in Hindi (@fontsource/noto-sans-devanagari 5.3.2)
 
 The font the web app's screens draw Devanagari letters in when the app is in Hindi, beside Roboto,
 as Android does. `site/app/vendor/noto-sans-devanagari/noto-sans-devanagari-devanagari-400-normal.woff2`,
@@ -287,15 +287,15 @@ as Android does. `site/app/vendor/noto-sans-devanagari/noto-sans-devanagari-deva
 `site/assets/css/tokens.css` names them in its `@font-face` rules, under a family name of the
 site's own (`Usugami Devanagari`) that only the app in Hindi uses.
 
-- Source: https://github.com/notofonts/devanagari (Noto Sans Devanagari 2.006), as web font files
+- Source: https://github.com/notofonts/devanagari (Noto Sans Devanagari 2.007), as web font files
   cut to the Devanagari letters by [Fontsource](https://github.com/fontsource/fontsource) (the npm
-  package @fontsource/noto-sans-devanagari 5.3.0, which `npm run vendor` copies them from,
+  package @fontsource/noto-sans-devanagari 5.3.2, which `npm run vendor` copies them from,
   unchanged)
 - Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
 - License: SIL Open Font License, Version 1.1. Text:
   `site/app/vendor/noto-sans-devanagari/LICENSE.txt` (the package's own `LICENSE`)
 
-### Noto Sans Arabic, for the screens in Arabic (@fontsource/noto-sans-arabic 5.3.0)
+### Noto Sans Arabic, for the screens in Arabic (@fontsource/noto-sans-arabic 5.3.1)
 
 The font the web app's screens draw Arabic letters in when the app is in Arabic, beside Roboto. The
 Android app draws Arabic in the phone's own fonts; browsers' fonts differ from one device to the
@@ -307,7 +307,7 @@ Arabic uses.
 
 - Source: https://github.com/notofonts/arabic (Noto Sans Arabic 2.012), as web font files cut to
   the Arabic letters by [Fontsource](https://github.com/fontsource/fontsource) (the npm package
-  @fontsource/noto-sans-arabic 5.3.0, which `npm run vendor` copies them from, unchanged)
+  @fontsource/noto-sans-arabic 5.3.1, which `npm run vendor` copies them from, unchanged)
 - Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
 - License: SIL Open Font License, Version 1.1. Text:
   `site/app/vendor/noto-sans-arabic/LICENSE.txt` (the package's own `LICENSE`)
@@ -397,7 +397,7 @@ Each file starts with what it covers and where the text comes from, followed by 
 | [Apache-2.0.txt](licenses/Apache-2.0.txt) | Material Icons, Tesseract, tesseract.js data, idb-keyval, wasm-feature-detect, the brotli decoder, PDF.js code in pdf-lib |
 | [base64-arraybuffer.txt](licenses/base64-arraybuffer.txt), [culori.txt](licenses/culori.txt), [html-entities.txt](licenses/html-entities.txt), [node-html-better-parser.txt](licenses/node-html-better-parser.txt), [pdf-lib-standard-fonts.txt](licenses/pdf-lib-standard-fonts.txt), [pdfkit.txt](licenses/pdfkit.txt), [tslib.txt](licenses/tslib.txt), [UPNG.js.txt](licenses/UPNG.js.txt) | Inside pdf-lib (section 1) |
 | [base64-js.txt](licenses/base64-js.txt), [brotli.js.txt](licenses/brotli.js.txt), [dfa.txt](licenses/dfa.txt), [restructure.txt](licenses/restructure.txt), [unicode-trie-and-unicode-properties.txt](licenses/unicode-trie-and-unicode-properties.txt), [Unicode-3.0.txt](licenses/Unicode-3.0.txt) | Inside fontkit (section 2); brotli.js.txt, dfa.txt, the Unicode texts and Apache-2.0.txt also go into `site/app/vendor/fontkit/fontkit.esm.min.js.LICENSE.txt` |
-| [QuickJS.txt](licenses/QuickJS.txt), [pdf.js.quickjs.txt](licenses/pdf.js.quickjs.txt) | PDF.js's QuickJS sandbox (section 4); copied to `site/app/vendor/pdfjs/wasm/` |
+| [QuickJS.txt](licenses/QuickJS.txt), [pdf.js.quickjs.txt](licenses/pdf.js.quickjs.txt) | PDF.js's QuickJS sandbox (section 4); copied to `site/app/vendor/pdfjs/wasm/` when pdfjs-dist ships none |
 | [tesseract.js-bundled-notices.txt](licenses/tesseract.js-bundled-notices.txt), [regenerator-runtime.txt](licenses/regenerator-runtime.txt), [buffer.txt](licenses/buffer.txt), [ieee754.txt](licenses/ieee754.txt), [zlib.js.txt](licenses/zlib.js.txt), [bmp-js.txt](licenses/bmp-js.txt), [is-url.txt](licenses/is-url.txt) | Inside tesseract.js (section 5) |
 | [Leptonica.txt](licenses/Leptonica.txt), [libpng.txt](licenses/libpng.txt), [zlib.txt](licenses/zlib.txt), [libjpeg.txt](licenses/libjpeg.txt), [libtiff.txt](licenses/libtiff.txt), [libwebp.txt](licenses/libwebp.txt), [giflib.txt](licenses/giflib.txt), [openlibm.txt](licenses/openlibm.txt) | Inside tesseract.js-core (section 5) |
 | [Emscripten.txt](licenses/Emscripten.txt), [musl.txt](licenses/musl.txt) | The WebAssembly files (section 7) |
@@ -431,7 +431,7 @@ point at is there. When a library's major version changes, also check:
   package renames the files, change the `@font-face` rules in `site/assets/css/tokens.css` and the
   three paths in `site/app/sw.js`'s `SHELL` with them (`node tests/vendor.test.mjs` checks the
   rules).
-- Noto Sans Devanagari: the same, with "Version 2.006"; its files are not in `SHELL` (only the app
+- Noto Sans Devanagari: the same, with "Version 2.007"; its files are not in `SHELL` (only the app
   in Hindi uses them) but kept as data by `isData` in `site/app/sw.js`, which names their folder.
 - Noto Sans Arabic: the same, with "Version 2.012", for the app in Arabic.
 - A text language added: its package in `package.json`, its code in `tools/vendor.mjs` (the list

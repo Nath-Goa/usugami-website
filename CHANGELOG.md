@@ -24,5 +24,7 @@
 
 ### Changed
 
+- The web app uses PDF.js 6.5.438 (it was 6.4.299), fflate 0.8.4 (0.8.3), libheif-js 1.23.7
+  (1.23.5) and the latest Roboto and Noto Sans font packages.
 - About and Download follow Android 4.4.0. The edition sizes come from the signed APKs
   on GitHub. Privacy explains feedback drafts and form answers on Android and the web.
