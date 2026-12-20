@@ -1397,7 +1397,19 @@ async function testPageGrid(page, { wide }) {
   await page.waitForTimeout(400);
   const a = await tileCenter(page, 0);
   const b = await tileCenter(page, 3);
+  // WebKit (Playwright 1.66) can press where the pointer was before the move: wait until the grid
+  // has seen the pointer over the first page.
+  await page.evaluate(() => {
+    window.pointedAt = -1;
+    if (window.watchingPointer) return;
+    window.watchingPointer = true;
+    grid.addEventListener('pointerover', (e) => {
+      const tile = e.target.closest?.('.ui-page-tile');
+      window.pointedAt = tile ? [...grid.querySelectorAll('.ui-page-tile')].indexOf(tile) : -1;
+    });
+  });
   await page.mouse.move(a.x, a.y);
+  await page.waitForFunction(() => window.pointedAt === 0, null, { timeout: 2000 }).catch(() => {});
   await page.mouse.down();
   await page.mouse.move(a.x + 10, a.y + 2, { steps: 2 });
   await page.mouse.move(b.x, b.y, { steps: 12 });
