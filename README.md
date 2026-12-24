@@ -41,7 +41,8 @@ tools/                  serve.mjs (preview server), check-site.mjs (site checks)
                         import-strings.mjs (the Android app's translations),
                         import-mark-glyphs.mjs (the Android app's watermark outlines),
                         build-tool-pages.mjs and tool-pages.mjs (the tool pages: the script
-                        and their words)
+                        and their words), build-password-rule.mjs with password-rule/ (the
+                        data of the Android app's password rule)
 tests/                  harness.mjs, run.mjs (npm test), one <area>.test.mjs per area
 docs/                   ARCHITECTURE.md (how the app is built: read this first),
                         api/ (each part's functions)
@@ -199,9 +200,10 @@ when it runs again. To add a language the app gets later, follow "To add a langu
 - **No outside requests.** No CDNs, outside fonts, analytics, trackers or cookies: the site
   serves every file it uses itself. Links to other sites are ordinary links.
 - **Only what the Privacy page lists is stored, all of it on the device:** settings in
-  `localStorage`, the Recent files list in IndexedDB, and, in the browser's cache, the service
-  worker's offline copies of the site's own files and the files shared to the app, which wait there
-  until the app has read them. Nothing else is stored.
+  `localStorage` (and your signature there, if you choose to keep it), the Recent files list in
+  IndexedDB, and, in the browser's cache, the service worker's offline copies of the site's own
+  files and the files shared to the app, which wait there until the app has read them. Nothing else
+  is stored.
 
 Keep it that way when changing the site. The rules are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

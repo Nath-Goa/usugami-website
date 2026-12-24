@@ -30,8 +30,10 @@ cases; don't reinvent them.
   usugami.com and in a sub-folder (`https://nath-goa.github.io/usugami-website/`, or
   `node tools/serve.mjs --prefix usugami-website`). In JavaScript, build URLs with
   `new URL('relative/path', import.meta.url)`. No `CNAME` file.
-- **Browser storage**: `localStorage` for settings and IndexedDB for Recent files (both always
-  wrapped in try/catch, as they can be unavailable), and, in the browser's cache, the service
+- **Browser storage**: `localStorage` for settings (`usugami.settings`) and, only while "Keep my
+  signature in this browser" is on (`sign.keep` among the settings, off at first), the signature
+  (`usugami.signature`); IndexedDB for Recent files (all always
+  wrapped in try/catch, as they can be unavailable); and, in the browser's cache, the service
   worker's offline copies of the site's own files and the files shared to the app, which wait there
   until the app has read them (`docs/api/shell.md`). All of it is local to the device and described
   on the Privacy page, which comes first when a new kind of storage is added (`tests/site.test.mjs`
@@ -75,7 +77,8 @@ site/app/
   js/core/                app framework: dom, i18n, settings, router, ui, icons, files, pdfdoc,
                           pagegrid, output, batch, recent, names, search, errors, tools, coffee,
                           print, share-inbox (shared and opened files, launcher shortcuts),
-                          result-mark (the Usugami watermark's switch and card on the result screen)
+                          result-mark (the Usugami watermark's switch and card on the result screen),
+                          kept-signature (Sign PDF's signature in use, its switch and the stored copy)
   js/screens/             the shell's own screens:
     home.js, recent.js    Home, Recent files
     settings.js           Settings (language, appearance, source code, donate, About)
@@ -88,7 +91,13 @@ site/app/
     sponsors.js           GitHub Sponsors, the other way to donate
     section.js            a block of a screen that opens and closes "as a section" (Motion.kt)
   js/engine/              processing without UI (may use canvas/OffscreenCanvas):
-    pdf-common.js         loadPdf / savePdf / needsPassword / createPdf / pruneUnreferenced (done)
+    pdf-common.js         loadPdf / savePdf / saveProtected / needsPassword / createPdf /
+                          pruneUnreferenced (done)
+    protect.js            Protect PDF: a copy with a password, or without one (Protecting.kt)
+    password-rule.js      which passwords Protect PDF takes (the app's core/PdfPassword.kt), without
+                          pdf-lib; password-tables.js holds its Unicode tables, made by
+                          tools/build-password-rule.mjs (which asks the app's compiled rule, through
+                          tools/password-rule/PasswordRule.java): don't edit by hand
     page-selection.js     "1,3,5-8" and "1-3;5;7-9" parsing (PdfPageSelection.kt)
     page-choice.js        Reorganize PDF's selected pages, known by keys that stay with them
                           (PageChoice.kt)
@@ -113,8 +122,9 @@ site/app/
     edit.js               Edit PDF's engine (Annotate saves with it); edit/ holds its items and
                           their geometry, drawing, history (Undo, Redo), text and pictures
     fill-form.js          Fill PDF form, sharing the field tree and appearance code with Flatten;
-                          form/ holds what a field takes, what is on or picked and which rows of a
-                          list show (the app's core/form), without pdf-lib or the DOM
+                          form/ holds which fields can be filled, what a field takes, what is on or
+                          picked and how its look and rows are laid out (the app's core/form),
+                          without pdf-lib or the DOM; Flatten reads buttons and choices with it too
     sign.js               Sign PDF; signature.js is its part without pdf-lib (the drawing, where
                           it goes and how big)
     layout.js             Page layout (Crop, Pages per sheet); layout/ holds its geometry, which
@@ -146,10 +156,12 @@ site/app/
     reorganize/           Reorganize PDF
     page-layout/          Page layout
     fill-form/            Fill PDF form
+    protect/              Protect PDF (its own controls on the batch screen of compress/)
     sign/                 Sign PDF
     page-numbers/         Add page numbers
     watermark/            Add watermark
-    compress/             Compress PDF
+    compress/             Compress PDF, and batch-screen.js, the several-PDFs screen that Flatten
+                          PDF and Protect PDF use too
     redact/               Redact PDF
     flatten/              Flatten PDF
     document-info/        Document info
@@ -182,19 +194,32 @@ used the old one. The reader (Read and annotate) opens what Home's row picks, Re
 ### PDFs
 
 - Engines open PDFs with `loadPdf(bytes, { password })` and save with `savePdf(doc)` from
-  `engine/pdf-common.js`: decrypted (new PDFs have no password, as in the app), unreferenced
-  objects pruned, producer "Usugami".
+  `engine/pdf-common.js`: decrypted (what `savePdf` writes has no password, as in the app),
+  unreferenced objects pruned, producer "Usugami". The one save with a password is
+  `saveProtected(doc, password)` (AES-256, the whole file written anew, producer left as it was),
+  which encrypts `doc` in place: never save or reuse it afterwards, also when it fails.
 - pdf-lib keeps an object it can't read as the bytes it is written with (`PDFInvalidObject`),
   which no engine can look into. `loadPdf` reads those again with what viewers accept put the PDF
-  way (a number with an exponent or two minus signs, a stream whose data says "stream"), and
-  `lib/pdf-lib.js` has pdf-lib read each object of an object stream on its own, so one it can't
-  read doesn't lose those after it (pages, as likely as anything). An object that still can't be
-  read stays as its bytes: `savePdf` keeps what those refer to, and a PDF with an object stream
+  way (a number with an exponent or two minus signs, a stream whose data says "stream"). An
+  object that still can't be read stays as its bytes: `savePdf` keeps what those refer to, and a PDF with an object stream
   that can't be read at all, and with objects missing for it, is refused
-  (`UserError('pdf_import_failed')`) rather than made into a PDF without them. `lib/pdf-lib.js`
-  also keeps saving with object streams in proportion to the number of objects (pdf-lib 2.11.1
-  alone takes two minutes for 200,000). `tests/pdf-common.test.mjs` checks all of it, and fails
-  when a new pdf-lib no longer has the two methods the wrapper replaces.
+  (`UserError('pdf_import_failed')`) rather than made into a PDF without them.
+- `lib/pdf-lib.js` replaces five of pdf-lib 2.11.1's methods in memory (the vendored file is as
+  npm gives it):
+  - adding a cross-reference entry, so that saving with object streams doesn't slow down with the
+    square of the number of objects (two minutes for 200,000);
+  - reading an object stream, one object at a time, so that one it can't read doesn't lose those
+    after it (pages, as likely as anything);
+  - encrypting while writing, strings as well as streams: without it a protected file has
+    readable strings, which readers then turn into rubbish;
+  - reading a password-protected file's cross-reference streams and its unencrypted metadata as
+    written: decrypting them lost the title and the other details, and scrambled the metadata;
+  - reading a literal string of a password-protected file as the bytes it decrypts to: a
+    backslash, bracket or carriage return among them changed the value or broke the saved file.
+
+  `saveProtected` refuses to write anything when one of the five is not in place
+  (`pdfLibIsMended()`), and `tests/pdf-common.test.mjs` fails when a new pdf-lib no longer has a
+  method the wrapper replaces.
 - Screens open a picked PDF with `core/pdfdoc.js`'s `openPdf(fileItem)`, which asks for the
   password when needed (and again when it's wrong) and gives a **PdfSource**
   `{ name, size, bytes, password, pageCount, pdfjs(), thumbnail(index, cssWidth), pageSize(index), close() }`.
@@ -247,6 +272,22 @@ also drag-and-drop and paste), options, the main button (e.g. "Split PDF"), prog
 result screen from `core/output.js` with Open, Share, Save to Downloads, Save as…, and for several
 PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 
+Flatten PDF and Compress PDF are on `tools/compress/batch-screen.js`, and so is Protect PDF, which
+gives it controls of its own in place of the choice (`docs/api/batch-ui.md`). The result screen has
+three things for tools that need them (`docs/api/kit.md`): an OutputFile with `hasPassword: true`
+is never read (no preview, watermark card or Print; its Recent files entry is marked `locked`, and
+nothing more); `warning` is a lasting sheet under the file, with an optional button; and the
+element's `forget()` drops a result for good, its Recent files entries included (Redact PDF's redo).
+
+### Passwords
+
+A password a person sets (Protect PDF) is held in the screen's two inputs, in the line that Show
+password puts on screen, and in what one run is given, and nowhere else: not in a variable that
+outlives the run, browser storage, the address, history state, a file name, an attribute, a log or
+an error. The inputs stay `type="password"`, are emptied as a run starts and when the screen is
+left, and are not in a form (`docs/api/protect.md`). A tool that takes a password follows the same
+rules. The password that opens a source PDF stays with its PdfSource, in memory, while that is open.
+
 ## Strings
 
 - Strings live in `site/app/locales/en/<namespace>.js`:
@@ -274,16 +315,19 @@ PDFs Save to folder… and Share or save as ZIP, as in the app's ResultScreen.
 - `node tests/strings.test.mjs` (Node only, part of `npm test`) checks that each key is defined
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
-  app-named string in all nine languages matches its Android `strings.xml` at the tag
-  `APP_TAG` in `tests/harness.mjs` (`v4.4.0`, or `USUGAMI_APP_TAG` to check another release).
-  The same tag supplies the version, language list, README, privacy policy and icons for
-  `tests/site.test.mjs` and `tests/rtl.test.mjs`. Each test reports a missing repository or tag.
-  When the Android release changes, move `APP_TAG` to its tag
+  app-named string in all nine languages matches its Android `strings.xml` at `STRINGS_REF` in
+  `tests/harness.mjs` (or `USUGAMI_STRINGS_REF`). `STRINGS_REF` names an Android commit, as the web
+  app has strings that no release has yet. The version, language list, README, privacy policy and
+  icons that `tests/site.test.mjs` and `tests/rtl.test.mjs` check still come from the release
+  `APP_TAG` names (`v4.4.0`, or `USUGAMI_APP_TAG` to check another release). Each test reports a
+  missing repository, commit or tag.
+  When `APP_TAG` moves to the release that has these strings, remove `STRINGS_REF` and have the two
+  tests that use it read `APP_TAG`. When the Android release changes, move `APP_TAG` to its tag
   and run the import checks again, `node tools/import-strings.mjs <lang> --check` for each language,
   `node tools/import-mark-glyphs.mjs --check` and `node tests/strings.test.mjs`. `node
   tools/import-strings.mjs en --check --app <folder>` shows the differences, with `<folder>` holding
   that release's `res` folders as the repository does (`releasedApp` in `tests/harness.mjs` makes
-  one). Redact PDF's screen test checks its strings against the same release. In every other
+  one). Redact PDF's screen test checks its strings against the same commit. In every other
   language's folder it checks that there are only keys English has, each in the file English has it
   in, with the same `{1}` `{2}`, that every plural has `other` and exactly the forms the language's
   plural rules pick (French, Spanish, Portuguese and Italian also `many`, Indonesian `other` alone,
@@ -316,8 +360,8 @@ app gets another, or its translations change (step 1 alone then):
    Run it again whenever the app's translations change: it keeps the `web_` translations. A
    language the app has not released yet can be read from its main branch: take a commit and make a
    folder with `git archive <commit> app/src/main/res` for `--app`. The strings test reads every
-   language from the release `APP_TAG` names, so it fails on the new one until `APP_TAG` moves to the
-   release that has it. The app's glossary for the
+   language from `STRINGS_REF` (from `APP_TAG`'s release once that is gone), so it fails on the new
+   one until that names a commit or release that has it. The app's glossary for the
    language gives the register (Italian: informal "tu", Arabic: Modern Standard Arabic) and what
    stays in Latin letters (brand names, PDF, EPUB, Word).
 2. Translate the `web_` strings it lists (about 118, in the namespace file each belongs to; run

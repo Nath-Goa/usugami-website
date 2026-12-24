@@ -21,6 +21,13 @@
 - **Documents to PDF** can keep the original resolution of pictures in Word, PowerPoint,
   Excel and EPUB files. Whole pictures, including any cropped areas, can be extracted
   when compression is off. Documents and the reader share a separate switch and level.
+- **Protect PDF** saves a copy of a PDF that needs a password to open (AES-256), or a copy
+  without its password. One password covers several PDFs at once.
+- **Sign PDF** can keep your signature in this browser for next time. It is off until you turn
+  it on, and you can delete it in Settings. Anyone who uses this browser profile can use it.
+- **Fill PDF form** fills in radio buttons, drop-down lists, including those you can type in,
+  list boxes and check boxes with several choices. It tells you how many fields it can't
+  fill in.
 
 ### Changed
 
@@ -28,3 +35,27 @@
   (1.23.5) and the latest Roboto and Noto Sans font packages.
 - About and Download follow Android 4.4.0. The edition sizes come from the signed APKs
   on GitHub. Privacy explains feedback drafts and form answers on Android and the web.
+- When a font in a redacted PDF still holds traces of the redacted pages, the warning on the
+  result now sits under the file and has a button that redoes the redaction with every page
+  saved as a picture. The new PDF takes the first one's place, and the first is removed from
+  Recent files. Copies you have already downloaded, saved or shared stay as they are.
+- For a copy that has a password, the result screen offers no preview, watermark or Print,
+  and Recent files offers no Print. **Open** on the result screen uses a browser tab, whose
+  viewer asks for the password.
+- Privacy describes the kept signature and what the web app does with PDF passwords.
+
+### Fixed
+
+- In a password-protected PDF written by some other programs, titles, bookmarks, form answers
+  and notes with brackets or backslashes, or with Arabic, Hindi or Chinese letters stored as
+  those bytes, could come out changed, or the saved PDF could be damaged. This happened in
+  every tool except Document info.
+- A password-protected PDF with a cross-reference stream lost its title and other details in
+  every tool except Document info.
+- Metadata that a password-protected PDF leaves unencrypted was scrambled by every tool except
+  Document info. It is now read as it is.
+- **Flatten PDF**, and the copy **Fill PDF form** saves, could show two radio buttons of a
+  group as chosen when a form that asks viewers to draw its fields numbers the buttons
+  from 1.
+- **Flatten PDF**, and the copy **Fill PDF form** saves, could show the wrong name in a
+  drop-down list when two choices have the same value.
