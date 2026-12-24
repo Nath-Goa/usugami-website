@@ -24,4 +24,7 @@ export default {
   web_sign_place_hint: 'Arrastra la firma o haz clic donde debe ir.',
   web_sign_keys_hint: 'Las teclas de flecha la mueven.',
   web_sign_size_value: '{1} %',
+  web_sign_keep: 'Conservar mi firma en este navegador',
+  web_sign_keep_detail: 'Se guarda en este navegador, solo en este dispositivo. Cualquiera que use este perfil del navegador puede usarla. Si desactivas esta opción, se elimina.',
+  web_sign_keep_failed: 'No se pudo conservar tu firma en este navegador. Aun así, puedes usarla ahora.',
 };

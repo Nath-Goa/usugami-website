@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   pdf_edit_action: 'Guardar PDF',
-  edit_text: 'Texto',
+  web_edit_text: 'Texto',
   edit_draw: 'Dibujar',
   edit_highlight: 'Resaltar',
   edit_shape: 'Forma',

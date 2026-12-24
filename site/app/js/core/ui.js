@@ -577,7 +577,7 @@ export function dropdown({ label, options, value, onChange, disabled } = {}) {
     text, el('span', { class: 'ui-chip-trailing', 'aria-hidden': 'true' }, icon('arrow_drop_down', { size: 18 })));
   const render = () => {
     const o = options.find((x) => x.value === current);
-    const shown = t('option_value', label, note ?? (o ? (o.short ?? o.label) : ''));
+    const shown = t('web_option_value', label, note ?? (o ? (o.short ?? o.label) : ''));
     if (text.textContent === shown) return;
     const from = chip.isConnected ? chip.getBoundingClientRect().width : null;
     text.textContent = shown;

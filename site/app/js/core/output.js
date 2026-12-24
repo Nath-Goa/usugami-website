@@ -689,7 +689,7 @@ export function showResult(root, {
   const markBlocked = [];
 
   const bar = topBar({
-    title: title ?? t('result_title'),
+    title: title ?? t('web_result_title'),
     onBack: onBack ? () => { if (!busy) onBack(); } : null,
     backLabel: t('back_to_editing'),
   });
@@ -1240,7 +1240,7 @@ function grayLine(file) {
 function resultHeading(files, single) {
   const type = (files[0]?.type || PDF).toLowerCase();
   if (type.startsWith('image/')) return single ? 'result_heading_image_one' : 'result_heading_image_many';
-  if (type.startsWith('text/')) return single ? 'result_heading_text_one' : 'result_heading_text_many';
+  if (type.startsWith('text/')) return single ? 'result_heading_text_one' : 'web_result_heading_text_many';
   return single ? 'result_heading_one' : 'result_heading_many';
 }
 
@@ -1288,7 +1288,7 @@ function resultTextCard(text) {
       snackbar(t('msg_copy_failed'));
     }
   });
-  const titleEl = h('h3', { class: 'ui-result-text-title' }, t('result_text_title'));
+  const titleEl = h('h3', { class: 'ui-result-text-title' }, t('web_result_text_title'));
   const body = h('p', { class: 'ui-result-text-body' }, preview.text);
   const more = h('p', { class: 'ui-result-text-more' }, t('result_text_more'));
   const toggle = button({ label: t('show_more'), variant: 'text', cls: 'ui-result-text-toggle' });

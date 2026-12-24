@@ -24,4 +24,7 @@ export default {
   web_sign_place_hint: 'Tarik tanda tangan, atau klik tempat untuk meletakkannya.',
   web_sign_keys_hint: 'Tombol panah menggesernya.',
   web_sign_size_value: '{1}%',
+  web_sign_keep: 'Simpan tanda tangan saya di browser ini',
+  web_sign_keep_detail: 'Tanda tangan ini disimpan di browser ini, hanya di perangkat ini. Siapa pun yang menggunakan profil browser ini dapat menggunakannya. Menonaktifkan opsi ini akan menghapusnya.',
+  web_sign_keep_failed: 'Tidak dapat menyimpan tanda tangan Anda di browser ini. Anda masih dapat menggunakannya sekarang.',
 };

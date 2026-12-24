@@ -45,7 +45,7 @@ What the user gets, as in the app:
 ## Strings (`locales/en/mark.js`, loaded at start by `main.js` and by `core/output.js`)
 
 `mark_title` "Usugami watermark", `mark_detail`, `mark_adjust` "Watermark size and opacity" (the
-arrow's name), `mark_size` "Size", `mark_opacity` "Opacity", `mark_percent` "{1}%",
+arrow's name), `web_mark_size` "Size", `web_mark_opacity` "Opacity", `mark_percent` "{1}%",
 `mark_preview_description` "Page 1 with the Usugami watermark" (the preview while on; while off it
 is `pdf_page_number` "Page 1", kit.js), `mark_working` "Updating the watermark…", `mark_adding`
 "Adding the Usugami watermark…", `mark_failed`. The English is strings.xml's.

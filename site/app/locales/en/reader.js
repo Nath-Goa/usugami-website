@@ -27,7 +27,7 @@ export default {
   reader_find_next: 'Next match',
   reader_find_close: 'Close search',
   // The match marked of those found: "1 of 60", heard as "Match 1 of 60".
-  reader_find_count: '{1} of {2}',
+  web_reader_find_count: '{1} of {2}',
   reader_find_count_spoken: 'Match {1} of {2}',
   reader_find_none: "Nothing found. Text in scans and pictures can't be searched.",
   // {1} is the most matches kept (2000).
@@ -50,7 +50,7 @@ export default {
   // Over Annotate's File name.
   reader_save_note: 'Saving makes a new PDF with what you added. The file you opened stays as it is.',
   // Text selected on the pages: the button that copies it, and what is said.
-  reader_copy: 'Copy',
+  web_reader_copy: 'Copy',
   reader_copy_page: 'Copy the text of this page',
   reader_copy_too_long: 'That is too much text to copy in one go. Select less, or use PDF to images or text to get all of it.',
   // {1} is the page's number.

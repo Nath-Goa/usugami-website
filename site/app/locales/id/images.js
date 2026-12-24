@@ -2,12 +2,12 @@
 // keys come from its values-in/strings.xml (node tools/import-strings.mjs id); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  editor_title: 'Gambar ke PDF',
+  web_editor_title: 'Gambar ke PDF',
   empty_title: 'Ubah gambar menjadi PDF',
   empty_body: 'Pilih gambar, atur urutannya, lalu konversi. Semuanya diproses di ponsel ini. Tidak ada yang diupload.',
   empty_share_hint: 'Tips: gambar juga dapat dibagikan ke Usugami dari galeri.',
   add_from_photos: 'Foto',
-  add_from_files: 'File',
+  web_add_from_files: 'File',
   add_images: 'Tambahkan',
   add_more: 'Tambahkan lagi',
   reorder_hint: 'Sentuh lama halaman, lalu tarik untuk mengubah urutannya',
@@ -46,7 +46,7 @@ export default {
   crop_next: 'Berikutnya',
   crop_stop: 'Berhenti memangkas',
   crop_failed: 'Tidak dapat memangkas halaman. Halaman dibiarkan seperti semula.',
-  scan_place: 'Halaman {1} dari {2}',
+  web_scan_place: 'Halaman {1} dari {2}',
   scan_pane_title: '{1}, {2}',
   filter_title: 'Filter',
   filter_preview_description: 'Halaman, seperti yang akan tampil di PDF',
@@ -63,7 +63,7 @@ export default {
   look_super_enhanced: 'Sangat ditingkatkan',
   look_ink_saver: 'Hemat tinta',
   look_all_pages: 'Terapkan ke semua halaman',
-  scan_photos_title: 'Foto',
+  web_scan_photos_title: 'Foto',
   scan_photos_hint: 'Ambil foto setiap halaman secara berurutan, lalu ketuk "Selesai" untuk memangkasnya.',
   scan_adding_photo: 'Menambahkan foto…',
   scan_discard_title: 'Buang foto-foto ini?',

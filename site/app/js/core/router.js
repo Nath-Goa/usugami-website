@@ -276,7 +276,7 @@ function focusHeading(root) {
 
 /** A screen of the shell's own for a tool that couldn't be opened, with a way back. */
 function showProblem(root, route, kind) {
-  const name = route.name === 'tool' ? t(TOOLS[route.id].title) : t('home_title');
+  const name = route.name === 'tool' ? t(TOOLS[route.id].title) : t('app_name');
   const key = { missing: 'web_tool_unavailable', network: 'web_tool_load_failed', crash: 'web_tool_crashed' }[kind];
   root.replaceChildren(
     h('header', { class: 'shell-bar' },

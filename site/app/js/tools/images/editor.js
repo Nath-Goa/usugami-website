@@ -42,7 +42,7 @@ const finePointer = () => window.matchMedia?.('(pointer: fine)').matches;
  */
 export function createEditor({ model, actions }) {
   const bar = topBar({
-    title: t('editor_title'),
+    title: t('web_editor_title'),
     onBack: () => actions.back(),
     actions: [
       { icon: 'sort', label: t('sort'), onClick: () => sortMenu() },
@@ -92,7 +92,7 @@ export function createEditor({ model, actions }) {
   // Off while images are being added (aria-disabled, so the focus stays on the button pressed).
   const ready = (fn) => (e) => { if (e.currentTarget.getAttribute('aria-disabled') !== 'true') fn(); };
   const photosButton = button({ label: t('add_from_photos'), icon: 'photo_library', variant: 'filled', onClick: ready(() => actions.addPhotos()) });
-  const filesButton = button({ label: t('add_from_files'), icon: 'folder_open', variant: 'outlined', onClick: ready(() => actions.addFiles()) });
+  const filesButton = button({ label: t('web_add_from_files'), icon: 'folder_open', variant: 'outlined', onClick: ready(() => actions.addFiles()) });
   const cameraButton = button({ label: t('add_from_camera'), icon: 'photo_camera', variant: 'outlined', onClick: ready(() => actions.takePhoto()) });
   const empty = h('div', { class: 'images-empty' },
     // The dashed blank sheet where the pages will go (BlankSheet), 88 x 112.
@@ -121,7 +121,7 @@ export function createEditor({ model, actions }) {
   function addMenu(anchor) {
     menu(anchor, [
       { label: t('add_from_photos'), icon: 'photo_library', onClick: () => actions.addPhotos() },
-      { label: t('add_from_files'), icon: 'folder_open', onClick: () => actions.addFiles() },
+      { label: t('web_add_from_files'), icon: 'folder_open', onClick: () => actions.addFiles() },
       { label: t('add_from_camera'), icon: 'photo_camera', onClick: () => actions.takePhoto() },
     ]);
   }

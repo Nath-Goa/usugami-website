@@ -356,11 +356,11 @@ options start each PDF afresh.
 
 ## Strings (`locales/en/edit.js`)
 
-From strings.xml: `pdf_edit_action`, `edit_text`, `edit_draw`, `edit_highlight`, `edit_shape`,
+From strings.xml: `pdf_edit_action`, `web_edit_text`, `edit_draw`, `edit_highlight`, `edit_shape`,
 `edit_picture`, `edit_hint_start`, `edit_hint_select`, `edit_hint_selected`, `edit_hint_draw`,
 `edit_preview_description`, `edit_text_add`, `edit_text_change`, `edit_item_*`, `edit_selected`,
-`edit_delete`, `edit_move_left|up|down|right`, `edit_thickness`, `edit_fill`, `sign_size`,
-`sign_done`, `color_black|blue|red|green|yellow|white`, `edit_cover_hint`, `edit_picture_failed`,
+`edit_delete`, `edit_move_left|up|down|right`, `edit_thickness`, `edit_fill`, `web_sign_size`,
+`web_sign_done`, `color_black|blue|red|green|yellow|white`, `edit_cover_hint`, `edit_picture_failed`,
 `edit_full`, `edit_page_edited`, `watermark_no_font`. The web's own: `web_watermark_no_font`,
 `web_edit_hint_draw`, `web_edit_hint_selected_wide`, `web_fonts_unavailable`, `web_edit_opening`,
 `web_edit_picture_adding`, `web_edit_pages`, `web_edit_page_of`, `web_edit_previous_page`,

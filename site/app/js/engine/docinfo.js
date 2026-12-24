@@ -1925,7 +1925,7 @@ function equalsIgnoreCase(a, b) {
 
 /**
  * The apps "Made with" names: the creator and the producer that are set, one name when both say
- * the same (ignoring case). Two are shown with the app's `docinfo_made_with_both` ("{1} · {2}").
+ * the same (ignoring case). Two are shown with the app's `result_details` ("{1} · {2}").
  * @param {string | null} creator
  * @param {string | null} producer
  * @returns {string[]}

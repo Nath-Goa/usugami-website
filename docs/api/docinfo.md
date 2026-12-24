@@ -117,7 +117,7 @@ const info = await readDocumentInfo({ name: 'Report.pdf', bytes, password }, {},
 - The screen shows dates with `core/i18n.js`' `formatDate(millis, { dateStyle: 'medium', timeStyle:
   'short' })` (the app shows the date and the time, as the phone's 12- or 24-hour setting has it),
   the size with `formatSize`,
-  "Made with" with `madeWithApps(creator, producer)` (two names joined by `docinfo_made_with_both`),
+  "Made with" with `madeWithApps(creator, producer)` (two names joined by `result_details`),
   `docinfo_not_set` for a null, and `docinfo_will_be_removed` in place of Created, Changed and Made
   with values once Remove all info is chosen.
 
@@ -212,7 +212,7 @@ They are in `locales/en/document-info.js`, but the shared ones marked `common.js
 | `tool_document_info` | Document info |
 | `tool_document_info_detail` | See, change or remove the title, author and more |
 | `search_keywords_document_info` | metadata, properties, details, title, author, subject, keywords, tags, creator, producer, date, privacy, anonymous, clean, remove info, XMP |
-| `pdf_document_info_action` | Save PDF |
+| `web_pdf_document_info_action` | Save PDF |
 | `docinfo_reading` | Reading this PDF's info… |
 | `docinfo_title` | Title |
 | `docinfo_author` | Author |
@@ -224,8 +224,8 @@ They are in `locales/en/document-info.js`, but the shared ones marked `common.js
 | `docinfo_created` | Created |
 | `docinfo_changed` | Changed |
 | `docinfo_made_with` | Made with |
-| `docinfo_made_with_both` | `{1} · {2}` (not translated) |
-| `docinfo_pages` | Pages |
+| `result_details` | `{1} · {2}` (not translated) |
+| `web_docinfo_pages` | Pages |
 | `docinfo_version` | PDF version |
 | `docinfo_size` | File size |
 | `docinfo_not_set` | Not set |

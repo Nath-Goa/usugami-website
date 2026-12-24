@@ -24,4 +24,7 @@ export default {
   web_sign_place_hint: 'Arraste a assinatura ou clique onde ela deve ficar.',
   web_sign_keys_hint: 'Use as teclas de seta para movê-la.',
   web_sign_size_value: '{1}%',
+  web_sign_keep: 'Manter minha assinatura neste navegador',
+  web_sign_keep_detail: 'Ela fica guardada neste navegador, somente neste dispositivo. Qualquer pessoa que use este perfil do navegador pode usá-la. Se você desativar esta opção, ela será excluída.',
+  web_sign_keep_failed: 'Não foi possível manter sua assinatura neste navegador. Você ainda pode usá-la agora.',
 };

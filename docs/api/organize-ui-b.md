@@ -357,7 +357,7 @@ pdf_page_mode_hint, pdf_sort_az, pdf_sort_za, merge_page_line, pdf_merge_action,
 web_adding_pdfs ("Adding PDFs…").
 `merge_page_line` has the app's no-break space between "page" and its number, written
 `\u00a0` so it is seen in the source.
-`locales/en/reorganize.js`: reorganize_pages_hint, pdf_reorganize_action, reorganize_add,
+`locales/en/reorganize.js`: reorganize_pages_hint, web_pdf_reorganize_action, reorganize_add,
 reorganize_add_pdf, reorganize_add_blank, reorganize_blank, reorganize_page_from,
 reorganize_page_blank, reorganize_select_all, reorganize_select_none, reorganize_pages_field,
 reorganize_pages_clear, reorganize_tap_pages, reorganize_selected_count, reorganize_move_hint,

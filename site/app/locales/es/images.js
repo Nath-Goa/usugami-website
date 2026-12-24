@@ -2,12 +2,12 @@
 // keys come from its values-es/strings.xml (node tools/import-strings.mjs es); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  editor_title: 'Imágenes a PDF',
+  web_editor_title: 'Imágenes a PDF',
   empty_title: 'Convierte imágenes en un PDF',
   empty_body: 'Elige tus imágenes, ordénalas y conviértelas. Todo ocurre en este teléfono. No se sube nada.',
   empty_share_hint: 'Consejo: también puedes compartir imágenes con Usugami desde tu galería.',
   add_from_photos: 'Fotos',
-  add_from_files: 'Archivos',
+  web_add_from_files: 'Archivos',
   add_images: 'Añadir',
   add_more: 'Añadir más',
   reorder_hint: 'Mantén presionada una página y arrástrala para cambiar el orden',
@@ -46,7 +46,7 @@ export default {
   crop_next: 'Siguiente',
   crop_stop: 'Dejar de recortar',
   crop_failed: 'No se pudo recortar la página. Se dejó como estaba.',
-  scan_place: 'Página {1} de {2}',
+  web_scan_place: 'Página {1} de {2}',
   scan_pane_title: '{1}, {2}',
   filter_title: 'Filtros',
   filter_preview_description: 'La página, tal como quedará en el PDF',
@@ -63,7 +63,7 @@ export default {
   look_super_enhanced: 'Muy mejorado',
   look_ink_saver: 'Ahorro de tinta',
   look_all_pages: 'Aplicar a todas las páginas',
-  scan_photos_title: 'Fotos',
+  web_scan_photos_title: 'Fotos',
   scan_photos_hint: 'Toma una foto de cada página en orden y luego toca Listo para recortarlas.',
   scan_adding_photo: 'Añadiendo la foto…',
   scan_discard_title: '¿Descartar estas fotos?',

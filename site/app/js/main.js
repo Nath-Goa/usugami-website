@@ -138,7 +138,7 @@ start().catch((e) => {
   const app = document.getElementById('app');
   if (app && !app.childElementCount) {
     app.replaceChildren(h('div', { class: 'shell-problem', role: 'alert' },
-      h('p', null, t('web_tool_load_failed', t('home_title'))),
+      h('p', null, t('web_tool_load_failed', t('app_name'))),
       h('button', { type: 'button', class: 'shell-button shell-button-filled', onClick: () => location.reload() }, t('web_try_again'))));
   }
 });

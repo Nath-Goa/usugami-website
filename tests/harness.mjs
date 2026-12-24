@@ -50,6 +50,12 @@ export const outputDir = join(root, 'tests', 'output');
  */
 export const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
 export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.4.0';
+/**
+ * The Android commit the web app's strings come from while they are ahead of the release (Protect
+ * PDF, forms, the kept signature): strings.test.mjs and redact-ui.test.mjs compare with it. The
+ * version, sizes and privacy policy stay with APP_TAG.
+ */
+export const STRINGS_REF = process.env.USUGAMI_STRINGS_REF || '9282d66d3435d25672d0f00d259c15613da9c26b'; // Remove once APP_TAG has these strings
 
 /**
  * The app's res/`folder`/strings.xml as released (APP_TAG, or `tag`), or null where the repository or

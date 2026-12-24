@@ -4,7 +4,7 @@
 // kit.js.
 export default {
   // The main button, the tool's own words.
-  pdf_document_info_action: 'Save PDF',
+  web_pdf_document_info_action: 'Save PDF',
 
   // While the PDF's info is read.
   docinfo_reading: "Reading this PDF's info…",
@@ -23,8 +23,7 @@ export default {
   docinfo_changed: 'Changed',
   docinfo_made_with: 'Made with',
   // The two apps' names when both the creator and the producer are set and differ.
-  docinfo_made_with_both: '{1} · {2}',
-  docinfo_pages: 'Pages',
+  web_docinfo_pages: 'Pages',
   docinfo_version: 'PDF version',
   docinfo_size: 'File size',
   docinfo_not_set: 'Not set',

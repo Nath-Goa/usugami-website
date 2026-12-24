@@ -937,7 +937,7 @@ function checkContent() {
       check(text.includes(common[TOOLS[id].title]), `privacy: the web app's part doesn't name "${common[TOOLS[id].title]}", as the web app does`);
     }
     check(text.includes(`${common.appearance_system}, ${common.appearance_light} or ${common.appearance_dark}`), 'privacy: the Settings item should name the appearance choices as Settings does');
-    for (const gone of Object.keys(MOVED_TOOLS).map((id) => common[`tool_${id.replace(/-/g, '_')}`]).filter(Boolean)) {
+    for (const gone of Object.keys(MOVED_TOOLS).map((id) => common[`tool_${id.replace(/-/g, '_')}`] ?? common[`web_tool_${id.replace(/-/g, '_')}`]).filter(Boolean)) {
       check(!text.includes(gone), `privacy: the web app's part names "${gone}", which is a tool of its own no more (MOVED_TOOLS)`);
     }
     // Every button or switch the page names, in bold or between quotes, is one of the web app's own English strings (locales/en).

@@ -24,4 +24,7 @@ export default {
   web_sign_place_hint: 'Ziehe die Unterschrift oder klicke auf die Stelle, an der sie stehen soll.',
   web_sign_keys_hint: 'Die Pfeiltasten verschieben sie.',
   web_sign_size_value: '{1} %',
+  web_sign_keep: 'Meine Unterschrift in diesem Browser behalten',
+  web_sign_keep_detail: 'Sie wird nur in diesem Browser auf diesem Gerät gespeichert. Jeder, der dieses Browserprofil nutzt, kann sie verwenden. Wenn du diese Option ausschaltest, wird sie gelöscht.',
+  web_sign_keep_failed: 'Deine Unterschrift konnte nicht in diesem Browser behalten werden. Du kannst sie jetzt trotzdem verwenden.',
 };

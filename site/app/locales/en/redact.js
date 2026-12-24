@@ -18,7 +18,8 @@ export default {
   // them (PDFs from LibreOffice do), or a font numbered again that still tells through the text a
   // letter copies out as, or through its box (the size of its largest letter). The text names those
   // three. The switch it quotes at the end is redact_every_page.
-  redact_font_order: 'A font in this PDF still holds traces of the pages you redacted: the order in which the document first used its letters, the text a letter copies out as, or the size of its largest letter. These can tell some of the letters of those pages. To rule that out, redact the PDF again with "Save every page as a picture" turned on.',
+  redact_font_order: 'A font in this PDF still holds traces of the pages you redacted: the order in which the document first used its letters, the text a letter copies out as, or the size of its largest letter. These can tell some of the letters of those pages. Redacting again with every page saved as a picture rules that out. Copies you have already saved or shared stay as they are.',
+  redact_redo_pictures: 'Redo with "Save every page as a picture"',
   // Shown once a redacted PDF is made, when the PDF's own name held what Find text looked for and
   // no other name was typed. {1} is the name it gets instead, Redacted_PDF.
   redact_name_changed: "The file's name held what you searched for, so the redacted PDF is named {1}.",

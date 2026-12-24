@@ -2,7 +2,7 @@
 // keys come from its values-ar/strings.xml (node tools/import-strings.mjs ar); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_document_info_action: 'حفظ ملف PDF',
+  web_pdf_document_info_action: 'حفظ ملف PDF',
   docinfo_reading: 'جارٍ قراءة معلومات ملف PDF هذا…',
   docinfo_title: 'العنوان',
   docinfo_author: 'المؤلف',
@@ -14,7 +14,7 @@ export default {
   docinfo_created: 'تاريخ الإنشاء',
   docinfo_changed: 'تاريخ التعديل',
   docinfo_made_with: 'أُنشئ باستخدام',
-  docinfo_pages: 'الصفحات',
+  web_docinfo_pages: 'الصفحات',
   docinfo_version: 'إصدار PDF',
   docinfo_size: 'حجم الملف',
   docinfo_not_set: 'غير محدد',

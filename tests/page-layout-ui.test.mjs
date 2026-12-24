@@ -281,7 +281,7 @@ async function testStrings() {
   } else {
     console.log('strings.xml not found: the key list is not compared');
   }
-  eq(Object.keys(strings).filter((k) => !k.startsWith('layout_')).sort(), ['pdf_layout_crop_action', 'pdf_page_layout_action'], 'the two buttons');
+  eq(Object.keys(strings).filter((k) => !k.startsWith('layout_')).sort(), ['pdf_layout_crop_action', 'web_layout_pages_field', 'web_pdf_page_layout_action'], 'the two buttons and the pages field');
 }
 
 // ---------------------------------------------------------------------------------------------

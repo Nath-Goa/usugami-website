@@ -2,12 +2,12 @@
 // keys come from its values-hi/strings.xml (node tools/import-strings.mjs hi); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  editor_title: 'इमेज से PDF',
+  web_editor_title: 'इमेज से PDF',
   empty_title: 'इमेज को PDF में बदलें',
   empty_body: 'अपनी इमेज चुनें, उन्हें क्रम में लगाएं और कन्वर्ट करें। सब कुछ इसी फ़ोन पर होता है। कुछ भी अपलोड नहीं किया जाता।',
   empty_share_hint: 'सलाह: आप अपनी गैलरी से इमेज को Usugami पर शेयर भी कर सकते हैं।',
   add_from_photos: 'फ़ोटो',
-  add_from_files: 'फ़ाइलें',
+  web_add_from_files: 'फ़ाइलें',
   add_images: 'जोड़ें',
   add_more: 'और जोड़ें',
   reorder_hint: 'क्रम बदलने के लिए किसी पेज को दबाकर रखें और खींचें',
@@ -46,7 +46,7 @@ export default {
   crop_next: 'आगे बढ़ें',
   crop_stop: 'क्रॉप करना बंद करें',
   crop_failed: 'पेज क्रॉप नहीं हो सका। उसे पहले जैसा ही रखा गया है।',
-  scan_place: '{2} में से पेज {1}',
+  web_scan_place: '{2} में से पेज {1}',
   scan_pane_title: '{1}, {2}',
   filter_title: 'फ़िल्टर',
   filter_preview_description: 'पेज, जैसा वह PDF में दिखेगा',
@@ -63,7 +63,7 @@ export default {
   look_super_enhanced: 'बहुत बेहतर',
   look_ink_saver: 'स्याही बचत',
   look_all_pages: 'सभी पेजों पर लागू करें',
-  scan_photos_title: 'फ़ोटो',
+  web_scan_photos_title: 'फ़ोटो',
   scan_photos_hint: 'हर पेज की फ़ोटो क्रम से लें, फिर उन्हें क्रॉप करने के लिए "हो गया" पर टैप करें।',
   scan_adding_photo: 'फ़ोटो जोड़ी जा रही है…',
   scan_discard_title: 'इन फ़ोटो को खारिज करें?',

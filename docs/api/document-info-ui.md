@@ -42,7 +42,7 @@ After the file sheet, a column with 16 px between its blocks (`.docinfo`):
    PDF version, File size, each 16 × 12 px, the label (bodyMedium, `onSurfaceVariant`) at the start, 16 px of
    room, the value (bodyMedium) at the end. Dates as `Intl` shows a medium date with a short time in Usugami's
    language (the PDF's own words for one that isn't a date, "yesterday"); Made with the creator and the producer
-   (one name when both say the same, ignoring case; two by `docinfo_made_with_both`); "Not set" for a missing
+   (one name when both say the same, ignoring case; two by `result_details`); "Not set" for a missing
    value.
 5. **Remove all info**, a paper button with `error` text at the start of the column, and 4 px under it, 8 px in,
    what it does (bodySmall; the button is described by it). Once pressed, a well note takes its place (padding 16

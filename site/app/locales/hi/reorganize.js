@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   reorganize_pages_hint: 'उदाहरण के लिए: 2,5-7। या नीचे दिए पेजों पर टैप करें।',
-  pdf_reorganize_action: 'PDF सेव करें',
+  web_pdf_reorganize_action: 'PDF सेव करें',
   reorganize_add: 'पेज जोड़ें',
   reorganize_add_pdf: 'किसी PDF से पेज',
   reorganize_add_blank: 'खाली पेज',

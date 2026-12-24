@@ -5,7 +5,7 @@ export default {
   pdf_edit_action: 'Save PDF',
 
   // The five tool buttons share one row: keep them short.
-  edit_text: 'Text',
+  web_edit_text: 'Text',
   edit_draw: 'Draw',
   edit_highlight: 'Highlight',
   edit_shape: 'Shape',

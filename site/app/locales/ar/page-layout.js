@@ -2,7 +2,7 @@
 // keys come from its values-ar/strings.xml (node tools/import-strings.mjs ar); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_page_layout_action: 'حفظ ملف PDF',
+  web_pdf_page_layout_action: 'حفظ ملف PDF',
   pdf_layout_crop_action: 'اقتصاص ملف PDF',
   layout_mode_crop: 'اقتصاص',
   layout_mode_sheets: 'صفحات في كل ورقة',
@@ -28,7 +28,7 @@ export default {
   layout_crop_pages: 'الصفحات المراد اقتصاصها',
   layout_pages_all: 'كل الصفحات',
   layout_pages_some: 'بعض الصفحات',
-  layout_pages_field: 'الصفحات',
+  web_layout_pages_field: 'الصفحات',
   layout_pages_hint: 'مثال: ‎2,5-7',
   layout_sheets_paper: 'حجم الورق',
   layout_sheets_auto_note: 'يدير Usugami الورقة إلى الاتجاه الذي تخرج فيه الصفحات أكبر حجمًا.',

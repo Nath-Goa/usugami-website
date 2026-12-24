@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   pdf_edit_action: 'PDF सेव करें',
-  edit_text: 'टेक्स्ट',
+  web_edit_text: 'टेक्स्ट',
   edit_draw: 'ड्रॉ करें',
   edit_highlight: 'हाइलाइट',
   edit_shape: 'आकृति',

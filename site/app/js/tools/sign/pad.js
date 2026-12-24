@@ -75,7 +75,7 @@ export function openSignaturePad({ initial } = {}) {
   const swatchGroup = h('div', { class: 'ui-swatches sign-swatches', role: 'radiogroup', 'aria-labelledby': id + '-ink' }, ...swatches);
   // Clear is the quiet button, off while the pad is empty; Done the primary one, off likewise.
   const clearBtn = button({ label: t('sign_clear'), variant: 'text', onClick: clearDrawing, cls: 'sign-pad-clear' });
-  const doneBtn = button({ label: t('sign_done'), onClick: done, cls: 'sign-pad-done' });
+  const doneBtn = button({ label: t('web_sign_done'), onClick: done, cls: 'sign-pad-done' });
   const closeBtn = bar.back;
   const surface = h('div', { class: 'sign-pad-surface' },
     bar,

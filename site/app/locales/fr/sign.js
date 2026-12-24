@@ -24,4 +24,7 @@ export default {
   web_sign_place_hint: 'Faites glisser la signature, ou cliquez à l\'endroit où la placer.',
   web_sign_keys_hint: 'Les touches fléchées la déplacent.',
   web_sign_size_value: '{1} %',
+  web_sign_keep: 'Conserver ma signature dans ce navigateur',
+  web_sign_keep_detail: 'Elle est enregistrée dans ce navigateur, sur cet appareil uniquement. Toute personne qui utilise ce profil de navigateur peut l\'utiliser. Si vous désactivez cette option, elle est supprimée.',
+  web_sign_keep_failed: 'Impossible de conserver votre signature dans ce navigateur. Vous pouvez quand même l\'utiliser maintenant.',
 };

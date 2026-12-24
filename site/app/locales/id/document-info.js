@@ -2,7 +2,7 @@
 // keys come from its values-in/strings.xml (node tools/import-strings.mjs id); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_document_info_action: 'Simpan PDF',
+  web_pdf_document_info_action: 'Simpan PDF',
   docinfo_reading: 'Membaca info PDF ini…',
   docinfo_title: 'Judul',
   docinfo_author: 'Penulis',
@@ -14,7 +14,7 @@ export default {
   docinfo_created: 'Dibuat',
   docinfo_changed: 'Diubah',
   docinfo_made_with: 'Dibuat dengan',
-  docinfo_pages: 'Halaman',
+  web_docinfo_pages: 'Halaman',
   docinfo_version: 'Versi PDF',
   docinfo_size: 'Ukuran file',
   docinfo_not_set: 'Tidak disetel',

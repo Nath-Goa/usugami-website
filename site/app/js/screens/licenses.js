@@ -108,7 +108,7 @@ function link(href, label) {
 export async function mount(ctx) {
   const versions = await vendoredVersions();
   const own = h('li', { class: 'license license--own' },
-    h('h2', { dir: 'ltr' }, t('home_title')),
+    h('h2', { dir: 'ltr' }, t('app_name')),
     h('p', null, t('web_license_usugami')),
     // The licence's full name in English; in other languages the app's own short name for it.
     h('p', { class: 'license-meta' }, getLanguage() === 'en' ? 'GNU General Public License v3.0 or later' : t('about_license_detail'), ' · ', h('span', { dir: 'ltr' }, t('about_copyright'))),

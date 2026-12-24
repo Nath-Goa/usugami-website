@@ -570,7 +570,7 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
     const s = scan();
     if (!s) return null;
     const at = s.pages.indexOf(session.itemId);
-    return t('scan_place', at < 0 ? scanPlace(s) : at + 1, scanTotal(s));
+    return t('web_scan_place', at < 0 ? scanPlace(s) : at + 1, scanTotal(s));
   };
 
   function makeBar() {
@@ -760,7 +760,7 @@ export function createCropScreen({ model, session, scan, pageCount, onStep, acti
 export function createScanWaiting({ scan, onBack, onStop }) {
   const place = () => {
     const s = scan();
-    return s ? t('scan_place', scanPlace(s), scanTotal(s)) : null;
+    return s ? t('web_scan_place', scanPlace(s), scanTotal(s)) : null;
   };
   const stops = !scan()?.camera;
   const bar = topBar({

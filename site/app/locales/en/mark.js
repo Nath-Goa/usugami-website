@@ -6,8 +6,8 @@ export default {
   mark_title: 'Usugami watermark',
   mark_detail: 'Adds a small "Usugami" in the corner of each page, to support the app.',
   mark_adjust: 'Watermark size and opacity',
-  mark_size: 'Size',
-  mark_opacity: 'Opacity',
+  web_mark_size: 'Size',
+  web_mark_opacity: 'Opacity',
   // A slider's value, such as "20%".
   mark_percent: '{1}%',
   mark_preview_description: 'Page 1 with the Usugami watermark',

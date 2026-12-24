@@ -24,4 +24,7 @@ export default {
   web_sign_place_hint: 'Trascina la firma, oppure fai clic dove deve andare.',
   web_sign_keys_hint: 'I tasti freccia la spostano.',
   web_sign_size_value: '{1}%',
+  web_sign_keep: 'Conserva la mia firma in questo browser',
+  web_sign_keep_detail: 'È salvata in questo browser, solo su questo dispositivo. Chiunque usi questo profilo del browser può usarla. Disattivando questa opzione, la firma viene eliminata.',
+  web_sign_keep_failed: 'Impossibile conservare la tua firma in questo browser. Puoi comunque usarla adesso.',
 };

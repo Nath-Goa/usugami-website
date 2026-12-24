@@ -2,7 +2,7 @@
 // keys come from its values-it/strings.xml (node tools/import-strings.mjs it); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_document_info_action: 'Salva PDF',
+  web_pdf_document_info_action: 'Salva PDF',
   docinfo_reading: 'Lettura delle informazioni del PDF…',
   docinfo_title: 'Titolo',
   docinfo_author: 'Autore',
@@ -14,7 +14,7 @@ export default {
   docinfo_created: 'Creato',
   docinfo_changed: 'Modificato',
   docinfo_made_with: 'Creato con',
-  docinfo_pages: 'Pagine',
+  web_docinfo_pages: 'Pagine',
   docinfo_version: 'Versione PDF',
   docinfo_size: 'Dimensione del file',
   docinfo_not_set: 'Non impostato',

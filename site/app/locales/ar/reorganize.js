@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   reorganize_pages_hint: 'مثال: ‎2,5-7. أو اضغط على الصفحات أدناه.',
-  pdf_reorganize_action: 'حفظ ملف PDF',
+  web_pdf_reorganize_action: 'حفظ ملف PDF',
   reorganize_add: 'إضافة صفحات',
   reorganize_add_pdf: 'صفحات من ملف PDF',
   reorganize_add_blank: 'صفحة فارغة',

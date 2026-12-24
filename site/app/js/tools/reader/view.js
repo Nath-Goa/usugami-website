@@ -127,7 +127,7 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
   const zoomButtons = h('div', { class: 'reader-zoom' }, zoomIn, zoomOut, copyPageBtn);
   const area = h('div', { class: 'reader-area' }, scroll, searchBar, handing, zoomButtons, h('div', { class: 'reader-pill-row' }, pill));
   // The action bar under the pages: Copy while text is selected, over the screen's Save PDF.
-  const copyBtn = toolButton({ icon: 'content_copy', label: t('reader_copy'), cls: 'reader-copy', onClick: () => selection.copy() });
+  const copyBtn = toolButton({ icon: 'content_copy', label: t('web_reader_copy'), cls: 'reader-copy', onClick: () => selection.copy() });
   const saveSlot = h('div', { class: 'reader-save' });
   const actionBar = bottomBar(copyBtn, saveSlot);
   actionBar.classList.add('reader-actions');
@@ -890,7 +890,7 @@ export function readerView({ doc, sizes, name, documentName = null, preview = fa
     countEl.hidden = !has;
     prevBtn.hidden = !has;
     nextBtn.hidden = !has;
-    const text = has ? t('reader_find_count', found.current + 1, found.matches.length) : '';
+    const text = has ? t('web_reader_find_count', found.current + 1, found.matches.length) : '';
     const spoken = has ? t('reader_find_count_spoken', found.current + 1, found.matches.length) : '';
     if (countText.textContent !== text) countText.textContent = text;
     if (countSpoken.textContent !== spoken) countSpoken.textContent = spoken;

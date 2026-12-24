@@ -58,7 +58,7 @@ function middleName() {
  */
 export function pageList(o) {
   const hintId = uid('images-hint');
-  const list = h('div', { class: 'images-grid', role: 'list', 'aria-label': t('editor_title') });
+  const list = h('div', { class: 'images-grid', role: 'list', 'aria-label': t('web_editor_title') });
   const hint = h('span', { id: hintId, class: 'ui-visually-hidden' }, t('web_reorder_hint'));
   // A dashed blank sheet (AddMoreCard's BlankSheet): a 32 px plus over its words.
   const addMore = h('button', { type: 'button', class: 'ui-blank images-add-more', 'aria-haspopup': 'menu' },
@@ -143,7 +143,7 @@ export function pageList(o) {
       // The page is only drawn turned, and with its look: a screen reader hears both. A card's are
       // each side's ("Front side: Grayscale").
       const state = !this.isCard ? stateOf(item)
-        : sides.map((s, i) => [s, i]).filter(([s]) => stateOf(s)).map(([s, i]) => t('option_value', t(i === 0 ? 'card_front' : 'card_back'), stateOf(s))).join(', ');
+        : sides.map((s, i) => [s, i]).filter(([s]) => stateOf(s)).map(([s, i]) => t('web_option_value', t(i === 0 ? 'card_front' : 'card_back'), stateOf(s))).join(', ');
       this.handle.setAttribute('aria-label', [t('pdf_page_number', n), state].filter(Boolean).join(', '));
       this.crop.setLabel(t('crop_page', n));
       this.crop.disabled = sides.every((s) => cropping.has(s.id));

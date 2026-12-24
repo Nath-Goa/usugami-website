@@ -162,7 +162,7 @@ function build(src, { engine, refresh }) {
 export async function mount(ctx) {
   await Promise.all([loadStrings('document-info'), stripStyles()]);
   return mountPdfTool(ctx, {
-    id: 'fill-form', namespace: 'fill-form', action: 'pdf_document_info_action',
+    id: 'fill-form', namespace: 'fill-form', action: 'web_pdf_document_info_action',
     css: new URL('./fill-form.css', import.meta.url),
     engine: () => import('../../engine/fill-form.js'),
     defaultName: (src, engine) => engine.defaultFilledName(src.name),

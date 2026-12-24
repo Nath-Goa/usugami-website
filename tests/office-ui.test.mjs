@@ -1145,7 +1145,7 @@ async function testExcel(page, url, { touch, label }) {
   await checkPaperIcon(page, `${at} one`, '.office-card .ui-file-thumb', 'table_chart');
   eq(await page.textContent('.office-note'), say('web_office_note_excel'), `${at}: what converts`);
   const chips = await page.$$eval('.office-chips > .ui-chip', (els) => els.map((e) => e.textContent.trim()));
-  eq(chips, [say('option_value', say('option_page_size'), say('sheet_as_file')), say('option_value', say('option_orientation'), say('sheet_as_file'))],
+  eq(chips, [say('web_option_value', say('option_page_size'), say('sheet_as_file')), say('web_option_value', say('option_orientation'), say('sheet_as_file'))],
     `${at}: paper and orientation as in the file`);
   const switches = await page.$$eval('.office-sheet .ui-switch-row', (rows) => rows.map((r) => ({
     label: r.querySelector('.ui-switch-label').textContent, detail: r.querySelector('.ui-switch-detail').textContent, on: r.querySelector('[role=switch]').getAttribute('aria-checked'),
@@ -1179,7 +1179,7 @@ async function testExcel(page, url, { touch, label }) {
   await choose(page, 1, say('size_a4'), { touch, keyboard: !touch });
   await choose(page, 2, say('orientation_landscape'), { touch, keyboard: !touch });
   eq(await page.$$eval('.office-chips > .ui-chip', (els) => els.map((e) => e.textContent.trim())),
-    [say('option_value', say('option_page_size'), say('size_a4')), say('option_value', say('option_orientation'), say('orientation_landscape'))], `${at}: the chips say what is chosen`);
+    [say('web_option_value', say('option_page_size'), say('size_a4')), say('web_option_value', say('option_orientation'), say('orientation_landscape'))], `${at}: the chips say what is chosen`);
   if (touch) await press(page, '.office-sheet .ui-switch-row:nth-child(3)', { touch });
   else {
     await page.focus('.office-sheet .ui-switch-row:nth-child(3) [role=switch]');

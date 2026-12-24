@@ -3,7 +3,7 @@
 // "Page 3" and the result screen's strings are in common.js and kit.js.
 export default {
   // The main button: Crop PDF in Crop, the tool's own Save PDF in Pages per sheet.
-  pdf_page_layout_action: 'Save PDF',
+  web_pdf_page_layout_action: 'Save PDF',
   pdf_layout_crop_action: 'Crop PDF',
 
   // The two modes.
@@ -39,7 +39,7 @@ export default {
   layout_crop_pages: 'Pages to crop',
   layout_pages_all: 'All pages',
   layout_pages_some: 'Some pages',
-  layout_pages_field: 'Pages',
+  web_layout_pages_field: 'Pages',
   layout_pages_hint: 'For example: 2,5-7',
 
   // Pages per sheet.

@@ -28,10 +28,10 @@ export function createScanPhotos({ model, actions }) {
   const coming = [];
   let shownCount = null;
 
-  const bar = topBar({ title: t('scan_photos_title'), onBack: () => back(), backLabel: t('back'), line: 'never' });
+  const bar = topBar({ title: t('web_scan_photos_title'), onBack: () => back(), backLabel: t('back'), line: 'never' });
   const hint = h('p', { class: 'images-photos-hint' }, t('scan_photos_hint'));
   const hintItem = h('div', { class: 'images-photos-hint-item' }, hint);
-  const grid = h('div', { class: 'images-photos-grid', role: 'list', 'aria-label': t('scan_photos_title') });
+  const grid = h('div', { class: 'images-photos-grid', role: 'list', 'aria-label': t('web_scan_photos_title') });
   // A photo goes here: the camera is opening.
   // A photo goes here: the dashed blank sheet, 88 x 112, with a camera.
   const outline = h('div', { class: 'ui-blank ui-blank--picture images-photos-outline', 'aria-hidden': 'true' }, icon('photo_camera', { size: 32 }));
@@ -203,7 +203,7 @@ export function createScanPhotos({ model, actions }) {
       heading.setAttribute('tabindex', '-1');
       heading.focus({ preventScroll: true });
       // The screen is a pane, named as it comes in.
-      announce(t('scan_photos_title'));
+      announce(t('web_scan_photos_title'));
     },
     destroy() {
       destroyed = true;

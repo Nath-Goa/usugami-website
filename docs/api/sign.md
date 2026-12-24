@@ -197,8 +197,8 @@ screen as on a phone (the old side-by-side layout is gone).
 ## Strings (`locales/en/sign.js`)
 
 From strings.xml: `pdf_sign_action`, `sign_signature`, `sign_draw`, `sign_change`, `sign_note`,
-`sign_pad`, `sign_pad_hint`, `sign_ink`, `sign_clear`, `sign_done`, `sign_page`, `sign_place`,
-`sign_place_hint`, `sign_preview_description` ("Your signature on page {1}"), `sign_size`,
+`sign_pad`, `sign_pad_hint`, `sign_ink`, `sign_clear`, `web_sign_done`, `sign_page`, `sign_place`,
+`sign_place_hint`, `sign_preview_description` ("Your signature on page {1}"), `web_sign_size`,
 `sign_size_description`, `sign_move_left|up|down|right`, `color_black`, `color_blue`.
 Web only: `web_sign_pad_hint` ("Sign above the line with your mouse, pen or finger.", where the
 main pointer is a mouse), `web_sign_place_hint` ("Drag the signature, or click where it should

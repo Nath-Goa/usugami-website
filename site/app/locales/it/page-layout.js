@@ -2,7 +2,7 @@
 // keys come from its values-it/strings.xml (node tools/import-strings.mjs it); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_page_layout_action: 'Salva PDF',
+  web_pdf_page_layout_action: 'Salva PDF',
   pdf_layout_crop_action: 'Ritaglia PDF',
   layout_mode_crop: 'Ritaglia',
   layout_mode_sheets: 'Pagine per foglio',
@@ -28,7 +28,7 @@ export default {
   layout_crop_pages: 'Pagine da ritagliare',
   layout_pages_all: 'Tutte le pagine',
   layout_pages_some: 'Alcune pagine',
-  layout_pages_field: 'Pagine',
+  web_layout_pages_field: 'Pagine',
   layout_pages_hint: 'Ad esempio: 2,5-7',
   layout_sheets_paper: 'Formato carta',
   layout_sheets_auto_note: 'Usugami ruota il foglio nel verso in cui le pagine risultano più grandi.',

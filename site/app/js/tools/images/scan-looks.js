@@ -375,7 +375,7 @@ export function createScanLooks({ model, actions }) {
     shownId = page.id;
     const index = pages.indexOf(page);
     const several = pages.length > 1;
-    bar.setSubtitle(several ? t('scan_place', index + 1, pages.length) : null);
+    bar.setSubtitle(several ? t('web_scan_place', index + 1, pages.length) : null);
 
     // The row.
     strip.hidden = !several;

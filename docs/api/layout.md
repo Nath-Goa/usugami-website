@@ -206,7 +206,7 @@ From `ui/PageLayoutOptions.kt`; the look is in the 3.0.0 brief, Part F, "Page la
   border off.
 - The main button: Crop: "Crop PDF" (`pdf_layout_crop_action`), on while `!isWhole(crop)` and, for
   Some pages, while the pages typed aren't blank; it calls `cropPages` with `pagesText` only for Some
-  pages. Pages per sheet: the tool's own "Save PDF" (`pdf_page_layout_action`), always on; it calls
+  pages. Pages per sheet: the tool's own "Save PDF" (`web_pdf_page_layout_action`), always on; it calls
   `pagesPerSheet` with `paper: paperFor(choices.paper, sizes)`, read at the tap.
 - The page strip and "Pages to crop" show only for a PDF of more than one page. Choosing Some pages
   with the field blank fills it with the page shown (one-based).

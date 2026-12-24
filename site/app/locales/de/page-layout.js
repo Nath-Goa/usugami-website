@@ -2,7 +2,7 @@
 // keys come from its values-de/strings.xml (node tools/import-strings.mjs de); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_page_layout_action: 'PDF speichern',
+  web_pdf_page_layout_action: 'PDF speichern',
   pdf_layout_crop_action: 'PDF zuschneiden',
   layout_mode_crop: 'Zuschneiden',
   layout_mode_sheets: 'Seiten pro Blatt',
@@ -28,7 +28,7 @@ export default {
   layout_crop_pages: 'Seiten zum Zuschneiden',
   layout_pages_all: 'Alle Seiten',
   layout_pages_some: 'Bestimmte Seiten',
-  layout_pages_field: 'Seiten',
+  web_layout_pages_field: 'Seiten',
   layout_pages_hint: 'Zum Beispiel: 2,5-7',
   layout_sheets_paper: 'Papierformat',
   layout_sheets_auto_note: 'Usugami dreht das Blatt so, dass die Seiten möglichst groß werden.',

@@ -883,7 +883,7 @@ Also `PasswordError` (`openPdf` with `ask: false`) and `CancelledError` (aborted
 
 ## Strings
 
-`locales/en/kit.js` defines: `option_value`, `file_name`, `pdf_page_number`, `move_page_earlier`,
+`locales/en/kit.js` defines: `web_option_value`, `file_name`, `pdf_page_number`, `move_page_earlier`,
 `move_page_later`, `compressed_from`, `original_kept`, `web_drop_hint`, `web_files_unreadable`,
 `web_page_moved`, `web_reorder_hint`, `web_file_name_for`, `web_open_blocked`, `web_share_failed`,
 `web_zip_download`, `web_zip_ready`, `web_print_preparing`, `web_sheet_close`. Don't redefine them in a tool's namespace. The kit also uses these from
@@ -894,7 +894,7 @@ pdf_unlock, pdf_wrong_password, pdf_password_removed, pdf_working(_many), batch_
 batch_failed, progress_files, page_count, pdf_process_failed, file_problem, result_*,
 save_to_downloads, save_as, save_all_to_folder, zip_*, back_to_editing, start_over*,
 not_saved_note, msg_saved*, pdf_saved_downloads, msg_save_failed, print, print_file,
-web_print_failed (as tWeb('print_failed')), progress_pages, result_text_title, copy, copy_text, show_more,
+web_print_failed (as tWeb('print_failed')), progress_pages, web_result_text_title, copy, copy_text, show_more,
 show_less, result_text_more, msg_text_copied, msg_text_too_long, msg_copy_failed.
 
 ## Styles worth knowing (components.css)

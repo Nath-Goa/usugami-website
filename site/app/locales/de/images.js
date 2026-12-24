@@ -2,12 +2,12 @@
 // keys come from its values-de/strings.xml (node tools/import-strings.mjs de); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  editor_title: 'Bilder in PDF',
+  web_editor_title: 'Bilder in PDF',
   empty_title: 'Bilder in ein PDF umwandeln',
   empty_body: 'Wähle deine Bilder aus, ordne sie und wandle sie um. Alles passiert auf diesem Smartphone. Nichts wird hochgeladen.',
   empty_share_hint: 'Tipp: Du kannst Bilder auch aus deiner Galerie mit Usugami teilen.',
   add_from_photos: 'Fotos',
-  add_from_files: 'Dateien',
+  web_add_from_files: 'Dateien',
   add_images: 'Hinzufügen',
   add_more: 'Weitere hinzufügen',
   reorder_hint: 'Halte eine Seite gedrückt und ziehe sie, um die Reihenfolge zu ändern',
@@ -46,7 +46,7 @@ export default {
   crop_next: 'Weiter',
   crop_stop: 'Zuschneiden beenden',
   crop_failed: 'Die Seite konnte nicht zugeschnitten werden. Sie bleibt unverändert.',
-  scan_place: 'Seite {1} von {2}',
+  web_scan_place: 'Seite {1} von {2}',
   scan_pane_title: '{1}, {2}',
   filter_title: 'Filter',
   filter_preview_description: 'Die Seite, wie sie im PDF aussehen wird',
@@ -63,7 +63,7 @@ export default {
   look_super_enhanced: 'Stark verbessert',
   look_ink_saver: 'Tintensparend',
   look_all_pages: 'Auf alle Seiten anwenden',
-  scan_photos_title: 'Fotos',
+  web_scan_photos_title: 'Fotos',
   scan_photos_hint: 'Fotografiere jede Seite der Reihe nach und tippe dann auf „Fertig“, um sie zuzuschneiden.',
   scan_adding_photo: 'Foto wird hinzugefügt…',
   scan_discard_title: 'Diese Fotos verwerfen?',

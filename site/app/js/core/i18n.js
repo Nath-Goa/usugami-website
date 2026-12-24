@@ -148,7 +148,7 @@ export function hasString(key) {
 
 /**
  * The web app's wording of the app's string `key` where the app speaks of "this phone": the
- * string `web_<key>` when there is one, else `key` (e.g. tool_word_detail). In a language that
+ * string `web_<key>` when there is one, else `key` (e.g. tool_documents_detail). In a language that
  * has the app's translation of `key` but not yet one of `web_<key>`, the app's translation
  * shows rather than the English web wording.
  */

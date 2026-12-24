@@ -407,14 +407,14 @@ needs; adds the text with `engine/ocr.js`'s `addTextLayer`; and names a PDF with
 
 `locales/en/images.js` holds every string these screens use beyond `common.js` and `kit.js`,
 keyed and worded as strings.xml, including the engines' errors shown here. A scan's Photos and
-Filters screens add the app's `scan_photos_title`, `scan_photos_hint`, `scan_adding_photo`,
+Filters screens add the app's `web_scan_photos_title`, `scan_photos_hint`, `scan_adding_photo`,
 `scan_discard_title`, `scan_discard_body` and `scan_same_look`, and use `crop_take_another`,
 `add_from_camera`, `crop_done`, `remove_page`, `pdf_page_number`, `cropping_page`, `crop_next`,
-`crop_discard`, `crop_stop`, `scan_place`, `scan_pane_title`, `filter_title`, `save`, `discard`
+`crop_discard`, `crop_stop`, `web_scan_place`, `scan_pane_title`, `filter_title`, `save`, `discard`
 and `keep`. The ID card scan adds the app's `card_title`, `card_front`, `card_back`,
 `card_crop_front`, `card_crop_back`, `card_front_hint`, `card_note`, `card_back_hint`,
 `card_choose_image`, `card_no_back`, `card_adding`, `card_crop_found`, `card_crop_not_found`,
-`card_crop_not_a_card` and `card_add_back`, and uses `cancel`, `add_from_camera`, `option_value`
+`card_crop_not_a_card` and `card_add_back`, and uses `cancel`, `add_from_camera`, `web_option_value`
 and `scan_id_card` (Home's). Web-only strings:
 
 | Key | English |

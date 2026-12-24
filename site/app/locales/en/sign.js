@@ -32,4 +32,7 @@ export default {
   web_sign_keys_hint: 'Arrow keys move it.',
   // The signature's size, read out by the size slider: {1} is a percentage of its range.
   web_sign_size_value: '{1}%',
+  web_sign_keep: 'Keep my signature in this browser',
+  web_sign_keep_detail: 'It is kept in this browser, on this device only. Anyone who uses this browser profile can use it. Turning this off deletes it.',
+  web_sign_keep_failed: "Couldn't keep your signature in this browser. You can still use it now.",
 };

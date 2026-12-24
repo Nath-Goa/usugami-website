@@ -33,7 +33,7 @@ export const TOOLS = {
   reader: {
     id: 'reader', title: 'tool_reader', detail: 'tool_reader_detail', keywords: 'search_keywords_reader',
     icon: 'menu_book', module: 'tools/reader/index.js', accepts: 'reader',
-    alsoFoundBy: ['tool_edit', 'tool_edit_detail', 'search_keywords_edit'],
+    alsoFoundBy: ['web_tool_edit', 'web_tool_edit_detail', 'web_search_keywords_edit'],
   },
   images: {
     id: 'images', title: 'tool_images', detail: 'tool_images_detail', keywords: 'search_keywords_images',
@@ -43,7 +43,7 @@ export const TOOLS = {
   // files of the four kinds together, and the converter of the kind most of them are takes them.
   // Its own keywords are Word to PDF's, as in the app.
   documents: {
-    id: 'documents', title: 'tool_documents', detail: 'tool_documents_detail', keywords: 'search_keywords_word',
+    id: 'documents', title: 'tool_documents', detail: 'tool_documents_detail', keywords: 'web_search_keywords_word',
     icon: 'description', module: 'tools/office/index.js', accepts: 'documents', multiple: true, batch: true,
     alsoFoundAs: ['word', 'powerpoint', 'excel', 'epub'],
   },
@@ -107,10 +107,10 @@ export const TOOLS = {
  * finds Documents to PDF by. They are no longer tools of their own on Home, as in the app.
  */
 export const CONVERTERS = {
-  word: { kind: 'word', title: 'tool_word', detail: 'tool_word_detail', keywords: 'search_keywords_word' },
-  powerpoint: { kind: 'powerpoint', title: 'tool_powerpoint', detail: 'tool_powerpoint_detail', keywords: 'search_keywords_powerpoint' },
-  excel: { kind: 'excel', title: 'tool_excel', detail: 'tool_excel_detail', keywords: 'search_keywords_excel' },
-  epub: { kind: 'epub', title: 'tool_epub', detail: 'tool_epub_detail', keywords: 'search_keywords_epub' },
+  word: { kind: 'word', title: 'tool_word', detail: 'web_tool_word_detail', keywords: 'web_search_keywords_word' },
+  powerpoint: { kind: 'powerpoint', title: 'tool_powerpoint', detail: 'web_tool_powerpoint_detail', keywords: 'web_search_keywords_powerpoint' },
+  excel: { kind: 'excel', title: 'tool_excel', detail: 'web_tool_excel_detail', keywords: 'web_search_keywords_excel' },
+  epub: { kind: 'epub', title: 'tool_epub', detail: 'web_tool_epub_detail', keywords: 'web_search_keywords_epub' },
 };
 
 /**

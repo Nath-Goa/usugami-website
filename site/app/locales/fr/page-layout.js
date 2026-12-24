@@ -2,7 +2,7 @@
 // keys come from its values-fr/strings.xml (node tools/import-strings.mjs fr); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_page_layout_action: 'Enregistrer le PDF',
+  web_pdf_page_layout_action: 'Enregistrer le PDF',
   pdf_layout_crop_action: 'Recadrer le PDF',
   layout_mode_crop: 'Recadrage',
   layout_mode_sheets: 'Pages par feuille',
@@ -28,7 +28,7 @@ export default {
   layout_crop_pages: 'Pages à recadrer',
   layout_pages_all: 'Toutes les pages',
   layout_pages_some: 'Certaines pages',
-  layout_pages_field: 'Pages',
+  web_layout_pages_field: 'Pages',
   layout_pages_hint: 'Par exemple : 2,5-7',
   layout_sheets_paper: 'Format du papier',
   layout_sheets_auto_note: 'Usugami oriente la feuille dans le sens qui donne les pages les plus grandes.',

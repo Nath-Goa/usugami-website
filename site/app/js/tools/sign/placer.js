@@ -205,7 +205,7 @@ export function signaturePlacer({ src, signature, page, placement, onPlacement }
   hint.classList.add('sign-hint');
 
   const sizeSlider = slider({
-    label: t('sign_size'), min: 0, max: SIZE_STEPS, step: 1, value: 0,
+    label: t('web_sign_size'), min: 0, max: SIZE_STEPS, step: 1, value: 0,
     format: (v) => t('web_sign_size_value', formatNumber(Math.round((v / SIZE_STEPS) * 100))),
     onChange: (v) => {
       const p = placed();

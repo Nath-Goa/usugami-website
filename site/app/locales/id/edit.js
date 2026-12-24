@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   pdf_edit_action: 'Simpan PDF',
-  edit_text: 'Teks',
+  web_edit_text: 'Teks',
   edit_draw: 'Pena',
   edit_highlight: 'Sorot',
   edit_shape: 'Bentuk',

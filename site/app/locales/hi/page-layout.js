@@ -2,7 +2,7 @@
 // keys come from its values-hi/strings.xml (node tools/import-strings.mjs hi); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_page_layout_action: 'PDF सेव करें',
+  web_pdf_page_layout_action: 'PDF सेव करें',
   pdf_layout_crop_action: 'PDF क्रॉप करें',
   layout_mode_crop: 'क्रॉप करें',
   layout_mode_sheets: 'हर शीट पर पेज',
@@ -28,7 +28,7 @@ export default {
   layout_crop_pages: 'किन पेजों को क्रॉप करें',
   layout_pages_all: 'सभी पेज',
   layout_pages_some: 'कुछ पेज',
-  layout_pages_field: 'पेज',
+  web_layout_pages_field: 'पेज',
   layout_pages_hint: 'उदाहरण के लिए: 2,5-7',
   layout_sheets_paper: 'पेपर का साइज़',
   layout_sheets_auto_note: 'Usugami शीट को उस तरह घुमाता है जिससे पेज ज़्यादा बड़े आएं।',

@@ -278,13 +278,13 @@ await test('the registry: Home\'s sections as the app\'s, Read and annotate in p
   eq(SHOWN_SECTIONS.length, SECTIONS.length, 'every section shows');
   // Edit PDF became the reader's Annotate: its address leads there, and its words find the reader.
   eq([TOOLS.edit, MOVED_TOOLS.edit, MOVED_PARAMS.edit], [undefined, 'reader', { annotate: '1' }], 'Edit PDF leads to the reader in Annotate');
-  eq(TOOLS.reader.alsoFoundBy, ['tool_edit', 'tool_edit_detail', 'search_keywords_edit'], 'the reader is found by Edit PDF\'s words (EditPdfWords)');
+  eq(TOOLS.reader.alsoFoundBy, ['web_tool_edit', 'web_tool_edit_detail', 'web_search_keywords_edit'], 'the reader is found by Edit PDF\'s words (EditPdfWords)');
   for (const key of TOOLS.reader.alsoFoundBy) assert(typeof common[key] === 'string', `${key} in common.js`);
   // Compress PDF has Black and white now: the app's keywords, no web twin.
   eq([common.web_search_keywords_compress, common.search_keywords_compress.includes('grayscale')], [undefined, true], 'Compress PDF\'s own keywords');
   // The tools for PDFs (Choose a tool): every section's but Create PDF's, the reader first.
   eq(PDF_TOOLS, SECTIONS.filter((s) => s.id !== 'create').flatMap((s) => s.tools), 'PDF_TOOLS');
-  for (const key of ['scan_id_card', 'print', 'print_file', 'print_failed', 'msg_no_printing', 'web_print_failed', 'web_msg_no_printing', 'copy_text', 'result_heading_text_many', 'shortcut_discard_files',
+  for (const key of ['scan_id_card', 'print', 'print_file', 'print_failed', 'msg_no_printing', 'web_print_failed', 'web_msg_no_printing', 'copy_text', 'web_result_heading_text_many', 'shortcut_discard_files',
     'reader_open_waits', 'reader_open_discard_changes', 'reader_open_discard_body', 'reader_open_discard_files', 'files_discard_title', 'share_discard_body_files', 'files_discard_shared_body']) assert(typeof common[key] === 'string', `${key} in common.js`);
   // Print (core/print.js, C3): canPrint() and printPdf(file), which the result fills in (it needs
   // the page, so its source is read here, not imported).
@@ -1570,7 +1570,7 @@ await test('the manifest is valid, with icons, share target and file handlers, a
     // the app's short and long labels, each opening the app at ./?shortcut=<id> (share-inbox.js).
     eq(m.shortcuts.map((x) => [x.short_name, x.name, x.url]), [
       [common.shortcut_scan, common.scan_title, './?shortcut=scan'],
-      [common.shortcut_images, common.tool_images, './?shortcut=images'],
+      [common.web_shortcut_images, common.tool_images, './?shortcut=images'],
       [common.shortcut_merge, common.tool_merge, './?shortcut=merge'],
       [common.shortcut_compress, common.tool_compress, './?shortcut=compress'],
     ], 'the launcher shortcuts');

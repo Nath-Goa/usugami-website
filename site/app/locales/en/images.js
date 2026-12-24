@@ -5,12 +5,12 @@
 // kit.js and aren't repeated here.
 export default {
   // ---- Editor ----
-  editor_title: 'Images to PDF',
+  web_editor_title: 'Images to PDF',
   empty_title: 'Turn images into a PDF',
   empty_body: 'Pick your images, put them in order and convert. Everything happens on this phone. Nothing is uploaded.',
   empty_share_hint: 'Tip: you can also share images to Usugami from your gallery.',
   add_from_photos: 'Photos',
-  add_from_files: 'Files',
+  web_add_from_files: 'Files',
   // Beside "Convert to PDF" on a phone-wide bar; a translation can be just the verb ("Add").
   add_images: 'Add images',
   add_more: 'Add more',
@@ -53,7 +53,7 @@ export default {
   crop_stop: 'Stop cropping',
   crop_failed: "Couldn't crop the page. It was kept as it was.",
   // e.g. "Page 2 of 5"
-  scan_place: 'Page {1} of {2}',
+  web_scan_place: 'Page {1} of {2}',
   // What a screen reader says as each image of a scan comes in, e.g. "Crop page, Page 2 of 5".
   scan_pane_title: '{1}, {2}',
 
@@ -76,7 +76,7 @@ export default {
 
   // ---- A scan's Photos and Filters screens ----
   // The title of a scan's first screen: the photos taken so far, before they are cropped.
-  scan_photos_title: 'Photos',
+  web_scan_photos_title: 'Photos',
   // Under the title of that screen. "Done" is the name of the button at its foot (crop_done).
   scan_photos_hint: 'Take a photo of each page in order, then tap Done to crop them.',
   // What a screen reader says for the place of a photo just taken while it is being added.

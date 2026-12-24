@@ -5,7 +5,7 @@
 // repeated here.
 export default {
   // Dropdown chips: an option and its value, e.g. "Margin: Small".
-  option_value: '{1}: {2}',
+  web_option_value: '{1}: {2}',
   // The name a tool's PDF gets, with ".pdf" after it.
   file_name: 'File name',
 

@@ -859,7 +859,7 @@ await test('strings: the app\'s English', () => {
   eq(markStrings.mark_adding, 'Adding the Usugami watermark…', 'adding');
   eq(markStrings.mark_working, 'Updating the watermark…', 'working');
   eq(markStrings.mark_failed, "Couldn't change the Usugami watermark. Check that there is enough free storage.", 'failed');
-  eq(Object.keys(markStrings).sort(), ['mark_adding', 'mark_adjust', 'mark_detail', 'mark_failed', 'mark_opacity', 'mark_percent', 'mark_preview_description', 'mark_size', 'mark_title', 'mark_working'], 'every mark_ string');
+  eq(Object.keys(markStrings).sort(), ['mark_adding', 'mark_adjust', 'mark_detail', 'mark_failed', 'mark_percent', 'mark_preview_description', 'mark_title', 'mark_working', 'web_mark_opacity', 'web_mark_size'], 'every mark_ string');
 });
 
 // ---------------------------------------------------------------------------------------------

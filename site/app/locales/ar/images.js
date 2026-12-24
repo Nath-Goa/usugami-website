@@ -2,12 +2,12 @@
 // keys come from its values-ar/strings.xml (node tools/import-strings.mjs ar); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  editor_title: 'صور إلى PDF',
+  web_editor_title: 'صور إلى PDF',
   empty_title: 'حوّل الصور إلى ملف PDF',
   empty_body: 'اختر صورك ورتبها ثم حوّلها. كل شيء يتم على هذا الهاتف، ولا يُرفع أي شيء.',
   empty_share_hint: 'نصيحة: يمكنك أيضًا مشاركة الصور مع Usugami من معرض الصور.',
   add_from_photos: 'الصور',
-  add_from_files: 'الملفات',
+  web_add_from_files: 'الملفات',
   add_images: 'إضافة صور',
   add_more: 'إضافة المزيد',
   reorder_hint: 'اضغط مطولًا على صفحة واسحبها لإعادة ترتيبها',
@@ -46,7 +46,7 @@ export default {
   crop_next: 'التالي',
   crop_stop: 'إيقاف الاقتصاص',
   crop_failed: 'تعذر اقتصاص الصفحة. تم الإبقاء عليها كما كانت.',
-  scan_place: 'الصفحة {1} من {2}',
+  web_scan_place: 'الصفحة {1} من {2}',
   scan_pane_title: '{1}، {2}',
   filter_title: 'الفلاتر',
   filter_preview_description: 'الصفحة كما ستكون في ملف PDF',
@@ -63,7 +63,7 @@ export default {
   look_super_enhanced: 'تحسين فائق',
   look_ink_saver: 'توفير الحبر',
   look_all_pages: 'تطبيق على كل الصفحات',
-  scan_photos_title: 'الصور',
+  web_scan_photos_title: 'الصور',
   scan_photos_hint: 'التقط صورة لكل صفحة بالترتيب، ثم اضغط على «تم» لاقتصاصها.',
   scan_adding_photo: 'جارٍ إضافة الصورة…',
   scan_discard_title: 'تجاهل هذه الصور؟',

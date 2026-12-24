@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   reorganize_pages_hint: 'Contoh: 2,5-7. Atau ketuk halaman di bawah.',
-  pdf_reorganize_action: 'Simpan PDF',
+  web_pdf_reorganize_action: 'Simpan PDF',
   reorganize_add: 'Tambahkan halaman',
   reorganize_add_pdf: 'Halaman dari PDF',
   reorganize_add_blank: 'Halaman kosong',

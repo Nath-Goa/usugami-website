@@ -2,12 +2,12 @@
 // keys come from its values-it/strings.xml (node tools/import-strings.mjs it); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  editor_title: 'Da immagini a PDF',
+  web_editor_title: 'Da immagini a PDF',
   empty_title: 'Trasforma le immagini in un PDF',
   empty_body: 'Scegli le immagini, mettile in ordine e converti. Tutto avviene su questo telefono. Non viene caricato nulla.',
   empty_share_hint: 'Suggerimento: puoi anche condividere le immagini con Usugami dalla galleria.',
   add_from_photos: 'Foto',
-  add_from_files: 'File',
+  web_add_from_files: 'File',
   add_images: 'Aggiungi immagini',
   add_more: 'Aggiungi altre',
   reorder_hint: 'Tieni premuta una pagina e trascinala per riordinare',
@@ -46,7 +46,7 @@ export default {
   crop_next: 'Avanti',
   crop_stop: 'Interrompi il ritaglio',
   crop_failed: 'Impossibile ritagliare la pagina. È stata lasciata com\'era.',
-  scan_place: 'Pagina {1} di {2}',
+  web_scan_place: 'Pagina {1} di {2}',
   scan_pane_title: '{1}, {2}',
   filter_title: 'Filtri',
   filter_preview_description: 'La pagina, come sarà nel PDF',
@@ -63,7 +63,7 @@ export default {
   look_super_enhanced: 'Super migliorato',
   look_ink_saver: 'Risparmio inchiostro',
   look_all_pages: 'Applica a tutte le pagine',
-  scan_photos_title: 'Foto',
+  web_scan_photos_title: 'Foto',
   scan_photos_hint: 'Scatta una foto di ogni pagina in ordine, poi tocca Fine per ritagliarle.',
   scan_adding_photo: 'Aggiunta della foto…',
   scan_discard_title: 'Scartare queste foto?',

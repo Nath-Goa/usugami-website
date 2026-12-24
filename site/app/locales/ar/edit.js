@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   pdf_edit_action: 'حفظ ملف PDF',
-  edit_text: 'نص',
+  web_edit_text: 'نص',
   edit_draw: 'رسم',
   edit_highlight: 'تمييز',
   edit_shape: 'شكل',

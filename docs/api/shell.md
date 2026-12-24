@@ -87,7 +87,7 @@ h('button', { class: ['x', on && 'is-on'], onClick: go, 'aria-label': t('back') 
   Android's `getQuantityString(res, n, args...)`:
   `tp('page_count', 3)` → "3 pages"; `tp('share_unsupported', 2, 2, 'a.txt, b.txt')`.
 - `tWeb(key, ...args)` *extra*: `web_<key>` when it exists, else `key`. For the app's strings that
-  say "this phone": `tWeb('tool_word_detail')` → "Documents (.docx), converted on this device".
+  say "this phone": `tWeb('tool_documents_detail')` → "Word, PowerPoint, Excel and EPUB files, converted on this device".
   In another language, the app's translation of `key` shows while `web_<key>` has none of its own
   yet (rather than the English web wording). The `web_` strings whose meaning differs from the
   app's (`web_recent_lost_body`, `web_empty_share_hint`, `web_reorder_hint`, `web_edit_hint_draw`,
@@ -319,7 +319,7 @@ tool's are.
 
 - **Edit PDF** is no tool of its own any more, as in the app: it became the reader's Annotate.
   `edit` is in `MOVED_TOOLS` (`'reader'`) and `MOVED_PARAMS` (`{ annotate: '1' }`), and the
-  reader's `alsoFoundBy` holds `tool_edit`, `tool_edit_detail` and `search_keywords_edit` (the
+  reader's `alsoFoundBy` holds `web_tool_edit`, `web_tool_edit_detail` and `web_search_keywords_edit` (the
   app's `EditPdfWords`), so Edit PDF's name, line and words find Read and annotate. The three keys
   stay in `common.js` for that. (`MOVED_TOOLS`' values are tool ids, which `tests/site.test.mjs`
   reads to check a page's button names the tool it leads to: an address's parameters go in
@@ -676,12 +676,12 @@ sheets and wells draw their own.
 
 Shared by every screen; don't redefine these keys in another namespace. Copied from strings.xml
 (same keys and English): `app_name back cancel cancelling ok open open_file share share_file
-share_all save save_file keep discard undo redo`; Home (`home_title home_subtitle settings
+share_all save save_file keep discard undo redo`; Home (`app_name home_subtitle settings
 scan_title scan_detail scan_upload add_from_camera scan_id_card home_section_* home_search_*`); every tool's
 and converter's `tool_*`, `tool_*_detail`, `search_keywords_*` and `search_keywords_batch`
 (`tool_documents`, `tool_documents_detail` for Documents to PDF; `tool_reader`, `tool_page_layout`,
 `tool_document_info` and `tool_pdf_to_images_or_text` with their `_detail` and `search_keywords_*`;
-`tool_edit`, `tool_edit_detail` and `search_keywords_edit`, which find Read and annotate); Recent files
+`web_tool_edit`, `web_tool_edit_detail` and `web_search_keywords_edit`, which find Read and annotate); Recent files
 (`recent_*`); Settings, Donate and About (`language_* settings_* appearance_* donate_* about*`); sharing
 (`share_title share_several_hint share_unsupported share_other_kind msg_share_unreadable
 share_waits tool_discard_title pdf_discard_title files_discard_title share_discard_*
@@ -695,9 +695,9 @@ batch_progress batch_failed progress_pages progress_files page_count pdf_process
 file_problem`); the result screen (`result_* save_to_downloads save_as save_all_to_folder zip_*
 back_to_editing start_over start_over_title not_saved_note pdf_saved_downloads msg_saved*
 msg_not_saved msg_save_failed`, and the result of images and text: `result_heading_image_one`, `result_heading_image_many`,
-`result_heading_text_one`, `result_heading_text_many`, `result_text_title copy copy_text show_more show_less
+`result_heading_text_one`, `web_result_heading_text_many`, `web_result_text_title copy copy_text show_more show_less
 result_text_more msg_text_copied msg_text_too_long msg_copy_failed`); Print (`print print_file
-print_failed msg_no_printing`); the installed app's shortcuts (`shortcut_scan shortcut_images
+print_failed msg_no_printing`); the installed app's shortcuts (`shortcut_scan web_shortcut_images
 shortcut_merge shortcut_compress shortcut_busy shortcut_discard_body shortcut_discard_changes
 shortcut_discard_files`); errors (`msg_convert_failed msg_image_unreadable
 msg_out_of_memory msg_out_of_space msg_unknown_error pdf_import_failed`). Web-only keys start with

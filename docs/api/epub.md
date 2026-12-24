@@ -274,7 +274,7 @@ The engine has no strings of its own. Through `convertOffice('epub', ...)` /
 | `office_convert_failed` | Couldn't convert this file. Check the file and free storage. | — |
 | `web_fonts_unavailable` | Usugami couldn't load its fonts. Check your connection and try again. | — |
 
-Strings a screen shows around it: `tool_epub` "EPUB to PDF", `tool_epub_detail` "E-books (.epub),
+Strings a screen shows around it: `tool_epub` "EPUB to PDF", `web_tool_epub_detail` "E-books (.epub),
 laid out as pages", `pick_epub` "Choose EPUB files", `add_epub` "Add EPUB files", `document_epub`
 "EPUB e-book", `office_note_epub` "Chapters, headings, text styles, lists, tables and pictures
 convert, and the table of contents becomes bookmarks. Your phone's fonts are used.",

@@ -252,7 +252,7 @@ The screen also uses, from `common.js`: the tool names (`tool_documents`, `tool_
 `result_details`, `progress_pages`, `batch_progress`, `batch_failed`, `file_problem`,
 `share_waits`, `pdf_discard_title`, `share_discard_body`, `discard`, `keep`, `cancelling`,
 `web_fonts_unavailable` (the text engine's) and `web_tool_load_failed`; from `kit.js`:
-`file_name`, `pdf_page_number`, `option_value` and the kit's own. Those load at start, so they
+`file_name`, `pdf_page_number`, `web_option_value` and the kit's own. Those load at start, so they
 are never copied into `office.js`.
 
 ## Differences from the app

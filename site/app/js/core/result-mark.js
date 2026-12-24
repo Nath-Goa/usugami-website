@@ -341,12 +341,12 @@ export function markCard({ setting, onOn, onStyle, page }) {
 
   const percent = (v) => t('mark_percent', v);
   const sizeSlider = slider({
-    label: t('mark_size'), min: 0, max: 100, step: 1, value: setting.style.size, format: percent,
+    label: t('web_mark_size'), min: 0, max: 100, step: 1, value: setting.style.size, format: percent,
     onChange: (v) => { moving = MarkStyle.of(v, moving.opacity); draw(); },
     onCommit: () => letGo(),
   });
   const opacitySlider = slider({
-    label: t('mark_opacity'), min: MIN_OPACITY, max: 100, step: 1, value: setting.style.opacity, format: percent,
+    label: t('web_mark_opacity'), min: MIN_OPACITY, max: 100, step: 1, value: setting.style.opacity, format: percent,
     onChange: (v) => { moving = MarkStyle.of(moving.size, v); draw(); },
     onCommit: () => letGo(),
   });

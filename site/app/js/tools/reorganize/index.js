@@ -182,7 +182,7 @@ export async function mount(ctx) {
   nameField.classList.add('reorganize-name');
   const content = h('div', { class: 'merge-content' }, cardSlot, options, nameField);
   const page = h('main', { class: 'page merge-page reorganize-page', 'data-main': '' }, busy, empty, content);
-  const save = button({ label: t('pdf_reorganize_action'), onClick: () => saveReorganized() });
+  const save = button({ label: t('web_pdf_reorganize_action'), onClick: () => saveReorganized() });
   const view = h('div', { class: 'merge-view reorganize-view' }, bar, page, bottomBar(save));
   ctx.root.append(view);
 

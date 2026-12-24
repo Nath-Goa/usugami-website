@@ -19,7 +19,7 @@ host"), with:
 |---|---|
 | `engine` | `import('../../engine/layout.js')`, loaded while the PDF opens |
 | `defaultName` | `defaultLayoutName` of the geometry: `Report.pdf` gives `Report_layout` |
-| `action` | `pdf_page_layout_action`, "Save PDF" (Pages per sheet) |
+| `action` | `web_pdf_page_layout_action`, "Save PDF" (Pages per sheet) |
 | `label()` | `pdf_layout_crop_action`, "Crop PDF", in Crop; null (the action's) in Pages per sheet |
 | `ready()` | Crop: `!isWhole(crop)` and, for Some pages, pages typed (not blank); Pages per sheet: always |
 | `unsaved()` | false: nothing is asked on leaving, as the app (`PageLayoutState`) |

@@ -8,7 +8,7 @@
 //   node tests/redact-ui.test.mjs --quick    Chromium only, no screenshots
 import { readFile } from 'node:fs/promises';
 import { PDFDocument, PDFName, StandardFonts, degrees } from '@cantoo/pdf-lib';
-import { withPage, assert, runInPage, outputDir, chooserFromKeyboard, releasedStringsXml, APP_TAG } from './harness.mjs';
+import { withPage, assert, runInPage, outputDir, chooserFromKeyboard, releasedStringsXml, STRINGS_REF } from './harness.mjs';
 import * as R from '../site/app/js/engine/redact/boxes.js';
 import strings from '../site/app/locales/en/redact.js';
 import common from '../site/app/locales/en/common.js';
@@ -334,11 +334,11 @@ const stepButton = (key) => `.redact-controls [data-step="${key}"]`;
 const sample = await samplePdf();
 const { words } = sample;
 
-await test('strings are the app\'s, word for word (strings.xml as the app was released)', async () => {
-  // The release's text (harness.mjs's APP_TAG), not what the app's working tree holds since.
-  const xml = releasedStringsXml();
+await test('strings are the app\'s, word for word (strings.xml at STRINGS_REF)', async () => {
+  // The commit's text (harness.mjs's STRINGS_REF), not what the app's working tree holds since.
+  const xml = releasedStringsXml('values', STRINGS_REF);
   if (!xml) {
-    console.log(`  (the app's repository or its tag ${APP_TAG} is not next to this repository: skipped)`);
+    console.log(`  (the app's repository or its commit ${STRINGS_REF} is not next to this repository: skipped)`);
     return;
   }
   const text = (raw) => raw.trim().replace(/\\'/g, "'").replace(/\\"/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')

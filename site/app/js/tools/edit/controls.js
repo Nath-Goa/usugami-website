@@ -37,7 +37,7 @@ export const SHAPES = [
  * (the kit's tool button). Draw and Highlight stay on (toggle buttons, their pill lilac while on).
  */
 export function toolbar({ onText, onMode, onShape, onPicture }) {
-  const text = toolButton({ icon: 'text_fields', label: t('edit_text'), cls: 'edit-tool', onClick: () => onText() });
+  const text = toolButton({ icon: 'text_fields', label: t('web_edit_text'), cls: 'edit-tool', onClick: () => onText() });
   const draw = toolButton({ icon: 'gesture', label: t('edit_draw'), toggle: true, cls: 'edit-tool', onClick: () => onMode('pen') });
   const highlight = toolButton({ icon: 'border_color', label: t('edit_highlight'), toggle: true, cls: 'edit-tool', onClick: () => onMode('highlighter') });
   const shape = toolButton({ icon: 'category', label: t('edit_shape'), cls: 'edit-tool', onClick: () => onShape(shape) });
@@ -271,7 +271,7 @@ export function properties(hooks) {
     const nudgeRow = h('div', { class: 'edit-nudges' }, ...nudges);
     const range = sizeRange(item, state.pageWidth, state.pageHeight);
     const sizeSlider = changeSlider({
-      label: t('sign_size'),
+      label: t('web_sign_size'),
       part: 'size',
       range,
       value: itemSize(item),
@@ -539,7 +539,7 @@ export function pageStrip({ count, thumbnail, onSelect }) {
  */
 export function textDialog({ initial = '', title }) {
   const field = textField({
-    label: t('edit_text'),
+    label: t('web_edit_text'),
     value: initial.slice(0, TEXT_MAX_LENGTH),
     multiline: true,
     rows: 2,
@@ -548,7 +548,7 @@ export function textDialog({ initial = '', title }) {
   });
   field.input.setAttribute('autocapitalize', 'sentences');
   field.classList.add('edit-text-field');
-  const answer = alertDialog({ title, message: field, confirm: t('sign_done'), dismiss: t('cancel'), describe: false });
+  const answer = alertDialog({ title, message: field, confirm: t('web_sign_done'), dismiss: t('cancel'), describe: false });
   const dialog = field.closest('dialog');
   dialog?.classList.add('edit-text-dialog');
   const actions = dialog ? [...dialog.querySelectorAll('.ui-dialog-actions .ui-btn')] : [];

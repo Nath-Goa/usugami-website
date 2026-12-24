@@ -18,9 +18,9 @@ import { defaultOcrLanguage, OCR_LANGUAGES, OCR_LANGUAGE_NAMES } from '../../eng
 const KINDS = [['images', 'export_kind_images'], ['text', 'export_kind_text']];
 const FORMATS = [['jpg', 'export_format_jpg', 'export_format_jpg_summary'], ['png', 'export_format_png', 'export_format_png_summary']];
 const SIZES = [
-  ['small', 'export_size_small', 'export_size_small_summary'],
-  ['medium', 'export_size_medium', 'export_size_medium_summary'],
-  ['large', 'export_size_large', 'export_size_large_summary'],
+  ['small', 'web_export_size_small', 'export_size_small_summary'],
+  ['medium', 'web_export_size_medium', 'export_size_medium_summary'],
+  ['large', 'web_export_size_large', 'export_size_large_summary'],
 ];
 const summaryOf = (list, value) => t(list.find(([v]) => v === value)[2]);
 
@@ -114,7 +114,7 @@ export async function mount(ctx) {
     const chosen = new Set();
     if (count > 1) {
       const pagesField = textField({
-        label: t('export_pages'),
+        label: t('web_export_pages'),
         helper: t('export_pages_hint'),
         ltr: true,
         value: pages,
@@ -143,7 +143,7 @@ export async function mount(ctx) {
           pagesField.setValue(pages);
           showPages();
         },
-        ariaLabel: t('export_pages'),
+        ariaLabel: t('web_export_pages'),
         moveButtons: false,
       });
       const picker = h('div', { class: 'from-pdf-picker' }, grid);

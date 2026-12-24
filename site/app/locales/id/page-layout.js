@@ -2,7 +2,7 @@
 // keys come from its values-in/strings.xml (node tools/import-strings.mjs id); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_page_layout_action: 'Simpan PDF',
+  web_pdf_page_layout_action: 'Simpan PDF',
   pdf_layout_crop_action: 'Pangkas PDF',
   layout_mode_crop: 'Pangkas',
   layout_mode_sheets: 'Halaman per lembar',
@@ -28,7 +28,7 @@ export default {
   layout_crop_pages: 'Halaman yang akan dipangkas',
   layout_pages_all: 'Semua halaman',
   layout_pages_some: 'Halaman tertentu',
-  layout_pages_field: 'Halaman',
+  web_layout_pages_field: 'Halaman',
   layout_pages_hint: 'Contoh: 2,5-7',
   layout_sheets_paper: 'Ukuran kertas',
   layout_sheets_auto_note: 'Usugami memutar lembar ke arah yang membuat halaman tampil lebih besar.',

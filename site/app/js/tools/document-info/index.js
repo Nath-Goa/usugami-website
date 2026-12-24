@@ -153,7 +153,7 @@ export function mount(ctx) {
 
     const syncAbout = () => {
       const [first, second] = engine.madeWithApps(info.creator, info.producer);
-      const madeWith = second != null ? t('docinfo_made_with_both', first, second) : first ?? null;
+      const madeWith = second != null ? t('result_details', first, second) : first ?? null;
       about.created.textContent = removable(info.created ? shownDate(info.created) : null);
       about.changed.textContent = removable(info.modified ? shownDate(info.modified) : null);
       about.madeWith.textContent = removable(madeWith);
@@ -212,7 +212,7 @@ export function mount(ctx) {
         created: aboutRow(t('docinfo_created')),
         changed: aboutRow(t('docinfo_changed')),
         madeWith: aboutRow(t('docinfo_made_with')),
-        pages: aboutRow(t('docinfo_pages')),
+        pages: aboutRow(t('web_docinfo_pages')),
         version: aboutRow(t('docinfo_version')),
         size: aboutRow(t('docinfo_size')),
       };
@@ -272,7 +272,7 @@ export function mount(ctx) {
   return mountPdfTool(ctx, {
     id: 'document-info',
     namespace: 'document-info',
-    action: 'pdf_document_info_action',
+    action: 'web_pdf_document_info_action',
     css: new URL('./document-info.css', import.meta.url),
     engine: () => import('../../engine/docinfo.js'),
     defaultName: (src, engine) => engine.defaultInfoName({ name: src.name }),

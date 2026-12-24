@@ -2,7 +2,7 @@
 // keys come from its values-hi/strings.xml (node tools/import-strings.mjs hi); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  pdf_document_info_action: 'PDF सेव करें',
+  web_pdf_document_info_action: 'PDF सेव करें',
   docinfo_reading: 'इस PDF की जानकारी पढ़ी जा रही है…',
   docinfo_title: 'शीर्षक',
   docinfo_author: 'लेखक',
@@ -14,7 +14,7 @@ export default {
   docinfo_created: 'बनाई गई',
   docinfo_changed: 'बदली गई',
   docinfo_made_with: 'बनाने वाले ऐप',
-  docinfo_pages: 'पेज',
+  web_docinfo_pages: 'पेज',
   docinfo_version: 'PDF वर्शन',
   docinfo_size: 'फ़ाइल का साइज़',
   docinfo_not_set: 'सेट नहीं है',

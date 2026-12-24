@@ -127,7 +127,7 @@ the screen (the core contract's handle).
 return mountPdfTool(ctx, {
   id: 'page-layout',            // the class `${id}-screen`; without spec.defaultName, the engine's defaultName(id, ...)
   namespace: 'page-layout',     // locales/en/<namespace>.js, loaded first
-  action: 'pdf_page_layout_action', // the main button's string, unless the tool's label() says otherwise
+  action: 'web_pdf_page_layout_action', // the main button's string, unless the tool's label() says otherwise
   css: new URL('./page-layout.css', import.meta.url),
   // Optional. The tool's engine, loaded while the PDF opens (and its password is asked for);
   // default: engine/organize.js. Rejected (offline before the tool was ever used whole): the PDF
@@ -147,7 +147,7 @@ return mountPdfTool(ctx, {
       prepare: () => plan,               // checks the choices; a UserError thrown is said in a snackbar
       run: (input, plan, fileName, hooks) => engine.crop(input, plan, { fileName, ...hooks }),
       // Optional (ToolAction): each read again on refresh().
-      label: () => t(mode === 'crop' ? 'pdf_layout_crop_action' : 'pdf_page_layout_action'), // null: spec.action
+      label: () => t(mode === 'crop' ? 'pdf_layout_crop_action' : 'web_pdf_page_layout_action'), // null: spec.action
       suffix: () => '.pdf',              // the File name field's ending; null: no field (default '.pdf')
       nameHint: () => null,              // the line under the field ("Each image adds its page number: …")
       destroy() {},                      // when the PDF goes (removed, another chosen, the tool left)

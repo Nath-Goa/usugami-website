@@ -3,10 +3,10 @@
 // - every literal key the code uses (t, tp, tWeb, new UserError) is defined;
 // - tools/import-strings.mjs reads Android's strings.xml the way the app does;
 // - when the Android app's repository is next to this one (../pdfer, not on GitHub's runners),
-//   every app-named English string equals its strings.xml text as the app was released (its tag,
-//   harness.mjs's APP_TAG, not its working tree), and its eight translations (French, Spanish,
+//   every app-named English string equals its strings.xml text at the commit the web app's strings
+//   come from (harness.mjs's STRINGS_REF, not the working tree), and its eight translations (French, Spanish,
 //   Hindi, German, Portuguese, Indonesian, Italian and Arabic) import cleanly from it and are what
-//   its strings.xml says; with no repository or tag the comparisons are skipped, with a message;
+//   its strings.xml says; with no repository or commit the comparisons are skipped, with a message;
 // - in every language folder: only keys English has, each in the file English has it in, the same
 //   {1} {2} as English, every web_ string English has, a plural with "other" and every form its
 //   language's plural rules pick, and no text that is just its key; tp() picks the right form for
@@ -16,13 +16,13 @@
 //
 //   node tests/strings.test.mjs
 //   USUGAMI_APP_REPO=<folder> node tests/strings.test.mjs   the app's repository is elsewhere
-//   USUGAMI_APP_TAG=<tag> node tests/strings.test.mjs       another release of the app
+//   USUGAMI_STRINGS_REF=<ref> node tests/strings.test.mjs   another commit or release of the app
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, cp } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { assert, root, appRepo, APP_TAG, releasedApp, releasedStringsXml } from './harness.mjs';
+import { assert, root, appRepo, STRINGS_REF, releasedApp, releasedStringsXml } from './harness.mjs';
 import { stripJsComments } from '../tools/check-site.mjs';
 import {
   parseStringsXml, androidUnescape, androidToPlaceholders, placeholders, importLanguage, readLocale,
@@ -40,16 +40,16 @@ async function test(name, fn) {
 
 const locales = join(root, 'site/app/locales');
 const appJs = join(root, 'site/app/js');
-// The Android app's strings as released (harness.mjs's appRepo and APP_TAG), laid out as its
-// repository is, or null where the repository or the tag isn't here: the nine languages of the release.
+// The Android app's strings at STRINGS_REF (harness.mjs, with appRepo), laid out as its repository
+// is, or null where the repository or the commit isn't here: its nine languages.
 const LANGS = ['en', 'fr', 'es', 'hi', 'de', 'pt', 'id', 'it', 'ar'];
 
-const released = await releasedApp(LANGS.map(valuesFolder));
-// The tag is there but is a release older than the web app's languages (or has no strings.xml for one): not a missing
+const released = await releasedApp(LANGS.map(valuesFolder), STRINGS_REF);
+// The commit is there but is one older than the web app's languages (or has no strings.xml for one): not a missing
 // repository to skip for, but a pin that is wrong.
 const tagIsThere = (() => {
   try {
-    execFileSync('git', ['-C', appRepo, 'rev-parse', '--verify', '--quiet', `${APP_TAG}^{commit}`], { stdio: 'ignore' });
+    execFileSync('git', ['-C', appRepo, 'rev-parse', '--verify', '--quiet', `${STRINGS_REF}^{commit}`], { stdio: 'ignore' });
     return true;
   } catch {
     return false;
@@ -380,14 +380,14 @@ await test('import-strings writes each key into its English file, keeps web_ tra
 });
 
 if (!released && tagIsThere) {
-  await test(`the app at ${APP_TAG} has a strings.xml for each of the web app's nine languages`, async () => {
-    const lacking = LANGS.map(valuesFolder).filter((folder) => releasedStringsXml(folder) === null);
-    assert(!lacking.length, `the app's tag ${APP_TAG} has no res/${lacking.join(', res/')}/strings.xml, so it is not the release the web app's nine languages come from: move APP_TAG in tests/harness.mjs to the release that has them`);
+  await test(`the app at ${STRINGS_REF} has a strings.xml for each of the web app's nine languages`, async () => {
+    const lacking = LANGS.map(valuesFolder).filter((folder) => releasedStringsXml(folder, STRINGS_REF) === null);
+    assert(!lacking.length, `the app at ${STRINGS_REF} has no res/${lacking.join(', res/')}/strings.xml, so the web app's nine languages don't come from it: move STRINGS_REF in tests/harness.mjs to a commit that has them`);
   });
 } else if (!released) {
-  console.log(`skip - the comparisons with the Android app's strings.xml: ${appRepo} or its tag ${APP_TAG} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
+  console.log(`skip - the comparisons with the Android app's strings.xml: ${appRepo} or its commit ${STRINGS_REF} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
 } else {
-  await test(`every app-named English string is the app's strings.xml text as released (${APP_TAG}), exactly (plurals too)`, async () => {
+  await test(`every app-named English string is the app's strings.xml text at ${STRINGS_REF}, exactly (plurals too)`, async () => {
     const result = await importLanguage({ lang: 'en', appDir: released, localesDir: locales });
     assert(!result.problems.length, result.problems.join('\n'));
     const diff = compareLocales(result.files, english);
@@ -412,7 +412,7 @@ if (!released && tagIsThere) {
     }
   });
 
-  await test(`every language's strings are what its strings.xml says as released (${APP_TAG}): the eight translations, nine languages with English`, async () => {
+  await test(`every language's strings are what its strings.xml says at ${STRINGS_REF}: the eight translations, nine languages with English`, async () => {
     for (const lang of LANGS.filter((l) => l !== 'en')) {
       const result = await importLanguage({ lang, appDir: released, localesDir: locales });
       assert(!result.problems.length, `${lang}: ${result.problems.join('\n')}`);

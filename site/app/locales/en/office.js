@@ -3,7 +3,7 @@
 // languages can be copied from its values-fr, values-es and values-hi. Strings the app doesn't
 // have start with web_. Also used, from common.js and kit.js: the tool names, pick_several_hint,
 // remove_file, file_name, result_details, progress_pages, pdf_page_number, batch_progress,
-// batch_failed, file_problem, option_value, share_waits, pdf_discard_title, share_discard_body.
+// batch_failed, file_problem, web_option_value, share_waits, pdf_discard_title, share_discard_body.
 export default {
   // Picking files
   pick_word: 'Choose Word files',

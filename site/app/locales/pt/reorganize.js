@@ -3,7 +3,7 @@
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
   reorganize_pages_hint: 'Por exemplo: 2,5-7. Ou toque nas páginas abaixo.',
-  pdf_reorganize_action: 'Salvar PDF',
+  web_pdf_reorganize_action: 'Salvar PDF',
   reorganize_add: 'Adicionar páginas',
   reorganize_add_pdf: 'Páginas de um PDF',
   reorganize_add_blank: 'Página em branco',

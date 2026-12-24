@@ -273,7 +273,7 @@ export async function mount(ctx) {
 
   // The top bar: the wordmark, and Settings.
   const bar = topBar({
-    title: t('home_title'),
+    title: t('app_name'),
     wordmark: true,
     actions: [{ icon: 'settings_outline', label: t('settings'), onClick: () => navigate('/settings') }],
   });

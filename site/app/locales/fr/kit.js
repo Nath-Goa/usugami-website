@@ -2,7 +2,7 @@
 // keys come from its values-fr/strings.xml (node tools/import-strings.mjs fr); web_ strings are
 // translated here by hand and kept when the import runs again. A missing key shows in English.
 export default {
-  option_value: '{1} : {2}',
+  web_option_value: '{1} : {2}',
   file_name: 'Nom du fichier',
   pdf_page_number: 'Page {1}',
   move_page_earlier: 'Avancer la page {1}',

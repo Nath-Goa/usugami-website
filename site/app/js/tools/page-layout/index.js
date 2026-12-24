@@ -155,7 +155,7 @@ export async function mount(ctx) {
       const heading = sectionHeading(t('layout_crop_pages'));
       heading.id = uid('layout-pages');
       pagesField = textField({
-        label: t('layout_pages_field'),
+        label: t('web_layout_pages_field'),
         helper: t('layout_pages_hint'),
         ltr: true,
         value: s.pagesText,
@@ -322,7 +322,7 @@ export async function mount(ctx) {
   const handle = await mountPdfTool(ctx, {
     id: 'page-layout',
     namespace: 'page-layout',
-    action: 'pdf_page_layout_action',
+    action: 'web_pdf_page_layout_action',
     css: new URL('./page-layout.css', import.meta.url),
     engine: () => import('../../engine/layout.js'),
     defaultName: (src) => defaultLayoutName({ name: src.name }),

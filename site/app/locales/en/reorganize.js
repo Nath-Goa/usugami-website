@@ -5,7 +5,7 @@
 export default {
   // Under the Selected pages field.
   reorganize_pages_hint: 'For example: 2,5-7. Or tap the pages below.',
-  pdf_reorganize_action: 'Save PDF',
+  web_pdf_reorganize_action: 'Save PDF',
   reorganize_add: 'Add pages',
   reorganize_add_pdf: 'Pages from a PDF',
   reorganize_add_blank: 'Blank page',
