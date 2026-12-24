@@ -10,8 +10,8 @@ longer side), exactly where the preview put it on the page as it is shown (turne
 fields and comments under it become part of the page first, so it lies over them as the preview
 shows. It is a picture of a handwritten signature, never a certified digital signature.
 
-The screen keeps the signature in its module's memory for the visit only: another PDF can be signed
-without drawing it again, a reload forgets it, and nothing is written to any storage.
+The signature stays for the visit, so another PDF can be signed without drawing it again; a reload
+forgets it, unless "Keep my signature in this browser" is on (off at first; see below).
 
 ## Engine: `engine/sign.js`
 
@@ -135,11 +135,60 @@ Constants: `PAD_WIDTH` 1000, `PAD_HEIGHT` 500, `PEN_WIDTH` 9, `MIN_SIDE_POINTS` 
 - `pageArea(m, x, y, width, height)` → `[left, bottom, right, top]` the rectangle covers once `m`
   takes it there.
 
+## The signature in use and the stored one: `js/core/kept-signature.js`
+
+A port of `data/tools/SavedSignature.kt`, `core/page/SignatureFile.kt` and the signature members of
+`PdfToolsViewModel.kt`. It imports only `core/settings.js` (Settings and `main.js` load it).
+
+| Export | What it does |
+|---|---|
+| `signatureInUse()` | `{ strokes, ink }` (or a `Signature`) for this visit, or null |
+| `setSignatureInUse(signature, { confirmed })` | Puts it in use; with `confirmed` (the pad's Done) and the switch on, stores it. False when storing failed |
+| `keepsSignature()` | the switch: `getSetting('sign.keep', false) === true` |
+| `setKeepSignature(on)` | Off: the stored copy is removed before it returns, the one in use stays. On: stores the one in use; false when that failed |
+| `openStoredSignature()` | With none in use and the switch on, takes the stored one into use (Sign PDF, as it opens) |
+| `hasStoredSignature()` | whether a usable copy is stored (Settings' row) |
+| `deleteStoredSignature()` | Settings: the copy, the switch and the signature in use |
+| `tidyStoredSignature()` | `main.js`, at start: removes a copy left with the switch off, or a damaged one |
+| `onStoredSignatureChange(fn)` | `fn()` after a change from another tab, or `deleteStoredSignature`; returns unsubscribe |
+
+Storage, in `localStorage` and nowhere else:
+
+- `usugami.settings`: `"sign.keep": true | false`, the switch.
+- `usugami.signature`: `{"version":1,"ink":"black"|"blue","strokes":[[x0,y0,x1,y1,…],…]}`, points in
+  pad units.
+
+Rules:
+
+- Nothing is stored unless the switch is on and the signature was confirmed with Done, or was in use
+  when the switch went on. Turning on a switch that was off first removes any copy left behind.
+- The switch is written before the copy is removed or written, and read back from storage before a
+  write, so a page closed in between leaves at most a copy with the switch off, which the next start
+  removes.
+- Reading accepts only: at most 400,000 characters (checked before parsing), an object with exactly
+  `version`, `ink` and `strokes`, a known version and ink, at least one stroke, each a non-empty
+  list of an even count of numbers, at most 5,000 points, x 0 to 1000 and y 0 to 500. Anything else
+  is deleted and counts as none. It never throws and nothing is logged.
+- When storing fails (storage full or blocked) the copy stored before is removed too, the screen
+  says `web_sign_keep_failed`, the switch stays on and the drawing stays usable.
+- Other tabs (by the `storage` event): when the switch is turned off or the signature deleted, they
+  forget the one they hold. A new one stored elsewhere, or a store that failed elsewhere, leaves
+  theirs. A pad open on a signature deleted elsewhere closes. A copy found stored with the switch
+  off (two tabs at once) is removed. A page brought back from the back/forward cache heard none
+  of this, so on `pageshow` it reads the settings again, and keeps a drawing that has been in
+  storage only if the switch is on and the stored copy is that same drawing (ink and strokes);
+  otherwise, storage unreadable included, it forgets it. One never stored stays.
+
+What this does not protect: any page of the same origin (the whole site) can read the key, as can
+anyone using the browser profile, its developer tools, and extensions allowed on the site. It is not
+encrypted. Removing it takes it out of the web app's reach; when the browser erases it from disk is
+the browser's affair. A signed PDF holds the signature as a picture, also in Recent files.
+
 ## Screen: `js/tools/sign/`
 
 | File | What it is |
 |---|---|
-| `index.js` | `mount(ctx)`; `keptSignature()` → the visit's signature as `{ strokes, ink }` or null (tests use it). The form is the one-PDF host's look (`collapsible` from `../split/frame.js` for the sections that open and close) |
+| `index.js` | `mount(ctx)`; `keptSignature()` → the signature in use as `{ strokes, ink }` or null (tests use it). The form is the one-PDF host's look (`collapsible` from `../split/frame.js` for the sections that open and close) |
 | `pad.js` | `openSignaturePad({ initial })` → `Promise<Signature|null>`; `closeSignaturePad()` |
 | `placer.js` | `pageStrip({ src, selected, onSelect, label })` (the kit's page tiles), `signaturePlacer({ src, signature, page, placement, onPlacement })` → `{ el, controls, setPage, setSignature, placed, destroy }`, `signatureSvg(signature, { fit, cls })`, `NUDGE` (0.02) |
 | `sign.css` | the tool's styles, classes prefixed `sign-`; colours only from `--u-*` tokens |
@@ -150,8 +199,9 @@ block, the File name field). Inside the Signature block "Signature" is 16 px abo
 (`.sign-signature > .ui-section-heading`: the heading and the sheet share one `<section>` here, a
 child of the column each in the app), the sheet of "Draw your signature" is a row at least 56 px
 tall, the one with a signature a 72 px white panel with 12 px round it, and the note is 8 px under
-the sheet. Once there is a signature a section opens 16 px under the note (on the ui spring), its
-items 16 px apart: "Page to sign" (tiles 72 px wide, 8 px apart, the page 64 × 84 on a tile),
+the sheet. 16 px under the note is the switch row "Keep my signature in this browser" on a sheet of
+its own (`.sign-keep`), always there. Once there is a signature a section opens 16 px under that (on
+the ui spring), its items 16 px apart: "Page to sign" (tiles 72 px wide, 8 px apart, the page 64 × 84 on a tile),
 "Place your signature" (the page at most `min(440, max(240, window height − 180))` px tall, the hint
 8 px under it), and the Size and arrows sheet (16 px under the hint: "Size" and its slider in
 16 × 4 px, a hairline, the four arrows 48 px each, centred, 4 px above and below). The chosen tile
@@ -173,7 +223,9 @@ the focused signature), "Size" (one step per percent, as it is read out), the fo
 has no password." for a locked one). The result is a history step (`ctx.pushStep('result')`):
 Back to editing keeps the page, the place and the name; the browser's (or a phone's) Back from the
 result does the same, and Forward shows the result again; a reload on that step takes the step
-back. Start over and removing the PDF keep the signature. PDFs are opened with the screen's
+back. Start over and removing the PDF keep the signature. When another tab turns the switch off or
+deletes the signature, this screen goes back to "Draw your signature" (the preview and the page
+strip with it). PDFs are opened with the screen's
 AbortSignal (`openPdf(item, { password, signal })`), so a password dialog still open closes when
 the user leaves; leaving while signing stops it and takes the progress dialog away at once. A PDF
 that can't be opened is told about without its name, as the app's addPdfs does for one PDF. A
@@ -203,7 +255,8 @@ From strings.xml: `pdf_sign_action`, `sign_signature`, `sign_draw`, `sign_change
 Web only: `web_sign_pad_hint` ("Sign above the line with your mouse, pen or finger.", where the
 main pointer is a mouse), `web_sign_place_hint` ("Drag the signature, or click where it should
 go."), `web_sign_keys_hint` ("Arrow keys move it."), `web_sign_size_value` ("{1}%", read out by
-the size slider). Also used, from `common.js` / `kit.js`: `tool_sign`, `pick_pdf`, `file_name`,
+the size slider), `web_sign_keep`, `web_sign_keep_detail`, `web_sign_keep_failed` (the switch).
+Also used, from `common.js` / `kit.js`: `tool_sign`, `pick_pdf`, `file_name`,
 `pdf_page_number`, `result_details`, `page_count`, `pdf_working`, `cancel`, `pdf_import_failed`,
 `pdf_process_failed`, and the kit's own.
 
@@ -212,4 +265,5 @@ the size slider). Also used, from `common.js` / `kit.js`: `tool_sign`, `pick_pdf
 `node tests/sign.test.mjs` (`--quick`: Chromium only, no screenshots; `--other`: Firefox and
 WebKit only; `--back`: only the browser's Back and Forward over the result step and leaving while a
 password is asked for, in the three browsers; `--geometry`: only the form's measures at 412 px, the pad's size and
-what is drawn on it, a few seconds).
+what is drawn on it, a few seconds; `--saved`: only the kept signature, its storage rules and two
+tabs).

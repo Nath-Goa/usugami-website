@@ -109,6 +109,11 @@
   margin-block-start: 8px;
 }
 
+/* "Keep my signature in this browser", on a sheet of its own, the column's 16 px under the note. */
+.sign-keep {
+  margin-block-start: 16px;
+}
+
 /* ---- Choosing the page and the place, once there is a signature ---- */
 
 /* 16 px below the note, its items 16 px apart. */

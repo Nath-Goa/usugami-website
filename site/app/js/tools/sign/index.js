@@ -1,15 +1,18 @@
 // Sign PDF (PdfToolScreen.kt with SignOptions.kt and SignaturePad.kt): choose a PDF, draw a
 // signature, pick the page, drag the signature into place on a preview of it and choose its size,
 // then Sign PDF. The signature stays for the whole visit, so another PDF can be signed without
-// drawing it again; it lives only in this module's memory, never in any storage. The form is the
-// tool host's (docs/api/organize-ui-a.md, "The one-PDF host"): the dashed blank sheet, the PDF's
+// drawing it again; core/kept-signature.js holds it, and stores it in this browser only while
+// "Keep my signature in this browser" is on. The form is the tool host's (docs/api/organize-ui-a.md, "The one-PDF host"): the dashed blank sheet, the PDF's
 // file sheet, the tool's blocks 16 px apart, the File name field last, the action bar.
 import { h, ensureCss } from '../../core/dom.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
 import {
   topBar, button, bottomBar, emptyState, fileCard, textField, snackbar, progressDialog, dropZone, linearProgress,
-  sheet, note, sectionHeading,
+  sheet, note, sectionHeading, switchRow,
 } from '../../core/ui.js';
+import {
+  signatureInUse, setSignatureInUse, keepsSignature, setKeepSignature, openStoredSignature, onStoredSignatureChange,
+} from '../../core/kept-signature.js';
 import { icon } from '../../core/icons.js';
 import { pickFiles } from '../../core/files.js';
 import { openPdf, preloadPdfJs } from '../../core/pdfdoc.js';
@@ -17,6 +20,7 @@ import { showResult } from '../../core/output.js';
 import { baseName, withSuffix } from '../../core/names.js';
 import { UserError, CancelledError } from '../../core/errors.js';
 import { openSignaturePad, closeSignaturePad } from './pad.js';
+import { Signature } from '../../engine/signature.js';
 import { pageStrip, signaturePlacer, signatureSvg } from './placer.js';
 // The host's sections that open and close (the file adding bar, the page and the place).
 import { collapsible } from '../split/frame.js';
@@ -41,12 +45,12 @@ function setOff(el, off) {
   else el.removeAttribute('aria-disabled');
 }
 
-/** The signature drawn this visit (a Signature), or null. Gone when the page is reloaded or closed. */
-let sessionSignature = null;
+/** The signature in use (a Signature), or null. */
+const currentSignature = () => Signature.from(signatureInUse());
 
-/** The signature kept for this visit, as { strokes, ink } (for tests), or null. */
+/** The signature in use, as { strokes, ink } (for tests), or null. */
 export function keptSignature() {
-  return sessionSignature ? sessionSignature.toJSON() : null;
+  return currentSignature()?.toJSON() ?? null;
 }
 
 /** Renders Sign PDF into ctx.root. */
@@ -89,8 +93,10 @@ export async function mount(ctx) {
   let strip = null;
   let placer = null;
   let parts = null;
+  // A kept signature is there as soon as the screen is.
+  openStoredSignature();
 
-  const ready = () => !!state.src && !!sessionSignature && !state.opening && !state.processing;
+  const ready = () => !!state.src && !!signatureInUse() && !state.opening && !state.processing;
   const updateButton = () => { if (runBtn) runBtn.disabled = !ready(); };
 
   /** What a PDF being opened changes: the bar over the form, Choose PDF at half strength, the button. */
@@ -177,9 +183,15 @@ export async function mount(ctx) {
   // ---- The signature
 
   async function drawSignature() {
-    const signature = await openSignaturePad({ initial: sessionSignature });
-    if (unmounted || !signature || signature.isEmpty) return;
-    sessionSignature = signature;
+    const signature = await openSignaturePad({ initial: currentSignature() });
+    if (unmounted) return;
+    if (!signature || signature.isEmpty) {
+      // Closed because the signature was deleted in another tab: the card it opened from has gone.
+      if (document.activeElement === document.body) parts?.signatureCard.focus({ preventScroll: true });
+      return;
+    }
+    const kept = setSignatureInUse(signature, { confirmed: true });
+    if (!kept) snackbar(t('web_sign_keep_failed'));
     updateSignatureParts({ animate: true });
     updateButton();
     parts?.signatureCard.focus({ preventScroll: true });
@@ -190,7 +202,8 @@ export async function mount(ctx) {
    * a signature, the signature itself on a white panel and a pencil ("Change signature").
    */
   function signatureCard() {
-    if (!sessionSignature) {
+    const signature = currentSignature();
+    if (!signature) {
       return sheet({
         onClick: drawSignature,
         cls: 'sign-card sign-card--draw',
@@ -204,7 +217,7 @@ export async function mount(ctx) {
       onClick: drawSignature,
       cls: 'sign-card sign-card--change',
       content: h('span', { class: 'sign-card-row' },
-        h('span', { class: 'sign-card-ink ui-paper' }, signatureSvg(sessionSignature, { fit: 'meet', cls: 'sign-card-svg' })),
+        h('span', { class: 'sign-card-ink ui-paper' }, signatureSvg(signature, { fit: 'meet', cls: 'sign-card-svg' })),
         h('span', { class: 'sign-card-edit', 'aria-hidden': 'true' }, icon('edit', { size: 24 }))),
     });
     card.setAttribute('aria-label', t('sign_change'));
@@ -222,8 +235,16 @@ export async function mount(ctx) {
     parts.signatureCard.replaceWith(card);
     parts.signatureCard = card;
     const src = state.src;
-    const has = !!sessionSignature;
-    if (has && !placer) {
+    const signature = currentSignature();
+    const has = !!signature;
+    if (!has && placer) {
+      // Deleted in another tab: no picture of it stays on the page.
+      strip?.destroy();
+      strip = null;
+      placer.destroy();
+      placer = null;
+      parts.stack.replaceChildren();
+    } else if (has && !placer) {
       const items = [];
       if (src.pageCount > 1) {
         strip = pageStrip({
@@ -238,15 +259,16 @@ export async function mount(ctx) {
         items.push(h('div', { class: 'sign-pages' }, heading, strip));
       }
       placer = signaturePlacer({
-        src, signature: sessionSignature, page: state.page, placement: state.placement,
+        src, signature, page: state.page, placement: state.placement,
         onPlacement: (p) => { state.placement = p; },
       });
       items.push(placer.el, placer.controls);
       parts.stack.replaceChildren(...items);
     } else if (placer) {
-      placer.setSignature(sessionSignature);
+      placer.setSignature(signature);
     }
     parts.placement.setShown(has, { animate });
+    parts.shown = signatureInUse();
   }
 
   // ---- Screens
@@ -301,14 +323,21 @@ export async function mount(ctx) {
     // Once there is a signature, the page and the place are 16 px under the note, in a section of
     // their own that opens (the app's AnimatedVisibility).
     const stack = h('div', { class: 'sign-placement-inner' });
-    const placement = collapsible(stack, { shown: !!sessionSignature, cls: 'sign-placement' });
+    const placement = collapsible(stack, { shown: !!signatureInUse(), cls: 'sign-placement' });
     const heading = sectionHeading(t('sign_signature'));
     heading.classList.add('sign-title');
     const noteEl = note(t('sign_note'));
     noteEl.classList.add('sign-note');
-    const signatureSection = h('section', { class: 'sign-signature' }, heading, signatureCardEl, noteEl, placement);
+    const keepRow = switchRow({
+      label: t('web_sign_keep'),
+      detail: t('web_sign_keep_detail'),
+      checked: keepsSignature(),
+      onChange: (on) => { if (!setKeepSignature(on)) snackbar(t('web_sign_keep_failed')); },
+    });
+    const keepSheet = sheet({ cls: 'sign-keep', content: keepRow });
+    const signatureSection = h('section', { class: 'sign-signature' }, heading, signatureCardEl, noteEl, keepSheet, placement);
     body.replaceChildren(pdfCard, signatureSection, nameField);
-    parts = { signatureCard: signatureCardEl, placement, stack };
+    parts = { signatureCard: signatureCardEl, placement, stack, keepRow, shown: signatureInUse() };
     updateSignatureParts();
     // On a computer, another PDF dropped (or pasted) here takes this one's place.
     detachDrop = dropZone(page, { accept: 'pdf', multiple: false, onFiles: (items) => openItem(items[0]) });
@@ -331,7 +360,7 @@ export async function mount(ctx) {
       const { signPdf } = await loadEngine().catch(() => { throw new UserError('web_tool_load_failed', t('tool_sign')); });
       out = await signPdf(
         { name: src.name, bytes: src.bytes, password: src.password },
-        { signature: sessionSignature, page: state.page, placement: state.placement, name: state.fileName },
+        { signature: currentSignature(), page: state.page, placement: state.placement, name: state.fileName },
         { signal: controller.signal },
       );
     } catch (e) {
@@ -401,6 +430,20 @@ export async function mount(ctx) {
     focusHeading();
   }
 
+  // Another tab turned the switch on or off, or deleted the signature.
+  const stopWatching = onStoredSignatureChange(() => {
+    if (!parts) return;
+    parts.keepRow.setChecked(keepsSignature());
+    if (parts.shown === signatureInUse()) return;
+    // A pad opened from a signature since deleted would bring it back with Done.
+    if (parts.shown && !signatureInUse()) closeSignaturePad();
+    const focused = parts.signatureCard.contains(document.activeElement)
+      || parts.placement.contains(document.activeElement);
+    updateSignatureParts();
+    updateButton();
+    if (focused) parts.signatureCard.focus({ preventScroll: true });
+  });
+
   render();
   // A reload on the result step: the result is gone, so its history step goes too.
   if (ctx.step) ctx.popStep?.();
@@ -411,6 +454,7 @@ export async function mount(ctx) {
   return {
     unmount() {
       unmounted = true;
+      stopWatching();
       life.abort();
       // A signing under way stops, and its progress dialog goes with the screen at once rather than
       // once the work notices (the next screen would be covered meanwhile).

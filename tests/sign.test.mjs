@@ -10,6 +10,7 @@
 //   node tests/sign.test.mjs --other    Firefox and WebKit only
 //   node tests/sign.test.mjs --back     only the result step and leaving while a password is asked for
 //   node tests/sign.test.mjs --geometry only the form's measures at 412 px and the pad's size
+//   node tests/sign.test.mjs --saved    only "Keep my signature in this browser"
 import {
   PDFDocument, PDFName, PDFArray, PDFDict, PDFRawStream, PDFString, StandardFonts, rgb, degrees, decodePDFRawStream,
 } from '@cantoo/pdf-lib';
@@ -1024,9 +1025,9 @@ async function lookTests() {
 /**
  * The form's measures at 412 px, as SignOptions.kt lays them out (1 dp is 1 px here): the host's
  * blocks 16 px apart, "Signature" 16 px above its sheet, the sheet of "Draw your signature" 56 px
- * tall and the one with a signature 12 px round its 72 px panel, the note 8 px under it, then the
- * section of the page and the place: 16 px under the note, its items 16 px apart, tiles of 72 px
- * 8 px apart, the hint 8 px under the page. The pad takes the whole screen.
+ * tall and the one with a signature 12 px round its 72 px panel, the note 8 px under it, the
+ * switch's sheet 16 px under that, then the section of the page and the place: 16 px under the
+ * sheet, its items 16 px apart, tiles of 72 px 8 px apart, the hint 8 px under the page. The pad takes the whole screen.
  */
 async function geometryTests() {
   const source = await mixedPages();
@@ -1038,7 +1039,7 @@ async function geometryTests() {
       return [key, b && { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height }];
     })), list);
     const parts = {
-      file: '.ui-file-card', section: '.sign-signature', title: '.sign-title', card: '.sign-card', row: '.sign-card-row', note: '.sign-note',
+      file: '.ui-file-card', section: '.sign-signature', title: '.sign-title', card: '.sign-card', row: '.sign-card-row', note: '.sign-note', keep: '.sign-keep',
       name: '.sign-name', body: '.sign-body', placement: '.sign-placement', ink: '.sign-card-ink', pagesHeading: '.sign-pages .ui-section-heading',
       tile: '.sign-strip-page', placeHeading: '.sign-place .ui-section-heading', preview: '.sign-preview', hint: '.sign-hint',
     };
@@ -1141,7 +1142,8 @@ async function geometryTests() {
     near(r.ink.top - r.row.top, 12, 0.5, 'and 12 px from the top of its sheet');
     near(r.row.height, 96, 0.5, 'so the sheet is 12 px round it');
     near(r.note.top - r.card.bottom, 8, 0.5, 'The note is 8 px under the sheet');
-    near(r.pagesHeading.top - r.note.bottom, 24, 0.5, 'Page to sign is 16 px (and its 8) under the note');
+    near(r.keep.top - r.note.bottom, 16, 0.5, 'The switch\'s sheet is 16 px under the note');
+    near(r.pagesHeading.top - r.keep.bottom, 24, 0.5, 'Page to sign is 16 px (and its 8) under it');
     near(r.tile.top - r.pagesHeading.bottom, 16, 0.5, 'its tiles 16 px under it');
     near(r.placeHeading.top - r.tile.bottom, 24, 0.5, 'Place your signature 16 px (and its 8) under the tiles');
     near(r.preview.top - r.placeHeading.bottom, 16, 0.5, 'the page 16 px under it');
@@ -1496,6 +1498,564 @@ async function reviewTests() {
   }, { viewport: { width: 412, height: 915 }, mobile: false });
 }
 
+// -----------------------------------------------------------------------------------------------
+// "Keep my signature in this browser" (core/kept-signature.js; SavedSignatureDeviceTest.kt and the
+// security decisions S1 to S9, L7 to L9, WP8 and WL6).
+
+const KEY = 'usugami.signature';
+const STORED = { version: 1, ink: 'blue', strokes: [[111.5, 222.25, 333.75, 244.5, 555, 266]] };
+const FAILED = "Couldn't keep your signature in this browser. You can still use it now.";
+
+const stored = (page) => page.evaluate((k) => localStorage.getItem(k), KEY);
+const keepSetting = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('usugami.settings'))['sign.keep'] ?? null);
+const inUse = (page) => page.evaluate(async () => (await import('./js/tools/sign/index.js')).keptSignature());
+const keepSwitch = (page) => page.locator('.sign-keep [role="switch"]');
+const switchOn = async (page) => (await keepSwitch(page).getAttribute('aria-checked')) === 'true';
+
+/** Puts the switch and the stored value in storage (null: none), as an earlier visit left them. */
+const leave = (page, keep, value) => page.evaluate(([k, keep, value]) => {
+  let s;
+  try { s = JSON.parse(localStorage.getItem('usugami.settings')) ?? {}; } catch { s = { language: 'en' }; }
+  if (keep === null) delete s['sign.keep'];
+  else s['sign.keep'] = keep;
+  localStorage.setItem('usugami.settings', JSON.stringify(s));
+  if (value === null) localStorage.removeItem(k);
+  else localStorage.setItem(k, value);
+}, [KEY, keep, value]);
+
+async function openApp(page, url, hash = '') {
+  await page.goto(url + 'app/' + hash);
+  await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+}
+
+async function reload(page) {
+  await page.reload();
+  await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+  await page.waitForSelector('#app > .screen:not([aria-busy])');
+}
+
+/** Draws a wave on the pad and presses Done. */
+async function drawOnPad(page, { blue = false, y = 0.45 } = {}) {
+  await page.click('.sign-card');
+  const box = await padBox(page);
+  if (blue) await page.click('.sign-swatch >> nth=1');
+  await mouseStroke(page, box, wavePoints(24, y));
+  await page.click('.sign-pad-done');
+  await page.waitForSelector('.sign-pad-dialog', { state: 'detached' });
+  await page.waitForSelector('.sign-card--change');
+}
+
+const snack = (page, text) => page.waitForFunction((t) => [...document.querySelectorAll('.ui-snackbar-text')].some((e) => e.textContent === t), text, { timeout: 8000 });
+
+/** Everything this site holds that a later visit, or another of its pages, could read. */
+const holdings = (page) => page.evaluate(async () => {
+  const text = async (v) => {
+    if (v instanceof Blob) return v.text();
+    if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return new TextDecoder('latin1').decode(v);
+    if (v && typeof v === 'object') {
+      const parts = [];
+      for (const [k, x] of Object.entries(v)) parts.push(JSON.stringify(k) + ':' + await text(x));
+      return '{' + parts.join(',') + '}';
+    }
+    return JSON.stringify(v) ?? '';
+  };
+  const out = [location.href, JSON.stringify(history.state), JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), document.cookie, window.name];
+  const request = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  for (const { name } of await indexedDB.databases()) {
+    const db = await request(indexedDB.open(name));
+    for (const store of db.objectStoreNames) {
+      out.push(await text(await request(db.transaction(store).objectStore(store).getAll())));
+    }
+    db.close();
+  }
+  for (const name of await caches.keys()) {
+    const cache = await caches.open(name);
+    for (const r of await cache.keys()) out.push(r.url, await (await cache.match(r)).text());
+  }
+  return out.join('\n');
+});
+
+/** What would give a signature away in a text: the stored form's words, or its first point. */
+const traces = (signature) => ['"strokes"', String(signature.strokes[0][0]), String(signature.strokes[0][1])]
+  // Whole numbers are too common to search for.
+  .filter((t, i) => i === 0 || t.includes('.'));
+
+async function savedTests() {
+  const source = await mixedPages();
+  // Off by default; nothing of a signature anywhere until the switch is on.
+  await withPage(async (page, url) => {
+    const said = [];
+    page.on('console', (m) => said.push(m.text()));
+    await openTool(page, url);
+    await pickPdf(page, 'Contract.pdf', source);
+    check(!(await switchOn(page)), 'the switch is off at first');
+    check(await page.getByRole('switch', { name: 'Keep my signature in this browser' }).count() === 1, 'a switch, named by its label');
+    const detail = await keepSwitch(page).evaluate((e) => document.getElementById(e.getAttribute('aria-describedby'))?.textContent);
+    check(detail === 'It is kept in this browser, on this device only. Anyone who uses this browser profile can use it. Turning this off deletes it.', `described by the line under it: ${detail}`);
+    check(await page.evaluate(() => {
+      const q = (s) => document.querySelector(s);
+      return q('.sign-note').nextElementSibling === q('.sign-keep') && q('.sign-keep').nextElementSibling === q('.sign-placement');
+    }), 'between the note and the page choice');
+    // Turned on and off again with nothing drawn: nothing stored.
+    await keepSwitch(page).focus();
+    await page.keyboard.press('Space');
+    check(await switchOn(page) && await keepSetting(page) === true && await stored(page) === null, 'on by Space, with nothing to store');
+    await page.keyboard.press('Enter');
+    check(!(await switchOn(page)) && await keepSetting(page) === false, 'off by Enter');
+    await drawOnPad(page);
+    const mine = await inUse(page);
+    await page.click('.sign-run');
+    await page.waitForSelector('.ui-result');
+    await page.locator('.ui-result').getByRole('button', { name: /Save|Download/ }).first().click();
+    await page.waitForTimeout(600);
+    let all = await holdings(page);
+    check(await stored(page) === null && traces(mine).every((t) => !all.includes(t)), 'switch off: the drawing is nowhere, signed and saved or not');
+
+    // On with one in use: stored at once, as it is, under one key and nowhere else.
+    await page.goBack();
+    await page.waitForSelector('.sign-keep');
+    await keepSwitch(page).click();
+    const value = JSON.parse(await stored(page));
+    check(JSON.stringify(value) === JSON.stringify({ version: 1, ink: 'black', strokes: mine.strokes }), 'the one in use is stored when the switch goes on');
+    check(Object.keys(value).join() === 'version,ink,strokes', 'version, ink and strokes, no more');
+    all = await holdings(page);
+    // As often as in the stored text itself (its JSON again, inside localStorage's): one copy.
+    for (const t of traces(mine).slice(1)) check(all.split(t).length === (await stored(page)).split(t).length, `only one copy of ${t}`);
+    check(all.split('\\"strokes\\"').length === 2 && !all.includes('"strokes":'), 'one stored signature');
+    check(await page.evaluate((k) => Object.keys(localStorage).filter((x) => x !== k).every((x) => !localStorage.getItem(x).includes('strokes')), KEY), 'not in the settings or any other key');
+    check(await keepSetting(page) === true, 'the switch is one of the settings');
+
+    // Done replaces it; closing the pad does not.
+    const first = await stored(page);
+    await page.click('.sign-card');
+    await mouseStroke(page, await padBox(page), wavePoints(12, 0.7));
+    await page.click('.sign-pad-dialog .ui-topbar-nav');
+    await page.waitForSelector('.sign-pad-dialog', { state: 'detached' });
+    check(await stored(page) === first, 'a pad closed stores nothing');
+    await page.click('.sign-card');
+    await page.click('.sign-pad-clear');
+    await mouseStroke(page, await padBox(page), wavePoints(12, 0.6));
+    await page.click('.sign-swatch >> nth=1');
+    check(await stored(page) === first, 'nothing is stored while drawing');
+    await page.click('.sign-pad-done');
+    await page.waitForSelector('.sign-pad-dialog', { state: 'detached' });
+    const second = await stored(page);
+    check(second !== first && JSON.parse(second).ink === 'blue', 'Done replaces the stored one');
+
+    // There next time, in its ink.
+    await reload(page);
+    await pickPdf(page, 'Again.pdf', source);
+    check(await page.locator('.sign-card--change').count() === 1 && await switchOn(page), 'there after a reload');
+    check(JSON.stringify(await inUse(page)) === JSON.stringify({ strokes: JSON.parse(second).strokes, ink: 'blue' }), 'the same strokes, in blue');
+    await page.waitForSelector('.sign-preview');
+
+    // Off: gone before the click returns, and the drawing stays for the visit.
+    const gone = await keepSwitch(page).evaluate((e, k) => { e.click(); return localStorage.getItem(k); }, KEY);
+    check(gone === null && await keepSetting(page) === false, 'switch off removes the stored one at once');
+    check(await page.locator('.sign-card--change').count() === 1 && await page.locator('.sign-run').isEnabled(), 'the drawing stays in use');
+    await reload(page);
+    await pickPdf(page, 'Later.pdf', source);
+    check(await page.locator('.sign-card--draw').count() === 1, 'and is gone next time');
+
+    // Settings' feedback links and the console never hold it.
+    await keepSwitch(page).click();
+    await drawOnPad(page);
+    const kept = await inUse(page);
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await page.waitForSelector('.screen[data-route="settings"]:not([aria-busy])');
+    await page.locator('.settings-list button', { hasText: "Tell us what's missing" }).click();
+    await page.waitForSelector('.feedback-choices a');
+    const links = await page.$$eval('.feedback-choices a', (els) => els.map((a) => a.href + ' ' + decodeURIComponent(a.href)).join(' '));
+    for (const t of traces(kept)) check(!links.includes(t) && !said.join(' ').includes(t), `not in a feedback link or the console: ${t}`);
+  });
+
+  // The two half-states a page closed between the writes can leave, tidied at start.
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    const good = JSON.stringify(STORED);
+    for (const [keep, what] of [[false, 'switch off'], [null, 'no switch setting'], ['true', 'a switch that isn\'t true']]) {
+      await leave(page, keep, good);
+      await reload(page);
+      check(await stored(page) === null, `${what}: a stored one is removed at start`);
+    }
+    await page.evaluate(([k, v]) => { localStorage.setItem('usugami.settings', '{broken'); localStorage.setItem(k, v); }, [KEY, good]);
+    await reload(page);
+    check(await stored(page) === null, 'damaged settings: a stored one is removed at start');
+    await leave(page, true, null);
+    await openTool(page, url);
+    await reload(page);
+    await pickPdf(page, 'in.pdf', source);
+    check(await page.locator('.sign-card--draw').count() === 1 && await switchOn(page), 'switch on with nothing stored: Draw your signature, the switch on');
+    // Turning on a switch that was off never brings back a copy left behind.
+    await leave(page, false, null);
+    await reload(page);
+    await pickPdf(page, 'in.pdf', source);
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, good]);
+    await keepSwitch(page).click();
+    check(await stored(page) === null, 'a copy left with the switch off goes as the switch goes on');
+  });
+
+  // Anything that isn't exactly a signature is deleted, quietly.
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    const v = (over) => JSON.stringify({ ...STORED, ...over });
+    const points = (n) => Array.from({ length: n * 2 }, () => 1);
+    const bad = {
+      'not JSON': '{"version":1,',
+      null: 'null',
+      'a number': '7',
+      'an array': '[1,2]',
+      'an extra key': v({ name: 'x' }),
+      'a key missing': JSON.stringify({ version: 1, ink: 'black' }),
+      'an unknown version': v({ version: 2 }),
+      'a version as text': v({ version: '1' }),
+      'an unknown ink': v({ ink: 'red' }),
+      'an inherited name as ink': v({ ink: 'toString' }),
+      'no strokes': v({ strokes: [] }),
+      'strokes not a list': v({ strokes: {} }),
+      'an empty stroke': v({ strokes: [[1, 2], []] }),
+      'an odd count': v({ strokes: [[1, 2, 3]] }),
+      'a NaN written as null': v({ strokes: [[NaN, 2]] }),
+      'a number as text': v({ strokes: [['1', 2]] }),
+      'x of 1000.5': v({ strokes: [[1000.5, 2]] }),
+      'y of 500.5': v({ strokes: [[1, 500.5]] }),
+      'y of -1': v({ strokes: [[1, -1]] }),
+      infinity: '{"version":1,"ink":"black","strokes":[[1e999,2]]}',
+      '5,001 points': v({ strokes: [points(5000), [1, 2]] }),
+      '500,000 characters': v({ strokes: [points(5000)] }) + ' '.repeat(500000),
+      'a __proto__ key': '{"__proto__":{"polluted":1},"version":1,"ink":"black","strokes":[[1,2]]}',
+      '__proto__ alone': '{"__proto__":{"version":1,"ink":"black","strokes":[[1,2]]}}',
+      'constructor keys': '{"constructor":{"prototype":{"polluted":1}},"version":1,"ink":"black","strokes":[[1,2]]}',
+    };
+    for (const [what, value] of Object.entries(bad)) {
+      await leave(page, true, value);
+      await reload(page);
+      check(await stored(page) === null, `${what}: deleted`);
+      check(await page.evaluate(() => Object.prototype.polluted === undefined && ({}).version === undefined), `${what}: Object.prototype untouched`);
+    }
+    // Also when it turns up while the app is open; and text over the bound is never parsed.
+    const read = await page.evaluate(async ([k, long]) => {
+      const m = await import('./js/core/kept-signature.js');
+      const parse = JSON.parse;
+      let longest = 0;
+      JSON.parse = (t, ...r) => { longest = Math.max(longest, String(t).length); return parse(t, ...r); };
+      localStorage.setItem(k, long);
+      const has = m.hasStoredSignature();
+      JSON.parse = parse;
+      return { has, longest, left: localStorage.getItem(k) };
+    }, [KEY, bad['500,000 characters']]);
+    check(!read.has && read.left === null && read.longest < 400000, `500,000 characters are not parsed (${read.longest})`);
+    await leave(page, true, null);
+    await reload(page);
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, bad['an unknown ink']]);
+    await page.evaluate(() => { location.hash = '#/tool/sign'; });
+    await page.waitForSelector('.screen[data-tool="sign"]:not([aria-busy])');
+    await pickPdf(page, 'in.pdf', source);
+    check(await page.locator('.sign-card--draw').count() === 1 && await switchOn(page) && await stored(page) === null, 'Sign PDF asks to draw, the switch stays on');
+
+    // The limits are engine/signature.js's: its largest signature is read back, one more is not.
+    const { INKS, MAX_POINTS, PAD_WIDTH, PAD_HEIGHT } = S;
+    const limit = [
+      ...Object.keys(INKS).map((ink) => [v({ ink }), true]),
+      [v({ strokes: [points(MAX_POINTS)] }), true],
+      [v({ strokes: Array.from({ length: MAX_POINTS }, () => [1, 2]) }), true],
+      [v({ strokes: [points(MAX_POINTS + 1)] }), false],
+      [v({ strokes: [[PAD_WIDTH, PAD_HEIGHT, 0, 0]] }), true],
+      [v({ strokes: [[PAD_WIDTH + 0.001, 0]] }), false],
+      [v({ strokes: [[0, PAD_HEIGHT + 0.001]] }), false],
+    ];
+    for (const [i, [value, good]] of limit.entries()) {
+      await leave(page, true, value);
+      await reload(page);
+      check((await stored(page) === value) === good, `limit case ${i}: ${good ? 'kept' : 'deleted'}`);
+    }
+  });
+
+  // Storing fails: the copy before goes too, the person is told, the drawing stays usable.
+  for (const [what, only] of [['storage full', KEY], ['storage that takes nothing', null]]) {
+    await withPage(async (page, url) => {
+      await openTool(page, url);
+      await pickPdf(page, 'in.pdf', source);
+      await keepSwitch(page).click();
+      await drawOnPad(page);
+      check(await stored(page) !== null, `${what}: stored to begin with`);
+      await page.evaluate((only) => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+          if (only === null || k === only) throw new DOMException('full', 'QuotaExceededError');
+          return set.call(this, k, v);
+        };
+      }, only);
+      await drawOnPad(page, { y: 0.6 });
+      await snack(page, FAILED);
+      check(await stored(page) === null, `${what}: the copy stored before is removed`);
+      check(await switchOn(page), `${what}: the switch stays on`);
+      check(await page.locator('.sign-run').isEnabled(), `${what}: the drawing stays in use`);
+      const failed = await page.evaluate(async () => {
+        const m = await import('./js/core/kept-signature.js');
+        return [m.setSignatureInUse(m.signatureInUse(), { confirmed: true }), m.setKeepSignature(true)];
+      });
+      check(failed.every((ok) => ok === false), `${what}: failure is reported (${failed})`);
+      await page.click('.sign-run');
+      await page.waitForSelector('.ui-result');
+    });
+  }
+
+  // Full just as the switch goes off: the choice is saved once the copy has made room.
+  await withPage(async (page, url) => {
+    await openTool(page, url);
+    await pickPdf(page, 'in.pdf', source);
+    await keepSwitch(page).click();
+    await drawOnPad(page);
+    await page.evaluate((k) => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, v) {
+        if (key === 'usugami.settings' && this.getItem(k) !== null) throw new DOMException('full', 'QuotaExceededError');
+        return set.call(this, key, v);
+      };
+    }, KEY);
+    await keepSwitch(page).click();
+    check(await stored(page) === null && await keepSetting(page) === false, 'full: the copy and then the choice');
+  });
+
+  // Storage blocked altogether: the app works, and says it couldn't keep it.
+  await withPage(async (page, url, context) => {
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });
+    });
+    await openTool(page, url);
+    await pickPdf(page, 'in.pdf', source);
+    await keepSwitch(page).click();
+    await drawOnPad(page);
+    await snack(page, FAILED);
+    check(await switchOn(page) && await page.locator('.sign-run').isEnabled(), 'blocked: the switch on, the drawing usable');
+  });
+
+  // Right to left: the switch is at the left, its words at the right.
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    await page.evaluate(() => localStorage.setItem('usugami.settings', JSON.stringify({ language: 'ar' })));
+    await page.goto(url + 'app/#/tool/sign');
+    await reload(page);
+    await pickPdf(page, 'in.pdf', source);
+    const at = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      return { sw: box('.sign-keep [role="switch"]'), words: box('.sign-keep .ui-switch-label'), dir: document.documentElement.dir };
+    });
+    check(at.dir === 'rtl' && at.sw.right <= at.words.left + 1, 'the switch row mirrors right to left');
+    await shot(page, 'phone-keep-rtl');
+  });
+
+  // Two tabs (WL6).
+  await withPage(async (a, url, context) => {
+    const b = await context.newPage();
+    const problems = [];
+    b.on('pageerror', (e) => problems.push(e.message));
+    b.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+    const both = async () => {
+      await leave(a, false, null);
+      await openTool(a, url);
+      await reload(a);
+      await pickPdf(a, 'a.pdf', source);
+      await keepSwitch(a).click();
+      await drawOnPad(a);
+      await openTool(b, url);
+      await reload(b);
+      await pickPdf(b, 'b.pdf', source);
+      await b.waitForSelector('.sign-preview');
+    };
+    await openTool(a, url);
+
+    // (a) The switch off in A: A keeps its drawing, B forgets its own.
+    await both();
+    const mine = await inUse(a);
+    await keepSwitch(b).focus();
+    await keepSwitch(a).click();
+    await b.waitForSelector('.sign-card--draw');
+    check(JSON.stringify(await inUse(a)) === JSON.stringify(mine) && await a.locator('.sign-card--change').count() === 1, '(a) A keeps its drawing');
+    check(await inUse(b) === null && !(await switchOn(b)), '(a) B forgets it, its switch off');
+    check(await b.locator('.sign-mark, .sign-preview, .sign-card-svg').count() === 0 && await b.locator('.sign-run').isDisabled(), '(a) no picture of it stays in B');
+    check(await b.evaluate(() => document.activeElement?.getAttribute('role') === 'switch'), '(a) B\'s focus stays where it was');
+
+    // (b) Delete saved signature in A's Settings: both forget.
+    await both();
+    const bSettings = await context.newPage();
+    await openApp(bSettings, url, '#/settings');
+    const row = (p) => p.locator('.settings-list button', { hasText: 'Delete saved signature' });
+    check(await row(bSettings).count() === 1, '(b) B\'s Settings shows the row');
+    await row(bSettings).focus();
+    await a.evaluate(() => { location.hash = '#/settings'; });
+    await a.waitForSelector('.screen[data-route="settings"]:not([aria-busy])');
+    await row(a).click();
+    await snack(a, 'Saved signature deleted.');
+    await row(bSettings).waitFor({ state: 'detached' });
+    check(await bSettings.evaluate(() => /Tell us what/.test(document.activeElement?.textContent)), '(b) focus on B\'s row moves to the next');
+    await b.waitForSelector('.sign-card--draw');
+    check(await inUse(a) === null && await inUse(b) === null, '(b) both forget');
+    check(await stored(a) === null && await keepSetting(a) === false && !(await switchOn(b)), '(b) the copy gone, both switches off');
+    await a.evaluate(() => { location.hash = '#/tool/sign'; });
+    await a.waitForSelector('.screen[data-tool="sign"]:not([aria-busy])');
+    await pickPdf(a, 'a.pdf', source);
+    check(await a.locator('.sign-card--draw').count() === 1 && !(await switchOn(a)), '(b) A asks to draw, its switch off');
+
+    // (c) A new one confirmed in A does not replace B's.
+    await both();
+    const before = await inUse(b);
+    await drawOnPad(a, { blue: true, y: 0.65 });
+    await b.waitForTimeout(300);
+    check(JSON.stringify(await inUse(b)) === JSON.stringify(before) && await b.locator('.sign-card--change').count() === 1, '(c) B keeps its own');
+    check(await switchOn(b) && JSON.parse(await stored(b)).ink === 'blue', '(c) A\'s is the stored one');
+    // A store that fails in A takes the copy, not what B holds.
+    await a.evaluate((k) => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, v) { if (key === k) throw new Error('full'); return set.call(this, key, v); };
+    }, KEY);
+    await drawOnPad(a, { y: 0.3 });
+    await b.waitForTimeout(300);
+    check(await stored(b) === null && JSON.stringify(await inUse(b)) === JSON.stringify(before), 'a failed store elsewhere leaves B\'s in use');
+    // Then off in A, with nothing stored to remove: B forgets the one that was stored.
+    await keepSwitch(a).click();
+    await b.waitForSelector('.sign-card--draw');
+    check(await inUse(b) === null, 'and off in A still takes it');
+
+    // Turned on elsewhere: B's switch follows, and its Settings gains the row.
+    await reload(a);
+    await pickPdf(a, 'a.pdf', source);
+    await keepSwitch(a).click();
+    await drawOnPad(a);
+    await b.waitForFunction(() => document.querySelector('.sign-keep [role="switch"]').getAttribute('aria-checked') === 'true');
+    await row(bSettings).waitFor();
+    check(await inUse(b) === null, 'B takes nothing into use by itself');
+
+    // Storage cleared elsewhere.
+    await reload(b);
+    await pickPdf(b, 'b.pdf', source);
+    check(await b.locator('.sign-card--change').count() === 1, 'B opens with the stored one');
+    await bSettings.evaluate(() => localStorage.clear());
+    await b.waitForSelector('.sign-card--draw');
+    check(await inUse(b) === null, 'storage cleared in another tab: forgotten');
+
+    // A page brought back by Back or Forward heard no storage events while it was away.
+    await both();
+    await b.evaluate((k) => {
+      // Written by B itself, so no event tells it.
+      const s = JSON.parse(localStorage.getItem('usugami.settings'));
+      localStorage.setItem('usugami.settings', JSON.stringify({ ...s, 'sign.keep': false }));
+      localStorage.removeItem(k);
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    }, KEY);
+    await b.waitForSelector('.sign-card--draw');
+    check(await inUse(b) === null && !(await switchOn(b)), 'back from the cache: forgotten, the switch off');
+    check(await b.evaluate(() => JSON.parse(localStorage.getItem('usugami.settings'))['sign.keep'] === false), 'and the choice not written back');
+
+    // A store that lands after the switch went off elsewhere (two tabs at once) is removed.
+    await both();
+    await keepSwitch(a).click();
+    await b.waitForSelector('.sign-card--draw');
+    await b.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(STORED)]);
+    await a.waitForFunction((k) => localStorage.getItem(k) === null, KEY);
+    check(await stored(b) === null, 'a copy written with the switch off is removed by the other tab');
+
+    // The pad open in B, on the signature A deletes: it closes, so Done can't bring it back.
+    await both();
+    await b.click('.sign-card');
+    await padBox(b);
+    await keepSwitch(a).click();
+    await b.waitForSelector('.sign-pad-dialog', { state: 'detached' });
+    await b.waitForSelector('.sign-card--draw');
+    await b.waitForFunction(() => document.activeElement?.classList.contains('sign-card'));
+    check(await inUse(b) === null, 'the pad on a deleted signature closes, and the focus is on the card');
+    // Away for real: B hears none of A's events until it is shown again. Added before the app's
+    // own listeners (it takes effect at B's next load), so that it can stop them.
+    await b.addInitScript(() => window.addEventListener('storage', (e) => {
+      if (window.__away && e.isTrusted) e.stopImmediatePropagation();
+    }, true));
+    const away = () => b.evaluate(() => { window.__away = true; });
+    const back = () => b.evaluate(() => {
+      window.__away = false;
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    // `both` reloads B, so the listener is added after it each time.
+    const leftB = async () => {
+      await both();
+      await away();
+    };
+    const deleteInSettings = async () => {
+      await a.evaluate(() => { location.hash = '#/settings'; });
+      await a.waitForSelector('.screen[data-route="settings"]:not([aria-busy])');
+      await row(a).click();
+      await a.evaluate(() => { location.hash = '#/tool/sign'; });
+      await a.waitForSelector('.screen[data-tool="sign"]:not([aria-busy])');
+      await pickPdf(a, 'a.pdf', source);
+      await keepSwitch(a).click();
+    };
+
+    // (a) Deleted, the switch on again, nothing stored.
+    await leftB();
+    await deleteInSettings();
+    check(await inUse(b) !== null && await stored(b) === null && await keepSetting(b) === true, '(away a) B heard nothing');
+    await back();
+    await b.waitForSelector('.sign-card--draw');
+    check(await inUse(b) === null && await switchOn(b), '(away a) deleted meanwhile: forgotten');
+
+    // (b) Deleted, the switch on again, another stored.
+    await leftB();
+    const old = await inUse(b);
+    await deleteInSettings();
+    await drawOnPad(a, { blue: true, y: 0.65 });
+    await back();
+    await b.waitForSelector('.sign-card--draw');
+    check(await inUse(b) === null, '(away b) the old one is not used');
+    await b.evaluate(() => { location.hash = '#/'; });
+    await b.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+    await b.evaluate(() => { location.hash = '#/tool/sign'; });
+    await b.waitForSelector('.screen[data-tool="sign"]:not([aria-busy])');
+    await pickPdf(b, 'b.pdf', source);
+    const next = await inUse(b);
+    check(next.ink === 'blue' && JSON.stringify(next) !== JSON.stringify(old)
+      && JSON.stringify(next.strokes) === JSON.stringify(JSON.parse(await stored(b)).strokes), '(away b) Sign PDF takes the new one');
+
+    // (c) Nothing changed.
+    await leftB();
+    const same = await inUse(b);
+    await back();
+    await b.waitForTimeout(200);
+    check(JSON.stringify(await inUse(b)) === JSON.stringify(same) && await b.locator('.sign-card--change').count() === 1, '(away c) still in use');
+
+    // With storage that can't be read, nothing proves it is still wanted.
+    await b.evaluate(() => {
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function () { throw new DOMException('blocked', 'SecurityError'); };
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      Storage.prototype.getItem = get;
+    });
+    await b.waitForSelector('.sign-card--draw');
+    check(await inUse(b) === null, '(away) storage unreadable: forgotten');
+
+    // (d) One that was never stored stays.
+    await leave(a, false, null);
+    await reload(a);
+    await reload(b);
+    await pickPdf(b, 'b.pdf', source);
+    await drawOnPad(b);
+    const own = await inUse(b);
+    await back();
+    await b.waitForTimeout(200);
+    check(JSON.stringify(await inUse(b)) === JSON.stringify(own), '(away d) never stored: it stays');
+    await leave(a, true, JSON.stringify(STORED));
+    await back();
+    await b.waitForTimeout(200);
+    check(JSON.stringify(await inUse(b)) === JSON.stringify(own), '(away d) also with another stored since');
+    check(problems.length === 0, `no errors in the second tab: ${problems}`);
+  });
+}
+
+if (process.argv.includes('--saved')) {
+  await savedTests();
+  console.log(`saved: all ${checks} checks passed`);
+  process.exit(0);
+}
+
 if (process.argv.includes('--geometry')) {
   await geometryTests();
   console.log(`geometry: all ${checks} checks passed`);
@@ -1538,6 +2098,8 @@ await lookTests();
 console.log(`looks: ${checks} checks`);
 await reviewTests();
 console.log(`review: ${checks} checks`);
+await savedTests();
+console.log(`saved: ${checks} checks`);
 if (!quick) {
   await otherBrowsers();
   for (const browser of ['firefox', 'webkit']) await backTests(browser);

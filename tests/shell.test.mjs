@@ -1055,6 +1055,41 @@ await test('Settings: Appearance changes the theme at once and is kept; Language
   }, { browser: BROWSER });
 });
 
+await test('Settings: Delete saved signature shows only while one is stored, deletes it, the switch and nothing else', async () => {
+  await withPage(async (page, url) => {
+    await openApp(page, url, '#/settings');
+    const row = page.locator('.settings-list button', { hasText: 'Delete saved signature' });
+    const titles = () => page.$$eval('.settings-list .ui-list-title', (els) => els.map((e) => e.textContent.trim()));
+    const without = await titles();
+    eq(await row.count(), 0, 'no row without a stored signature');
+    // As Sign PDF leaves them, with another setting beside the switch.
+    const leave = (value) => page.evaluate((v) => {
+      localStorage.setItem('usugami.settings', JSON.stringify({ language: 'en', appearance: 'light', 'sign.keep': true }));
+      localStorage.setItem('usugami.signature', v);
+    }, value);
+    const reopen = async () => {
+      await page.reload();
+      await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+      await onScreen(page, 'settings');
+    };
+    await leave('{"version":1,"ink":"red","strokes":[[1,2]]}');
+    await reopen();
+    eq([await row.count(), await page.evaluate(() => localStorage.getItem('usugami.signature'))], [0, null], 'a damaged one: no row, and it is deleted');
+    await leave('{"version":1,"ink":"black","strokes":[[1,2,30,40]]}');
+    await reopen();
+    const at = without.indexOf('Appearance') + 1;
+    eq(await titles(), [...without.slice(0, at), 'Delete saved signature', ...without.slice(at)], 'the row is after Appearance');
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.ui-snackbar-text')].some((e) => e.textContent === 'Saved signature deleted.'));
+    eq(await row.count(), 0, 'the row goes');
+    eq(await titles(), without, 'the other rows as before');
+    assert(await page.evaluate((next) => document.activeElement?.textContent.includes(next), without[at]), 'the focus moves to the next row');
+    eq(await page.evaluate(() => [localStorage.getItem('usugami.signature'), JSON.parse(localStorage.getItem('usugami.settings'))]),
+      [null, { language: 'en', appearance: 'light', 'sign.keep': false }], 'the copy and the switch, the other settings kept');
+  });
+});
+
 await test('Donate: the steps and the Buy me a coffee button, GitHub Sponsors on a page of its own, and Back', async () => {
   await withPage(async (page, url) => {
     await openApp(page, url);

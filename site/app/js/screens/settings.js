@@ -1,11 +1,13 @@
 // Settings (SettingsScreen.kt): the language the app shows, its appearance (as the device is set,
 // light or dark), feedback, source code, donations and About. Language and Appearance
-// open a dialog of choices, applied at once and saved.
+// open a dialog of choices, applied at once and saved. While a signature is kept in this browser,
+// a row under Appearance deletes it.
 import { h } from '../core/dom.js';
 import { t, getLanguage, setLanguage, LANGUAGES } from '../core/i18n.js';
 import { getSetting, setSetting, onSettingChange } from '../core/settings.js';
 import { icon } from '../core/icons.js';
-import { topBar, listItem, alertDialog, radioRows, sheet } from '../core/ui.js';
+import { topBar, listItem, alertDialog, radioRows, sheet, snackbar } from '../core/ui.js';
+import { hasStoredSignature, deleteStoredSignature, onStoredSignatureChange } from '../core/kept-signature.js';
 
 /** Where the web app's source code is published. */
 export const WEBSITE_SOURCE_URL = 'https://github.com/Nath-Goa/usugami-website';
@@ -167,6 +169,33 @@ export async function mount(ctx) {
     topBar({ title: t('settings'), onBack: () => ctx.back() }),
     h('div', { class: 'page', 'data-main': '' }, list));
 
+  // "Delete saved signature", after Appearance, only while one is stored (here or by another tab).
+  let signature = null;
+  function syncSignature() {
+    const stored = hasStoredSignature();
+    if (stored && !signature) {
+      signature = listItem({
+        icon: 'delete',
+        title: t('settings_signature_delete'),
+        onClick() {
+          const next = signature.nextElementSibling;
+          deleteStoredSignature();
+          // The row has gone: the focus goes on to the next one.
+          next?.querySelector('button, a')?.focus();
+          snackbar(t('settings_signature_deleted'));
+        },
+      });
+      appearance.after(signature);
+    } else if (!stored && signature) {
+      // The focus goes on to the next row, not to nowhere.
+      if (signature.contains(document.activeElement)) signature.nextElementSibling?.querySelector('button, a')?.focus();
+      signature.remove();
+      signature = null;
+    }
+  }
+  syncSignature();
+  const stopSignature = onStoredSignatureChange(syncSignature);
+
   // The row says the appearance chosen, also when it changes in another tab.
   const stop = onSettingChange('appearance', () => {
     const focused = appearance.contains(document.activeElement);
@@ -176,7 +205,10 @@ export async function mount(ctx) {
     if (focused) appearance.querySelector('button, a')?.focus();
   });
   return {
-    unmount: stop,
+    unmount() {
+      stop();
+      stopSignature();
+    },
     hasUnsavedWork: () => false,
   };
 }

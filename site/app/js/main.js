@@ -6,6 +6,7 @@ import { h } from './core/dom.js';
 import { startRouter, hashPath } from './core/router.js';
 import { coffeeFloat } from './core/coffee.js';
 import { initShareInbox } from './core/share-inbox.js';
+import { tidyStoredSignature } from './core/kept-signature.js';
 
 const THEME_COLORS = { light: '#F1ECFA', dark: '#141318' };
 
@@ -106,6 +107,8 @@ function registerServiceWorker() {
 }
 
 async function start() {
+  // First: a signature left stored with the switch off goes, whatever else fails.
+  tidyStoredSignature();
   applyAppearance(getSetting('appearance', 'system'));
   onSettingChange('appearance', applyAppearance);
   await initI18n();

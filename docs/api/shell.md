@@ -151,7 +151,9 @@ throw (no storage: the values hold for the visit). The website pages read `appea
   told only when the value changes), `onSettingChange(key, fn(value)): unsubscribe` (also for
   changes made in another tab).
 - Keys: `language` (`'en'`...), `appearance` (`'system' | 'light' | 'dark'`, applied at once by
-  main.js through `<html data-theme>` and the theme-color metas), tool choices `'<toolId>.<name>'`.
+  main.js through `<html data-theme>` and the theme-color metas), tool choices `'<toolId>.<name>'`
+  (`sign.keep` is Sign PDF's "Keep my signature in this browser"; the signature itself is not a
+  setting: it has a key of its own, `localStorage['usugami.signature']`, `docs/api/sign.md`).
 
 ## core/router.js
 
@@ -560,6 +562,11 @@ Each exports `mount(ctx)`. Also exported, for reuse:
 - `settings.js`'s rows are the app's, on one sheet (`sheet({ divided: true })`, `.settings-list`):
   Language, Appearance, Source code on GitHub, Donate (no detail line since the app's 4.0.3, as its
   page leads to GitHub Sponsors too), About Usugami.
+- "Delete saved signature" (`core/kept-signature.js`, `docs/api/sign.md`) is a row after
+  Appearance, only while a signature is stored in this browser, also when another tab stores or
+  deletes it. It asks nothing: it removes the stored copy, turns Sign PDF's switch off and forgets
+  the signature in use, here and in other tabs; the focus moves to the next row and a snackbar says
+  "Saved signature deleted."
 - `donate.js` (DonateScreen.kt's `DonateScreen`): how to donate through Buy Me a Coffee in four
   numbered steps on one sheet, the first with the address and the "Buy me a coffee" button
   (`coffeeButton('donate-coffee')`, in place of the app's "Open Buy Me a Coffee"), "Thank you!",

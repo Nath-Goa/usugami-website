@@ -51,6 +51,8 @@ const SHELL = [
   'js/core/dom.js',
   'js/core/i18n.js',
   'js/core/settings.js',
+  // The kept signature: main.js tidies it at start, and Settings can delete it.
+  'js/core/kept-signature.js',
   'js/core/router.js',
   'js/core/icons.js',
   'js/core/coffee.js',
