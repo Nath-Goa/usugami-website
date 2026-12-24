@@ -1217,6 +1217,25 @@ if (runScreen) for (const browser of browsers) {
     }, phone);
   });
 
+  await test(browser + ' an arrow key keeps the row it moves to in view', async () => {
+    await withPage(async (page, url) => {
+      const bytes = await choiceForm({ change: ({ ctx, field }) => {
+        field('country').set(N('Opt'), opt(ctx, Array.from({ length: 40 }, (_, i) => 'Item ' + i)));
+      } });
+      await openForm(page, url, bytes);
+      const { dialog, row } = ui(page);
+      await row('country').focus();
+      await page.keyboard.press('Enter');
+      await dialog.locator('.form-rows input:focus').waitFor({ state: 'attached' });
+      // The dialog grows as it comes in: rows measured meanwhile are at different sizes.
+      await page.evaluate(() => Promise.all(document.querySelector('dialog').getAnimations({ subtree: true }).map((a) => a.finished)));
+      for (let i = 0; i < 15; i++) await page.keyboard.press('ArrowDown');
+      // A row left half under the box's edge stays there, so waiting hides no fault.
+      await page.waitForFunction(() => document.activeElement.closest('label').getBoundingClientRect().bottom
+        - document.activeElement.closest('.form-rows').getBoundingClientRect().bottom <= 1, null, { timeout: 5000 });
+    }, phone);
+  });
+
   await test(browser + ' a list of 5,000 options opens at its pick, and long names wrap', async () => {
     await withPage(async (page, url) => {
       const long = 'A very long name for one option '.repeat(5).trim();

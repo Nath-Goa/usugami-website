@@ -140,6 +140,10 @@
 }
 
 .form-rows > .ui-check-row { padding-inline: 0; }
+/* The unseen input is as tall as its row: moving the focus scrolls the input into view, and WebKit
+   left a row of 1 px inputs half hidden under the box's edge. */
+.form-rows > label { position: relative; }
+.form-rows > label > input { top: 0; height: 100%; }
 /* Every row is laid out: with content-visibility on them, Chromium's first Tab among thousands of
    rows unlocks them one by one and freezes the page for seconds. */
 .form-rows .ui-check-label,
