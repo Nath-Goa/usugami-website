@@ -107,6 +107,7 @@ export async function passwordRuleFiles({ core, kotlin, source }) {
       '// PdfPassword.kt (SHA-256, LF line ends):',
       `// ${sourceHash}`,
       `// Java ${data.java}, Unicode ${data.unicode}.`,
+      '// Unicode Character Database (https://www.unicode.org/ucd/), Copyright © 1991-2026 Unicode, Inc., Unicode-3.0.',
       '//',
       '// Each table is ranges of code points, ascending: "step+more" in hexadecimal, where step counts from',
       '// the end of the range before to this one\'s first code point, and more (left out when 0) is how',

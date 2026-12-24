@@ -30,8 +30,9 @@ Contents
 7. Emscripten runtime in the WebAssembly files
 8. Fonts
 9. Icons and badges
-10. License texts in licenses/
-11. Keeping this file up to date
+10. Unicode data in the password rule
+11. License texts in licenses/
+12. Keeping this file up to date
 
 
 ## 1. pdf-lib
@@ -388,7 +389,19 @@ The Usugami icon (`site/app/icons/`, `site/assets/img/`) and the screenshots are
 covered by its license.
 
 
-## 10. License texts in licenses/
+## 10. Unicode data in the password rule
+
+`site/app/js/engine/password-tables.js` holds tables of character properties: which code points
+Protect PDF's password rule refuses, which are written right to left or left to right, and the
+order of combining marks. `tools/build-password-rule.mjs` generates them from the Unicode
+Character Database, version 15.0, as the Java runtime carries it, by way of the Android app's rule.
+
+- Source: https://www.unicode.org/ucd/
+- Copyright © 1991-2026 Unicode, Inc.
+- License: Unicode-3.0. Text: [licenses/Unicode-3.0.txt](licenses/Unicode-3.0.txt)
+
+
+## 11. License texts in licenses/
 
 Each file starts with what it covers and where the text comes from, followed by the text itself.
 
@@ -397,13 +410,14 @@ Each file starts with what it covers and where the text comes from, followed by 
 | [Apache-2.0.txt](licenses/Apache-2.0.txt) | Material Icons, Tesseract, tesseract.js data, idb-keyval, wasm-feature-detect, the brotli decoder, PDF.js code in pdf-lib |
 | [base64-arraybuffer.txt](licenses/base64-arraybuffer.txt), [culori.txt](licenses/culori.txt), [html-entities.txt](licenses/html-entities.txt), [node-html-better-parser.txt](licenses/node-html-better-parser.txt), [pdf-lib-standard-fonts.txt](licenses/pdf-lib-standard-fonts.txt), [pdfkit.txt](licenses/pdfkit.txt), [tslib.txt](licenses/tslib.txt), [UPNG.js.txt](licenses/UPNG.js.txt) | Inside pdf-lib (section 1) |
 | [base64-js.txt](licenses/base64-js.txt), [brotli.js.txt](licenses/brotli.js.txt), [dfa.txt](licenses/dfa.txt), [restructure.txt](licenses/restructure.txt), [unicode-trie-and-unicode-properties.txt](licenses/unicode-trie-and-unicode-properties.txt), [Unicode-3.0.txt](licenses/Unicode-3.0.txt) | Inside fontkit (section 2); brotli.js.txt, dfa.txt, the Unicode texts and Apache-2.0.txt also go into `site/app/vendor/fontkit/fontkit.esm.min.js.LICENSE.txt` |
+| [Unicode-3.0.txt](licenses/Unicode-3.0.txt) | The password rule's tables too (section 10) |
 | [QuickJS.txt](licenses/QuickJS.txt), [pdf.js.quickjs.txt](licenses/pdf.js.quickjs.txt) | PDF.js's QuickJS sandbox (section 4); copied to `site/app/vendor/pdfjs/wasm/` when pdfjs-dist ships none |
 | [tesseract.js-bundled-notices.txt](licenses/tesseract.js-bundled-notices.txt), [regenerator-runtime.txt](licenses/regenerator-runtime.txt), [buffer.txt](licenses/buffer.txt), [ieee754.txt](licenses/ieee754.txt), [zlib.js.txt](licenses/zlib.js.txt), [bmp-js.txt](licenses/bmp-js.txt), [is-url.txt](licenses/is-url.txt) | Inside tesseract.js (section 5) |
 | [Leptonica.txt](licenses/Leptonica.txt), [libpng.txt](licenses/libpng.txt), [zlib.txt](licenses/zlib.txt), [libjpeg.txt](licenses/libjpeg.txt), [libtiff.txt](licenses/libtiff.txt), [libwebp.txt](licenses/libwebp.txt), [giflib.txt](licenses/giflib.txt), [openlibm.txt](licenses/openlibm.txt) | Inside tesseract.js-core (section 5) |
 | [Emscripten.txt](licenses/Emscripten.txt), [musl.txt](licenses/musl.txt) | The WebAssembly files (section 7) |
 
 
-## 11. Keeping this file up to date
+## 12. Keeping this file up to date
 
 After `npm run vendor`, compare `site/app/vendor/VERSIONS.json` with the versions above and update
 them. To see what a library update changes first, run `node tools/vendor.mjs --out .tmp/vendor-check`

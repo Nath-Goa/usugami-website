@@ -4,6 +4,7 @@
 // PdfPassword.kt (SHA-256, LF line ends):
 // 184537fa29d5846742726efe2a563073a8bfb11e4826bb8e29a816bfa9e283cc
 // Java 21, Unicode 15.0.
+// Unicode Character Database (https://www.unicode.org/ucd/), Copyright © 1991-2026 Unicode, Inc., Unicode-3.0.
 //
 // Each table is ranges of code points, ascending: "step+more" in hexadecimal, where step counts from
 // the end of the range before to this one's first code point, and more (left out when 0) is how
