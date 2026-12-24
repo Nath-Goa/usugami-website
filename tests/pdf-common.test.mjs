@@ -13,6 +13,7 @@
 import { deflateSync } from 'node:zlib';
 import { assert, fixture } from './harness.mjs';
 import { loadPdf, savePdf, saveProtected } from '../site/app/js/engine/pdf-common.js';
+import { viewerPages } from '../site/app/js/engine/flatten/pages.js';
 import {
   PDFDocument, PDFDict, PDFName, PDFRef, PDFNumber, PDFRawStream, PDFInvalidObject, PDFArray, PDFString,
   PDFHexString, PDFWriter, PDFStreamWriter, PDFObjectParser, PDFSecurity, PDFCrossRefStream, PDFObjectStreamParser,
@@ -142,6 +143,50 @@ await test('what an object that stays unreadable refers to is kept when the PDF 
   assert(doc.context.lookup(PDFRef.of(5, 0)) instanceof PDFInvalidObject, 'the form stays as its bytes');
   assert(text.includes('/BaseFont /Helvetica'), 'the font it refers to is still in the saved PDF');
   assert(text.includes('(still here!!)'), 'and so is the form');
+});
+
+await test('a page with a damaged byte in its dictionary, which viewers pass over, isn\'t left out', async () => {
+  // A key without its slash, a font name broken in two, something else in an array.
+  const odd = [
+    '<< /Type /Page /Parent 2 0 R oResources << >> /MediaBox [0 0 310 200] >>',
+    '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F-7 98 6 0 R >> >> /MediaBox [0 0 310 200] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [ \xb0 0 0 310 200 ] >>',
+  ];
+  for (const page of odd) {
+    const bytes = pdfOf([
+      [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+      [2, '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>'],
+      [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>'],
+      [4, page],
+      [5, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 200] >>'],
+    ]);
+    const { doc, out } = await saved(bytes);
+    eq(doc.getPageCount(), 3, `${page}: every page is there`);
+    eq((await loadPdf(out)).getPageCount(), 3, `${page}: and in the PDF saved`);
+  }
+  // Not where the damage is in what the page draws: it isn't written back as a blank page.
+  const blank = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 310 200] /Contents [8 . R] >>';
+  const bytes = pdfOf([
+    [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+    [2, '<< /Type /Pages /Kids [4 0 R] /Count 1 >>'],
+    [4, blank],
+  ]);
+  assert(!((await loadPdf(bytes)).context.lookup(PDFRef.of(4)) instanceof PDFDict), 'a damaged content entry is not guessed at');
+});
+
+await test('pages under a tree node without its type, and a page with no size anywhere, can be drawn on', async () => {
+  const bytes = pdfOf([
+    [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+    [2, '<< /Kids [7 0 R] /Count 2 >>'],
+    [7, '<< /Parent 2 0 R /Kids [3 0 R 4 0 R] /Count 2 >>'],
+    [3, '<< /Parent 7 0 R /MediaBox [0 0 300 200] >>'],
+    [4, '<< /Type /Page /Parent 7 0 R >>'],
+  ]);
+  const doc = await loadPdf(bytes);
+  const pages = viewerPages(doc);
+  // What the tools ask of a page: each walks the page's parents.
+  eq(pages.map((p) => [p.getSize().width, p.getRotation().angle]), [[300, 0], [612, 0]], 'sizes; US Letter where there is none');
+  eq(doc.getPages().length, 2, 'pdf-lib finds the same pages');
 });
 
 /** A three-page PDF whose page objects are in an object stream, after an object written `odd`. */

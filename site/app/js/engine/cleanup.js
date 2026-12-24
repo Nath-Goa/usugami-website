@@ -112,7 +112,7 @@ export function ticker(signal) {
 // ---------------------------------------------------------------------------------------------
 // The page tree
 
-const LETTER = [0, 0, 612, 792];
+export const LETTER = [0, 0, 612, 792];
 
 /**
  * The value of `key` for `page`, its own or inherited from the page tree above it (as stored: a
@@ -199,7 +199,9 @@ function walkPageTree(ctx, node, seen, pages, depth) {
     if (dictOf(ctx, kid.get(nm('Parent'))) !== node) sound = false;
     const type = nameOf(ctx, kid.get(nm('Type')));
     if (type === nm('Pages') || kid.has(nm('Kids'))) {
-      // A part of the tree, as PDF libraries tell them from pages.
+      // A part of the tree, as PDF libraries tell them from pages. One without its type isn't a part
+      // to pdf-lib, which then can't read what its pages inherit.
+      if (type !== nm('Pages')) sound = false;
       if (seen.has(kid)) sound = false;
       else {
         seen.add(kid);

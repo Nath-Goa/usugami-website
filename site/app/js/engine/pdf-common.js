@@ -347,6 +347,100 @@ function lastIndexOf(data, word, from) {
   return -1;
 }
 
+/** The object `head` says, or null when it can't be read or something other than white space follows. */
+function parsed(head, ctx) {
+  try {
+    const parser = PDFObjectParser.forBytes(bytesOf(head), ctx);
+    const object = parser.parseObject();
+    // Anything else after it, and this isn't the object that was meant.
+    const rest = typeof parser.bytes?.offset === 'function' ? head.slice(parser.bytes.offset()) : '';
+    return /[^\0\t\n\f\r ]/.test(rest.replace(/%[^\r\n]*/g, '')) ? null : object;
+  } catch {
+    return null;
+  }
+}
+
+// A string, a dictionary's or array's bracket, a hexadecimal string, a name, a word, or a comment.
+const TOKEN = /%[^\r\n]*|\(|<<|>>|<[^>]*>|[[\]{}]|\/[^\0\t\n\f\r ()<>[\]{}/%]*|[^\0\t\n\f\r ()<>[\]{}/%]+|\S/g;
+
+// The catalog, the page tree's nodes and the pages.
+const PAGE_TREE = new Set(['Catalog', 'Pages', 'Page'].map((type) => PDFName.of(type)));
+
+/** True if what `dict` leads on to (a page's content, a node's pages) is still all references. */
+function linksWhole(dict) {
+  return ['Contents', 'Kids', 'Pages'].every((key) => {
+    const value = dict.get(PDFName.of(key));
+    if (value === undefined) return true;
+    if (value instanceof PDFArray) return value.asArray().every((item) => item instanceof PDFRef);
+    return value instanceof PDFRef;
+  });
+}
+
+// What a value can be, as a token on its own.
+const VALUE = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)|true|false|null|\/[^]*|\([^]*|<[^<]*)$/;
+
+/**
+ * The first object of `head` written again as viewers take it: what stands where a dictionary's
+ * key belongs is passed over a token at a time, as pdf.js does, and what is no value is left out
+ * of an array. Nothing that follows the object is kept.
+ */
+function asViewersRead(head) {
+  const tokens = [];
+  TOKEN.lastIndex = 0;
+  for (let m = TOKEN.exec(head); m; m = TOKEN.exec(head)) {
+    let token = m[0];
+    if (token[0] === '%') continue;
+    if (token === '(') {
+      let depth = 0;
+      let i = m.index;
+      for (; i < head.length; i++) {
+        if (head[i] === '\\') i++;
+        else if (head[i] === '(') depth++;
+        else if (head[i] === ')' && --depth === 0) break;
+      }
+      token = head.slice(m.index, i + 1);
+      TOKEN.lastIndex = i + 1;
+    }
+    tokens.push(token);
+  }
+  let at = 0;
+  const value = (depth) => {
+    const token = tokens[at++];
+    if (depth > 100) throw new RangeError('Nested too deep');
+    if (token === '<<') {
+      const out = ['<<'];
+      while (at < tokens.length && tokens[at] !== '>>') {
+        const key = tokens[at++];
+        if (key[0] !== '/' || tokens[at] === '>>' || at >= tokens.length) continue;
+        out.push(key, value(depth + 1));
+      }
+      at++;
+      out.push('>>');
+      return out.join(' ');
+    }
+    if (token === '[') {
+      const out = ['['];
+      while (at < tokens.length && tokens[at] !== ']') {
+        const item = value(depth + 1);
+        if (item.startsWith('<<') || item.startsWith('[') || item.endsWith(' R') || VALUE.test(item)) out.push(item);
+      }
+      at++;
+      out.push(']');
+      return out.join(' ');
+    }
+    if (/^\d+$/.test(token) && /^\d+$/.test(tokens[at] ?? '') && tokens[at + 1] === 'R') {
+      at += 2;
+      return `${token} ${tokens[at - 2]} R`;
+    }
+    return token;
+  };
+  try {
+    return tokens.length ? value(0) : '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * The object written as `data`, read again: null when it still can't be read. A stream's data is
  * taken by its /Length, also one given as a reference (which pdf-lib doesn't follow: it looks for
@@ -356,11 +450,17 @@ function lastIndexOf(data, word, from) {
  */
 function reread(data, ctx) {
   const { head, stream } = headOf(data);
-  const parser = PDFObjectParser.forBytes(bytesOf(head), ctx);
-  const object = parser.parseObject();
-  // Only white space may follow: anything else, and this isn't the object that was meant.
-  const rest = typeof parser.bytes?.offset === 'function' ? head.slice(parser.bytes.offset()) : '';
-  if (/[^\0\t\n\f\r ]/.test(rest.replace(/%[^\r\n]*/g, ''))) return null;
+  let object = parsed(head, ctx);
+  if (!object) {
+    // A page, or what leads to it, with something a dictionary or array can't hold, as a damaged
+    // byte leaves it: viewers pass over that, and leaving the object as bytes would leave pages
+    // out of the PDF made. Only for these: anything else that stays as bytes is still written back.
+    // Not where it is the content or the pages under a node that are damaged: the page would come
+    // out blank, or pages missing, with nothing said.
+    const read = parsed(asViewersRead(head), ctx);
+    if (read instanceof PDFDict && PAGE_TREE.has(read.get(PDFName.of('Type'))) && linksWhole(read)) object = read;
+  }
+  if (!object) return null;
   if (stream < 0) return object;
   if (!(object instanceof PDFDict)) return null;
   let length = object.get(PDFName.of('Length'));

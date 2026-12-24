@@ -6,9 +6,10 @@
 // /Rotate, so a number put at the bottom of a page turned sideways is still at the bottom the
 // reader sees. The text is real text drawn with the text engine (engine/text/), and the page's own
 // drawing is wrapped in q/Q first, so whatever state it leaves set can't move or recolour it.
-import { PDFName, PDFPage, PDFPageLeaf } from '../lib/pdf-lib.js';
+import { PDFName } from '../lib/pdf-lib.js';
 import { loadPdf, savePdf } from './pdf-common.js';
-import { repairPageTree, setPages, boxesOf, rotationOf, ticker } from './cleanup.js';
+import { boxesOf, rotationOf, ticker } from './cleanup.js';
+import { viewerPages } from './flatten/pages.js';
 import {
   PdfCanvas, createFormCanvas, measureText, measureTextSync, ensureFonts, canDraw, pageFrame, fileMetrics,
 } from './text/index.js';
@@ -106,29 +107,7 @@ function checkInput(input) {
 
 /** The pages of `doc` as viewers find them (a damaged tree mended), as pdf-lib pages to draw on. */
 function pagesOf(doc) {
-  const ctx = doc.context;
-  let pages;
-  try {
-    pages = repairPageTree(doc).pages;
-    // A page held inline in the tree needs an object of its own to draw on.
-    if (pages.some((p) => !p.ref)) {
-      setPages(doc, pages);
-      pages = repairPageTree(doc).pages;
-    }
-  } catch (e) {
-    // No catalog or page tree to speak of: as a file that isn't a PDF.
-    if (e instanceof UserError) throw e;
-    throw new UserError('pdf_import_failed');
-  }
-  return pages.map(({ ref, dict }) => {
-    let leaf = dict;
-    if (!(dict instanceof PDFPageLeaf)) {
-      // A page that lacked its /Type was read as a plain dictionary.
-      leaf = PDFPageLeaf.fromMapWithContext(new Map(dict.entries()), ctx);
-      ctx.assign(ref, leaf);
-    }
-    return { page: PDFPage.of(leaf, ref, doc), dict: leaf };
-  });
+  return viewerPages(doc).map((page) => ({ page, dict: page.node }));
 }
 
 function mul(m1, m2) {

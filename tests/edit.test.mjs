@@ -1294,7 +1294,7 @@ async function unsavablePdf() {
   const page = doc.addPage([595.28, 841.89]);
   const ctx = doc.context;
   for (let i = 0; i < 15000; i++) ctx.register(ctx.obj({ Filler: i }));
-  page.node.delete(PDFName.of('MediaBox'));
+  page.node.set(PDFName.of('Contents'), ctx.obj(5));
   return doc.save({ useObjectStreams: false });
 }
 
@@ -1640,7 +1640,7 @@ await withPage(async (page0, url, context) => {
   ok(/^\d+(\.\d)? pt$/.test(thickness), `the thickness is written the English way (${thickness})`);
   await de.close();
 
-  // A PDF the engine can't draw on (its page has no size): the snackbar comes once the progress dialog has gone.
+  // A PDF the engine can't draw on (its page's content is a number): the snackbar comes once the progress dialog has gone.
   const unsavable = await unsavablePdf();
   await openEditor(page0, url, unsavable, 'Unsavable.pdf');
   await addShape(page0, 'Arrow');

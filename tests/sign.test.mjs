@@ -375,6 +375,17 @@ async function engineTests(page, url) {
     check(fr[i].rotation === shown.pages[i].rotate, `Page ${i + 1} rotation as pdf.js`);
   }
 
+  // A page that lacks its /Type is a page to the preview, which pdf-lib's own getPage skips: the
+  // signature still goes on the page chosen.
+  {
+    const damaged = await PDFDocument.load(source);
+    damaged.getPages()[0].node.delete(PDFName.of('Type'));
+    const out = await signed(page, url, await damaged.save({ useObjectStreams: false }), { signature: sig, page: 0 });
+    const pages = await readBack(page, url, out.bytes, [0, 1]);
+    check(out.pageCount === 4 && pages.pageCount === 4, `Every page of the damaged PDF: ${out.pageCount}`);
+    check(pages.pages[0].images.length === 1 && pages.pages[1].images.length === 0, 'Signed on the page chosen, not the one after');
+  }
+
   // signatureGoesWhereThePreviewPutsIt: up and to the left, away from where a signature starts.
   const placement = { centerX: 0.3, centerY: 0.25, width: 0.35 };
   for (let index = 0; index < 4; index++) {

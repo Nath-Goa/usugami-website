@@ -5,7 +5,7 @@
 // overflow its stack on a tree that loops, throw on a lone page in the tree's place, and skip a
 // page that lacks its /Type.
 import { PDFPage, PDFPageLeaf, PDFPageTree, PDFDict, PDFName, PDFRef } from '../../lib/pdf-lib.js';
-import { repairPageTree, setPages } from '../cleanup.js';
+import { repairPageTree, setPages, inherited, boxOf, nm, LETTER } from '../cleanup.js';
 import { UserError } from '../../core/errors.js';
 
 // The documents whose page tree viewerPages had to change.
@@ -52,6 +52,8 @@ export function viewerPages(doc) {
       ctx.assign(ref, leaf);
       changed = true;
     }
+    // A page with no size anywhere is US Letter to viewers; pdf-lib can't read it at all.
+    if (!boxOf(ctx, inherited(ctx, leaf, nm('MediaBox')))) leaf.set(nm('MediaBox'), ctx.obj(LETTER));
     return PDFPage.of(leaf, ref, doc);
   });
   if (changed) mendedDocs.add(doc);

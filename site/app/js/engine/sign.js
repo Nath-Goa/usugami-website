@@ -11,6 +11,7 @@ import { yieldToUI } from '../core/dom.js';
 // With the engine, not when a page with form fields or comments is first signed: the device may
 // be offline by then.
 import { bakeUnder } from './flatten.js';
+import { viewerPages } from './flatten/pages.js';
 import { Signature, INKS, clampPlacement, defaultPlacement, pdfArea, pixels, renderSignature } from './signature.js';
 
 // The signature, its picture and its place (no pdf-lib), for the screen to load on its own.
@@ -199,10 +200,9 @@ export async function signPdf(input, options = {}, { onProgress, signal } = {}) 
     const doc = await loadPdf(input.bytes, input.password ? { password: input.password } : {});
     checkCancelled(signal);
     progress(1);
-    // What pdf-lib reads leniently from a file that isn't really a PDF has no pages (or no page tree).
-    let count = 0;
-    try { count = doc.getPageCount(); } catch { count = 0; }
-    if (count === 0) throw new UserError('pdf_import_failed');
+    // The pages as viewers and the preview count them, a damaged tree mended first: pdf-lib's own
+    // count skips a page that lacks its /Type, and the signature would land on the page after.
+    const count = viewerPages(doc).length;
     const index = options.page;
     if (!Number.isInteger(index) || index < 0 || index >= count) throw new UserError('pdf_process_failed');
     const ctx = doc.context;
