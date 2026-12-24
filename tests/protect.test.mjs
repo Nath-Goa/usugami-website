@@ -968,6 +968,20 @@ await test('screen: the button is on only for what the engine takes, and each re
   }, { viewport: phone });
 });
 
+await test('screen: in WebKit, the first press after typing makes the copy', async () => {
+  await withPage(async (page, url) => {
+    await openProtect(page, url);
+    await add(page, [await plainPdf('one.pdf')], 1);
+    // Typed, so the second field still has its change event to send as the button is pressed.
+    await page.click(FIRST);
+    await page.keyboard.type(SECRET);
+    await page.click(SECOND);
+    await page.keyboard.type(SECRET);
+    await page.click(RUN);
+    await page.waitForSelector('.ui-result', { timeout: 20000 });
+  }, { browser: 'webkit', viewport: desktop });
+});
+
 await test('screen: Show password is a line of its own, and Enter and Tab go as the app\'s keyboard', async () => {
   await withPage(async (page, url) => {
     await openProtect(page, url);

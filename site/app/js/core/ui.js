@@ -285,7 +285,9 @@ export function button({ label, icon: name, variant = 'filled', onClick, disable
   else b.append(...parts.filter(Boolean));
   b.disabled = !!disabled;
   on(b, 'click', onClick);
-  b.setLabel = (s) => { text.textContent = s; };
+  // Left alone when it says that already: WebKit drops a click whose words were put in anew between
+  // press and release (a field's change event, on the way to the button, reads the label again).
+  b.setLabel = (s) => { if (text.textContent !== s) text.textContent = s; };
   return b;
 }
 
