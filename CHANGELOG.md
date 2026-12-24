@@ -59,3 +59,24 @@
   from 1.
 - **Flatten PDF**, and the copy **Fill PDF form** saves, could show the wrong name in a
   drop-down list when two choices have the same value.
+- A PDF with a damaged byte in a page's description lost that page, with nothing said, in
+  **Merge PDF**, **Split PDF**, **Compress PDF** and other tools, and **Reorganize PDF** failed
+  on it. The page is now read as viewers read it.
+- **Add page numbers**, **Add watermark** and **Edit PDF** failed, and **Sign PDF** refused the
+  file, when part of a PDF's page tree lacks its type.
+- **Sign PDF** put the signature on the page after the one you chose when an earlier page
+  lacks its type.
+- **Edit PDF** couldn't save a PDF that gives no size for a page.
+- A PDF protected with the older AES-256 of Acrobat 9 was said to have a wrong password when
+  its password has accented or non-Latin letters.
+- The copy **Fill PDF form** saves lost the tick of a check box that has no drawing of its
+  own, in a form that asks viewers to draw its fields.
+- **Fill PDF form** changed a text field you opened and closed with **OK** without typing,
+  when its text was longer than the field allows or had line breaks as some programs write
+  them. A long answer could be cut.
+- In Safari, the arrow keys in the field list of **Fill PDF form** could leave the chosen row
+  half hidden.
+- A saved file too large to keep in **Recent files** could take every other file off the
+  list. Now a file leaves the list to make room only when the new one fits.
+- A tool opened online but not yet given a PDF said a good PDF may be damaged when you
+  picked one offline.
