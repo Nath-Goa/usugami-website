@@ -479,6 +479,26 @@ if (runEngine) {
     assert.equal(formText({ ...three, multiline: false }, 'A\r\nBC'), 'A B');
   });
 
+  await test('a ticked box with no look of its own stays ticked in a form that asked viewers to draw it', async () => {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const page = doc.addPage([300, 300]);
+    const widgets = [
+      { FT: 'Tx', T: text('name'), DA: PDFString.of('/Helv 12 Tf 0 g'), Rect: [20, 200, 200, 224] },
+      { FT: 'Btn', T: text('valued'), V: 'Yes', AS: 'Yes', Rect: [20, 160, 36, 176] },
+      { FT: 'Btn', T: text('lit'), AS: '0', Rect: [20, 120, 36, 136] },
+    ].map((dict) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', F: 4, ...dict })));
+    for (const ref of widgets) page.node.addAnnot(ref);
+    doc.catalog.set(N('AcroForm'), ctx.obj({ Fields: widgets, NeedAppearances: true }));
+    const saved = await fill(Buffer.from(await doc.save({ updateFieldAppearances: false })), { name: words('x') });
+    const annots = (await PDFDocument.load(saved)).getPages()[0].node.Annots();
+    for (const [i, on] of [[1, '/Yes'], [2, '/0']]) {
+      const widget = annots.lookup(i);
+      assert.equal(String(widget.get(N('AS'))), on);
+      assert.ok(widget.lookup(N('AP')).lookup(N('N')).lookup(N(on.slice(1))), 'it has a look to show');
+    }
+  });
+
   await test('editing the second page of a nested form leaves the first alone', async () => {
     const doc = await PDFDocument.create();
     const ctx = doc.context;

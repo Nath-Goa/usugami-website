@@ -511,6 +511,21 @@ async function drawList(env, node, list, picked, tick, { scroll = false } = {}) 
 }
 
 /**
+ * settleButtons for a form that is about to stop asking viewers for its looks: a button that is on
+ * and has no look of its own gets one first, or nobody would draw it and it would be turned off.
+ */
+function settleWithLooks(env, node, flags) {
+  const group = buttonGroupOf(env.ctx, node, flags);
+  group?.shown(group.original).forEach((state, i) => {
+    const widget = node.widgets[i];
+    // A widget with one look for every state keeps it.
+    if (state === 'Off' || get(env.ctx, getDict(env.ctx, widget, 'AP'), 'N') instanceof PDFStream) return;
+    addMissingLooks(env, node, widget, state, !!(flags & Flags.RADIO));
+  });
+  settleButtons(env, node);
+}
+
+/**
  * A viewer asked to build appearances itself can discard the text drawn here in another font.
  * Honour the request for the other fields before switching it off. `edited` are the numbers of the
  * fields already written.
@@ -523,7 +538,7 @@ async function refresh(env, tree, edited, tick) {
     const type = typeOf(env, node);
     try {
       const flags = intAttribute(env.ctx, node, 'Ff');
-      if (type === FieldType.BUTTON) settleButtons(env, node);
+      if (type === FieldType.BUTTON) settleWithLooks(env, node, flags);
       else if (type === FieldType.TEXT && !(flags & PRIVATE)) await drawUnedited(env, node, tick);
       else if (type === FieldType.CHOICE && isDropDown(flags)) {
         keepFlags(env, node);
