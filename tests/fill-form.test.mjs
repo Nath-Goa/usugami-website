@@ -847,7 +847,7 @@ if (runScreen) for (const browser of browsers) {
       await page.waitForSelector('.form-preview');
       await page.click('.onepdf-another');
       await choose('dialog[open] .ui-btn:has-text("Discard")', await pdf({ blank: true }));
-      await page.getByText('No editable text fields or check boxes.', { exact: false }).waitFor();
+      await page.getByText('No fields Usugami can fill in.', { exact: false }).waitFor();
       assert(await save.isDisabled());
       assert(!await page.locator('.fill-form').evaluate((el) => el.textContent.includes('Carla')));
       await choose('.onepdf-another', sample);
@@ -855,6 +855,420 @@ if (runScreen) for (const browser of browsers) {
       assert(await save.isDisabled(), 'same file name starts with a clean draft');
       assert.equal(await page.locator('.form-list bdi').last().textContent(), 'Old');
     }, { browser, viewport: { width: 360, height: 740 } });
+  });
+}
+// --- The screen with the choice form ------------------------------------------------------------
+
+/** choiceForm with a text field, a lone check box, a lone radio button and a list to pick one of. */
+const everyKind = ({ change, ...options } = {}) => choiceForm({
+  ...options,
+  change: (form) => {
+    const { ctx, fields, widget } = form;
+    const own = (name, rect, props) => fields.push(widget(rect, { T: text(name), ...props }));
+    const on = () => ctx.register(ctx.flateStream('4 4 12 12 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 20, 20], Resources: {} }));
+    own('note', [320, 700, 520, 724], { FT: 'Tx', DA: PDFString.of('/Helv 12 Tf 0 g'), V: text('Draft') });
+    own('agree', [320, 660, 340, 680], { FT: 'Btn', V: 'Off', AS: 'Off', AP: { N: { Yes: on() } } });
+    own('urgent', [320, 620, 340, 640], { FT: 'Btn', Ff: 1 << 15, V: 'Off', AS: 'Off', AP: { N: { Yes: on() } } });
+    own('meal', [320, 520, 520, 600], { FT: 'Ch', DA: PDFString.of('/Helv 10 Tf 0 g'), Opt: ['Fish', 'Soup', 'Rice'].map(text) });
+    change?.(form);
+  },
+});
+
+/** A list of options as /Opt wants it: a name, or [export, name]. */
+const opt = (ctx, entries) => ctx.obj(entries.map((e) => (Array.isArray(e) ? ctx.obj(e.map(text)) : text(e))));
+
+async function openForm(page, url, bytes) {
+  await page.goto(url + 'app/#/tool/fill-form');
+  await page.reload();
+  await page.waitForSelector('html[data-ready="true"]');
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.click('.ui-empty')]);
+  await picker.setFiles({ name: 'Choices.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await page.waitForSelector('.fill-form .form-hint, .fill-form .ui-note, .fill-form .ui-well-note');
+}
+
+const ui = (page) => {
+  const dialog = page.locator('dialog[open]:not(.is-closing)');
+  const item = (label) => page.locator('.form-list .ui-list-item').filter({ has: page.locator('.ui-list-title', { hasText: new RegExp(`^${label}$`) }) });
+  return {
+    dialog,
+    item,
+    row: (label) => item(label).locator('.ui-list-main'),
+    answer: (label) => item(label).locator('.form-answer').textContent(),
+    widget: (name) => page.locator(`.form-preview button[aria-label="${name}"]`),
+    radio: (name) => dialog.getByRole('radio', { name, exact: true }),
+    /** A tap on a row of the dialog, by its words. */
+    tap: (name) => dialog.locator('.form-rows label').filter({ hasText: new RegExp(`^${name}$`) }).click(),
+    box: (name) => dialog.getByRole('checkbox', { name, exact: true }),
+    button: (name) => dialog.getByRole('button', { name, exact: true }),
+    closed: () => page.waitForFunction(() => !document.querySelector('dialog')),
+    save: page.locator('.onepdf > .ui-bottombar .ui-btn'),
+    focused: () => page.evaluate(() => {
+      const el = document.activeElement;
+      return (el.closest('label') ?? el).textContent;
+    }),
+  };
+};
+
+/** Saves, and gives back the PDF made. */
+async function savePdfOf(page) {
+  await page.locator('.onepdf > .ui-bottombar .ui-btn').click();
+  const data = await page.locator('.ui-result').evaluate((el) => [...el.files[0].bytes]);
+  return Buffer.from(data);
+}
+
+/** Everything the site keeps in the browser: local and session storage and every database. */
+const stored = (page) => page.evaluate(async () => {
+  const dbs = {};
+  for (const { name } of await indexedDB.databases()) {
+    const db = await new Promise((done, fail) => { const r = indexedDB.open(name); r.onsuccess = () => done(r.result); r.onerror = () => fail(r.error); });
+    for (const store of db.objectStoreNames) {
+      const all = await new Promise((done) => { const r = db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => done(r.result); });
+      dbs[name + '/' + store] = all.map((v) => JSON.stringify(v, (k, x) => (ArrayBuffer.isView(x) || x instanceof ArrayBuffer ? x.byteLength : x)));
+    }
+    db.close();
+  }
+  return { local: { ...localStorage }, session: { ...sessionStorage }, dbs };
+});
+
+if (runScreen) for (const browser of browsers) {
+  const phone = { browser, viewport: { width: 360, height: 740 } };
+
+  await test(browser + ' radios on the page, toggle rows, and each dialog by keyboard, saved and reopened', async () => {
+    await withPage(async (page, url) => {
+      await openForm(page, url, await everyKind());
+      const { dialog, row, answer, widget, radio, box, tap, button, closed, save, focused } = ui(page);
+      assert.equal(await page.locator('.fill-form > .ui-note').nth(1).textContent(),
+        "3 fields can't be filled in with Usugami. They may be read-only, password fields, signatures or buttons.");
+      assert(await page.locator('.fill-form > .ui-note').first().textContent().then((t) => t.startsWith('Tap a highlighted')), 'the note is under the hint');
+      const before = await stored(page);
+      // Down the page, then from its left: the order of the list, and of the Tab key on the page.
+      assert.deepEqual(await page.locator('.form-list .ui-list-title, .form-list .ui-check-label, .form-list .ui-radio-label').allTextContents(),
+        ['note', 'plan', 'size', 'agree', 'urgent', 'country', 'meal', 'city', 'days']);
+      await widget('note').focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'plan: 1');
+
+      // Two radio buttons side by side: each picks itself, and the gap between them nothing.
+      const second = widget('plan: 2');
+      await second.click();
+      assert.equal(await second.getAttribute('aria-pressed'), 'true');
+      assert.equal(await widget('plan: 1').getAttribute('aria-pressed'), 'false');
+      assert.equal(await answer('plan'), '2');
+      assert.equal(await page.locator('.form-preview .form-dot').count(), 1);
+      for (const n of [1, 2, 3]) assert(await widget('plan: ' + n).evaluate((el) => el.classList.contains('is-edited')), 'the group turns white');
+      const [a, b] = [await widget('plan: 1').boundingBox(), await second.boundingBox()];
+      await page.mouse.click((a.x + a.width + b.x) / 2, a.y + a.height / 2);
+      assert.equal(await answer('plan'), '2', 'a tap between two picks neither');
+      await page.mouse.click(a.x + a.width - 1, a.y + a.height / 2);
+      assert.equal(await answer('plan'), '1');
+      await page.mouse.click(b.x + 1, b.y + b.height / 2);
+      assert.equal(await answer('plan'), '2');
+      // Tapped again it is cleared.
+      await second.click();
+      assert.equal(await answer('plan'), 'No answer');
+      assert(await save.isDisabled());
+      await second.click();
+
+      // The page's size boxes: a tick on the one chosen.
+      await widget('size: L').click();
+      assert.equal(await page.locator('.form-preview .icon[data-icon="check"]').count(), 1);
+
+      // Toggle rows: Space and Enter, a radio button off again too.
+      const agree = page.locator('.form-list').getByRole('checkbox', { name: 'agree', exact: true });
+      await agree.focus();
+      await page.keyboard.press('Space');
+      assert(await agree.isChecked());
+      await page.keyboard.press('Enter');
+      assert(!await agree.isChecked());
+      await page.keyboard.press('Enter');
+      const urgent = page.locator('.form-list').getByRole('radio', { name: 'urgent', exact: true });
+      await urgent.focus();
+      await page.keyboard.press('Space');
+      assert(await urgent.isChecked());
+      assert.equal(await widget('urgent').getAttribute('aria-pressed'), 'true');
+      await page.keyboard.press('Space');
+      assert(!await urgent.isChecked(), 'Space turns it off');
+      await page.keyboard.press('Enter');
+      assert(await urgent.isChecked());
+      await page.keyboard.press('Enter');
+      assert(!await urgent.isChecked());
+      await page.keyboard.press('ArrowDown');
+      assert(!await urgent.isChecked(), 'an arrow key does not toggle');
+      await page.locator('.form-list .ui-radio-row').click();
+      assert(await urgent.isChecked());
+
+      // Text.
+      await row('note').focus();
+      await page.keyboard.press('Enter');
+      await dialog.locator('input.ui-field-input').fill('Final');
+      await page.keyboard.press('Enter');
+      await closed();
+      assert.equal(await answer('note'), 'Final');
+      assert.equal(await focused(), 'noteFinal');
+
+      // A drop-down: opens on its pick, arrows move, Enter picks, the focus comes back.
+      // As Settings' rows that open a dialog: the name and the answer, no popup announced.
+      assert.equal(await row('country').getAttribute('aria-haspopup'), null);
+      assert.equal(await row('country').textContent(), 'countryPortugal');
+      await row('country').focus();
+      await page.keyboard.press('Space');
+      await dialog.waitFor();
+      assert(await radio('Portugal').isChecked());
+      assert.equal(await focused(), 'Portugal');
+      assert.equal(await dialog.getByRole('radiogroup', { name: 'country' }).count(), 1);
+      assert.equal(await radio('No answer').count(), 1);
+      assert.equal(await dialog.getByRole('button').allTextContents().then((all) => all.join()), 'Cancel');
+      await page.keyboard.press('Escape');
+      await closed();
+      assert.equal(await answer('country'), 'Portugal');
+      await page.keyboard.press('Enter');
+      await dialog.waitFor();
+      await page.keyboard.press('ArrowDown');
+      assert(await dialog.isVisible(), 'an arrow key only moves');
+      await page.keyboard.press('Enter');
+      await closed();
+      assert.equal(await answer('country'), 'Spain');
+      assert.equal(await focused(), 'countrySpain');
+      await widget('country: Spain').click();
+      await dialog.waitFor();
+      await tap('Schweiz');
+      await closed();
+      assert.equal(await answer('country'), 'Schweiz');
+      assert.equal(await widget('country: Schweiz').textContent(), 'Schweiz');
+
+      // A list to pick one of, from the page too.
+      await widget('meal: No answer').click();
+      await dialog.waitFor();
+      assert(await radio('No answer').isChecked());
+      await radio('Soup').focus();
+      await page.keyboard.press('Space');
+      await closed();
+      assert.equal(await answer('meal'), 'Soup');
+
+      // An editable drop-down: the field is not focused while there are options; typed words.
+      await row('city').click();
+      await dialog.waitFor();
+      assert.equal(await focused(), 'Lisbon');
+      assert(await radio('Lisbon').isChecked());
+      await button('OK').click();
+      await closed();
+      assert.equal(await answer('city'), 'Lisbon');
+      await row('city').click();
+      await dialog.locator('input.ui-field-input').fill('Braga');
+      await page.keyboard.press('Enter');
+      await closed();
+      assert.equal(await answer('city'), 'Braga');
+      // The arrows and then OK take the option moved to.
+      await row('city').click();
+      await radio('Lisbon').focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      assert.equal(await focused(), 'OK');
+      await page.keyboard.press('Enter');
+      await closed();
+      assert.equal(await answer('city'), 'Porto');
+      await row('city').click();
+      await dialog.locator('input.ui-field-input').fill('Braga');
+      await button('OK').click();
+      await closed();
+
+      // Several: Space and Enter tick, OK keeps them, Cancel doesn't, and the count is said.
+      const days = row('days');
+      const count = () => days.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')).textContent);
+      assert.equal(await count(), 'Selected: 0 of 10');
+      await days.focus();
+      await page.keyboard.press('Enter');
+      await dialog.waitFor();
+      assert.equal(await focused(), 'Monday');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      assert(await box('Tuesday').isChecked() && await box('Thursday').isChecked());
+      await button('OK').click();
+      await closed();
+      assert.equal(await answer('days'), 'Tuesday\nThursday');
+      assert.equal(await count(), 'Selected: 2 of 10');
+      assert.equal(await focused(), 'daysTuesday\nThursday');
+      await days.click();
+      await tap('Monday');
+      await button('Cancel').click();
+      await closed();
+      assert.equal(await answer('days'), 'Tuesday\nThursday');
+      assert.deepEqual(await page.locator('.form-preview button[aria-label^="days"] bdi').allTextContents(), ['Tuesday', 'Thursday']);
+
+      // Targets.
+      for (const target of await page.locator('.form-list .ui-list-main, .form-list .ui-check-row, .form-list .ui-radio-row').all()) {
+        assert((await target.boundingBox()).height >= 48, 'a row of 48 px');
+      }
+
+      // The answers stay on the way to the result and back.
+      assert.deepEqual(await stored(page), before, 'nothing is kept while filling');
+      const bytes = await savePdfOf(page);
+      await page.goBack();
+      await page.waitForSelector('.form-preview button');
+      assert.equal(await answer('days'), 'Tuesday\nThursday');
+      assert.equal(await answer('city'), 'Braga');
+      await save.click();
+      await page.locator('.ui-result').getByRole('button', { name: /Download|Save/ }).first().click();
+      await page.waitForTimeout(500);
+      const after = await stored(page);
+      assert.deepEqual(after.local, before.local);
+      assert.deepEqual(after.session, before.session);
+      const changed = Object.keys(after.dbs).filter((k) => JSON.stringify(after.dbs[k]) !== JSON.stringify(before.dbs[k] ?? []));
+      assert(changed.every((k) => /recent/i.test(k)), 'only Recent files changed: ' + changed);
+      assert(!JSON.stringify(after).includes('Braga'));
+
+      // The saved copy opens with every answer as saved.
+      await openForm(page, url, bytes);
+      await page.waitForSelector('.form-preview button');
+      assert.equal(await answer('note'), 'Final');
+      assert.equal(await answer('plan'), '2');
+      assert.equal(await widget('plan: 2').getAttribute('aria-pressed'), 'true');
+      assert.equal(await widget('size: L').getAttribute('aria-pressed'), 'true');
+      assert.equal(await answer('size'), 'L');
+      assert(await agree.isChecked() && await urgent.isChecked());
+      assert.equal(await answer('country'), 'Schweiz');
+      assert.equal(await answer('city'), 'Braga');
+      assert.equal(await answer('days'), 'Tuesday\nThursday');
+      assert.equal(await answer('meal'), 'Soup');
+      assert(await save.isDisabled(), 'a fresh draft');
+    }, phone);
+  });
+
+  await test(browser + ' a blank option, two of one name, a radio that must stay, no options and unnamed buttons', async () => {
+    await withPage(async (page, url) => {
+      const bytes = await choiceForm({ change: ({ ctx, field }) => {
+        field('city').set(N('Opt'), opt(ctx, [['a', 'Paris'], ['b', 'Paris']]));
+        field('city').set(N('V'), text('b'));
+        field('city').set(N('I'), ctx.obj([1]));
+        field('country').set(N('Opt'), opt(ctx, ['', 'Spain']));
+        field('country').set(N('V'), text('Spain'));
+        field('plan').set(N('V'), PDFName.of('0'));
+        field('plan').delete(N('Opt'));
+        ctx.lookup(field('plan').lookup(N('Kids')).get(0)).set(N('AS'), PDFName.of('0'));
+      } });
+      await openForm(page, url, bytes);
+      const { dialog, row, answer, radio, tap, button, closed, save } = ui(page);
+      await row('city').click();
+      assert(await dialog.getByRole('radio', { name: 'Paris' }).nth(1).isChecked());
+      await button('OK').click();
+      await closed();
+      assert(await save.isDisabled(), 'unchanged text keeps the second Paris');
+
+      await row('country').click();
+      assert.equal(await radio('No answer').count(), 1, 'the blank option is the only No answer');
+      assert.equal(await dialog.getByRole('radio').count(), 2);
+      await tap('No answer');
+      await closed();
+      assert.equal(await answer('country'), 'No answer');
+
+      // Once chosen in the file, a radio group that must stay on has no "No answer".
+      await row('plan').click();
+      assert.equal(await radio('No answer').count(), 0);
+      assert.equal(await dialog.getByRole('radio').count(), 3);
+      await button('Cancel').click();
+      await closed();
+
+      await openForm(page, url, await choiceForm({ change: ({ field }) => { field('city').delete(N('Opt')); } }));
+      await row('city').click();
+      assert.equal(await dialog.getByRole('radio').count(), 0);
+      assert(await dialog.locator('input.ui-field-input').evaluate((el) => el === document.activeElement), 'nothing to hide: the field has the focus');
+      await dialog.locator('input.ui-field-input').fill('Oslo');
+      await button('OK').click();
+      await closed();
+      assert.equal(await answer('city'), 'Oslo');
+    }, phone);
+  });
+
+  await test(browser + ' says what is left out when nothing can be filled', async () => {
+    await withPage(async (page, url) => {
+      const bytes = await choiceForm({ change: ({ ctx, fields, field }) => {
+        for (const name of ['plan', 'size', 'country', 'city', 'days']) field(name).set(N('Ff'), ctx.obj(1 | (name === 'plan' ? 1 << 15 : 0) | (name === 'country' || name === 'city' ? 1 << 17 : 0)));
+        assert(fields.size() > 0);
+      } });
+      await openForm(page, url, bytes);
+      const all = await page.locator('.fill-form > *').allTextContents();
+      assert.equal(all.length, 2);
+      assert(all[0].startsWith('No fields Usugami can fill in.'));
+      assert(all[1].startsWith("8 fields can't be filled in"), all[1]);
+    }, phone);
+  });
+
+  await test(browser + ' a list of 5,000 options opens at its pick, and long names wrap', async () => {
+    await withPage(async (page, url) => {
+      const long = 'A very long name for one option '.repeat(5).trim();
+      const bytes = await choiceForm({ change: ({ ctx, field }) => {
+        field('country').set(N('Opt'), opt(ctx, Array.from({ length: 5000 }, (_, i) => (i === 4000 ? long : 'Item ' + i))));
+        field('country').set(N('V'), text(long));
+        field('days').set(N('Opt'), opt(ctx, Array.from({ length: 5000 }, (_, i) => 'Day ' + i)));
+        field('days').set(N('V'), text('Day 3000'));
+      } });
+      await openForm(page, url, bytes);
+      const { dialog, row, answer, tap, button, closed } = ui(page);
+      for (const name of ['country', 'days']) {
+        let started = Date.now();
+        await row(name).click();
+        await dialog.locator('.form-rows input:checked').waitFor({ state: 'attached' });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        console.log(`  ${name}: 5,000 options open in ${Date.now() - started} ms`);
+        assert(Date.now() - started < 10000, 'opens without freezing');
+        // The dialog grows as it comes in: two boxes measured meanwhile are at different sizes.
+        await page.evaluate(() => Promise.all(document.querySelector('dialog').getAnimations({ subtree: true }).map((a) => a.finished)));
+        const list = await dialog.locator('.form-rows').boundingBox();
+        const chosen = await dialog.locator('.form-rows label:has(input:checked)').boundingBox();
+        assert(chosen.y >= list.y - 1 && chosen.y < list.y + list.height / 2, 'the pick is at the top: ' + (chosen.y - list.y));
+        if (name === 'country') {
+          assert(chosen.height > 60, 'the name wraps');
+          assert(await dialog.locator('.form-rows').evaluate((el) => el.scrollWidth <= el.clientWidth), 'nothing runs sideways');
+        }
+        started = Date.now();
+        await page.keyboard.press('Tab');
+        console.log(`  ${name}: Tab in ${Date.now() - started} ms`);
+        assert(Date.now() - started < 10000, 'Tab does not freeze');
+        if (name === 'days') {
+          await tap('Day 3001');
+          await button('OK').click();
+        } else await button('Cancel').click();
+        await closed();
+      }
+      assert.equal(await answer('days'), 'Day 3000\nDay 3001');
+      assert((await row('country').boundingBox()).height > 80, 'the answer wraps in its row');
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }, phone);
+  });
+
+  await test(browser + ' in Arabic at 320 px the rows and dialogs mirror and nothing runs sideways', async () => {
+    await withPage(async (page, url, context) => {
+      await context.addInitScript(() => { localStorage.setItem('usugami.settings', JSON.stringify({ language: 'ar' })); });
+      await openForm(page, url, await everyKind());
+      const { dialog, row, item, closed } = ui(page);
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
+        && [...document.querySelectorAll('.form-list *, dialog .form-pick *')].every((e) => {
+          const r = e.getBoundingClientRect();
+          return !r.width || (r.left >= -1 && r.right <= innerWidth + 1);
+        }));
+      assert(await fits());
+      // The arrow trails at the left; the toggle's box leads at the right.
+      const trailing = await item('country').locator('.form-opens').boundingBox();
+      const words = await item('country').locator('.ui-list-text').boundingBox();
+      assert(trailing.x < words.x);
+      const toggle = page.locator('.form-list .ui-check-row').first();
+      assert((await toggle.locator('.ui-checkbox').boundingBox()).x > (await toggle.locator('.ui-check-label').boundingBox()).x);
+      // The page keeps the PDF's own left and right.
+      const plan = page.locator('.form-preview button[aria-label*="plan"]');
+      assert((await plan.nth(0).boundingBox()).x < (await plan.nth(1).boundingBox()).x);
+      await row('country').click();
+      const chosen = dialog.locator('.form-rows label').nth(1);
+      assert((await chosen.locator('.ui-radio').boundingBox()).x > (await chosen.locator('.ui-radio-label').boundingBox()).x);
+      assert(await fits());
+      await page.keyboard.press('Escape');
+      await closed();
+      await row('city').click();
+      assert(await fits());
+    }, { browser, viewport: { width: 320, height: 640 }, firstLaunch: true });
   });
 }
 if (failures.length) throw new Error('Failed: ' + failures.join(', '));

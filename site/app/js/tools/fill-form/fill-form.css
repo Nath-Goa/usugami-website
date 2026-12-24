@@ -42,7 +42,26 @@
 }
 
 .form-widget.is-edited { background: var(--u-page); }
-.form-widget[aria-pressed] { text-align: center; }
+
+.form-widget[aria-pressed] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.form-widget .icon {
+  flex: none;
+  width: 100cqmin;
+  height: 100cqmin;
+}
+
+.form-dot {
+  flex: none;
+  width: 50cqmin;
+  height: 50cqmin;
+  border-radius: 50%;
+  background: var(--u-paper-ink);
+}
 
 .form-widget bdi {
   display: block;
@@ -50,13 +69,78 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font: var(--u-type-body-small);
-  font-size: min(65cqh, 1rem);
+  font-size: min(calc(70cqh / var(--lines, 1)), 1rem);
   line-height: 1.2;
 }
 
-.form-list .ui-list-detail {
-  white-space: pre-wrap;
+/* The field's name, quiet, over its answer. */
+.form-list .ui-list-title {
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
   overflow-wrap: anywhere;
 }
 
-.form-list .ui-check-row { padding-inline: var(--u-space-screen); }
+.form-list .ui-list-detail {
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  letter-spacing: var(--u-track-body-large);
+  overflow-wrap: anywhere;
+}
+
+.form-answer {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.form-list .ui-list-text { flex: 1; }
+
+.form-opens {
+  display: inline-flex;
+  flex: none;
+  color: var(--u-on-surface-variant);
+}
+
+.form-list .ui-check-row,
+.form-list .ui-radio-row {
+  padding: 8px var(--u-space-screen);
+  overflow-wrap: anywhere;
+}
+
+/* A toggle's words line up, check box or radio button. */
+.form-list .ui-radio-row { gap: 12px; }
+
+/* A dialog's options scroll under its field. */
+.form-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: min(60vh, 432px);
+}
+
+.form-pick > .ui-field { flex: none; }
+
+.form-pick > .form-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: min(144px, 30vh);
+  overflow-y: auto;
+  color: var(--u-on-surface);
+}
+
+.form-rows > label {
+  flex: none;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+
+.form-rows > .ui-check-row { padding-inline: 0; }
+/* Every row is laid out: with content-visibility on them, Chromium's first Tab among thousands of
+   rows unlocks them one by one and freezes the page for seconds. */
+.form-rows .ui-check-label,
+.form-rows .ui-radio-label { min-width: 0; }

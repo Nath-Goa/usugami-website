@@ -68,6 +68,27 @@ signature.
 PDF that can't be worked on); `watermark_no_font`; `web_fonts_unavailable` (one of
 Usugami's fonts couldn't be loaded). It also throws `PasswordError` and `CancelledError`.
 
+## The screen
+
+`tools/fill-form/index.js` shows the page with a button over each widget, over the widget's
+rectangle and no more, and under it a list of the page's fields, both ordered down the page and
+then from its left. `tools/fill-form/dialogs.js` holds the boxes a field opens, made of the kit's
+`alertDialog`, `radioRows`, `checkboxRow` and `textField`.
+
+- A check box or radio button on the page picks that button (`tapped`); a text field, drop-down or
+  list box opens its box. A changed field turns white: a tick or a dot on the chosen button, the
+  words or the picked names for the rest.
+- A lone button that can be turned off is a toggle row in the list. Every other field is a row
+  with its name and answer that opens its box.
+- One pick: a tap (or Space or Enter) applies it, and the only button is Cancel. "No answer" comes
+  first where the field is `optional`, unless a list's blank option already says it.
+- Several picks: check box rows, OK and Cancel; the list's row says how many are picked.
+- An editable drop-down has a text field above its options and OK. OK on unchanged text keeps the
+  pick, which may be the second option of one name.
+- The rows of a long list are all laid out. `content-visibility: auto` is not used on them:
+  Chromium's first Tab among thousands of such rows unlocks them one by one and freezes the page.
+- `form_left_out` says `leftOut`, under the hint, or under `form_none` when nothing can be filled.
+
 The page and its labelled list share one draft in memory. Replacing the document or
 leaving the editor discards it after the usual unsaved-changes question. Recent files
 keeps the saved PDF like other results. See `tests/fill-form.test.mjs` for round trips,
