@@ -1,12 +1,19 @@
 // A form's fields, their values, and drawing their appearances again: text fields, drop-down and
 // list boxes as PDFBox's AppearanceGeneratorHelper draws them (the app's engine), check boxes and
-// radio buttons by setting which of their looks shows, and drawing one when they have none.
+// radio buttons by setting which of their looks shows, and drawing one when they have none. The
+// reading of buttons and choices, which Fill PDF form shares, is the app's FormButtons.kt and
+// FormLists.kt: engine/form/ decides what is on or picked.
 import {
-  N, get, getDict, getArray, getName, getNum, getText, resolve, rectOf, textOf, textOrStream,
+  N, get, getDict, getArray, getName, getNum, getBool, getText, resolve, rectOf, textOf, textOrStream,
   streamData, latin1, fmt, copyDict, nameOf, num, PDFDict, PDFArray, PDFStream, PDFName,
+  PDFString, PDFHexString, PDFNumber,
 } from './cos.js';
 import { parseDA, markedContent } from './content.js';
 import { formFont, acrobatFont, CannotDraw } from './fonts.js';
+import { ChoiceKind } from '../form/answers.js';
+import { readButtonGroup } from '../form/button-group.js';
+import { labelFor } from '../form/choice-list.js';
+import { borderInset, colour, rotation as quarterTurn } from '../form/widget-look.js';
 
 // Field flags (PDF 32000-1, tables 226, 228, 230).
 const FF_MULTILINE = 1 << 12;
@@ -15,6 +22,8 @@ const FF_FILE_SELECT = 1 << 20;
 const FF_COMB = 1 << 24;
 const FF_RADIO = 1 << 15;
 const FF_PUSH_BUTTON = 1 << 16;
+const FF_NO_TOGGLE_TO_OFF = 1 << 14;
+const FF_RADIOS_IN_UNISON = 1 << 25;
 const FF_COMBO = 1 << 17;
 
 const FONTSCALE = 1000;
@@ -22,6 +31,9 @@ const MINIMUM_FONT_SIZE = 4;
 const DEFAULT_FONT_SIZE = 12;
 const HIGHLIGHT_COLOR = [153 / 255, 193 / 255, 215 / 255];
 const MAX_DEPTH = 64;
+/** No list look has more rows than this, however big a damaged PDF's box (ListBoxLayout). */
+const MAX_DRAWN = 500;
+const INT_MAX = 2147483647;
 
 // Line and paragraph separators, made in code so that no editor turns them into line breaks.
 const LS = String.fromCharCode(0x2028);
@@ -140,19 +152,117 @@ function options(ctx, node, acroForm) {
   return out;
 }
 
+/** A string's text (not a name's), as PDFBox's getString reads it; undefined for anything else. */
+export function stringOf(obj) {
+  return obj instanceof PDFString || obj instanceof PDFHexString ? textOf(obj) : undefined;
+}
+
 /**
- * The text a choice field shows for its value `value`: the text its choices pair with it (/Opt),
- * or itself. Each choice is read as a whole (see the app's Flattening.shownChoice).
+ * A field's attribute with inheritance, up the field tree (the app's PDField.attribute): its own,
+ * else that of the nearest field above it that has the key. Never the form's.
  */
-export function shownChoice(ctx, node, value, acroForm) {
-  for (const choice of options(ctx, node, acroForm)) {
-    if (!choice.pair) {
-      if (choice.value === value) return value;
-    } else if (choice.value === value) {
-      return choice.hasText ? choice.text : value;
+export function attribute(ctx, node, key) {
+  for (let n = node; n; n = n.parent) {
+    const raw = n.dict.get(N(key));
+    if (raw !== undefined) return resolve(ctx, raw);
+  }
+  return undefined;
+}
+
+/** A field's flags, or another whole number it inherits; 0 when there is none. */
+export function intAttribute(ctx, node, key) {
+  const v = attribute(ctx, node, key);
+  return v instanceof PDFNumber ? Math.trunc(num(v)) : 0;
+}
+
+/**
+ * The options of a drop-down or list box that can be read, from its own /Opt entry by entry, each
+ * with its place in /Opt (FormLists.optionsOf).
+ */
+export function choiceOptions(ctx, dict) {
+  const opt = getArray(ctx, dict, 'Opt');
+  const out = [];
+  for (let at = 0; opt && at < opt.size(); at++) {
+    const entry = resolve(ctx, opt.get(at));
+    if (entry instanceof PDFArray) {
+      const value = entry.size() > 0 ? stringOf(resolve(ctx, entry.get(0))) : undefined;
+      if (value === undefined) continue;
+      const name = entry.size() > 1 ? stringOf(resolve(ctx, entry.get(1))) : undefined;
+      out.push({ export: value, label: name ?? value, at });
+    } else {
+      const value = stringOf(entry);
+      if (value !== undefined) out.push({ export: value, label: value, at });
     }
   }
-  return value;
+  return out;
+}
+
+/** /I; none when it is no list of places, as /V then decides alone (FormLists.indexesOf). */
+export function choiceIndexes(ctx, dict) {
+  const array = getArray(ctx, dict, 'I');
+  const out = [];
+  for (let i = 0; array && i < array.size(); i++) {
+    const v = resolve(ctx, array.get(i));
+    const place = v instanceof PDFNumber ? Math.trunc(v.asNumber()) : NaN;
+    if (!(place >= 0 && place <= INT_MAX)) return [];
+    out.push(place);
+  }
+  return out;
+}
+
+/**
+ * The text a choice field shows for its value `value`: the text its choices pair with it (/Opt),
+ * or itself. Of choices that share the value, the one /I names (the app's Flattening.shownChoice).
+ */
+export function shownChoice(ctx, node, value) {
+  return labelFor(choiceOptions(ctx, node.dict), value, choiceIndexes(ctx, node.dict));
+}
+
+/** The names of a widget's normal looks by state; none for a look that is a single stream. */
+function statesOf(ctx, widget) {
+  const n = get(ctx, getDict(ctx, widget, 'AP'), 'N');
+  if (!(n instanceof PDFDict)) return [];
+  return [...n.keys()].map(nameOf).filter((name) => name !== '' && name !== 'Off');
+}
+
+/**
+ * A check box or radio button field as ButtonGroup reads it (FormButtons.groupOf); null for a push
+ * button or a field without widgets. `flags` are the field's inherited /Ff.
+ */
+export function buttonGroupOf(ctx, node, flags = intAttribute(ctx, node, 'Ff')) {
+  if (flags & FF_PUSH_BUTTON) return null;
+  const widgets = node.widgets.map((widget) => ({
+    states: statesOf(ctx, widget),
+    shown: getName(ctx, widget, 'AS') ?? null,
+    // A widget that is the field itself has the field's /TU, which names the field.
+    tip: widget === node.dict ? null : stringOf(get(ctx, widget, 'TU')) ?? null,
+  }));
+  const opt = attribute(ctx, node, 'Opt');
+  const exports = opt instanceof PDFArray && opt.size() === widgets.length
+    ? widgets.map((_, i) => stringOf(resolve(ctx, opt.get(i))) ?? null)
+    : null;
+  const v = attribute(ctx, node, 'V');
+  return readButtonGroup(flags & FF_RADIO ? ChoiceKind.RADIO : ChoiceKind.CHECK, widgets, {
+    exports,
+    value: nameOf(v) ?? stringOf(v) ?? null,
+    unison: !!(flags & FF_RADIOS_IN_UNISON),
+    mustStay: !!(flags & FF_NO_TOGGLE_TO_OFF),
+  });
+}
+
+/**
+ * Makes each widget of a button field show what the field's value says, for a form that asks viewers
+ * to draw its fields (FormButtons.settle). Only a state the widget has a look for goes on; /V and
+ * the looks stay as they are.
+ */
+export function settleButtons(env, node) {
+  const { ctx } = env;
+  const group = buttonGroupOf(ctx, node);
+  if (!group) return;
+  const states = group.shown(group.original);
+  node.widgets.forEach((widget, i) => {
+    widget.set(N('AS'), PDFName.of(statesOf(ctx, widget).includes(states[i]) ? states[i] : 'Off'));
+  });
 }
 
 /** A widget's normal appearance: { stream, raw } (raw as kept in the PDF), or undefined. */
@@ -235,11 +345,9 @@ function backgroundAndBorder(ctx, widget, mk, bbox) {
   return ops;
 }
 
-/** How far /MK /R turns the widget's content: 0, 90, 180 or 270. */
+/** How far /MK /R turns the widget's content: 0, 90, 180 or 270; 0 for what is no quarter turn. */
 function rotationOf(ctx, mk) {
-  if (!mk) return 0;
-  const r = ((Math.round(getNum(ctx, mk, 'R', 0) / 90) * 90) % 360 + 360) % 360;
-  return r;
+  return mk ? quarterTurn(getNum(ctx, mk, 'R', 0)) : 0;
 }
 
 /** The box and matrix of a new appearance for a widget `w` by `h` turned `rotation` degrees. */
@@ -382,7 +490,7 @@ function generatedContent(env, f) {
   } else if (f.list) {
     const opts = f.list.options;
     let ty = contentRect[3];
-    for (let i = f.list.top; i < opts.length; i++) {
+    for (let i = f.list.top; i < opts.length && i < f.list.top + MAX_DRAWN; i++) {
       ty -= (i === f.list.top ? m.ascent : m.bboxHeight) / FONTSCALE * size;
       let tx = contentRect[0];
       const text = opts[i].text;
@@ -528,8 +636,14 @@ function variableTextLook(env, node, widget, value) {
     const chosen = getArray(ctx, node.dict, 'I');
     let selected = [];
     if (chosen) for (let i = 0; i < chosen.size(); i++) selected.push(num(resolve(ctx, chosen.get(i)), -1));
-    if (!selected.length && values.length && opts.length) selected = values.map((v) => opts.findIndex((o) => o.value === v));
-    list = { options: opts, selected: selected.filter((i) => i >= 0), top: Math.max(0, Math.trunc(getNum(ctx, node.dict, 'TI', 0))) };
+    if (!selected.length && values.length && opts.length) {
+      // One pass each way: a damaged PDF can have very long lists of both.
+      const places = new Map();
+      opts.forEach((o, i) => { if (!places.has(o.value)) places.set(o.value, i); });
+      selected = values.map((v) => places.get(v) ?? -1);
+    }
+    const top0 = Math.max(0, Math.trunc(getNum(ctx, node.dict, 'TI', 0)));
+    list = { options: opts, selected: selected.filter((i) => i >= top0 && i < top0 + MAX_DRAWN), top: Math.max(0, Math.trunc(getNum(ctx, node.dict, 'TI', 0))) };
     shownValue = '';
   }
   // A password is shown as viewers show it, not in the clear.
@@ -558,52 +672,71 @@ function variableTextLook(env, node, widget, value) {
 }
 
 /**
- * The look of a check box or radio button widget: which state shows (/AS, from the field's
- * value, as PDFBox sets it), and a drawn look when the widget has none for that state.
+ * What Flatten does to a check box or radio button field before drawing it. A form that asks viewers
+ * to draw it has each widget set to the look the field's value names (/AS), as far as the widget has
+ * one; otherwise the widgets are left as they are. Either way, a button that is on and has no look
+ * for it gets one drawn, so a ticked box isn't lost.
  */
-function buttonLook(env, node, widget, index) {
+function buttonLooks(env, node) {
   const { ctx, acroForm } = env;
-  const value = textOf(inherited(ctx, node.dict, 'V', acroForm)) ?? 'Off';
-  const exports = options(ctx, node, acroForm).map((o) => o.value);
-  const ap = getDict(ctx, widget, 'AP');
-  const n = ap && get(ctx, ap, 'N');
-  // One look whatever the state: it shows as it is.
-  if (n instanceof PDFStream) return { widget };
-  const states = n instanceof PDFDict ? [...n.entries()].map(([k]) => k.decodeText()) : [];
-  const onState = states.find((s) => s !== 'Off');
-  let on;
-  if (exports.length) {
-    // With /Opt, the value is the index of the option chosen (or its export value).
-    const chosen = /^\d+$/.test(value) ? Number(value) : exports.indexOf(value);
-    on = chosen === index || (onState !== undefined && onState === value);
-  } else if (states.length) {
-    on = states.includes(value) && value !== 'Off';
-  } else {
-    on = node.type === 'checkbox' && value !== 'Off' && value !== '';
-  }
-  const state = on ? (onState ?? (exports.length ? String(index) : value)) : 'Off';
-  const change = { widget, as: states.length || ap ? state : undefined, ap: undefined };
-  const existing = n instanceof PDFDict ? resolve(ctx, n.get(N(state))) : undefined;
-  if (existing instanceof PDFStream) return change;
-  // No look for this state: draw one, so a ticked box isn't lost.
-  const rect = rectOf(ctx, widget.get(N('Rect')));
-  if (!rect) return change;
-  const raw = buttonAppearance(env, node, widget, rect, on);
-  const newN = n instanceof PDFDict ? copyDict(ctx, n) : ctx.obj({});
-  newN.set(N(state), raw);
-  const newAp = copyDict(ctx, ap);
-  newAp.set(N('N'), newN);
-  change.ap = newAp;
-  change.as = state;
-  return change;
+  const group = buttonGroupOf(ctx, node);
+  if (!group) return [];
+  const ask = getBool(ctx, acroForm, 'NeedAppearances');
+  const states = group.shown(group.original);
+  return node.widgets.map((widget, i) => {
+    const ap = getDict(ctx, widget, 'AP');
+    const n = ap && get(ctx, ap, 'N');
+    // One look whatever the state: it shows as it is.
+    if (n instanceof PDFStream) return { widget };
+    const state = states[i];
+    const looks = n instanceof PDFDict ? n : undefined;
+    const has = !!looks && resolve(ctx, looks.get(N(state))) instanceof PDFStream;
+    if (state === 'Off' || has) return ask ? { widget, as: has ? state : 'Off' } : { widget };
+    const rect = rectOf(ctx, widget.get(N('Rect')));
+    if (!rect) return ask ? { widget, as: 'Off' } : { widget };
+    const newN = looks ? copyDict(ctx, looks) : ctx.obj({});
+    newN.set(N(state), buttonAppearance(env, node, widget, rect, true));
+    const newAp = copyDict(ctx, ap);
+    newAp.set(N('N'), newN);
+    return { widget, ap: newAp, as: state };
+  });
 }
 
-/** The same tick, border and rotation for a new check box look in an editable form. */
-export function buttonAppearance(env, node, widget, rect, on) {
+/** A circle as four Bezier curves; PDF has no operator for one. */
+function circleOps(cx, cy, r) {
+  const k = 0.5523 * r;
+  const p = (x, y) => `${fmt(cx + x)} ${fmt(cy + y)}`;
+  return `${p(r, 0)} m ${p(r, k)} ${p(k, r)} ${p(0, r)} c ${p(-k, r)} ${p(-r, k)} ${p(-r, 0)} c`
+    + ` ${p(-r, -k)} ${p(-k, -r)} ${p(0, -r)} c ${p(k, -r)} ${p(r, -k)} ${p(r, 0)} c h`;
+}
+
+/** The background and the ring of a new radio button look, in the colours of /MK. */
+function ringOps(ctx, mk, bbox) {
+  const cx = (bbox[0] + bbox[2]) / 2;
+  const cy = (bbox[1] + bbox[3]) / 2;
+  const r = Math.min(width(bbox), height(bbox)) / 2;
+  const ops = [];
+  const bg = mk && colorOps(ctx, get(ctx, mk, 'BG'), false);
+  if (bg) ops.push(bg, `${circleOps(cx, cy, r)} f`);
+  ops.push((mk && colorOps(ctx, get(ctx, mk, 'BC'), true)) || '0 G', `${circleOps(cx, cy, Math.max(0, r - 0.5))} S`);
+  return ops;
+}
+
+/**
+ * A new check box or radio button look: the background, border and rotation of /MK, and the mark
+ * when `on`. With `outline` (a button Fill PDF form gives a look of its own, so that it can be seen
+ * when off too) a radio button gets a ring, and a check box without a border colour a black square.
+ */
+export function buttonAppearance(env, node, widget, rect, on, { outline = false, radio = false } = {}) {
   const { ctx } = env;
   const mk = getDict(ctx, widget, 'MK');
   const { bbox, matrix } = newBox(rect, rotationOf(ctx, mk));
-  const ops = backgroundAndBorder(ctx, widget, mk, bbox);
+  let ops;
+  if (outline && radio) ops = ringOps(ctx, mk, bbox);
+  else {
+    ops = backgroundAndBorder(ctx, widget, mk, bbox);
+    if (outline && !(mk && colorOps(ctx, get(ctx, mk, 'BC'), true))) ops.push('0 G', `${re(pad(bbox, 0.5))} S`);
+  }
   if (on) ops.push(...buttonSymbol(env, node, widget, mk, bbox));
   return makeStream(env, ops.join('\n') + '\n', { BBox: bbox, ...(matrix ? { Matrix: matrix } : {}), Resources: ctx.obj({}) });
 }
@@ -674,6 +807,84 @@ function buttonSymbol(env, node, widget, mk, bbox) {
   return ops;
 }
 
+// --- Looks Usugami makes of its own (the app's FieldValues.look, frame and borderWidth) ---------
+
+/** A widget's /MK /BG or /BC as colour parts, or null. */
+function markColour(ctx, mk, key) {
+  const array = mk && getArray(ctx, mk, key);
+  if (!array || array.size() > 4) return null;
+  const parts = [];
+  for (let i = 0; i < array.size(); i++) parts.push(num(resolve(ctx, array.get(i)), null));
+  return colour(parts);
+}
+
+/**
+ * An upright box for a look of `widget`: { width, height, turn }, the sides changed places when
+ * /MK /R is a quarter turn; null without a rectangle with an area.
+ */
+export function lookBox(ctx, widget) {
+  const rect = rectOf(ctx, widget.get(N('Rect')));
+  if (!rect || !(width(rect) > 0 && height(rect) > 0)) return null;
+  const turn = rotationOf(ctx, getDict(ctx, widget, 'MK'));
+  const { bbox } = newBox(rect, turn);
+  return { rect, width: bbox[2], height: bbox[3], turn };
+}
+
+/** The width of the border a widget asks for in /MK /BC and /BS /W; 0 when it asks for none. */
+export function lineOf(ctx, widget) {
+  if (!markColour(ctx, getDict(ctx, widget, 'MK'), 'BC')) return 0;
+  const style = getDict(ctx, widget, 'BS');
+  if (!style) return 1;
+  const line = getNum(ctx, style, 'W', 1);
+  return line > 0 ? line : 0;
+}
+
+/** What every look made for a widget starts with: its background (/MK /BG) and border (/MK /BC). */
+export function frameOps(ctx, widget, w, h) {
+  const mk = getDict(ctx, widget, 'MK');
+  const ops = [];
+  const fill = markColour(ctx, mk, 'BG');
+  if (fill) ops.push(`${fill.map(fmt).join(' ')} ${{ 1: 'g', 3: 'rg', 4: 'k' }[fill.length]}`, `0 0 ${fmt(w)} ${fmt(h)} re f`);
+  const line = lineOf(ctx, widget);
+  const inset = borderInset(w, h, line);
+  const stroke = markColour(ctx, mk, 'BC');
+  if (inset !== null && stroke) {
+    ops.push(`${stroke.map(fmt).join(' ')} ${{ 1: 'G', 3: 'RG', 4: 'K' }[stroke.length]}`, `${fmt(line)} w`,
+      `${re([inset, inset, w - inset, h - inset])} S`);
+  }
+  return ops.length ? ['q', ...ops, 'Q'] : [];
+}
+
+/** Sets `widget`'s only look: `ops` in the box of lookBox, turned as /MK /R says. */
+export function setLook(env, widget, box, ops, resources) {
+  const { ctx } = env;
+  const { bbox, matrix } = newBox(box.rect, box.turn);
+  const raw = makeStream(env, ops.join('\n') + '\n', {
+    BBox: bbox, ...(matrix ? { Matrix: matrix } : {}), Resources: resources,
+  });
+  widget.set(N('AP'), ctx.obj({ N: raw }));
+}
+
+/**
+ * The font of a field's own default appearance (not a widget's): { name, raw, font }. Throws
+ * CannotDraw without one.
+ */
+export function fieldFont(env, node, widget) {
+  const { ctx, acroForm } = env;
+  const da = parseDA(textOf(attribute(ctx, node, 'DA') ?? get(ctx, acroForm, 'DA')));
+  if (!da.font) throw new CannotDraw('No font in /DA');
+  const resource = fontResource(env, da.font, widget);
+  return { name: da.font, raw: resource.raw, font: formFont(ctx, resource.dict, env.fontCache) };
+}
+
+/** The operators that show `text` in `font` (fieldFont) at `size`, from (x, y). Throws CannotDraw. */
+export function textOps(font, size, x, y, text) {
+  if (!text) return [];
+  const encoded = font.font.encode(text);
+  return [`BT ${pdfName(font.name)} ${fmt(size)} Tf 0 g 1 0 0 1 ${fmt(x)} ${fmt(y)} Tm`
+    + ` ${encoded.draw ? encoded.draw(size) : `<${encoded.hex}> Tj`} ET`];
+}
+
 /**
  * Draws field `node` again, all its widgets, from its value. Nothing is changed unless every
  * widget could be drawn: otherwise it throws (CannotDraw for text its font can't show) and the
@@ -688,14 +899,14 @@ export function redrawField(env, node) {
     else if (node.type === 'combo') {
       // The text a drop-down shows for its value, not the export value it keeps.
       const first = choiceValues(ctx, node, acroForm)[0];
-      value = first === undefined ? '' : shownChoice(ctx, node, first, acroForm);
+      value = first === undefined ? '' : shownChoice(ctx, node, first);
     }
     for (const widget of node.widgets) {
       const change = variableTextLook(env, node, widget, value);
       if (change) changes.push(change);
     }
   } else if (node.type === 'checkbox' || node.type === 'radio') {
-    node.widgets.forEach((widget, i) => changes.push(buttonLook(env, node, widget, i)));
+    changes.push(...buttonLooks(env, node));
   } else {
     // Push buttons and signatures keep the look they have.
     return;

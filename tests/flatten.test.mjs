@@ -868,6 +868,40 @@ await withPage(async (page, url) => {
     console.log('ok buttons without a look');
   }
 
+  // --- A radio group whose export texts are numbers ------------------------------------------
+  // The value "0" names the first button's state; its export text is "1", which is not to be read
+  // as a place in the list (the app's flattenKeepsARadioWhoseTextsAreNumbers).
+  for (const need of [true, false]) {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const sheet = doc.addPage([300, 300]);
+    const field = ctx.register(ctx.obj({
+      FT: 'Btn', Ff: (1 << 14) | (1 << 15), T: PDFHexString.fromText('plan'), V: '0',
+      Opt: ['1', '2', '3'].map((t) => PDFHexString.fromText(t)),
+    }));
+    const kids = ['0', '1', '2'].map((state, i) => {
+      const on = ctx.register(ctx.flateStream('4 4 12 12 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 20, 20] }));
+      const widget = ctx.register(ctx.obj({
+        Type: 'Annot', Subtype: 'Widget', F: 4, Parent: field, Rect: [72 + 48 * i, 100, 92 + 48 * i, 120],
+        AS: 'Off', AP: { N: { [state]: on } },
+      }));
+      sheet.node.addAnnot(widget);
+      return widget;
+    });
+    ctx.lookup(field).set(PDFName.of('Kids'), ctx.obj(kids));
+    doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [field], NeedAppearances: need }));
+    const out = await flatten(page, url, { name: 'numbered.pdf', bytes: await doc.save({ updateFieldAppearances: false }) });
+    assert(!out.error && out.keptFields === 0, `flattened: ${out.message}`);
+    const ink = await page.evaluate(async (bytes) => {
+      const f = window.__flat;
+      const [p] = await f.render(Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0)), 1);
+      return [0, 1, 2].map((i) => f.count(p.canvas, p.viewport, [72 + 48 * i, 100, 92 + 48 * i, 120], (r) => r < 100));
+    }, b64(out.bytes));
+    // Without NeedAppearances the widgets stay as they are (/AS Off), as in the app.
+    assert(need ? ink[0] > 50 && ink[1] === 0 && ink[2] === 0 : ink.every((n) => n === 0), `numbered radios ${need}: ${ink}`);
+    console.log(`ok a radio group with numbers for export texts${need ? ', drawn as the form asks' : ''}`);
+  }
+
   // --- bakeUnder: what Edit PDF and Sign PDF draw over goes into the page first --------------
   {
     const result = await page.evaluate(async ({ base, bytes }) => {

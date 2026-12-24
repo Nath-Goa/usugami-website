@@ -112,7 +112,9 @@ site/app/
                           (where they go, the choices), all a screen needs until a PDF is made
     edit.js               Edit PDF's engine (Annotate saves with it); edit/ holds its items and
                           their geometry, drawing, history (Undo, Redo), text and pictures
-    fill-form.js          Fill PDF form, sharing the field tree and appearance code with Flatten
+    fill-form.js          Fill PDF form, sharing the field tree and appearance code with Flatten;
+                          form/ holds what a field takes, what is on or picked and which rows of a
+                          list show (the app's core/form), without pdf-lib or the DOM
     sign.js               Sign PDF; signature.js is its part without pdf-lib (the drawing, where
                           it goes and how big)
     layout.js             Page layout (Crop, Pages per sheet); layout/ holds its geometry, which

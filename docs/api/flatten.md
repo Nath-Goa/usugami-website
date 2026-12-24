@@ -16,9 +16,13 @@ What it does to a PDF:
   has, or Acrobat's standard names such as `/Helv`), laid out as PDFBox lays it out: font size 0
   ("as big as fits"), alignment (`/Q`), multi-line wrapping, comb fields, list boxes with their
   choice highlighted, background and border from `/MK`, turned with `/MK /R`. Drop-down lists show
-  the text paired with their value (`/Opt` pairs), not the export value. Check boxes and radio
-  buttons show the state their value names (`/AS` from `/V`); one with no look for that state gets
-  a tick, dot, cross, diamond, square or star (`/MK /CA`) drawn.
+  the text paired with their value (`/Opt` pairs), not the export value; of pairs that share a
+  value, the one `/I` names.
+- **Check boxes and radio buttons** are read as Fill PDF form reads them (`engine/form/`). When the
+  form asks viewers to draw, each widget shows what `/V` names (`/AS`), as far as it has a look for
+  it; otherwise it stays as it is. A button that is on and has no look for it gets a tick, dot,
+  cross, diamond, square or star (`/MK /CA`) drawn. Export texts that are numbers are not read as
+  places in a list.
 - **A field whose text its font can't show** (Hindi typed into a form made for English, the rupee
   sign in Helvetica, a CJK font the PDF doesn't carry) and that has no look of its own, or only one
   the form says is out of date (`/NeedAppearances`), **stays a field**, value and widgets and all;
@@ -185,7 +189,8 @@ at its size. `pageArea` gives the page rectangle a rectangle covers once matrix 
 ## Where it differs from the app
 
 - A **password field**'s text is drawn as asterisks, as viewers show it; PDFBox draws it in the clear.
-- A check box or radio button **with no look** for its state gets one drawn; PDFBox leaves it blank.
+- A check box or radio button that is **on and has no look** for it gets one drawn, whether or not
+  the form asks viewers to draw; PDFBox leaves it blank.
 - A **stamp with no look** gets its name drawn in a frame; PDFBox (2.0) has nothing for stamps.
 - A field font missing from `/DR` but named as Acrobat names the standard fonts (`/Helv`, `/ZaDb`…),
   or found in the widget's own look, is used, so forms made by pdf-lib (no `/DR`) are drawn;
