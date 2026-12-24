@@ -98,9 +98,9 @@ deep purple #4A3F6B; the logo's lilac #E8DEF8 circle, the deep-purple disc, the 
 `green` / `blue` (0–1), `layer.draw(pen, fontSize = 1)`: its contours to `pen` (`moveTo`, `lineTo`,
 `quadTo`, `close`; y up), to be filled by the nonzero winding rule.
 
-**`engine/mark-glyphs.js`** — the outlines: the app's `core/MarkGlyphs.kt` (made by the app's
+**`engine/mark-glyphs.js`** — the outlines: the app's `core/page/MarkGlyphs.kt` (made by the app's
 `tools/make_mark_glyphs.py` from Segoe UI Semibold 5.72 and `docs/icon.svg`) as JavaScript, its
-numbers and outline strings unchanged: `UNITS_PER_EM` 2048, `ADVANCE`, `CAP_HEIGHT`, `X_MIN`,
+numbers and outline strings unchanged: `UNITS_PER_EM` 2048, `ADVANCE`, `X_MIN`,
 `Y_MIN`, `X_MAX`, `Y_MAX`, `LAYERS` (`rgb`, `alpha`, `outline`: "M x y", "L x y", "Q x1 y1 x y",
 "Z"). `tools/import-mark-glyphs.mjs` writes it from the app's file; not changed by hand. When the
 app's outlines change, run `node tools/import-mark-glyphs.mjs` (`--check`: exit code 1 if the file

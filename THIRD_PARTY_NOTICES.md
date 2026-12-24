@@ -348,7 +348,7 @@ Project Authors (github.com/googlei18n/noto-fonts)".
 The word in the Usugami watermark is not a font: it is Usugami's logo, the outlines of the word as
 the app's banners write it in Segoe UI Semibold, Microsoft's font, which Microsoft lets logos be
 made with. They are kept in `site/app/js/engine/mark-glyphs.js`, the same outlines as the Android
-app's `core/src/main/java/io/github/nath_goa/usugami/core/MarkGlyphs.kt`
+app's `core/src/main/java/io/github/nath_goa/usugami/core/page/MarkGlyphs.kt`
 (https://github.com/Nath-Goa/usugami), made with that repository's `tools/make_mark_glyphs.py`. No
 font file of Segoe UI is included.
 

@@ -1,7 +1,7 @@
-// Made by tools/import-mark-glyphs.mjs from the Android app's core/MarkGlyphs.kt: the same numbers
-// and outlines, as JavaScript. Don't change it by hand: run the script again (with --check, it
-// tells whether this file is still the app's; tests/mark.test.mjs compares them too, when the app's
-// repository is next to this one).
+// Made by tools/import-mark-glyphs.mjs from the Android app's core/page/MarkGlyphs.kt: the same
+// numbers and outlines, as JavaScript. Don't change it by hand: run the script again (with --check,
+// it tells whether this file is still the app's; tests/mark.test.mjs compares them too, when the
+// app's repository is next to this one).
 // The app's file was made by its tools/make_mark_glyphs.py from Segoe UI Semibold 5.72 and the
 // app's icon (docs/icon.svg).
 //
@@ -13,9 +13,6 @@ export const UNITS_PER_EM = 2048;
 
 /** The mark's width: the word (8042, its letters' advance widths), a gap, and the logo's circle. */
 export const ADVANCE = 10745.96;
-
-/** The capitals' height, which the logo's circle is centred on. */
-export const CAP_HEIGHT = 1434;
 
 /** The outlines' bounds. */
 export const X_MIN = 160;

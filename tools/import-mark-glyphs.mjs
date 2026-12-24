@@ -1,5 +1,5 @@
 // Writes the web app's watermark outlines (site/app/js/engine/mark-glyphs.js) from the Android
-// app's core/MarkGlyphs.kt: the same numbers and the same outlines, character for character, as
+// app's core/page/MarkGlyphs.kt: the same numbers and the same outlines, character for character, as
 // JavaScript. The app's tools/make_mark_glyphs.py makes its file from Segoe UI Semibold and the
 // app's icon; run this after the app's outlines change.
 //
@@ -16,9 +16,9 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = join(repoRoot, 'site', 'app', 'js', 'engine', 'mark-glyphs.js');
 const DEFAULT_APP = resolve(repoRoot, '..', 'pdfer');
 /** Where MarkGlyphs.kt is in the app's repository. */
-export const KT_PATH = join('core', 'src', 'main', 'java', 'io', 'github', 'nath_goa', 'usugami', 'core', 'MarkGlyphs.kt');
+export const KT_PATH = join('core', 'src', 'main', 'java', 'io', 'github', 'nath_goa', 'usugami', 'core', 'page', 'MarkGlyphs.kt');
 
-const CONSTANTS = ['UNITS_PER_EM', 'ADVANCE', 'CAP_HEIGHT', 'X_MIN', 'Y_MIN', 'X_MAX', 'Y_MAX'];
+const CONSTANTS = ['UNITS_PER_EM', 'ADVANCE', 'X_MIN', 'Y_MIN', 'X_MAX', 'Y_MAX'];
 
 /** `text` as // comment lines of at most 100 characters. */
 function comment(text) {
@@ -65,7 +65,7 @@ export function markGlyphsJs(kt) {
   if (!layers.length || layers.length !== all) throw new Error(`MarkGlyphs.kt: ${layers.length} of its ${all} layers read`);
 
   const out = [
-    ...comment('Made by tools/import-mark-glyphs.mjs from the Android app\'s core/MarkGlyphs.kt: the same numbers and outlines, as JavaScript. Don\'t change it by hand: run the script again (with --check, it tells whether this file is still the app\'s; tests/mark.test.mjs compares them too, when the app\'s repository is next to this one).'),
+    ...comment('Made by tools/import-mark-glyphs.mjs from the Android app\'s core/page/MarkGlyphs.kt: the same numbers and outlines, as JavaScript. Don\'t change it by hand: run the script again (with --check, it tells whether this file is still the app\'s; tests/mark.test.mjs compares them too, when the app\'s repository is next to this one).'),
     ...comment(`The app's file was made by its ${made[1]}.`),
     '//',
     '// The word "Usugami" in Segoe UI Semibold as the banners set it, then the app\'s logo, a circle 1.5',
@@ -76,9 +76,6 @@ export function markGlyphsJs(kt) {
     '',
     '/** The mark\'s width: the word (8042, its letters\' advance widths), a gap, and the logo\'s circle. */',
     `export const ADVANCE = ${values.ADVANCE};`,
-    '',
-    '/** The capitals\' height, which the logo\'s circle is centred on. */',
-    `export const CAP_HEIGHT = ${values.CAP_HEIGHT};`,
     '',
     '/** The outlines\' bounds. */',
     ...['X_MIN', 'Y_MIN', 'X_MAX', 'Y_MAX'].map((c) => `export const ${c} = ${values[c]};`),

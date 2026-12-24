@@ -172,17 +172,19 @@ await test('MarkStyle: stays in its ranges', () => {
   assert(markStyle(null) === null && sameMark(null, null) && !sameMark(null, new MarkStyle()), 'none');
 });
 
-// The outlines are the app's core/MarkGlyphs.kt as JavaScript, its numbers and outline strings
+// The outlines are the app's core/page/MarkGlyphs.kt as JavaScript, its numbers and outline strings
 // unchanged: compared when the app's repository is next to this one (as tools/import-strings.mjs
 // finds it), and, with tools/import-mark-glyphs.mjs, the file as that script writes it.
 await test('mark-glyphs.js: the app\'s outlines', async () => {
-  const kt = join(root, '..', 'pdfer', 'core', 'src', 'main', 'java', 'io', 'github', 'nath_goa', 'usugami', 'core', 'MarkGlyphs.kt');
-  if (!existsSync(kt)) {
+  const kt = join(root, '..', 'pdfer', 'core', 'src', 'main', 'java', 'io', 'github', 'nath_goa', 'usugami', 'core', 'page', 'MarkGlyphs.kt');
+  if (!existsSync(join(root, '..', 'pdfer'))) {
     console.log('  (the app\'s repository isn\'t next to this one: not compared)');
     return;
   }
+  // With the app there, a missing file means it moved: a failure, not a skip.
+  assert(existsSync(kt), `the app's repository is there, but not ${kt}`);
   const text = (await readFile(kt, 'utf8')).replace(/\r\n/g, '\n');
-  for (const name of ['UNITS_PER_EM', 'ADVANCE', 'CAP_HEIGHT', 'X_MIN', 'Y_MIN', 'X_MAX', 'Y_MAX']) {
+  for (const name of ['UNITS_PER_EM', 'ADVANCE', 'X_MIN', 'Y_MIN', 'X_MAX', 'Y_MAX']) {
     const m = text.match(new RegExp(`const val ${name} = (-?[0-9.]+)f?\\b`));
     eq(MarkGlyphs[name], Number(m?.[1]), `${name}`);
   }
