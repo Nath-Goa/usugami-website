@@ -1472,6 +1472,142 @@ await test('Recent files: files saved within the same millisecond are listed in 
   }, { browser: BROWSER });
 });
 
+/**
+ * In the page: storage that takes `window.__room` bytes of copies, each kept file counting 100. With
+ * `window.__stall` set, the refusal of a too-large file that everything has made room for is held
+ * back until `window.__go`, the transaction staying open, so that what is asked for meanwhile comes
+ * between making room and writing back.
+ */
+const fullStorage = (page, room = 400) => page.evaluate((room) => {
+  window.__room = room;
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value, ...rest) {
+    if (!(value instanceof Uint8Array)) return put.call(this, value, ...rest);
+    const store = this;
+    const count = store.count();
+    const written = put.call(store, value, ...rest);
+    count.onsuccess = () => {
+      const tooLarge = value.length > window.__room;
+      if (!tooLarge && (count.result + 1) * 100 <= window.__room) return;
+      const refuse = () => store.transaction.abort();
+      if (!(tooLarge && count.result === 0 && window.__stall)) return refuse();
+      window.__stalled = true;
+      const wait = () => { store.count().onsuccess = () => (window.__go ? refuse() : wait()); };
+      wait();
+    };
+    return written;
+  };
+  const abort = IDBTransaction.prototype.abort;
+  IDBTransaction.prototype.abort = function () {
+    abort.call(this);
+    Object.defineProperty(this, 'error', { value: new DOMException('full', 'QuotaExceededError') });
+  };
+}, room);
+
+/** In the page: saves a file of `size` bytes named `name` on Recent files. */
+const keep = (page, name, size = 100) => page.evaluate(async ([name, size]) => {
+  const { addRecent: add } = await import('./js/core/recent.js');
+  return add({ name, type: 'application/pdf', bytes: new Uint8Array(size).fill(name.charCodeAt(0)) });
+}, [name, size]);
+
+/** The list as shown with each copy's size, and every row and copy in the database. */
+const recentState = (page) => page.evaluate(async () => {
+  const { listRecent, getRecentBytes } = await import('./js/core/recent.js');
+  const listed = [];
+  for (const f of await listRecent()) listed.push(`${f.name} ${(await getRecentBytes(f.id))?.length ?? null}`);
+  const db = await new Promise((resolve) => { const q = indexedDB.open('usugami'); q.onsuccess = () => resolve(q.result); });
+  const all = (store, what) => new Promise((resolve) => { const q = db.transaction(store).objectStore(store)[what](); q.onsuccess = () => resolve(q.result); });
+  const rows = (await all('recent', 'getAll')).map((f) => (f.held ? `${f.name} held` : f.name)).sort();
+  const copies = (await all('recentBytes', 'getAllKeys')).length;
+  db.close();
+  return { listed, rows, copies };
+});
+const kept = (...names) => ({ listed: names.map((n) => `${n} 100`), rows: [...names].sort(), copies: names.length });
+
+await test('Recent files: storage full makes room by the oldest, but a file that never fits takes nothing off the list', async () => {
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    for (const n of ['a.pdf', 'b.pdf', 'c.pdf']) await keep(page, n);
+    await fullStorage(page);
+    eq(await keep(page, 'big.pdf', 5000), null, 'not listed');
+    eq(await recentState(page), kept('c.pdf', 'b.pdf', 'a.pdf'), 'as they were');
+    await page.evaluate(() => { window.__room = 300; });
+    assert(await keep(page, 'd.pdf'), 'listed once room is made');
+    eq(await recentState(page), kept('d.pdf', 'c.pdf', 'b.pdf'), 'the oldest gone for good');
+  }, { browser: BROWSER });
+});
+
+for (const [what, secondTab, act, left] of [
+  ['Remove', false, 'remove', ['c.pdf', 'a.pdf']],
+  ['Remove in another tab', true, 'remove', ['c.pdf', 'a.pdf']],
+  ['Clear list', false, 'clear', []],
+]) {
+  await test(`Recent files: ${what} while a save that doesn't fit has made room: what was removed stays removed`, async () => {
+    await withPage(async (page, url, context) => {
+      await openApp(page, url);
+      for (const n of ['a.pdf', 'b.pdf', 'c.pdf']) await keep(page, n);
+      const other = secondTab ? await context.newPage() : page;
+      if (secondTab) await openApp(other, url);
+      // The id taken while it is listed, and the database open, as on a screen showing the list.
+      const id = await other.evaluate(async () => (await (await import('./js/core/recent.js')).listRecent()).find((f) => f.name === 'b.pdf').id);
+      await fullStorage(page);
+      await page.evaluate(() => { window.__stall = true; });
+      const saving = keep(page, 'big.pdf', 5000);
+      await page.waitForFunction(() => window.__stalled);
+      // Asked for now; it gets its turn when the open transaction ends.
+      await other.evaluate(async ([act, id]) => {
+        const recent = await import('./js/core/recent.js');
+        window.__removing = act === 'clear' ? recent.clearRecent() : recent.removeRecent(id);
+      }, [act, id]);
+      await page.evaluate(() => { window.__go = true; });
+      eq(await saving, null, 'the large file is not listed');
+      await other.evaluate(() => window.__removing);
+      eq(await recentState(page), kept(...left), 'what stays');
+    }, { browser: BROWSER });
+  });
+}
+
+await test('Recent files: Remove just as a file\'s copy is taken to make room: it is not held, and stays removed', async () => {
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    for (const n of ['a.pdf', 'b.pdf', 'c.pdf']) await keep(page, n);
+    await fullStorage(page);
+    // The oldest is removed between the deleting of its copy and the marking of its row.
+    await page.evaluate(async () => {
+      const recent = await import('./js/core/recent.js');
+      const id = (await recent.listRecent()).find((f) => f.name === 'a.pdf').id;
+      const del = IDBObjectStore.prototype.delete;
+      IDBObjectStore.prototype.delete = function (key) {
+        if (this.name === 'recentBytes' && key === id && !window.__removing) window.__removing = recent.removeRecent(id);
+        return del.call(this, key);
+      };
+    });
+    eq(await keep(page, 'big.pdf', 5000), null, 'the large file is not listed');
+    eq(await page.evaluate(() => window.__removing), true, 'removed');
+    eq(await recentState(page), kept('c.pdf', 'b.pdf'), 'what stays');
+  }, { browser: BROWSER });
+});
+
+await test('Recent files: a row left held by a page closed during a save is not listed or opened, and the next save deletes it', async () => {
+  await withPage(async (page, url) => {
+    await openApp(page, url);
+    await keep(page, 'a.pdf');
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve) => { const q = indexedDB.open('usugami'); q.onsuccess = () => resolve(q.result); });
+      await new Promise((resolve) => {
+        const tx = db.transaction('recent', 'readwrite');
+        tx.objectStore('recent').put({ id: 'gone', name: 'closed.pdf', type: 'application/pdf', size: 100, savedAt: Date.now(), held: 'closed-tab' });
+        tx.oncomplete = resolve;
+      });
+      db.close();
+    });
+    eq(await recentState(page), { listed: ['a.pdf 100'], rows: ['a.pdf', 'closed.pdf held'], copies: 1 }, 'not listed');
+    eq(await page.evaluate(async () => (await import('./js/core/recent.js')).getRecentBytes('gone')), null, 'not opened');
+    await keep(page, 'b.pdf');
+    eq(await recentState(page), kept('b.pdf', 'a.pdf'), 'deleted');
+  }, { browser: BROWSER });
+});
+
 await test('Recent files without storage: kept for the visit, nothing breaks', async () => {
   await withPage(async (page, url) => {
     await page.addInitScript(() => {

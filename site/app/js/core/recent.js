@@ -3,7 +3,7 @@
 // of each is kept in this browser (IndexedDB), on this device only; removing a file from the list
 // or clearing the list deletes the copies. When storage is unavailable (a private window, blocked
 // site data) the list lives in memory for this visit; when it is full, the oldest files make room,
-// and a file too large to keep isn't listed. Nothing here ever throws to its caller.
+// and a file too large to keep isn't listed (and takes nothing off the list). Nothing here ever throws to its caller.
 //
 // A copy that needs a password to open is marked `locked: true` and nothing more: the password, a
 // hint of it or its length is never kept.
@@ -150,6 +150,72 @@ async function readAll(db) {
   return transact(db, 'readonly', ({ list }) => req(list.getAll()));
 }
 
+// Making room keeps a file's row on the list, marked `held` by the save under way, and deletes only
+// its copy. A held row is never listed or opened. removeRecent() and clearRecent() delete it like any
+// other, and it is written back only while its row is still there: what a person removed meanwhile,
+// in this tab or another, never comes back.
+
+/** Deletes the held rows of a save that never finished (its page was closed). */
+function dropHeld(db) {
+  return transact(db, 'readwrite', async ({ list }) => {
+    for (const f of await req(list.getAll())) if (f.held) list.delete(f.id);
+  });
+}
+
+/**
+ * The oldest file makes room: resolves with { id, value } (its copy, to write back should the new
+ * file not fit after all; null when it isn't to come back), or null when there is none left.
+ */
+async function makeRoom(db, token) {
+  // The copy goes first, on its own: in full storage the mark can't be written beside it.
+  const taken = await transact(db, 'readwrite', async ({ list, bytes: store }) => {
+    const oldest = sortNewest(await req(list.getAll())).filter((f) => !f.held).pop();
+    if (!oldest) return null;
+    const value = await req(store.get(oldest.id));
+    store.delete(oldest.id);
+    return { id: oldest.id, value };
+  });
+  if (!taken) return null;
+  // Then the mark, on the row only if nobody has removed it in between.
+  try {
+    await transact(db, 'readwrite', async ({ list }) => {
+      const row = await req(list.get(taken.id));
+      if (!row) taken.value = null;
+      else if (taken.value) list.put({ ...row, held: token });
+      else list.delete(taken.id);
+    });
+  } catch (e) {
+    if (!isQuotaError(e)) throw e;
+    // Not even the mark can be written: the file goes for good.
+    await transact(db, 'readwrite', ({ list }) => { list.delete(taken.id); });
+    taken.value = null;
+  }
+  return taken;
+}
+
+/** Writes back, newest first, the copies of the files that made room for one that then didn't fit. */
+async function putBack(db, held, token) {
+  for (const { id, blob } of held.reverse()) {
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      // One transaction: the row is looked at and the copy written with nothing in between.
+      await transact(db, 'readwrite', async ({ list, bytes: store }) => {
+        const row = await req(list.get(id));
+        if (row?.held !== token) return;
+        delete row.held;
+        list.put(row);
+        store.put(bytes, id);
+      });
+    } catch {
+      // Storage has filled up with other things meanwhile.
+    }
+  }
+  if (held.length) changed();
+}
+
+// One save at a time in this page: a save takes any other's held rows for a closed page's.
+let saving = Promise.resolve();
+
 /**
  * Puts `outputFile` on top of the list: a file the user saved (Save, Save as, Save to folder),
  * kept in this browser. Saved again with the same name and contents, it moves up rather than
@@ -158,7 +224,18 @@ async function readAll(db) {
  * @returns {Promise<string|null>} the id of its entry (the one there already when it only moved up),
  *   or null when it isn't listed
  */
-export async function addRecent(outputFile) {
+export function addRecent(outputFile) {
+  let file = outputFile;
+  // The copy is taken now: the caller may reuse its bytes.
+  const given = asBytes(outputFile?.bytes);
+  if (given) file = { name: outputFile.name, type: outputFile.type, hasPassword: outputFile.hasPassword, bytes: given.slice() };
+  const saved = saving.then(() => add(file));
+  saving = saved;
+  return saved;
+}
+
+/** addRecent's work; never rejects. */
+async function add(outputFile) {
   try {
     const bytes = asBytes(outputFile?.bytes);
     if (!outputFile?.name || !bytes) return null;
@@ -181,43 +258,50 @@ export async function addRecent(outputFile) {
       changed();
       return same?.id ?? entry.id;
     }
-    // The copy is taken now: the caller may reuse its bytes.
-    const copy = bytes.slice();
-    for (let attempt = 0; attempt < MAX_RECENT + 1; attempt++) {
-      try {
-        const id = await transact(db, 'readwrite', async ({ list, bytes: store }) => {
-          const all = sortNewest(await req(list.getAll()));
-          for (const f of all) {
-            if (f.name === name && f.size === copy.length && sameBytes(await req(store.get(f.id)), copy)) {
-              f.savedAt = entry.savedAt;
-              if (entry.locked) f.locked = true;
-              list.put(f);
-              return f.id;
+    await dropHeld(db).catch(() => {});
+    // What made room, kept aside: a file that never fits takes nothing off the list.
+    const token = newId();
+    const held = [];
+    let listed = null;
+    try {
+      for (let attempt = 0; listed === null && attempt < MAX_RECENT + 1; attempt++) {
+        try {
+          listed = await transact(db, 'readwrite', async ({ list, bytes: store }) => {
+            const rows = sortNewest(await req(list.getAll()));
+            // It fits (or this is all undone): those that made room go for good.
+            for (const f of rows) if (f.held === token) list.delete(f.id);
+            const all = rows.filter((f) => !f.held);
+            for (const f of all) {
+              if (f.name === name && f.size === bytes.length && sameBytes(await req(store.get(f.id)), bytes)) {
+                f.savedAt = entry.savedAt;
+                if (entry.locked) f.locked = true;
+                list.put(f);
+                return f.id;
+              }
             }
-          }
-          list.put(entry);
-          store.put(copy, entry.id);
-          for (const old of all.slice(MAX_RECENT - 1)) {
-            list.delete(old.id);
-            store.delete(old.id);
-          }
-          return entry.id;
-        });
-        changed();
-        return id;
-      } catch (e) {
-        if (!isQuotaError(e)) return null;
-        // Storage is full: the oldest file makes room, then the save is tried again.
-        const all = sortNewest(await readAll(db));
-        const oldest = all[all.length - 1];
-        if (!oldest) return null;
-        await transact(db, 'readwrite', ({ list, bytes: store }) => {
-          list.delete(oldest.id);
-          store.delete(oldest.id);
-        });
-        changed();
+            list.put(entry);
+            store.put(bytes, entry.id);
+            for (const old of all.slice(MAX_RECENT - 1)) {
+              list.delete(old.id);
+              store.delete(old.id);
+            }
+            return entry.id;
+          });
+          changed();
+        } catch (e) {
+          if (!isQuotaError(e)) break;
+          // Storage is full: the oldest file makes room, then the save is tried again.
+          const made = await makeRoom(db, token);
+          if (!made) break;
+          // As a Blob, which the browser need not hold in memory.
+          if (made.value) held.push({ id: made.id, blob: new Blob([made.value]) });
+          changed();
+        }
       }
+    } finally {
+      if (listed === null) await putBack(db, held, token);
     }
+    return listed;
   } catch {
     // Recent files is a convenience: saving the file itself has already happened.
   }
@@ -231,7 +315,7 @@ export async function addRecent(outputFile) {
 export async function listRecent() {
   try {
     const db = await openDb();
-    const all = sortNewest(await readAll(db));
+    const all = sortNewest(await readAll(db)).filter((f) => !f.held);
     return all.slice(0, MAX_RECENT).map(({ id, name, type, size, savedAt, locked }) => ({
       id, name, type, size, savedAt, ...(locked === true ? { locked } : {}),
     }));
@@ -249,7 +333,7 @@ export async function getRecentBytes(id) {
   try {
     const db = await openDb();
     if (!db) return memory.bytes.get(id)?.slice() ?? null;
-    const value = await transact(db, 'readonly', ({ bytes }) => req(bytes.get(id)));
+    const value = await transact(db, 'readonly', async ({ list, bytes }) => ((await req(list.get(id)))?.held ? null : req(bytes.get(id))));
     if (value instanceof Uint8Array) return value;
     if (value instanceof ArrayBuffer) return new Uint8Array(value);
     if (value && typeof Blob !== 'undefined' && value instanceof Blob) return new Uint8Array(await value.arrayBuffer());
