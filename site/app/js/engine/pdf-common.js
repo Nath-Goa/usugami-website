@@ -28,7 +28,24 @@ const encryptedDocs = new WeakSet();
  * @param {Uint8Array} bytes
  * @param {{ password?: string, unmark?: boolean, parseSpeed?: number }} [options]
  */
-export async function loadPdf(bytes, { password, unmark = true, parseSpeed } = {}) {
+export async function loadPdf(bytes, options = {}) {
+  try {
+    return await loadWith(bytes, options);
+  } catch (e) {
+    // pdf-lib takes a password for revision 5 byte by byte, not as UTF-8 as the standard says and
+    // Android does, so one beyond ASCII is tried once more as its UTF-8 bytes.
+    const { password } = options;
+    if (!(e instanceof PasswordError) || !/[^\x00-\x7f]/.test(password ?? '')) throw e;
+    const asBytes = Array.from(new TextEncoder().encode(password), (b) => String.fromCharCode(b)).join('');
+    try {
+      return await loadWith(bytes, { ...options, password: asBytes });
+    } catch (again) {
+      throw again instanceof PasswordError ? e : again;
+    }
+  }
+}
+
+async function loadWith(bytes, { password, unmark = true, parseSpeed } = {}) {
   let doc;
   try {
     doc = await PDFDocument.load(bytes, {
@@ -41,7 +58,7 @@ export async function loadPdf(bytes, { password, unmark = true, parseSpeed } = {
     if (e instanceof EncryptedPDFError || /encrypt/i.test(e?.message ?? '')) {
       // Encrypted with an empty user password (only an owner password): opens without asking.
       if (password == null) {
-        const opened = await loadPdf(bytes, { password: '', unmark, parseSpeed });
+        const opened = await loadWith(bytes, { password: '', unmark, parseSpeed });
         encryptedDocs.add(opened);
         return opened;
       }

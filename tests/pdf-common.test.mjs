@@ -590,6 +590,13 @@ await test('protected: a clear crypt filter of the source is not carried over', 
   eq([Buffer.from(read.contents).toString('latin1'), read.dict.has(N('Filter')), read.dict.has(N('DecodeParms'))], [XMP, false, false], 'as it was');
 });
 
+// Made with qpdf --force-R5: revision 5 takes the password as UTF-8, as revision 6 does.
+await test('a revision 5 file opens with a password beyond ASCII, the user\'s or the owner\'s', async () => {
+  const bytes = new Uint8Array(await fixture('locked-r5.pdf'));
+  for (const password of ['pässwort 7', 'Schlüssel']) eq((await load(bytes, password)).getTitle(), 'Revision five', password);
+  for (const password of ['passwort 7', 'pÃ¤sswort 8', 'Schlussel']) assert((await rejection(load(bytes, password))) instanceof PasswordError, `${password} is wrong`);
+});
+
 await test('an encrypted file keeps its details, and metadata left in the clear reads as written', async () => {
   // Our own output has a cross-reference stream: its trailer names /Info.
   const out = await protect(await notesSource(true));
