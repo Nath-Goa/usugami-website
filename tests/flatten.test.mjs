@@ -902,6 +902,39 @@ await withPage(async (page, url) => {
     console.log(`ok a radio group with numbers for export texts${need ? ', drawn as the form asks' : ''}`);
   }
 
+  // --- Two choices with one value in a drop-down ---------------------------------------------
+  // /I says which of the two is picked, and its name is the one to draw (engine/form/choice-list.js
+  // labelFor), by Flatten and by Fill PDF form when the form asks for a field it wasn't given.
+  {
+    const doc = await PDFDocument.create();
+    const sheet = doc.addPage([300, 300]);
+    const acro = newForm(doc, helvetica(doc), { NeedAppearances: true });
+    fieldsOf(doc, acro).push(annot(doc, sheet, {
+      Type: 'Annot', Subtype: 'Widget', FT: 'Ch', Ff: 1 << 17, T: PDFString.of('country'), Rect: [50, 200, 250, 224], F: 4,
+      V: PDFString.of('ch'), I: [1],
+      Opt: [[PDFString.of('ch'), PDFString.of('Switzerland')], [PDFString.of('ch'), PDFString.of('China')]],
+    }));
+    textField(doc, sheet, acro, 'name', [50, 100, 250, 124]);
+    const source = await doc.save({ updateFieldAppearances: false });
+    const filled = await page.evaluate(async ({ base, bytes }) => {
+      const { formDetails, fillForm } = await import(new URL('app/js/engine/fill-form.js', base).href);
+      const input = { name: 'choices.pdf', bytes: Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0)) };
+      const { id } = (await formDetails(input)).fields.find((f) => f.label === 'name');
+      const out = await fillForm(input, { changes: new Map([[id, { words: 'Ann' }]]) });
+      let s = '';
+      for (let i = 0; i < out.bytes.length; i += 0x8000) s += String.fromCharCode(...out.bytes.subarray(i, i + 0x8000));
+      return btoa(s);
+    }, { base: url, bytes: b64(source) });
+    // The filled copy no longer asks, so flattening it shows the look Fill PDF form drew.
+    for (const [what, bytes] of [['Flatten PDF', source], ['Fill PDF form', new Uint8Array(Buffer.from(filled, 'base64'))]]) {
+      const out = await flatten(page, url, { name: 'choices.pdf', bytes });
+      assert(!out.error && out.keptFields === 0, `${what}: flattened: ${out.message}`);
+      const [text] = await page.evaluate(async (bytes) => (await window.__flat.render(Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0)))).map((p) => p.text), b64(out.bytes));
+      assert(text.includes('China') && !text.includes('Switzerland'), `${what} draws the choice /I names: ${text}`);
+    }
+    console.log('ok two choices with one value');
+  }
+
   // --- bakeUnder: what Edit PDF and Sign PDF draw over goes into the page first --------------
   {
     const result = await page.evaluate(async ({ base, bytes }) => {
