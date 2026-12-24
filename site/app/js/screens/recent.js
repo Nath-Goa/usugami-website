@@ -59,7 +59,7 @@ export function savedWhen(time, now = new Date()) {
 /** The file as the kit's output functions take it, or null when its copy is gone. */
 async function outputFile(file) {
   const bytes = await getRecentBytes(file.id);
-  return bytes ? { name: file.name, type: file.type, bytes } : null;
+  return bytes ? { name: file.name, type: file.type, bytes, ...(file.locked ? { hasPassword: true } : {}) } : null;
 }
 
 /** Says the file can't be opened any more, and offers to take it off the list. */
@@ -157,9 +157,9 @@ export function kindIcon(type) {
 /**
  * A file on the list (RecentFileRow), a slice of the list's one sheet: an icon for its kind, its
  * name (two lines at most), when it was saved and its size. A tap anywhere on the row opens it; its
- * menu also shares it (where this browser can share files), prints it (a PDF, where the browser
- * can print) or takes it off the list.
- * @param {{ id: string, name: string, type: string, size: number, savedAt: number }} file
+ * menu also shares it (where this browser can share files), prints it (a PDF without a password,
+ * where the browser can print) or takes it off the list.
+ * @param {{ id: string, name: string, type: string, size: number, savedAt: number, locked?: true }} file
  */
 export function recentRow(file, now = new Date()) {
   const when = savedWhen(file.savedAt, now);
@@ -173,7 +173,7 @@ export function recentRow(file, now = new Date()) {
     menu(more, [
       { label: t('open'), icon: 'open_in_new', onClick: () => failSoftly(openRecent(file)) },
       canShare() ? { label: t('share'), icon: 'share', onClick: () => failSoftly(shareRecent(file), 'web_share_failed') } : null,
-      isPdf(file) && canPrint() ? { label: t('print'), icon: 'print', onClick: () => failSoftly(printRecent(file)) } : null,
+      isPdf(file) && !file.locked && canPrint() ? { label: t('print'), icon: 'print', onClick: () => failSoftly(printRecent(file)) } : null,
       { label: t('recent_remove'), icon: 'remove_circle_outline', onClick: () => removeRecent(file.id) },
     ].filter(Boolean));
   });

@@ -1449,6 +1449,64 @@ await test('Recent files without storage: kept for the visit, nothing breaks', a
   }, { browser: BROWSER });
 });
 
+await test('Recent files: a copy with a password is listed as locked, a flag and nothing more; no Print for it', async () => {
+  await withPage(async (page, url) => {
+    await fakeTools(page);
+    await page.route('**/app/js/core/print.js', (route) => route.fulfill({
+      status: 200,
+      contentType: 'text/javascript',
+      body: 'export function canPrint() { return true; } export async function printPdf() {} export async function forgetPrinted() {}',
+    }));
+    await openApp(page, url);
+    const r = await page.evaluate(async () => {
+      const recent = await import('./js/core/recent.js');
+      // An entry as the version before stored it: no `locked`.
+      await recent.listRecent();
+      const db = await new Promise((done) => { const q = indexedDB.open('usugami'); q.onsuccess = () => done(q.result); });
+      const tx = (stores, mode, fn) => new Promise((done) => { const t = db.transaction(stores, mode); const out = fn(t); t.oncomplete = () => done(out.result); });
+      await tx(['recent', 'recentBytes'], 'readwrite', (t) => {
+        t.objectStore('recentBytes').put(new Uint8Array([37, 80, 68, 70]), 'old');
+        return t.objectStore('recent').put({ id: 'old', name: 'Old.pdf', type: 'application/pdf', size: 4, savedAt: 1 });
+      });
+      const locked = { name: 'Locked.pdf', type: 'application/pdf', bytes: new Uint8Array([1, 2, 3]), hasPassword: true, password: 'hunter2' };
+      const id = await recent.addRecent(locked);
+      const again = await recent.addRecent(locked);
+      const plain = await recent.addRecent({ name: 'Plain.pdf', type: 'application/pdf', bytes: new Uint8Array([4, 5]) });
+      const stored = await tx(['recent'], 'readonly', (t) => t.objectStore('recent').getAll());
+      const listed = await recent.listRecent();
+      const version = db.version;
+      db.close();
+      return {
+        ids: [typeof id, id === again, plain !== id, await recent.addRecent({ name: '', bytes: new Uint8Array(1) })],
+        keys: Object.fromEntries(stored.map((f) => [f.name, Object.keys(f).sort().join()])),
+        flags: Object.fromEntries(stored.map((f) => [f.name, f.locked ?? null])),
+        listed: Object.fromEntries(listed.map((f) => [f.name, f.locked ?? null])),
+        version,
+      };
+    });
+    eq(r.ids, ['string', true, true, null], 'the entry\'s id, the same when it moves up, null when not listed');
+    const fields = 'id,name,savedAt,size,type';
+    eq([r.keys['Locked.pdf'], r.keys['Plain.pdf'], r.keys['Old.pdf']], ['id,locked,name,savedAt,size,type', fields, fields], 'one new field, on a locked entry only');
+    eq([r.flags['Locked.pdf'], r.listed['Locked.pdf'], r.listed['Plain.pdf'], r.listed['Old.pdf'], r.version], [true, true, null, null, 1], 'a boolean; an old entry is not locked; the same database');
+    await page.waitForFunction(() => document.querySelectorAll('.home-recent .recent-row').length === 3);
+    const menuOf = async (name) => {
+      await page.click(`.home-recent .recent-row:has-text("${name}") .recent-menu`);
+      const items = await page.$$eval('.ui-menu [role="menuitem"]', (els) => els.map((e) => e.textContent.trim()));
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ui-menu', { state: 'detached' });
+      return items;
+    };
+    for (const [name, printed] of [['Locked.pdf', false], ['Plain.pdf', true], ['Old.pdf', true]]) {
+      const items = await menuOf(name);
+      assert(items.includes('Print') === printed && items.includes('Open') && items.includes('Remove from list'), `${name}: ${items.join(', ')}`);
+    }
+    // Open goes the ordinary way: the reader, which asks for the password.
+    await page.click('.home-recent .recent-row:has-text("Locked.pdf") .recent-open');
+    await onScreen(page, 'tool', 'reader');
+    eq(await page.evaluate(() => window.__tool.files), ['Locked.pdf'], 'opened in the reader');
+  }, { browser: BROWSER });
+});
+
 await test('files shared to the app: PDFs to Choose a tool, images and documents to their tool, others named', async () => {
   const pdf1 = await makePdf(1);
   const pdf2 = await makePdf(3);

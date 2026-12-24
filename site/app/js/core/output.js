@@ -12,7 +12,7 @@ import { sanitizeName } from './names.js';
 import { topBar, button, iconButton, menu, snackbar, alertDialog, progressDialog, uid, sheet, listItem } from './ui.js';
 import { seal, stackCount } from './pagegrid.js';
 import { UserError, CancelledError, checkCancelled } from './errors.js';
-import { canPrint, printPdf } from './print.js';
+import { canPrint, printPdf, forgetPrinted } from './print.js';
 import {
   ResultMarker, markCard, drawFirstPage, getMarkSetting, wantedMark, setMarkOn, setMarkStyle, onMarkSettingChange,
 } from './result-mark.js';
@@ -21,6 +21,11 @@ const PDF = 'application/pdf';
 const ZIP = 'application/zip';
 
 const isPdf = (file) => (file.type || PDF).toLowerCase() === PDF;
+/**
+ * A PDF that can be read here (PdfFile.isPlainPdf): one with a password (Protect PDF's, whose
+ * password isn't kept) is never previewed, counted, marked or printed.
+ */
+const isPlainPdf = (file) => isPdf(file) && !file.hasPassword;
 
 /** At most this many characters of a text file show on its card (ExportText.PREVIEW_CHARS). */
 export const TEXT_PREVIEW_CHARS = 20_000;
@@ -52,6 +57,10 @@ const LABEL_MIN_PX = 11;
 
 /** The results whose arrival has played, by their first file: it plays once per result. */
 const greeted = new WeakSet();
+/** The results whose warning has been read out. */
+const warned = new WeakSet();
+/** How long after a warning's sheet is in the page its words go in. */
+const ANNOUNCE_MS = 100;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -91,11 +100,15 @@ function asFile(file) {
   return new File([file.bytes], file.name, { type: file.type || PDF, lastModified: Date.now() });
 }
 
-/** Puts a saved file on Recent files, if the shell's list is there; a failure there doesn't matter. */
-async function addToRecent(file) {
+/**
+ * Puts a saved file on Recent files, if the shell's list is there; a failure there doesn't matter.
+ * `onRecent(id)` is told of its entry.
+ */
+async function addToRecent(file, onRecent) {
   try {
     const recent = await import('./recent.js');
-    await recent.addRecent({ name: file.name, type: file.type || PDF, bytes: file.bytes, size: file.bytes.length });
+    const id = await recent.addRecent({ name: file.name, type: file.type || PDF, bytes: file.bytes, size: file.bytes.length, hasPassword: !!file.hasPassword });
+    if (id) onRecent?.(id);
   } catch {
     // No list in this browser (private mode, say): the file is saved all the same.
   }
@@ -105,6 +118,17 @@ async function addToRecent(file) {
 // Opening, sharing, saving
 
 const objectUrls = new Set();
+// Downloads' URLs: each has its 60 s whatever screen shows; only forget() takes them sooner.
+const downloadUrls = new Set();
+
+// The Recent files entries each result put on the list, by its first file, so a screen showing the
+// result again still knows them.
+const listedByResult = new WeakMap();
+
+// The preview open over a result, and how many times results have been forgotten: a preview still
+// loading then doesn't open.
+let preview = null;
+let forgotten = 0;
 
 function objectUrl(file) {
   const url = URL.createObjectURL(new Blob([file.bytes], { type: file.type || PDF }));
@@ -117,18 +141,19 @@ function objectUrl(file) {
 /**
  * Saves `file` ({ name, bytes, type }) into the browser's downloads, under its name, and lists it
  * on Recent files (unless `recent` is false). The browser picks a free name if one is taken
- * ("Report (1).pdf").
- * @param {{ recent?: boolean }} [options]
+ * ("Report (1).pdf"). `onRecent(id)` is told of its entry on the list.
+ * @param {{ recent?: boolean, onRecent?: (id: string) => void }} [options]
  * @returns {Promise<void>}
  */
-export async function download(file, { recent = true } = {}) {
+export async function download(file, { recent = true, onRecent } = {}) {
   const url = URL.createObjectURL(new Blob([file.bytes], { type: file.type || PDF }));
+  downloadUrls.add(url);
   const a = h('a', { href: url, download: file.name, rel: 'noopener', style: 'display:none' });
   document.body.append(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
-  if (recent) await addToRecent(file);
+  setTimeout(() => { URL.revokeObjectURL(url); downloadUrls.delete(url); }, 60 * 1000);
+  if (recent) await addToRecent(file, onRecent);
 }
 
 /**
@@ -150,23 +175,29 @@ export function openFile(file) {
 /**
  * Opens a file of a result: a PDF in the reader's preview (tools/reader/preview.js, loaded when
  * first asked for), over the screen, with Back closing it and the focus going back to
- * `returnFocus`; anything else, or a PDF where the preview can't load (offline before the reader
- * was ever used, say), as openFile does. Open always does something.
+ * `returnFocus`; anything else, a PDF with a password (the browser's viewer asks for it), or a PDF
+ * where the preview can't load (offline before the reader was ever used, say), as openFile does.
+ * Open always does something.
  * @param {{ name: string, bytes: Uint8Array, type?: string }} file
  * @param {{ returnFocus?: HTMLElement }} [options]
  * @returns {Promise<void>}
  */
 export async function openResultFile(file, { returnFocus } = {}) {
-  if (isPdf(file)) {
+  const before = forgotten;
+  if (isPlainPdf(file)) {
     try {
       const { openPreview } = await import('../tools/reader/preview.js');
-      openPreview(file, { returnFocus });
+      if (forgotten !== before) return;
+      const shown = openPreview(file, { returnFocus });
+      preview = shown ?? null;
+      // Closed, it is let go of: it holds the file.
+      shown?.closed?.then(() => { if (preview === shown) preview = null; });
       return;
     } catch {
       // The preview couldn't load or open: the browser's own tab.
     }
   }
-  openFile(file);
+  if (forgotten === before) openFile(file);
 }
 
 /**
@@ -195,11 +226,11 @@ function pickerType(file) {
 /**
  * Saves `file` where the user chooses with the browser's "Save as" picker, and lists it on Recent
  * files. Where there is no picker it is downloaded instead. Resolves true when saved, false when the
- * picker was cancelled.
+ * picker was cancelled. `onRecent(id)` is told of its entry on the list.
  */
-export async function saveAs(file) {
+export async function saveAs(file, { onRecent } = {}) {
   if (!canSaveAs()) {
-    await download(file);
+    await download(file, { onRecent });
     return true;
   }
   let handle;
@@ -210,7 +241,7 @@ export async function saveAs(file) {
     throw e;
   }
   await writeTo(handle, file.bytes);
-  await addToRecent({ ...file, name: handle.name || file.name });
+  await addToRecent({ ...file, name: handle.name || file.name }, onRecent);
   return true;
 }
 
@@ -287,13 +318,14 @@ function folderName(name) {
  * `onCopied` before it failed: saving into that folder again copies only the files that aren't
  * there (not copied yet, or gone from it since), rather than adding "Name (1).pdf".
  * `onCopied(index, name, dir)` is told of each copy as soon as it is in the folder (PdfSaver's
- * onCopied). When a file can't be written (the storage filled up), the empty file made for it is
- * removed and the error thrown; the copies made before it stay.
+ * onCopied), and `onRecent(id)` of each entry on Recent files. When a file can't be written (the
+ * storage filled up), the empty file made for it is removed and the error thrown; the copies made
+ * before it stay.
  * @returns {Promise<{ dir: FileSystemDirectoryHandle|null, names: (string|null)[] }|null>}
  */
-export async function saveToFolder(files, { earlier, onCopied } = {}) {
+export async function saveToFolder(files, { earlier, onCopied, onRecent } = {}) {
   if (!canSaveToFolder()) {
-    for (const f of files) await download(f);
+    for (const f of files) await download(f, { onRecent });
     return { dir: null, names: files.map((f) => f.name) };
   }
   let dir;
@@ -343,7 +375,7 @@ export async function saveToFolder(files, { earlier, onCopied } = {}) {
       try { await dir.removeEntry(name); } catch { /* not there, or not removable */ }
       throw e;
     }
-    await addToRecent({ ...f, name });
+    await addToRecent({ ...f, name }, onRecent);
     names.push(name);
     onCopied?.(i, name, dir);
   }
@@ -537,6 +569,7 @@ const pageCounts = new WeakMap();
 /** The number of pages of a PDF output, counted by pdf.js once (and only when asked). */
 async function countPages(file) {
   if (typeof file.pageCount === 'number') return file.pageCount;
+  if (file.hasPassword) return null;
   if (pageCounts.has(file)) return pageCounts.get(file);
   const promise = (async () => {
     const { openPdfJs } = await import('../lib/pdfjs.js');
@@ -654,12 +687,30 @@ function settle(ms, signal) {
  * With 'images', each of several PDFs has an Open button of its own and no Share or Save, as the
  * app's Images to PDF.
  *
+ * A PDF with `hasPassword` (Protect PDF's) is never read: no watermark card, no Print, no page
+ * count but its `pageCount`, and Open opens the browser's own tab, whose viewer asks for the
+ * password. Share and the saves are as ever.
+ *
+ * `warning` ({ text, action?, onAction? }): a sheet right after the files, before the watermark's
+ * card, that stays as long as the result shows: an info glyph in the error colour, `text` (read out
+ * once by a screen reader, when the result first shows) and, with `action`, a text button calling
+ * onAction(), off while the result is saving, zipping or marking.
+ *
  * Returns the screen: el.isSaved(), el.destroy(), el.files (the files as they show now, which
- * Open, Share, Save and the ZIP file use), el.ready (a promise of them once ready), el.markCard.
+ * Open, Share, Save and the ZIP file use), el.ready (a promise of them once ready), el.markCard,
+ * el.forget().
+ *
+ * el.forget() drops the result for good, for a result that must not be had again (Redact PDF's
+ * redo): it stops what is under way, waits for a save already started, closes the preview, revokes
+ * every object URL (the downloads' too), clears the print frame and layer, takes the entries this
+ * result put on Recent files off it with their copies, and empties the bytes of the files it was
+ * given and of every version made of them. The screen's actions are off afterwards: show another
+ * in its place. Rejects when an entry couldn't be removed. What was downloaded, saved or shared
+ * can't be taken back.
  */
 export function showResult(root, {
   files, title, message, details, onStartOver, onBack, zipName, passwordRemoved = false, heading, onReady, wording = 'pdf',
-  text, notes,
+  text, notes, warning,
 } = {}) {
   clear(root);
   const marker = new ResultMarker(files);
@@ -680,6 +731,24 @@ export function showResult(root, {
   let marking = false;
   let inFolder = null;
   let destroyed = false;
+  // Forgotten: nothing starts any more.
+  let gone = false;
+  let forgetting = null;
+  // Work under way that reads or lists the result: forget() waits for it.
+  const pending = new Set();
+  const track = (promise) => {
+    pending.add(promise);
+    const done = () => pending.delete(promise);
+    promise.then(done, done);
+    return promise;
+  };
+  const listed = (files[0] && listedByResult.get(files[0])) ?? new Set();
+  if (files[0]) listedByResult.set(files[0], listed);
+  const onRecent = (id) => listed.add(id);
+  // What holds bytes beyond the screen: a ZIP file made, its "ready to share" message, its maker.
+  const zips = [];
+  let zipReady = null;
+  let zipController = null;
   let unsavedTimer = 0;
   const rows = [];
   // Saving waits for a save, a ZIP file or the watermark; sharing for a ZIP file or the watermark;
@@ -704,7 +773,7 @@ export function showResult(root, {
     setting: getMarkSetting(),
     onOn: (on) => { if (!busy && !zipping) setMarkOn(on); },
     onStyle: (style) => { if (!busy && !zipping) setMarkStyle(style); },
-    page: async () => drawFirstPage(await marker.firstMade()),
+    page: () => (gone ? null : track(marker.firstMade().then(drawFirstPage))),
   }) : null;
   const content = h('div', { class: 'ui-result-content' }, headingEl, single ? null : card, list, single ? card : null);
   // The screen's main landmark while it shows (the tool's own <main> is taken away with the rest),
@@ -732,12 +801,12 @@ export function showResult(root, {
   let lostFocus = null;
   const refresh = () => {
     const active = document.activeElement;
-    for (const btn of busyButtons) btn.disabled = busy || zipping || marking;
-    for (const btn of zipBlocked) btn.disabled = zipping || marking;
-    for (const btn of markBlocked) btn.disabled = marking;
+    for (const btn of busyButtons) btn.disabled = busy || zipping || marking || gone;
+    for (const btn of zipBlocked) btn.disabled = zipping || marking || gone;
+    for (const btn of markBlocked) btn.disabled = marking || gone;
     if (bar.back) bar.back.disabled = busy;
     if (startOver) startOver.disabled = busy;
-    card?.setEnabled(!busy && !zipping);
+    card?.setEnabled(!busy && !zipping && !gone);
     if (active?.disabled && screen.contains(active)) lostFocus = active;
     if (lostFocus && !lostFocus.disabled) {
       const now = document.activeElement;
@@ -792,20 +861,22 @@ export function showResult(root, {
   };
 
   /** Runs a save: the other buttons wait, a failure says so. */
-  const run = async (fn, failure = 'msg_save_failed') => {
-    if (busy || marking) return;
+  const run = (fn, failure = 'msg_save_failed') => {
+    if (busy || marking || gone) return Promise.resolve();
     setBusy(true);
-    try {
-      await fn();
-    } catch (e) {
-      if (!(e instanceof CancelledError)) snackbar(e instanceof UserError ? t(e.key, ...e.args) : t(failure));
-    } finally {
-      setBusy(false);
-    }
+    return track((async () => {
+      try {
+        await fn();
+      } catch (e) {
+        if (!(e instanceof CancelledError)) snackbar(e instanceof UserError ? t(e.key, ...e.args) : t(failure));
+      } finally {
+        setBusy(false);
+      }
+    })());
   };
 
   const doShare = async (sharing) => {
-    if (marking) return;
+    if (marking || gone) return;
     try {
       await share(sharing);
     } catch (e) {
@@ -815,7 +886,7 @@ export function showResult(root, {
 
   // Print: not while the watermark changes the PDF; reading it doesn't disturb a save.
   const doPrint = async (file) => {
-    if (marking) return;
+    if (marking || gone) return;
     try {
       await printPdf(file);
     } catch (e) {
@@ -825,24 +896,25 @@ export function showResult(root, {
 
   // Open: a PDF in the reader's preview, the focus coming back to the button that opened it.
   const doOpen = (file, from) => {
-    if (marking) return;
+    if (marking || gone) return;
     openResultFile(file, { returnFocus: from });
   };
 
   // `one`: a file's own Save, which says its name with either wording (saveOneToDownloads).
   const saveDownloads = (saving, { one = false } = {}) => run(async () => {
-    for (let i = 0; i < saving.length; i++) {
-      await download(saving[i]);
+    for (let i = 0; i < saving.length && !gone; i++) {
+      await download(saving[i], { onRecent });
       // Browsers take downloads one at a time better than at once.
       if (i < saving.length - 1) await new Promise((r) => setTimeout(r, 250));
     }
+    if (gone) return;
     markSaved(saving);
     if (wording !== 'images' && !one) snackbar(t('pdf_saved_downloads'));
     else snackbar(saving.length === 1 ? t('msg_saved_downloads', saving[0].name) : tp('msg_saved_downloads_many', saving.length, saving.length));
   });
 
   const saveOneAs = (file) => run(async () => {
-    if (await saveAs(file)) {
+    if (await saveAs(file, { onRecent })) {
       markSaved([file]);
       snackbar(t('msg_saved'));
     }
@@ -856,6 +928,7 @@ export function showResult(root, {
     let r;
     try {
       r = await saveToFolder(saving, {
+        onRecent,
         earlier: inFolder,
         onCopied: (i, name, dir) => {
           copied.dir = dir;
@@ -873,6 +946,7 @@ export function showResult(root, {
   });
 
   const zipThen = async (then) => {
+    if (gone) return;
     if (zipping) {
       snackbar(t('zip_busy'));
       return;
@@ -880,6 +954,7 @@ export function showResult(root, {
     if (marking) return;
     const inside = current();
     const controller = new AbortController();
+    zipController = controller;
     setZipping(true);
     const dialog = progressDialog({ title: t('zip_making'), onCancel: () => controller.abort() });
     let zip = null;
@@ -895,28 +970,32 @@ export function showResult(root, {
     }
     // Still the ZIP file's work until it is saved or shared: a change of the watermark waits.
     try {
-      if (zip) await then(zip, inside);
+      if (zip && !gone) {
+        zips.push(zip);
+        await then(zip, inside);
+      }
     } finally {
       setZipping(false);
     }
   };
+  const zipWith = (then) => () => track(zipThen(then));
 
-  const zipShare = () => zipThen(async (zip) => {
+  const zipShare = zipWith(async (zip) => {
     try {
       await share([zip]);
     } catch (e) {
       // Made too slowly for the browser to still count the tap: one more tap shares it.
-      if (e.notAllowed) snackbar(t('web_zip_ready'), { action: t('share'), onAction: () => doShare([zip]) });
+      if (e.notAllowed) zipReady = snackbar(t('web_zip_ready'), { action: t('share'), onAction: () => doShare([zip]) });
       else snackbar(t('web_share_failed'));
     }
   });
-  const zipDownload = () => zipThen((zip, inside) => run(async () => {
-    await download(zip);
+  const zipDownload = zipWith((zip, inside) => run(async () => {
+    await download(zip, { onRecent });
     markSaved(inside);
     snackbar(t('msg_saved_downloads', zip.name));
   }, 'zip_failed'));
-  const zipSaveAs = () => zipThen((zip, inside) => run(async () => {
-    if (await saveAs(zip)) {
+  const zipSaveAs = zipWith((zip, inside) => run(async () => {
+    if (await saveAs(zip, { onRecent })) {
       markSaved(inside);
       snackbar(t('msg_saved'));
     }
@@ -933,7 +1012,7 @@ export function showResult(root, {
       onPrint: () => doPrint(row.file),
       onShare: () => doShare([row.file]),
       onSave: (anchor) => {
-        if (marking) return;
+        if (marking || gone) return;
         if (!canSaveAs()) { saveDownloads([row.file], { one: true }); return; }
         menu(anchor, [
           { label: t('save_to_downloads'), icon: 'download', onClick: () => saveDownloads([row.file], { one: true }) },
@@ -964,7 +1043,7 @@ export function showResult(root, {
     (async () => {
       for (let i = FIRST_ROWS; i < files.length;) {
         await yieldToUI();
-        if (destroyed) return;
+        if (destroyed || gone) return;
         const batch = document.createDocumentFragment();
         for (const end = Math.min(files.length, i + ROW_BATCH); i < end; i++) batch.append(makeRow(i).el);
         list.append(batch);
@@ -980,6 +1059,19 @@ export function showResult(root, {
     textCard = resultTextCard(text);
     busyButtons.push(textCard.copyButton);
     content.append(textCard.el);
+  }
+
+  // The warning, right after the files: before the watermark's card under one file, and so before
+  // everything that saves or shares. Its words go in once the result is ready (below).
+  let warningText = null;
+  if (warning) {
+    // Its own live region, empty until then: a change in it is what a screen reader reads out.
+    warningText = h('p', { class: 'ui-result-alert-text', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const act = warning.action
+      ? button({ label: warning.action, variant: 'text', cls: 'ui-result-alert-action', onClick: () => { if (!busy && !zipping && !marking && !gone) warning.onAction?.(); } })
+      : null;
+    if (act) busyButtons.push(act);
+    list.after(sheet({ content: [icon('info_outline', { size: 24 }), warningText, act].filter(Boolean), cls: 'ui-result-alert' }));
   }
 
   // The notes: the tool's message and the password's, then each of `notes` a paragraph of its own.
@@ -1022,7 +1114,7 @@ export function showResult(root, {
     if (canSaveAs()) keep(saveRow('save_as', t('save_as'), () => saveOneAs(current()[0])));
     // A row of its own (a third button beside Open and Share wouldn't fit longer languages): off
     // only while the watermark changes the PDF, as reading it doesn't disturb a save.
-    if (printable && isPdf(files[0])) {
+    if (printable && isPlainPdf(files[0])) {
       const printRow = saveRow('print', t('print'), () => doPrint(current()[0]));
       markBlocked.push(printRow.button);
       saveRows.push(printRow);
@@ -1030,7 +1122,7 @@ export function showResult(root, {
   } else {
     if (canSaveToFolder()) keep(saveRow('save_as', t('save_all_to_folder'), saveAllToFolder));
     const zipRow = saveRow('folder_zip', t('zip_button'), () => {
-      if (marking) return;
+      if (marking || gone) return;
       const items = [];
       if (shareable) items.push({ label: t('zip_share'), icon: 'share', onClick: zipShare });
       items.push({ label: t('web_zip_download'), icon: 'download', onClick: zipDownload });
@@ -1076,9 +1168,9 @@ export function showResult(root, {
     const work = async () => {
       counting++;
       try {
-        while (counted < rows.length && screen.isConnected && !destroyed) {
+        while (counted < rows.length && screen.isConnected && !destroyed && !gone) {
           const r = rows[counted++];
-          if (r.needsCount) r.setPages(await countPages(r.file));
+          if (r.needsCount) r.setPages(await track(countPages(r.file)));
         }
       } finally {
         counting--;
@@ -1113,7 +1205,7 @@ export function showResult(root, {
    * one is under way replaces it.
    */
   function follow({ first = false, wait = true } = {}) {
-    if (destroyed) return;
+    if (destroyed || gone) return;
     job?.controller.abort();
     job = null;
     // Not while the PDFs, or a ZIP file of them, are being saved: once that is done.
@@ -1138,7 +1230,7 @@ export function showResult(root, {
     const dialog = first && marker.marksAny(wanted)
       ? progressDialog({ title: t('mark_adding'), cancellable: !!onBack, onCancel: () => controller.abort() })
       : null;
-    (async () => {
+    track((async () => {
       let outcome = null;
       try {
         if (wait) await settle(SETTLE_MS, controller.signal);
@@ -1168,7 +1260,7 @@ export function showResult(root, {
       if (outcome?.failed) snackbar(t('mark_failed'));
       if (dialog) focusHeading();
       finishReady();
-    })();
+    })());
   }
 
   let seenConnected = false;
@@ -1189,6 +1281,20 @@ export function showResult(root, {
   if (card) follow({ first: true, wait: false });
   else finishReady();
 
+  if (warningText) {
+    // Read out once, as the result first shows: not again when the same result shows again.
+    if (warned.has(key)) warningText.textContent = warning.text;
+    else {
+      // After the watermark's progress dialog, behind which nothing is heard, and a moment after
+      // the sheet is in the page, so the screen reader knows the region before it changes.
+      ready.then(() => setTimeout(() => {
+        if (destroyed || gone || !screen.isConnected) return;
+        if (key) warned.add(key);
+        warningText.textContent = warning.text;
+      }, ANNOUNCE_MS));
+    }
+  }
+
   screen.isSaved = () => saved;
   screen.destroy = () => {
     destroyed = true;
@@ -1202,7 +1308,50 @@ export function showResult(root, {
     objectUrls.clear();
     screen.remove();
   };
+  async function forget() {
+    gone = true;
+    forgotten++;
+    job?.controller.abort();
+    job = null;
+    zipController?.abort();
+    stopListening();
+    screen.onMarkSetting = null;
+    window.removeEventListener('beforeunload', guard);
+    saved = true;
+    zipReady?.dismiss();
+    preview?.close();
+    preview = null;
+    refresh();
+    await forgetPrinted();
+    // A save already started lists its file before its entries are taken off.
+    while (pending.size) await Promise.allSettled([...pending]);
+    for (const url of [...objectUrls, ...downloadUrls]) URL.revokeObjectURL(url);
+    objectUrls.clear();
+    downloadUrls.clear();
+    inFolder = null;
+    savedNames.clear();
+    textCard?.el.remove();
+    textCard = null;
+    text = null;
+    // Whoever still holds one of the files holds no bytes of it.
+    for (const file of [...files, ...marker.forget(), ...zips]) file.bytes = new Uint8Array(0);
+    zips.length = 0;
+    if (listed.size) {
+      const { removeRecent } = await import('./recent.js');
+      for (const id of [...listed]) if (await removeRecent(id)) listed.delete(id);
+      if (listed.size) throw new Error('A file of this result is still on Recent files');
+    }
+  }
+
   liveProperty(screen, 'files', current);
+  // Again after a failure, to try what was left.
+  screen.forget = () => {
+    forgetting ??= forget().catch((e) => {
+      forgetting = null;
+      throw e;
+    });
+    return forgetting;
+  };
   screen.ready = ready;
   screen.markCard = card;
   return screen;
@@ -1356,8 +1505,9 @@ function typeIcon(type) {
  */
 function fileRow(file, { single, own, shareable, printable, details, first, onOpen, onPrint, onShare, onSave }) {
   const pdf = isPdf(file);
+  const plain = isPlainPdf(file);
   // A PDF's own Print, where the browser prints.
-  const withPrint = printable && pdf && !single;
+  const withPrint = printable && plain && !single;
   const sizeLine = h('span', { class: 'ui-result-details' });
   const extraEl = h('span', { class: 'ui-result-extra' });
   const warningEl = h('span', { class: 'ui-result-warning' });
@@ -1372,7 +1522,7 @@ function fileRow(file, { single, own, shareable, printable, details, first, onOp
   const sheetEl = h('div', { class: 'ui-result-sheet' }, top);
   const look = single ? 'one' : own ? 'own' : 'glyph';
   const li = h('li', { class: `ui-result-file ui-result-file--${look}` }, sheetEl);
-  const row = { el: li, file, isPdf: pdf, needsCount: pdf && typeof file.pageCount !== 'number' };
+  const row = { el: li, file, isPdf: pdf, needsCount: plain && typeof file.pageCount !== 'number' };
   let pages = pdf && typeof file.pageCount === 'number' ? file.pageCount : null;
   row.pages = pages;
   const render = () => {

@@ -4,6 +4,9 @@
 // or clearing the list deletes the copies. When storage is unavailable (a private window, blocked
 // site data) the list lives in memory for this visit; when it is full, the oldest files make room,
 // and a file too large to keep isn't listed. Nothing here ever throws to its caller.
+//
+// A copy that needs a password to open is marked `locked: true` and nothing more: the password, a
+// hint of it or its length is never kept.
 
 /** The most files the list keeps (RecentFileList.MAX). */
 export const MAX_RECENT = 50;
@@ -13,7 +16,7 @@ const DB_VERSION = 1;
 const LIST = 'recent';
 const BYTES = 'recentBytes';
 
-/** @typedef {{ id: string, name: string, type: string, size: number, savedAt: number }} RecentFile */
+/** @typedef {{ id: string, name: string, type: string, size: number, savedAt: number, locked?: true }} RecentFile */
 
 let dbPromise = null;
 /** Used when IndexedDB can't be opened: the list for this visit only. */
@@ -150,22 +153,25 @@ async function readAll(db) {
 /**
  * Puts `outputFile` on top of the list: a file the user saved (Save, Save as, Save to folder),
  * kept in this browser. Saved again with the same name and contents, it moves up rather than
- * showing twice. The oldest go past 50.
- * @param {{ name: string, type?: string, bytes: Uint8Array }} outputFile
- * @returns {Promise<void>}
+ * showing twice. The oldest go past 50. A file with `hasPassword` is listed as locked.
+ * @param {{ name: string, type?: string, bytes: Uint8Array, hasPassword?: boolean }} outputFile
+ * @returns {Promise<string|null>} the id of its entry (the one there already when it only moved up),
+ *   or null when it isn't listed
  */
 export async function addRecent(outputFile) {
   try {
     const bytes = asBytes(outputFile?.bytes);
-    if (!outputFile?.name || !bytes) return;
+    if (!outputFile?.name || !bytes) return null;
     const name = String(outputFile.name);
     const type = outputFile.type || 'application/pdf';
     const entry = { id: newId(), name, type, size: bytes.length, savedAt: nextSavedAt() };
+    if (outputFile.hasPassword) entry.locked = true;
     const db = await openDb();
     if (!db) {
       const same = memory.list.find((f) => f.name === name && f.size === bytes.length && sameBytes(memory.bytes.get(f.id), bytes));
       if (same) {
         same.savedAt = entry.savedAt;
+        if (entry.locked) same.locked = true;
       } else {
         memory.list.push(entry);
         memory.bytes.set(entry.id, bytes.slice());
@@ -173,19 +179,20 @@ export async function addRecent(outputFile) {
       sortNewest(memory.list);
       for (const old of memory.list.splice(MAX_RECENT)) memory.bytes.delete(old.id);
       changed();
-      return;
+      return same?.id ?? entry.id;
     }
     // The copy is taken now: the caller may reuse its bytes.
     const copy = bytes.slice();
     for (let attempt = 0; attempt < MAX_RECENT + 1; attempt++) {
       try {
-        await transact(db, 'readwrite', async ({ list, bytes: store }) => {
+        const id = await transact(db, 'readwrite', async ({ list, bytes: store }) => {
           const all = sortNewest(await req(list.getAll()));
           for (const f of all) {
             if (f.name === name && f.size === copy.length && sameBytes(await req(store.get(f.id)), copy)) {
               f.savedAt = entry.savedAt;
+              if (entry.locked) f.locked = true;
               list.put(f);
-              return;
+              return f.id;
             }
           }
           list.put(entry);
@@ -194,15 +201,16 @@ export async function addRecent(outputFile) {
             list.delete(old.id);
             store.delete(old.id);
           }
+          return entry.id;
         });
         changed();
-        return;
+        return id;
       } catch (e) {
-        if (!isQuotaError(e)) return;
+        if (!isQuotaError(e)) return null;
         // Storage is full: the oldest file makes room, then the save is tried again.
         const all = sortNewest(await readAll(db));
         const oldest = all[all.length - 1];
-        if (!oldest) return;
+        if (!oldest) return null;
         await transact(db, 'readwrite', ({ list, bytes: store }) => {
           list.delete(oldest.id);
           store.delete(oldest.id);
@@ -213,6 +221,7 @@ export async function addRecent(outputFile) {
   } catch {
     // Recent files is a convenience: saving the file itself has already happened.
   }
+  return null;
 }
 
 /**
@@ -223,7 +232,9 @@ export async function listRecent() {
   try {
     const db = await openDb();
     const all = sortNewest(await readAll(db));
-    return all.slice(0, MAX_RECENT).map(({ id, name, type, size, savedAt }) => ({ id, name, type, size, savedAt }));
+    return all.slice(0, MAX_RECENT).map(({ id, name, type, size, savedAt, locked }) => ({
+      id, name, type, size, savedAt, ...(locked === true ? { locked } : {}),
+    }));
   } catch {
     return [];
   }
@@ -251,6 +262,7 @@ export async function getRecentBytes(id) {
 /**
  * Takes file `id` off the list and deletes its copy. The saved file itself stays where it is.
  * @param {string} id
+ * @returns {Promise<boolean>} false when the storage wouldn't let it go
  */
 export async function removeRecent(id) {
   try {
@@ -265,8 +277,10 @@ export async function removeRecent(id) {
       });
     }
     changed();
+    return true;
   } catch {
     // Left for next time.
+    return false;
   }
 }
 

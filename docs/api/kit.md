@@ -645,9 +645,15 @@ is defined in ui.js (with `fileCard`, which uses it) and exported from both modu
 ## core/output.js
 
 An **OutputFile** is `{ name, bytes, type }`, optionally with `pageCount` (else counted with pdf.js
-for the result screen), `originalSize` and `keptOriginal` (Compress PDF).
+for the result screen), `originalSize` and `keptOriginal` (Compress PDF), and `hasPassword` (Protect
+PDF: it needs a password to open, which isn't kept).
 
-**`showResult(root, { files, title?, heading?, message?, details?(file), onStartOver?, onBack?, zipName?, passwordRemoved?, onReady?(files), wording = 'pdf', text?, notes? })`** → element
+A file with **`hasPassword: true`** is never read: the result screen has no watermark card for it
+(the mark setting changes nothing), no Print, no page count but its `pageCount`, and its Open goes
+straight to `openFile` (the browser's viewer asks for the password). Share, Save, folder and ZIP are
+as ever; `printPdf` and `drawFirstPage` refuse it too. Saved, its entry on Recent files is `locked`.
+
+**`showResult(root, { files, title?, heading?, message?, details?(file), onStartOver?, onBack?, zipName?, passwordRemoved?, onReady?(files), wording = 'pdf', text?, notes?, warning? })`** → element
 Empties `root` and shows the app's result screen (ResultScreen.kt): "Done" (`title`) with a back
 arrow named "Back to editing" (`onBack`; off while saving). The list is 16 px in at the sides, 8 px
 under the bar, at most 480 px wide, centred:
@@ -664,6 +670,12 @@ under the bar, at most 480 px wide, centred:
   lines at most), "3 pages · 619 kB" in bodySmall, tabular (an image or text file: its size), and
   `details(file)` (else "Compressed from 2.4 MB (62% smaller)" in primary from `originalSize`, or
   "Already compact: the original was kept" from `keptOriginal`);
+- for **`warning`** (`{ text, action?, onAction? }`), a sheet 12 px under the files, before the card
+  under one file, that stays as long as the result shows (`.ui-result-alert`, padded 16 px): an info
+  glyph in the error colour, `text`, and with `action` a quiet button calling `onAction()`, off while
+  the result saves, zips or marks. `text` is its own polite live region, filled once the result is
+  ready, so a screen reader says it once (not again when the same result shows again): the caller
+  doesn't announce it;
 - the Usugami watermark's card, 12 px under one file (above several, see below), only when some
   file is a PDF (images and text files have neither the card nor the 28 px under it);
 - for **`text`** (a string: the whole text of the one text file shown, PDF to images or text), the
@@ -729,6 +741,16 @@ ZIP file is named `zipName` + ".zip" (made safe; "Usugami.zip" without one) — 
 layout off screen (`content-visibility`, always on), for a Split into hundreds of PDFs; the first,
 whose stack and seal reach beyond it, never does.
 `el.isSaved()` (for `hasUnsavedWork`), `el.destroy()` (also revokes the tabs' object URLs), `el.files`.
+
+**`el.forget()`** → `Promise<void>` drops the result for good (Redact PDF's redo): call it on the
+old screen, await it, then show the new result. It stops the watermark and a ZIP being made, waits
+for a save already started (a picker left open too), closes the preview, revokes every object URL
+(a download's too, inside its 60 s), clears the print frame and layer (`forgetPrinted()`), takes the
+entries this result put on Recent files off it with their copies (from every screen that showed it,
+marked or not, its ZIP too), and sets `bytes` to empty on the files given and every version made of
+them. Afterwards the screen's actions are off and `isSaved()` is true. It rejects when an entry
+couldn't be removed (call it again to retry). Files downloaded, saved or shared, and a tab already
+showing one, can't be taken back.
 The page's listeners (closing the tab while unsaved, the watermark's setting) hold the screen
 weakly: one left without `destroy()` is still freed.
 
@@ -752,16 +774,16 @@ closes it and the focus goes to `returnFocus`), anything else, or a PDF whose pr
 or open, through `openFile`. Call it from a click. Open always does something; where the preview
 took long to load, the browser may block the tab, and `openFile` says so.
 **`resultTextPreview(text)`** → `{ text, whole }`, **`TEXT_PREVIEW_CHARS`**, **`TEXT_COPY_MAX_CHARS`**: the Text card's beginning and limits.
-**`download(file, { recent = true })`** → `Promise<void>` — a download under its name; goes on Recent files
-unless `recent` is false.
+**`download(file, { recent = true, onRecent? })`** → `Promise<void>` — a download under its name; goes on Recent files
+unless `recent` is false. `onRecent(id)` is told of its entry there (`saveAs` and `saveToFolder` too).
 **`openFile(file)`** → boolean — opens it in a new tab (call from a click; a ZIP is downloaded, without
 going on Recent files again: opening a file from Recent files leaves the list as it is, as the app's
 does); false and a snackbar "Your browser blocked the new tab…" when blocked.
 **`share(files)`** → `Promise<boolean>` — Web Share with files; false when the sheet was closed.
 Throws `UserError('web_share_failed')` — "Couldn't share from this browser. Save the file instead."
 (also with `.notAllowed` when the browser no longer counts the tap).
-**`saveAs(file)`** → `Promise<boolean>` — the Save as picker (downloads where there is none); false when cancelled.
-**`saveToFolder(files, { earlier?, onCopied? })`** → `Promise<{ dir, names } | null>` — a folder picker; a name taken
+**`saveAs(file, { onRecent? })`** → `Promise<boolean>` — the Save as picker (downloads where there is none); false when cancelled.
+**`saveToFolder(files, { earlier?, onCopied?, onRecent? })`** → `Promise<{ dir, names } | null>` — a folder picker; a name taken
 gets " (1)"; `earlier` (what a previous call returned, or `{ dir, names }` noted through `onCopied`
 before a call failed, with null for the files not copied) skips files still in that same folder;
 `onCopied(index, name, dir)` is told of each copy as it is made (PdfSaver's `onCopied`), so a save
@@ -793,10 +815,11 @@ reader's. Strings: `print`, `print_file` (common.js), `web_print_failed` read as
 Read it as a screen is drawn.
 
 **`printPdf(file)`** → `Promise<void>` — the browser's print screen for `file` (`{ name, bytes,
-password? }`), from a tap. Resolves once the print screen is up (or, where `print()` waits, once it
+password? }`), from a tap (a file with `hasPassword` is refused unread). Resolves once the print screen is up (or, where `print()` waits, once it
 closes); a second call while one gets ready gets the same promise. Throws `UserError('print_failed')`
 when the PDF can't be read or drawn (show `tWeb(e.key)`), `CancelledError` after Cancel (say
-nothing). Two ways, chosen for each call:
+nothing). **`forgetPrinted()`** → `Promise<void>` stops a print being got ready and removes the
+frame, its URL and the print layer. Two ways, chosen for each call:
 - **The browser's own viewer**, in a hidden 1 px frame of the PDF (`.ui-print-frame`): the PDF
   printed as it is, its pages and sizes, text as text. Only where the page's Content-Security-Policy
   lets a `blob:` frame load (`frame-src blob:`; `object-src 'none'` can stay) and the browser is

@@ -342,7 +342,10 @@ reader show a Print button or menu row only while `canPrint()` is true.
   pages are drawn into pictures that only print shows, after 400 ms with "Getting ready to print…"
   and Cancel. Throws `UserError('print_failed')` when the PDF couldn't be sent to print (shown as
   `tWeb('print_failed')`, "…the device's storage may be full"), and `CancelledError` when Cancel was
-  tapped while the pages were drawn: a caller then says nothing (Recent files' Print too).
+  tapped while the pages were drawn: a caller then says nothing (Recent files' Print too). A file
+  with `hasPassword` is refused without being read.
+- `forgetPrinted(): Promise<void>`: stops a print being got ready and removes the frame, its URL
+  and the print layer (the result screen's `forget()`).
   `tWeb('msg_no_printing')` says "Printing isn't available on this device." for a tap that could
   not start it.
 - It is in `sw.js`'s `SHELL` because `output.js` imports it, and Recent files' screen (and so
@@ -377,16 +380,20 @@ allow: the button is drawn here instead, as an ordinary link in its colours (`--
 
 A copy of each saved file is kept in this browser (IndexedDB database `usugami`, stores `recent`
 and `recentBytes`), newest first, at most 50. Nothing here throws.
-- `addRecent(outputFile): Promise<void>`: `{ name, type?, bytes }` (any typed array or
-  ArrayBuffer; the bytes are copied). **Call it whenever the user saves a file** (Save to
+- `addRecent(outputFile): Promise<string|null>`: `{ name, type?, bytes, hasPassword? }` (any typed
+  array or ArrayBuffer; the bytes are copied); the id of its entry (the one there already when it
+  only moves up), or null when it isn't listed. With `hasPassword` the entry holds `locked: true`
+  and nothing else about the password (an entry without the field isn't locked; no new database
+  version). **Call it whenever the user saves a file** (Save to
   Downloads, Save as, Save to folder; not Share). The same name and contents saved again moves up
   instead of showing twice. When storage is full the oldest files make room; a file that still
   doesn't fit isn't listed. Without IndexedDB, the list lives in memory for the visit. When the
   browser closes the database (the site's data cleared while the app is open), it is opened again
   at the next use.
-- `listRecent(): Promise<{ id, name, type, size, savedAt }[]>` (newest first).
+- `listRecent(): Promise<{ id, name, type, size, savedAt, locked? }[]>` (newest first).
 - `getRecentBytes(id): Promise<Uint8Array|null>` (null: gone).
-- `removeRecent(id)`, `clearRecent()`: also delete the copies.
+- `removeRecent(id)`, `clearRecent()`: also delete the copies. `removeRecent` resolves false when
+  the storage wouldn't let the file go.
 - `onRecentChange(fn): unsubscribe` *extra* (this tab and others), `MAX_RECENT` (50) *extra*.
 
 ## core/names.js
@@ -599,7 +606,7 @@ Each exports `mount(ctx)`. Also exported, for reuse:
   either way, so Recent files left by another way doesn't send Home's focus to that row); another file
   as the result's Open opens it (`output.js`'s `openFile`). A copy that is gone gets the "Can't open
   this file" dialog (`recent_lost_title`, `web_recent_lost_body`, Keep and Remove from list). The
-  row's menu: Open, Share (where the browser shares files), Print (a PDF, while `canPrint()`:
+  row's menu: Open, Share (where the browser shares files), Print (a PDF that isn't `locked`, while `canPrint()`:
   `printRecent(file)`; Cancel says nothing, a failure `tWeb('print_failed')`), Remove from list.
 - `home.js` (HomeScreen.kt), top to bottom: the wordmark bar (`topBar({ wordmark: true })`) with
   Settings; the subtitle; Scan document (`.home-scan`): a lilac sheet (`.scan-card`) on two

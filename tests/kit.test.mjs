@@ -3131,6 +3131,342 @@ async function gallery(page, name) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The result screen's protected files, warning and forget()
+
+/**
+ * A PDF with a password (Protect PDF's) is never read, the mark on or off: its bytes here can't be
+ * read by anyone, and name the mark, so that any attempt would load pdf.js or pdf-lib. Run on a
+ * page of its own, where nothing else has loaded them.
+ */
+async function testProtected(page) {
+  const readers = [];
+  page.on('request', (q) => { if (/vendor\/(pdfjs|pdf-lib)\/|lib\/(pdfjs|pdf-lib)\.js|engine\/page-mark\.js|reader\/preview\.js/.test(q.url())) readers.push(q.url()); });
+  await stubPickers(page);
+  await page.evaluate(() => {
+    window.print = () => { window.log.push('print'); };
+    window.open = (u) => { window.log.push('tab ' + u.slice(0, 5)); return {}; };
+  });
+  for (const on of [false, true]) {
+    for (const count of [1, 3]) {
+      const what = `mark ${on ? 'on' : 'off'}, ${count} file(s)`;
+      let r = await page.evaluate(async ([on, count]) => {
+        const { setMarkOn } = await import('./js/core/result-mark.js');
+        setMarkOn(on);
+        window.log = [];
+        const bytes = () => new TextEncoder().encode('%PDF-1.7\n/UsugamiMark nothing here can be read');
+        // The first says its page count, the others don't: neither is counted.
+        const files = Array.from({ length: count }, (_, i) => ({ name: `Locked${i}.pdf`, bytes: bytes(), type: 'application/pdf', hasPassword: true, ...(i === 0 ? { pageCount: 2 } : {}) }));
+        const screen = window.result = kit.output.showResult(document.getElementById('root'), { files, zipName: 'Protected_PDFs' });
+        const shown = await screen.ready;
+        await new Promise((res) => setTimeout(res, 200));
+        return {
+          card: !!screen.querySelector('.ui-mark'), same: shown.every((f, i) => f === files[i]), dialog: !!document.querySelector('dialog[open]'),
+          print: [...screen.querySelectorAll('button')].filter((b) => /^Print/.test(b.getAttribute('aria-label') || b.textContent.trim())).length,
+          details: [...screen.querySelectorAll('.ui-result-details')].map((d) => d.textContent),
+        };
+      }, [on, count]);
+      check(`protected (${what}): no card, no Print, not counted`, !r.card && r.same && !r.dialog && !r.print
+        && /^2 pages · /.test(r.details[0]) && r.details.slice(1).every((d) => !/page/.test(d)), JSON.stringify(r));
+      // Open: a tab of the browser's, not the preview.
+      await page.click(count === 1 ? '.ui-result-actions >> text=Open' : '.ui-result-row-buttons >> text=Open >> nth=0');
+      await page.waitForFunction(() => window.log.includes('tab blob:'));
+      const downloads = [];
+      const took = (d) => downloads.push(d.suggestedFilename());
+      page.on('download', took);
+      await page.click('.ui-result-actions .ui-list-main:has-text("Save to Downloads")');
+      // Every file's, one after another: the last says it is done.
+      await snackWith(page, 'Saved to Downloads');
+      page.off('download', took);
+      r = await page.evaluate(async () => {
+        const { printPdf } = await import('./js/core/print.js');
+        const { drawFirstPage } = await import('./js/core/result-mark.js');
+        const file = result.files[0];
+        const print = await printPdf(file).then(() => 'printed', (e) => e.key);
+        await kit.output.share([file]);
+        return { print, drawn: await drawFirstPage(file), shared: shared.length, log: window.log };
+      });
+      check(`protected (${what}): downloads and shares, print and the preview page refused`, downloads.join() === ['Locked0.pdf', 'Locked1.pdf', 'Locked2.pdf'].slice(0, count).join()
+        && r.print === 'print_failed' && r.drawn === null && r.shared > 0 && !r.log.includes('print'), JSON.stringify({ ...r, downloads }));
+      await clearSnacks(page);
+      await page.evaluate(() => result.destroy());
+    }
+  }
+  check('protected: pdf.js, pdf-lib, the mark and the preview were never loaded', !readers.length, readers.join(' '));
+  await page.evaluate(async () => (await import('./js/core/result-mark.js')).setMarkOn(false));
+}
+
+/** showResult's warning: its place, what reads it out, its button, right to left. */
+async function testWarning(page) {
+  await stubPickers(page);
+  const TEXT = 'Fonts in this PDF may still give letters away.';
+  const show = (count, mark) => page.evaluate(async ([count, mark, text]) => {
+    const { setMarkOn } = await import('./js/core/result-mark.js');
+    setMarkOn(mark);
+    window.log = [];
+    window.said = [];
+    window.files = Array.from({ length: count }, (_, i) => ({ name: `Redacted${i}.pdf`, bytes: fx.plain, type: 'application/pdf', pageCount: 3 }));
+    window.showIt = () => {
+      const screen = window.result = kit.output.showResult(document.getElementById('root'), {
+        files, onBack: () => {}, warning: { text, action: 'Redo', onAction: () => log.push('redo') },
+      });
+      const el = screen.querySelector('.ui-result-alert-text');
+      window.atOnce = el.textContent;
+      new MutationObserver(() => said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
+      return screen;
+    };
+    await showIt().ready;
+  }, [count, mark, TEXT]);
+  const filled = () => page.waitForFunction((t) => document.querySelector('.ui-result-alert-text').textContent === t, TEXT);
+
+  for (const count of [1, 2]) {
+    await show(count, true);
+    await filled();
+    await page.waitForTimeout(400);
+    await page.waitForFunction(() => !document.querySelector('.ui-result.is-arriving'));
+    const r = await page.evaluate(() => {
+      const [alert, list, card] = ['.ui-result-alert', '.ui-result-files', '.ui-mark'].map((s) => result.querySelector(s));
+      const box = (n) => n.getBoundingClientRect();
+      const text = alert.querySelector('.ui-result-alert-text');
+      const red = document.createElement('span');
+      red.style.color = 'var(--u-error)';
+      alert.append(red);
+      const error = getComputedStyle(red).color;
+      red.remove();
+      return {
+        afterList: list.nextElementSibling === alert, cardAfterAlert: !!(alert.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING),
+        below: box(alert).top >= box(list).bottom, aboveActions: box(alert).bottom <= box(result.querySelector('.ui-result-actions')).top,
+        live: [text.getAttribute('aria-live'), text.getAttribute('aria-atomic'), alert.getAttribute('aria-live')],
+        icon: [getComputedStyle(alert.querySelector('.icon')).color === error, alert.querySelector('.icon').getAttribute('aria-hidden')],
+        atOnce: window.atOnce, said: window.said, announcer: document.getElementById('announcer')?.textContent ?? '',
+        button: alert.querySelector('button').type + ':' + alert.querySelector('button').textContent,
+      };
+    });
+    check(`warning (${count} file(s)): right after the files, ${count === 1 ? 'before the card' : 'under the card and the files'}`,
+      r.afterList && r.cardAfterAlert === (count === 1) && r.below && r.aboveActions, JSON.stringify(r));
+    check('warning: a polite region filled once, the error glyph, a real button', r.live.join() === 'polite,true,' && r.icon.join() === 'true,true'
+      && r.atOnce === '' && r.said.length === 1 && r.said[0] === TEXT && !r.announcer.includes(TEXT) && r.button === 'button:Redo', JSON.stringify(r));
+    // The keyboard reaches it: after the files' own buttons, before the card (one file) and the saves.
+    const order = await page.evaluate(() => {
+      const all = [...result.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]')];
+      const at = all.indexOf(result.querySelector('.ui-result-alert button'));
+      return { at, card: all.findIndex((n) => n.closest('.ui-mark')), save: all.findIndex((n) => n.closest('.ui-result-actions')), row: all.findLastIndex((n) => n.closest('.ui-result-files')) };
+    });
+    check('warning: its place in the tab order', order.at > order.row && order.at < order.save && (count === 1 ? order.at < order.card : order.card < order.at), JSON.stringify(order));
+    await page.focus('.ui-result-alert button');
+    await page.keyboard.press('Enter');
+    check('warning: the button works from the keyboard', await page.evaluate(() => log.join()) === 'redo');
+    // The same result shown again: the words are there at once, and nothing changes to be read.
+    const again = await page.evaluate(async () => {
+      result.destroy();
+      window.said = [];
+      await showIt().ready;
+      await new Promise((res) => setTimeout(res, 300));
+      return { atOnce: window.atOnce, said: window.said.length, now: result.querySelector('.ui-result-alert-text').textContent };
+    });
+    check('warning: not read out again when the result shows again', again.atOnce === TEXT && again.now === TEXT && again.said === 0, JSON.stringify(again));
+    await page.evaluate(() => result.destroy());
+  }
+
+  // Off while the result is saving, and while the mark changes it.
+  await show(1, false);
+  await filled();
+  const button = '.ui-result-alert button';
+  await page.evaluate(() => {
+    window.showSaveFilePicker = () => new Promise((resolve, reject) => { window.closePicker = () => reject(new DOMException('no', 'AbortError')); });
+  });
+  await page.click('.ui-result-actions .ui-list-main:has-text("Save as")');
+  const busy = await page.isDisabled(button);
+  await page.evaluate(() => closePicker());
+  await page.waitForFunction((s) => !document.querySelector(s).disabled, button);
+  const marking = await page.evaluate(async (s) => {
+    const { setMarkOn } = await import('./js/core/result-mark.js');
+    setMarkOn(true);
+    await new Promise((res) => setTimeout(res, 20));
+    return document.querySelector(s).disabled;
+  }, button);
+  await page.waitForFunction((s) => !document.querySelector(s).disabled, button);
+  check('warning: its button waits while saving and marking', busy && marking, JSON.stringify({ busy, marking }));
+
+  // Right to left: the glyph at the right, the button under the words' right edge.
+  const rtl = await page.evaluate(() => {
+    document.documentElement.dir = 'rtl';
+    const alert = result.querySelector('.ui-result-alert');
+    const [glyph, text, act] = ['.icon', '.ui-result-alert-text', 'button'].map((s) => alert.querySelector(s).getBoundingClientRect());
+    document.documentElement.dir = 'ltr';
+    return { glyph: glyph.left >= text.right, button: Math.abs(act.right - text.right) <= 1 };
+  });
+  check('warning: mirrored right to left', rtl.glyph && rtl.button, JSON.stringify(rtl));
+  await page.screenshot({ path: join(shots, 'result-warning-phone.png'), fullPage: true });
+  await page.evaluate(async () => {
+    result.destroy();
+    (await import('./js/core/result-mark.js')).setMarkOn(false);
+  });
+}
+
+/**
+ * forget(): three saved versions of a result, marked and not, a ZIP of two, the tabs, the preview
+ * and the print of it; afterwards nothing the app holds gives it back.
+ */
+async function testForget(page) {
+  await stubPickers(page);
+  await page.evaluate(async () => {
+    window.recent = await import('./js/core/recent.js');
+    window.mark = await import('./js/core/result-mark.js');
+    await recent.clearRecent();
+    window.otherId = await recent.addRecent({ name: 'Other.pdf', bytes: fx.mixed, type: 'application/pdf' });
+    window.urls = [];
+    const make = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (b) => { const u = make(b); urls.push(u); return u; };
+    window.print = () => { window.printed = true; };
+    window.realOpen = window.open;
+    window.open = () => ({});
+    window.alive = async () => {
+      const out = [];
+      for (const u of urls) out.push(await fetch(u).then(() => true, () => false));
+      return out.filter(Boolean).length;
+    };
+    window.stored = () => new Promise((resolve) => {
+      const q = indexedDB.open('usugami');
+      q.onsuccess = () => {
+        const tx = q.result.transaction(['recent', 'recentBytes']);
+        const a = tx.objectStore('recent').getAll();
+        const b = tx.objectStore('recentBytes').getAllKeys();
+        tx.oncomplete = () => { q.result.close(); resolve({ names: a.result.map((f) => f.name), keys: b.result }); };
+      };
+    });
+    mark.setMarkOn(true);
+    window.first = { name: 'Redacted.pdf', bytes: fx.plain.slice(), type: 'application/pdf', pageCount: 3 };
+    window.result = kit.output.showResult(document.getElementById('root'), {
+      files: [first], onBack: () => {}, warning: { text: 'Leaks', action: 'Redo', onAction: () => {} },
+    });
+    await result.ready;
+  });
+  const listed = (n) => page.waitForFunction(async (n) => (await recent.listRecent()).length === n, n);
+  const save = () => Promise.all([page.waitForEvent('download'), page.click('.ui-result-actions .ui-list-main:has-text("Save to Downloads")')]);
+  // Marked, downloaded; unmarked, saved as; marked again (another size), saved into the folder.
+  await save();
+  await listed(2);
+  await page.evaluate(async () => { mark.setMarkOn(false); });
+  await page.waitForFunction(() => result.files[0] === first && !result.querySelector('.ui-result-alert button').disabled);
+  await page.click('.ui-result-actions .ui-list-main:has-text("Save as")');
+  await listed(3);
+  await page.evaluate(() => { mark.setMarkStyle({ size: 80, opacity: 80 }); mark.setMarkOn(true); });
+  await page.waitForFunction(() => result.files[0] !== first && !result.querySelector('.ui-result-alert button').disabled);
+  await save();
+  await listed(4);
+  // A tab, the preview (kept open) and a print of it.
+  await page.click('.ui-result-actions .ui-list-main:has-text("Print")');
+  await page.waitForFunction(() => window.printed && document.querySelector('.ui-print-layer'));
+  await page.evaluate(() => { kit.output.openFile(result.files[0]); });
+  await page.click('.ui-result-actions >> text=Open');
+  await page.waitForSelector('dialog.reader-preview .reader-page, dialog.reader-preview canvas');
+  let r = await page.evaluate(async () => {
+    window.held = [first, result.files[0]];
+    const before = { urls: urls.length, alive: await alive(), stored: await stored() };
+    await result.forget();
+    return {
+      before, alive: await alive(), stored: await stored(), otherId,
+      held: held.map((f) => f.bytes.length), shown: result.files.length, preview: !!document.querySelector('dialog.reader-preview'),
+      layer: !!document.querySelector('.ui-print-layer'), printing: document.documentElement.classList.contains('is-printing'),
+      off: [...result.querySelectorAll('.ui-result-actions button, .ui-result-alert button, .ui-mark input')].every((b) => b.disabled || b.closest('[inert]')),
+      saved: result.isSaved(),
+    };
+  });
+  check('forget(): there was something to forget', r.before.urls >= 4 && r.before.alive >= 4 && r.before.stored.names.length === 4 && r.before.stored.keys.length === 4, JSON.stringify(r.before));
+  check('forget(): every URL revoked, the downloads\' too', r.alive === 0, String(r.alive));
+  check('forget(): Recent files and its copies hold only the other file', r.stored.names.join() === 'Other.pdf' && r.stored.keys.join() === r.otherId, JSON.stringify(r.stored));
+  check('forget(): no bytes left on the files, the preview and the print layer gone, nothing to press', r.held.join() === '0,0' && !r.shown && !r.preview && !r.layer && !r.printing && r.off && r.saved, JSON.stringify(r));
+
+  // The same file objects shown again give nothing back, and a second call is harmless.
+  r = await page.evaluate(async () => {
+    await result.forget();
+    result.destroy();
+    return { bytes: first.bytes.length, stored: (await stored()).names };
+  });
+  check('forget(): twice is as once', r.bytes === 0 && r.stored.join() === 'Other.pdf', JSON.stringify(r));
+
+  // Several files: their ZIP (downloaded and listed) and its "ready to share" message go too; so
+  // does an entry listed by a screen that showed the same result before; a save under way is waited for.
+  await page.evaluate(async () => {
+    mark.setMarkOn(false);
+    window.urls = [];
+    window.parts = [1, 2].map((n) => ({ name: `Part${n}.pdf`, bytes: (n === 1 ? fx.plain : fx.mixed).slice(), type: 'application/pdf', pageCount: 2 }));
+    window.showParts = () => kit.output.showResult(document.getElementById('root'), { files: parts, zipName: 'Parts' });
+    window.result = showParts();
+  });
+  await save();
+  await listed(3);
+  await page.evaluate(() => {
+    result.destroy();
+    window.result = showParts();
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async () => { throw new DOMException('late', 'NotAllowedError'); } });
+  });
+  // Clicked in the page: a message at the bottom may lie over the row, and it is to stay.
+  const zipMenu = async (item) => {
+    await page.$eval('.ui-result-actions .ui-list-main:has-text("ZIP")', (b) => b.click());
+    await page.locator(`.ui-menu >> text=${item}`).dispatchEvent('click');
+  };
+  await Promise.all([page.waitForEvent('download'), zipMenu('Save ZIP to Downloads')]);
+  await listed(4);
+  await clearSnacks(page);
+  await zipMenu('Share ZIP');
+  // Any message before it is put away, so it is the one showing (they come one at a time).
+  await page.waitForFunction(() => {
+    const all = [...document.querySelectorAll('.ui-snackbar')];
+    for (const n of all) if (!n.textContent.includes('ZIP file is ready')) n.dismiss?.();
+    return all.some((n) => n.textContent.includes('ZIP file is ready'));
+  });
+  // A "Save as" whose writing is still going when forget() is called.
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async () => ({
+      name: 'Slow.zip',
+      createWritable: async () => ({ write: () => new Promise((res) => { window.finishWrite = res; }), async close() {}, async abort() {} }),
+    });
+  });
+  await zipMenu('Save ZIP as');
+  await page.waitForFunction(() => window.finishWrite);
+  check('forget(): the ZIP file\'s message is up beforehand', (await page.evaluate(() => snacks())).some((s) => s.includes('ZIP')));
+  r = await page.evaluate(async () => {
+    let done = false;
+    const forgetting = result.forget().then(() => { done = true; });
+    await new Promise((res) => setTimeout(res, 100));
+    const waited = !done;
+    finishWrite();
+    await forgetting;
+    return { waited, alive: await alive(), stored: (await stored()).names, bytes: parts.map((p) => p.bytes.length) };
+  });
+  await page.waitForTimeout(300);
+  const snacks = await page.evaluate(() => snacks());
+  check('forget(): several files, their ZIP and earlier saves leave; a save under way is waited for', r.waited && r.alive === 0 && r.stored.join() === 'Other.pdf'
+    && r.bytes.join() === '0,0' && !snacks.some((s) => s.includes('ZIP')), JSON.stringify({ ...r, snacks }));
+  await clearSnacks(page);
+
+  // The browser's own viewer: the hidden frame and its URL go too.
+  r = await page.evaluate(async () => {
+    result.destroy();
+    window.urls = [];
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, value: true });
+    Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: { mobile: false, brands: [{ brand: 'Chromium' }] } });
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', { configurable: true, get: () => ({ contentType: 'application/pdf' }) });
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { configurable: true, get: () => ({ focus() {}, print() {} }) });
+    const file = { name: 'Framed.pdf', bytes: fx.plain.slice(), type: 'application/pdf', pageCount: 3 };
+    window.result = kit.output.showResult(document.getElementById('root'), { files: [file] });
+    // Headless Chromium has no viewer to load into a frame: the load is told for it.
+    const loads = new MutationObserver(() => document.querySelector('.ui-print-frame')?.dispatchEvent(new Event('load')));
+    loads.observe(document.body, { childList: true });
+    await (await import('./js/core/print.js')).printPdf(file);
+    loads.disconnect();
+    const before = { frame: !!document.querySelector('.ui-print-frame'), alive: await alive() };
+    await result.forget();
+    const after = { frame: !!document.querySelector('.ui-print-frame'), alive: await alive() };
+    result.destroy();
+    delete HTMLIFrameElement.prototype.contentDocument;
+    return { before, after };
+  });
+  check('forget(): the print frame and its URL', r.before.frame && r.before.alive === 1 && !r.after.frame && r.after.alive === 0, JSON.stringify(r));
+}
+
+// ---------------------------------------------------------------------------------------------
 
 const fx = await fixtures();
 let passed = 0;
@@ -3168,6 +3504,16 @@ await withPage(async (page, url) => {
   await step('batch', () => testBatch(page));
   await step('gallery', () => gallery(page, 'phone'));
 }, { viewport: PHONE });
+
+console.log('Phone (360 px), Chromium: protected files, the warning, forget()');
+for (const [name, fn] of [['result: protected', testProtected], ['result: warning', testWarning], ['result: forget', testForget]]) {
+  await withPage(async (page, url) => {
+    await openKit(page, url);
+    await put(page, fx);
+    await step(name, () => fn(page));
+  // forget()'s test fetches the URLs it revoked: the browser says so on the console.
+  }, { viewport: PHONE, allowConsole: fn === testForget ? [/ERR_FILE_NOT_FOUND/] : [] });
+}
 
 console.log('Desktop (1366 px), Chromium');
 await withPage(async (page, url) => {

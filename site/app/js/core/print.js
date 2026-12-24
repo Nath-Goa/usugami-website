@@ -39,6 +39,8 @@ export function canPrint() {
 }
 
 let printing = null;
+/** Stops the print being got ready (forgetPrinted). */
+let stopper = null;
 
 /**
  * Opens the browser's print screen for `file`, a PDF (an OutputFile or FileItem: `{ name, bytes }`,
@@ -47,8 +49,8 @@ let printing = null;
  * a tap. A second call while one is getting ready gives the same promise.
  *
  * Drawing the pages shows "Getting ready to print…" with the pages drawn so far, after 400 ms, with
- * Cancel.
- * @param {{ name: string, bytes: Uint8Array, password?: string }} file
+ * Cancel. A file with `hasPassword` (Protect PDF's) is refused without being read.
+ * @param {{ name: string, bytes: Uint8Array, password?: string, hasPassword?: boolean }} file
  * @returns {Promise<void>}
  * @throws {UserError} 'print_failed' when the PDF couldn't be sent to print; screens show
  *   tWeb(error.key) in a snackbar.
@@ -56,18 +58,34 @@ let printing = null;
  */
 export function printPdf(file) {
   if (printing) return printing;
+  const controller = new AbortController();
+  stopper = controller;
   printing = (async () => {
     try {
-      if (!canPrint() || !file?.bytes?.length) throw new UserError('print_failed');
+      if (!canPrint() || !file?.bytes?.length || file.hasPassword) throw new UserError('print_failed');
       clearFrame();
       clearLayer();
-      if (framesAllowed() && viewerInFrame() && (await printInFrame(file))) return;
-      await printDrawn(file);
+      if (framesAllowed() && viewerInFrame() && (await printInFrame(file, controller.signal))) return;
+      await printDrawn(file, controller.signal);
     } finally {
       printing = null;
     }
   })();
   return printing;
+}
+
+/**
+ * Drops what the last print holds of its PDF: the hidden frame and its URL, the pages drawn into
+ * the print-only layer. A print still being got ready is stopped (it throws CancelledError).
+ * @returns {Promise<void>}
+ */
+export async function forgetPrinted() {
+  stopper?.abort();
+  clearFrame();
+  clearLayer();
+  await printing?.catch(() => {});
+  clearFrame();
+  clearLayer();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -107,7 +125,7 @@ function clearFrame() {
  * Prints `file` from a hidden frame showing it in the browser's viewer. False when the frame
  * didn't come to show the PDF (the policy, a viewer turned off): the pages are drawn instead.
  */
-async function printInFrame(file) {
+async function printInFrame(file, signal) {
   const url = URL.createObjectURL(new Blob([file.bytes], { type: 'application/pdf' }));
   const el = document.createElement('iframe');
   el.className = 'ui-print-frame';
@@ -118,6 +136,7 @@ async function printInFrame(file) {
   const loaded = new Promise((resolve) => {
     const timer = setTimeout(() => resolve(false), FRAME_LOAD_MS);
     el.addEventListener('load', () => { clearTimeout(timer); resolve(true); }, { once: true });
+    signal.addEventListener('abort', () => { clearTimeout(timer); resolve(false); }, { once: true });
   });
   el.src = url;
   document.body.append(el);
@@ -127,6 +146,8 @@ async function printInFrame(file) {
   } catch {
     // Another origin's page: not the viewer.
   }
+  // Forgotten meanwhile: neither printed here nor drawn.
+  checkCancelled(signal);
   if (doc?.contentType !== 'application/pdf' || !el.contentWindow) {
     clearFrame();
     return false;
@@ -156,8 +177,9 @@ function clearLayer() {
 /** A length in points for CSS, rounded down a little so a page's picture never spills onto another sheet. */
 const pt = (n) => `${Math.max(1, Math.floor(n * 100) / 100)}pt`;
 
-async function printDrawn(file) {
+async function printDrawn(file, signal) {
   const controller = new AbortController();
+  signal.addEventListener('abort', () => controller.abort(), { once: true });
   const dialog = progressDialog({ title: t('web_print_preparing'), onCancel: () => controller.abort() });
   const urls = [];
   const pictures = [];
@@ -211,6 +233,11 @@ async function printDrawn(file) {
   } finally {
     doc?.loadingTask?.destroy();
     await dialog.close();
+  }
+  // Forgotten while the dialog was closing.
+  if (signal.aborted) {
+    for (const url of urls) URL.revokeObjectURL(url);
+    throw new CancelledError();
   }
   // Each sheet the size of its page where the browser takes named pages; else every sheet the
   // first page's size, each picture made to fit it.

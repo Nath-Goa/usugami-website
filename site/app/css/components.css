@@ -3448,6 +3448,36 @@ html.ui-modal-open {
   margin-top: 1lh;
 }
 
+/* The warning (ResultScreen.kt's WarningSheet), 12 px under the files: a sheet padded 16 px, an
+   info glyph in the error colour before the words, its button under them. */
+.ui-result-alert {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 12px;
+  margin-top: var(--u-space-gap);
+  padding: 16px;
+}
+
+.ui-result-alert > .icon {
+  color: var(--u-error);
+}
+
+.ui-result-alert-text {
+  min-height: 24px;
+  margin: 0;
+  color: var(--u-on-surface);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+  overflow-wrap: anywhere;
+}
+
+.ui-result-alert-action {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: 8px;
+}
+
 /* The Text card (FromPdfResult.kt's ResultTextCard), 12 px under the file: a sheet padded 4 px;
    "Text" in titleSmall 12 px in, Copy at the end; the text in bodyMedium, 12 px at the sides and
    4 above, its first 12 lines, each paragraph set as its writing goes; "This is the beginning…" in

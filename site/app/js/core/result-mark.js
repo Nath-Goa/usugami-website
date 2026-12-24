@@ -69,7 +69,8 @@ const engine = () => import('../engine/page-mark.js');
 
 /** Whether an OutputFile is a PDF (the mark goes on PDFs only). */
 export function isPdfOutput(file) {
-  return (file?.type || PDF).toLowerCase() === PDF;
+  // One with a password (Protect PDF's) is never read, so never marked either.
+  return !file?.hasPassword && (file?.type || PDF).toLowerCase() === PDF;
 }
 
 const keyOf = (style) => `${style.size}/${style.opacity}`;
@@ -123,6 +124,22 @@ export class ResultMarker {
       }
     }
     return this.isAt(wanted);
+  }
+
+  /**
+   * Lets go of every version of every file (result screen's forget()), and returns them all, so
+   * their bytes can be let go of too. The marker shows nothing after this.
+   * @returns {OutputFile[]}
+   */
+  forget() {
+    const held = new Set();
+    for (const e of this.entries) {
+      for (const file of [e.original, e.current, e.state.made, e.state.marked?.file]) if (file) held.add(file);
+      e.state.made = e.state.marked = e.state.madePromise = null;
+      known.delete(e.original);
+    }
+    this.entries = [];
+    return [...held];
   }
 
   /** Whether some file is a PDF, which the mark can go on. */
@@ -463,7 +480,7 @@ export function markCard({ setting, onOn, onStyle, page }) {
  * @returns {Promise<{ canvas: HTMLCanvasElement, width: number, height: number }|null>}
  */
 export async function drawFirstPage(file, maxCss = 200) {
-  if (!file) return null;
+  if (!file || file.hasPassword) return null;
   const { openPdfJs } = await import('../lib/pdfjs.js');
   const doc = await openPdfJs(file.bytes);
   try {
