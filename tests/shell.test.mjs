@@ -1896,6 +1896,38 @@ await test('the service worker registers, serves the app offline, and receives s
   }, { serviceWorkers: 'allow', browser: BROWSER });
 });
 
+await test('the service worker: a tool opened online, but never given a PDF, opens one offline', async () => {
+  // Firefox bypasses service workers under the harness's request routing.
+  if (BROWSER === 'firefox') return;
+  const pdf = await makePdf(2);
+  await withPage(async (page, url, context) => {
+    await openApp(page, url);
+    await swControls(page);
+    await page.reload();
+    await page.waitForSelector('html[data-ready="true"]');
+    await page.evaluate(() => { location.hash = '#/tool/merge'; });
+    await page.waitForSelector('.screen[data-tool="merge"]:not([aria-busy]) .ui-empty');
+    // What the screen loads ahead is kept once it has arrived.
+    // Polled in the page: waitForFunction doesn't wait for an async predicate (a promise is truthy).
+    const missing = await page.evaluate(async (files) => {
+      const started = Date.now();
+      for (;;) {
+        const left = [];
+        for (const f of files) if (!(await caches.match(new URL(f, document.baseURI), { ignoreVary: true }))) left.push(f);
+        if (!left.length || Date.now() - started > 30000) return left;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }, ['vendor/pdfjs/pdf.worker.min.mjs', 'vendor/pdf-lib/pdf-lib.esm.min.js', 'js/engine/page-mark.js', 'js/engine/redact/kinds.js', 'js/engine/flatten/encodings.js']);
+    eq(missing, [], 'kept by opening the screen');
+    await context.setOffline(true);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.screen[data-tool="merge"] .ui-empty')]);
+    await chooser.setFiles({ name: 'Offline.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) });
+    await page.waitForFunction(() => document.querySelector('.screen[data-tool="merge"]').innerText.includes('Offline.pdf') || document.querySelector('.ui-snackbar'), null, { timeout: 30000 });
+    eq(await page.$$eval('.ui-snackbar-text', (n) => n.map((x) => x.textContent)), [], 'nothing said');
+    await context.setOffline(false);
+  }, { serviceWorkers: 'allow', browser: BROWSER });
+});
+
 await test('what a first visit used before the service worker had taken control is kept once it has, and works offline', async () => {
   if (BROWSER !== 'chromium') return;
   await withPage(async (page, url, context) => {

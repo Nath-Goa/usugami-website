@@ -26,6 +26,9 @@ export function preloadPdfJs() {
     pdfjsModule = import('../lib/pdfjs.js');
     // Tried again next time (the network came back, say); a tool that doesn't wait isn't told.
     pdfjsModule.catch(() => { pdfjsModule = null; });
+    // pdf.js fetches its worker only for the first PDF, and one it couldn't load stays failed until
+    // the page is reloaded: fetched with it, so the service worker has it for a PDF picked offline.
+    pdfjsModule.then((lib) => fetch(lib.pdfjsLib.GlobalWorkerOptions.workerSrc)).catch(() => {});
   }
   return pdfjsModule;
 }
