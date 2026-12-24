@@ -899,8 +899,11 @@ const opt = (ctx, entries) => ctx.obj(entries.map((e) => (Array.isArray(e) ? ctx
 
 async function openForm(page, url, bytes) {
   await page.goto(url + 'app/#/tool/fill-form');
+  // The tool has to be up first: a reload that cuts its modules off is logged as an error.
+  await page.waitForSelector('.ui-empty, .fill-form');
   await page.reload();
   await page.waitForSelector('html[data-ready="true"]');
+  await page.waitForSelector('#app > .screen:not([aria-busy])');
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.click('.ui-empty')]);
   await picker.setFiles({ name: 'Choices.pdf', mimeType: 'application/pdf', buffer: bytes });
   await page.waitForSelector('.fill-form .form-hint, .fill-form .ui-note, .fill-form .ui-well-note');

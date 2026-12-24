@@ -1945,6 +1945,22 @@ await test('what a first visit used before the service worker had taken control 
     eq(await page.evaluate(() => !!navigator.serviceWorker.controller), false, 'Split PDF was opened before the worker controlled the page');
     await swControls(page);
     await waitKept(page, ['js/tools/split/index.js']);
+    // The app asks for what was loaded one file after another (main.js's keepWhatLoaded): the
+    // connection goes only once the last of them is kept, the tool's style sheets and pdf.js too.
+    let missing;
+    for (let i = 0; i < 200; i++) {
+      missing = await page.evaluate(async () => {
+        const scope = new URL('./', document.baseURI).href;
+        const out = [];
+        for (const e of performance.getEntriesByType('resource')) {
+          if (e.name.startsWith(scope) && !/[?#]/.test(e.name) && !(await caches.match(e.name))) out.push(e.name.slice(scope.length));
+        }
+        return out;
+      });
+      if (!missing.length) break;
+      await page.waitForTimeout(100);
+    }
+    eq(missing, [], 'all that was loaded is kept');
     await context.setOffline(true);
     await page.reload();
     await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });

@@ -1312,12 +1312,23 @@ const modelOrder = (page) => page.evaluate(() => window.order.slice());
 
 async function tileCenter(page, i) {
   // Tiles that were moved last glide into place first (longer on a busy machine): measured only
-  // once nothing in the grid is still moving, else a drag starts on the wrong page.
-  await page.waitForFunction(() => !grid.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity), null, { timeout: 5000 }).catch(() => {});
-  return page.evaluate((i) => {
-    const r = grid.querySelectorAll('.ui-page-tile')[i].getBoundingClientRect();
+  // once no tile is still moving and every tile is drawn in its own place, else a drag starts on
+  // the wrong page. Both are needed: as a glide ends, WebKit can call its animation finished while
+  // the tile still measures part of the way back. Measured in the same look. Only the tiles' own
+  // animations: Firefox never ends the fades inside tiles that are off screen and not drawn.
+  const centre = await page.waitForFunction((i) => {
+    if (grid.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.target?.matches('.ui-page-tile'))) return null;
+    const g = grid.getBoundingClientRect();
+    const tiles = [...grid.querySelectorAll('.ui-page-tile')];
+    const home = tiles.every((t) => {
+      const r = t.getBoundingClientRect();
+      return Math.abs(r.left - (g.left + grid.clientLeft + t.offsetLeft)) < 1.5 && Math.abs(r.top - (g.top + grid.clientTop + t.offsetTop)) < 1.5;
+    });
+    if (!home) return null;
+    const r = tiles[i].getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  }, i);
+  }, i, { timeout: 5000 });
+  return centre.jsonValue();
 }
 
 async function testPageGrid(page, { wide }) {

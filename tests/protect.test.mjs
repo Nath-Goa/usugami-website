@@ -1162,7 +1162,7 @@ await test('screen: after success, failure, cancel and a reload, the password is
     await page.click(EYE);
     await page.reload();
     await page.waitForSelector('.screen[data-tool="protect"]:not([aria-busy]) .compress-content');
-    await page.waitForFunction(() => navigator.serviceWorker.controller || true);
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
     const after = await placesHolding(page, [SECRET]);
     eq(after.found, [], 'after a reload');
     assert(after.counted > 0 && after.cached > 0, `something was searched: ${after.counted} rows, ${after.cached} cached`);

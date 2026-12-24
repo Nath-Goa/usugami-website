@@ -14,7 +14,7 @@
 import { readFile, readdir, mkdir, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { withPage, assert, root } from './harness.mjs';
+import { withPage, assert, root, chooserFromKeyboard } from './harness.mjs';
 import { zipSync } from '../site/app/js/lib/fflate.js';
 import common from '../site/app/locales/en/common.js';
 import kit from '../site/app/locales/en/kit.js';
@@ -281,8 +281,7 @@ async function pickWith(page, selector, files, { touch = false, browser = 'chrom
 
 /** Picks `files` with the keyboard: the focus on `selector` and Enter (a person at a desk with no mouse). */
 async function pickByKey(page, selector, files) {
-  await page.focus(selector);
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+  const chooser = await chooserFromKeyboard(page, selector);
   await chooser.setFiles(files);
 }
 
