@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'Perbesar',
   web_redact_zoom_out: 'Perkecil',
   web_redact_zoom_fit: 'Sesuaikan halaman',
+  web_redact_redo_left: 'Tidak dapat menghapus versi pertama dari File terbaru. Buka File terbaru dan hapus versi tersebut di sana.',
 };

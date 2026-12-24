@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'Vergrößern',
   web_redact_zoom_out: 'Verkleinern',
   web_redact_zoom_fit: 'Seite einpassen',
+  web_redact_redo_left: 'Die erste Version konnte nicht aus „Zuletzt verwendet“ entfernt werden. Öffne „Zuletzt verwendet“ und entferne sie dort.',
 };

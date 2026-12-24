@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'Aumentar zoom',
   web_redact_zoom_out: 'Diminuir zoom',
   web_redact_zoom_fit: 'Ajustar à página',
+  web_redact_redo_left: 'Não foi possível remover a primeira versão de Arquivos recentes. Abra Arquivos recentes e remova-a lá.',
 };

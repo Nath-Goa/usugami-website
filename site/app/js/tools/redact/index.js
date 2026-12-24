@@ -18,6 +18,10 @@
 // the boxes, the switches and the lines read belong to the PDF: off again, and forgotten, whenever
 // Redact PDF starts for another PDF (another PDF chosen, the PDF removed, Start over, the tool
 // left), kept for the same one (back from the result).
+//
+// A result whose PDF kept a font that still tells something of the redacted pages carries a warning
+// that stays with it, with a button that redoes the same redaction with every page a picture, and
+// then has the first result forgotten (lastRun, redo).
 import { h, clear, ensureCss, announce } from '../../core/dom.js';
 import { icon } from '../../core/icons.js';
 import { t, tp, loadStrings, formatSize } from '../../core/i18n.js';
@@ -79,6 +83,11 @@ export async function mount(ctx) {
   /** The boxes Redact PDF last handed to the engine (for tests: what was saved, against the preview). */
   let lastSaved = null;
   let resultEl = null;
+  /**
+   * What the result showing was made from ({ boxes, searched, name, everyPage }, the boxes as
+   * saved), for the redo: in memory alone, and gone with the result. The PDF itself is s.source.
+   */
+  let lastRun = null;
   let showing = 'editor';
   let editorScroll = 0;
   /** The parts of the screen for the PDF chosen (built by buildLoaded). */
@@ -436,9 +445,8 @@ export async function mount(ctx) {
 
   // ---- Redact PDF ----
 
-  async function run() {
-    const source = s.source;
-    if (!source || s.finding || s.processing || s.opening) return;
+  function run() {
+    if (!s.source || s.finding || s.processing || s.opening) return;
     const drawn = s.boxes.filter(inRange);
     if (!drawn.length) return;
     // As the switches are now: each box along its whole lines, every page a picture.
@@ -446,27 +454,49 @@ export async function mount(ctx) {
     // Never on a guess: the lines of every page with a box are known, those the preview drew from
     // (the button is off until then, as Find text is).
     if (wholeLines && E.unreadPages(drawn, s.lines).size) return;
-    const boxes = E.saved(drawn, wholeLines, s.lines);
-    const everyPage = s.everyPage;
+    redact({ boxes: E.saved(drawn, wholeLines, s.lines), searched: [...s.searched], name: s.fileName, everyPage: s.everyPage });
+  }
+
+  /**
+   * The warning's button: the redaction showing made again, with every page a picture, in its place
+   * (the app's redoRedactAsPictures).
+   */
+  function redo() {
+    if (s.processing || !s.source || !lastRun || !resultEl) return;
+    redact({ ...lastRun, everyPage: true }, resultEl);
+  }
+
+  /**
+   * Redacts the PDF as `request` says. `first` is the result screen a redo replaces: it stays as it
+   * is until the new PDF is made (failed or cancelled, nothing changes), and is then forgotten
+   * before the new one is shown.
+   */
+  async function redact(request, first = null) {
+    const source = s.source;
     s.processing = true;
     updateRun();
     const controller = new AbortController();
     runController = controller;
     const dialog = progressDialog({ title: t('pdf_working'), onCancel: () => controller.abort() });
+    // The warning's button is off while its redo runs, as the result's Save buttons are while saving.
+    const redoButton = first?.querySelector('.ui-result-alert-action');
+    if (redoButton) redoButton.disabled = true;
     let out = null;
     let failure = null;
     try {
-      lastSaved = boxes;
-      out = await E.redactPdf(source, boxes.map((box) => ({ pageIndex: box.page, box })), {
+      lastSaved = request.boxes;
+      out = await E.redactPdf(source, request.boxes.map((box) => ({ pageIndex: box.page, box })), {
         signal: controller.signal,
         onProgress: (done, total) => dialog.update(total ? done / total : null),
-        searched: s.searched,
-        name: s.fileName,
-        everyPage,
+        searched: request.searched,
+        name: request.name,
+        everyPage: request.everyPage,
       });
     } catch (e) {
       failure = e;
     } finally {
+      // On again before the dialog goes, which gives it back the focus it had.
+      if (redoButton) redoButton.disabled = false;
       // Gone before anything else shows: while it is up the rest of the screen is inert, so a
       // message wouldn't be heard and the result's heading couldn't take the focus.
       await dialog.close();
@@ -477,15 +507,30 @@ export async function mount(ctx) {
     if (failure && !(failure instanceof CancelledError) && !controller.signal.aborted && !unmounted) {
       snackbar(failure instanceof UserError ? t(failure.key, ...failure.args) : t('pdf_process_failed'));
     }
+    // Back pressed during a redo put the first result away from under the dialog: the editor shows.
+    if (first && !unmounted && resultEl !== first) focusIfLost(bar.querySelector('h1'));
     if (!out || unmounted || s.source !== source) return;
+    if (first) {
+      if (controller.signal.aborted || resultEl !== first) return;
+      // The redo worked: the switch reads on back at the editor, as the app's does, so the next run
+      // from these boxes doesn't make the weaker PDF again unasked.
+      setEveryPage(true);
+      // The first result goes for good before the new one is shown: its links, its entries on Recent
+      // files and its bytes (WP9). forget() rejects only when an entry couldn't be taken off the
+      // list; the new result shows all the same, with a warning that says so.
+      await first.forget().catch(() => { out.firstLeft = true; });
+      if (unmounted || s.source !== source || resultEl !== first) return;
+      announce('');
+    }
+    lastRun = request;
     s.result = out;
     showResultScreen();
+    // A redo takes the first result's history step, and doesn't say its notes again.
+    if (first) return;
     ctx.pushStep('result');
-    // The file's name held what Find text looked for, so the PDF is named Redacted_PDF; and a font
-    // still tells something of the redacted pages (the order the document first used its letters
-    // in, the text a letter copies out as, the size of its largest letter, as redact_font_order
-    // says): the result says each in a note (showResultScreen), read out once here, as the PDF
-    // first shows (not when the same result shows again).
+    // The file's name held what Find text looked for, so the PDF is named Redacted_PDF: said in a
+    // note under the result (showResultScreen), and read out once here, as the PDF first shows (not
+    // when the same result shows again). The font-order warning is read out by the result itself.
     const notes = resultNotes(out);
     if (notes) announce(notes.join(' '));
   }
@@ -494,8 +539,20 @@ export async function mount(ctx) {
   function resultNotes(out) {
     const notes = [];
     if (out.nameChanged) notes.push(t('redact_name_changed', E.REDACTED_NAME));
-    if (out.fontsTelling > 0) notes.push(t('redact_font_order'));
     return notes.length ? notes : null;
+  }
+
+  /**
+   * The warning a result carries while it shows, or undefined: the result it replaced is still on
+   * Recent files (no button), or a font of its PDF still tells
+   * something of the redacted pages. Its button redoes the redaction, offered when the run didn't
+   * already make every page a picture and the PDF is still here.
+   */
+  function resultWarning(out) {
+    if (out.firstLeft) return { text: t('web_redact_redo_left') };
+    if (!(out.fontsTelling > 0)) return undefined;
+    const canRedo = !!s.source && !!lastRun && !lastRun.everyPage;
+    return { text: t('redact_font_order'), ...(canRedo ? { action: t('redact_redo_pictures'), onAction: redo } : {}) };
   }
 
   // ---- The result screen, a step of this screen ----
@@ -511,6 +568,7 @@ export async function mount(ctx) {
       // The app says these in messages; here notes of the result's own, under the PDF and above
       // its buttons, to read at leisure and covering nothing.
       notes: resultNotes(s.result),
+      warning: resultWarning(s.result),
       onBack: () => {
         putAwayResult();
         showEditor();
@@ -525,6 +583,9 @@ export async function mount(ctx) {
   }
 
   function putAwayResult() {
+    // A redo under way goes with the result it was to replace.
+    if (s.result) runController?.abort();
+    lastRun = null;
     resultEl?.destroy();
     resultEl = null;
     s.result = null;
@@ -945,6 +1006,7 @@ export async function mount(ctx) {
       clearBoxes: () => clearBoxes(),
       ready: () => !!ui?.editor.isReady(),
       result: () => s.result,
+      lastRun: () => lastRun && structuredClone(lastRun),
       linesRead: () => linesRead,
       savedBoxes: () => lastSaved?.map((b) => ({ ...b })) ?? null,
       zoom: () => ui?.editor.zoom() ?? 1,

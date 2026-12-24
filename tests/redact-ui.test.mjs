@@ -963,25 +963,25 @@ await test('Hide more: the whole line is what is saved, every page a picture; bo
  * numbered again, so it stays telling (still so with the kinds of 4.2.0: Helvetica has no program, so
  * none of their shapes). Page 1 shows "ba", a group with "yx", then "dc"; page 2 "yb".
  */
-async function type1Telling() {
+async function type1Telling(word = 'ba') {
   const doc = await PDFDocument.create({ updateMetadata: false });
   const ctx = doc.context;
   const hex = (code, digits) => code.toString(16).toUpperCase().padStart(digits, '0');
-  const entries = [...'badcyx'].map((c) => `<${hex(c.charCodeAt(0), 2)}> <${hex(c.charCodeAt(0), 4)}>`);
+  const entries = [...new Set(word + 'badcyx')].map((c) => `<${hex(c.charCodeAt(0), 2)}> <${hex(c.charCodeAt(0), 4)}>`);
   const map = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n${entries.length} beginbfchar\n${entries.join('\n')}\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n`;
   const helvetica = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding', ToUnicode: ctx.register(ctx.flateStream(map)) }));
   const fonts = ctx.obj({ F1: helvetica });
   const group = ctx.register(ctx.flateStream('BT /F1 12 Tf 72 650 Td (yx) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Group: { S: 'Transparency' }, Resources: { Font: fonts } }));
   const one = doc.addPage([595, 842]);
   one.node.set(PDFName.of('Resources'), ctx.obj({ Font: fonts, XObject: { G: group } }));
-  one.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream('BT /F1 12 Tf 72 700 Td (ba) Tj ET /G Do BT /F1 12 Tf 72 600 Td (dc) Tj ET')));
+  one.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(`BT /F1 12 Tf 72 700 Td (${word}) Tj ET /G Do BT /F1 12 Tf 72 600 Td (dc) Tj ET`)));
   const two = doc.addPage([595, 842]);
   two.node.set(PDFName.of('Resources'), ctx.obj({ Font: fonts }));
   two.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream('BT /F1 12 Tf 72 700 Td (yb) Tj ET')));
   return doc.save();
 }
 
-await test('a font that still tells something of the redacted pages (redact_font_order, as worded in 4.2.0): a note of the result, read out once, covering none of its buttons; none for one numbered again (320 x 568)', async () => {
+await test('a font that still tells something of the redacted pages (redact_font_order, as worded in 4.2.0): the warning of the result with its redo, read out once, covering none of its buttons; none for one numbered again (320 x 568)', async () => {
   await withPage(async (page, url) => {
     // A Type 1 font whose map lists its letters by first use, page 1 boxed whole: told, as the app
     // tells of a font it can't number again.
@@ -990,20 +990,23 @@ await test('a font that still tells something of the redacted pages (redact_font
     await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
     await page.click('.ui-bottombar button');
     await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
-    // Said to a screen reader once, as the PDF first shows.
-    await page.waitForFunction((t) => document.getElementById('announcer')?.textContent === t, strings.redact_font_order, { timeout: 5000 });
+    // Read out once by the warning's own live region, not announced a second time.
+    await warningShown(page);
+    await page.waitForTimeout(500);
+    eq(await page.evaluate(() => document.getElementById('announcer')?.textContent ?? ''), '', 'not announced again');
     // On the result itself, under the PDF and above its buttons: no snackbar over them.
     const placed = await page.evaluate(() => {
       const box = (el) => el.getBoundingClientRect();
-      const note = document.querySelector('.ui-result-note');
+      const alert = document.querySelector('.ui-result-alert');
       const buttons = [...document.querySelectorAll('.ui-result-actions button')];
       return {
-        text: note ? [...note.querySelectorAll('p')].map((p) => p.textContent) : null,
-        under: note ? box(note).top >= box(document.querySelector('.ui-result-files')).bottom : false,
-        clear: note ? buttons.length > 0 && buttons.every((b) => box(b).top >= box(note).bottom) : false,
+        button: alert.querySelector('button')?.textContent,
+        notes: document.querySelectorAll('.ui-result-note').length,
+        under: box(alert).top >= box(document.querySelector('.ui-result-files')).bottom,
+        clear: buttons.length > 0 && buttons.every((b) => box(b).top >= box(alert).bottom),
       };
     });
-    eq(placed.text, [strings.redact_font_order], 'the note');
+    eq([placed.button, placed.notes], [strings.redact_redo_pictures, 0], 'its button, and no note');
     assert(placed.under && placed.clear, `under the PDF, every button below it: ${JSON.stringify(placed)}`);
     await page.waitForTimeout(500);
     eq(await page.$$eval('.ui-snackbar-text', (n) => n.map((x) => x.textContent)), [], 'no snackbar');
@@ -1013,7 +1016,7 @@ await test('a font that still tells something of the redacted pages (redact_font
     await page.click('.redact-more .ui-switch-row >> nth=1');
     await page.click('.ui-bottombar button');
     await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
-    eq(await page.$$eval('.ui-result-note', (n) => n.length), 0, 'no note');
+    eq(await page.$$eval('.ui-result-alert, .ui-result-note', (n) => n.length), 0, 'no warning');
     // Start over: nothing of it is left on the screen.
     await page.click('.ui-result-startover');
     await page.waitForSelector('dialog[open] .ui-dialog-title');
@@ -1029,8 +1032,317 @@ await test('a font that still tells something of the redacted pages (redact_font
     await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
     await page.click('.ui-bottombar button');
     await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
-    eq(await page.$$eval('.ui-result-note', (n) => n.length), 0, 'no note for a font numbered again');
+    eq(await page.$$eval('.ui-result-alert, .ui-result-note', (n) => n.length), 0, 'no warning for a font numbered again');
   }, { viewport: { width: 320, height: 568 } });
+});
+
+// ---- The warning's redo ----
+
+/** Waits for the result's warning to hold its words. */
+function warningShown(page) {
+  return page.waitForFunction((t) => document.querySelector('.ui-result-alert-text')?.textContent === t, strings.redact_font_order, { timeout: 30000 });
+}
+
+/** Redacts page 1 whole of a PDF whose font still tells, to its result with the warning. */
+async function toWarnedResult(page, url) {
+  await openHanded(page, url, await type1Telling(), 'cairo.pdf');
+  await waitReady(page);
+  await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
+  await page.click('.ui-bottombar button');
+  await warningShown(page);
+  // The result held, for after it has gone.
+  await handle(page, (r) => { window.first = r.result(); window.firstScreen = document.querySelector('.ui-result'); });
+}
+
+const recentNames = (page) => page.evaluate(async () => (await (await import('./js/core/recent.js')).listRecent()).map((f) => f.name));
+const recentCount = (page, n) => page.waitForFunction(async (n) => (await (await import('./js/core/recent.js')).listRecent()).length === n, n);
+const setMark = (page, on) => page.evaluate(async (on) => (await import('./js/core/result-mark.js')).setMarkOn(on), on);
+/** Save to Downloads, its bytes, and the button on again. */
+async function saveResult(page) {
+  await page.waitForFunction(() => !document.querySelector('.ui-result-alert button')?.disabled);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('.ui-result-actions button:has-text("' + common.save_to_downloads + '")'),
+  ]);
+  return new Uint8Array(await readFile(await download.path()));
+}
+const redoButton = '.ui-result-alert-action';
+
+/** Holds (or with 'fail', breaks) the next pictures' encoding, so that a redo can be caught under way. */
+const holdPictures = (page, mode = 'hold') => page.evaluate((mode) => {
+  const proto = OffscreenCanvas.prototype;
+  const real = proto.convertToBlob;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  window.held = 0;
+  proto.convertToBlob = async function (options) {
+    window.held++;
+    if (mode === 'fail') throw new Error('No JPEG here');
+    await gate;
+    return real.call(this, options);
+  };
+  window.release = () => { proto.convertToBlob = real; release(); };
+}, mode);
+
+async function fontObjects(bytes) {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  return doc.context.enumerateIndirectObjects().filter(([, o]) => (o.dict ?? o).get?.(PDFName.of('Type')) === PDFName.of('Font')).length;
+}
+
+/** Every place a page can keep something, as one string. */
+const storage = (page) => page.evaluate(async () => {
+  const text = (v) => (v instanceof Uint8Array || v instanceof ArrayBuffer ? new TextDecoder('latin1').decode(v) : JSON.stringify(v));
+  const out = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), JSON.stringify(history.state), location.href, document.cookie];
+  for (const { name } of await indexedDB.databases()) {
+    const db = await new Promise((resolve) => { const q = indexedDB.open(name); q.onsuccess = () => resolve(q.result); });
+    for (const store of db.objectStoreNames) {
+      const os = db.transaction(store).objectStore(store);
+      const all = (q) => new Promise((resolve) => { q.onsuccess = () => resolve(q.result); });
+      const [keys, values] = await Promise.all([all(os.getAllKeys()), all(os.getAll())]);
+      out.push(name, store, JSON.stringify(keys), ...values.map(text));
+    }
+    db.close();
+  }
+  for (const name of await caches.keys()) out.push(name, ...(await (await caches.open(name)).keys()).map((r) => r.url));
+  return out.join('\n');
+});
+
+await test('redo: the warning stays through saving, marking and Open; by keyboard, a PDF with no fonts takes the first one\'s place, and nothing of the first is left', async () => {
+  await withPage(async (page, url) => {
+    await page.addInitScript(() => {
+      window.urls = [];
+      const make = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (b) => {
+        const u = make(b);
+        if (b.type === 'application/pdf') window.urls.push(u);
+        return u;
+      };
+      window.open = () => ({});
+    });
+    await toWarnedResult(page, url);
+    // Saved twice, two versions: once with the mark on.
+    await setMark(page, true);
+    await page.waitForFunction(() => document.querySelector('.ui-result').files[0] !== window.first);
+    const marked = await saveResult(page);
+    await recentCount(page, 1);
+    await setMark(page, false);
+    await page.waitForFunction(() => document.querySelector('.ui-result').files[0] === window.first);
+    const plain = await saveResult(page);
+    await recentCount(page, 2);
+    assert(await fontObjects(plain) > 0 && marked.length !== plain.length, 'the first keeps its fonts, and the two copies differ');
+    await page.evaluate(async () => (await import('./js/core/output.js')).openFile(window.first));
+    await page.click('.ui-result-actions button:has-text("' + common.open + '")');
+    await page.waitForSelector('dialog.reader-preview');
+    await page.click('dialog.reader-preview .ui-topbar-nav');
+    await page.waitForSelector('dialog.reader-preview', { state: 'detached' });
+    eq(await page.textContent('.ui-result-alert-text'), strings.redact_font_order, 'the warning after all that');
+    const boxes = await handle(page, (r) => r.savedBoxes());
+    const firstUrls = await page.evaluate(() => [...window.urls]);
+    assert(firstUrls.length >= 3, `links to the first: ${firstUrls.length}`);
+
+    // Tab from the heading: the warning's button comes before the ways to save.
+    await page.focus('.ui-result-heading');
+    const order = [];
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await page.evaluate(() => (document.activeElement.matches('.ui-result-alert-action') ? 'redo' : document.activeElement.closest('.ui-result-actions') ? 'save' : 'other')));
+      if (order.at(-1) !== 'other') break;
+    }
+    eq(order.at(-1), 'redo', `reached by Tab before the saves: ${order}`);
+    // As the new result goes into the page: what is left of the first by then.
+    await page.evaluate(async () => {
+      const recent = await import('./js/core/recent.js');
+      new MutationObserver((_, observer) => {
+        const screen = document.querySelector('.ui-result');
+        if (!screen || screen === window.firstScreen) return;
+        observer.disconnect();
+        const bytes = window.first.bytes.length;
+        window.atShowing = recent.listRecent().then((list) => ({ bytes, listed: list.length }));
+      }).observe(document.getElementById('app'), { childList: true, subtree: true });
+    });
+    await holdPictures(page);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('dialog.ui-dialog--progress[open]');
+    eq(await page.$eval(redoButton, (b) => b.disabled), true, 'the button is off while it works');
+    eq(await recentNames(page).then((n) => n.length), 2, 'the first is still listed while the redo runs');
+    eq(await page.evaluate(() => window.first.bytes.length > 0 && window.firstScreen.isConnected), true, 'and still there');
+    await page.evaluate(() => window.release());
+    await page.waitForFunction(() => document.querySelector('.ui-result') && document.querySelector('.ui-result') !== window.firstScreen);
+    await page.waitForFunction(() => document.activeElement?.matches('.ui-result-heading'));
+    eq(await page.evaluate(() => window.atShowing), { bytes: 0, listed: 0 }, 'forgotten before the new one shows');
+    await page.waitForTimeout(500);
+    eq(await page.$$eval('.ui-result', (n) => n.length), 1, 'one result');
+    eq(await page.$$eval('.ui-result-alert', (n) => n.length), 0, 'no warning');
+    eq(await handle(page, (r) => [r.result().fontsTelling, r.result().picturedPages, r.lastRun().everyPage, r.state().everyPage]), [0, [0, 1], true, true], 'every page a picture, and the switch on');
+    eq(await handle(page, (r) => r.savedBoxes()), boxes, 'the same boxes');
+    eq(await recentNames(page), [], 'Recent files holds nothing of the first');
+    eq(await page.evaluate(() => [window.first.bytes.length, window.firstScreen.isConnected, window.firstScreen.files.reduce((n, f) => n + f.bytes.length, 0)]), [0, false, 0], 'no bytes left of the first, by any way to it');
+    eq(await handle(page, (r) => r.result() !== window.first), true, 'the tool holds the new one');
+    const alive = await page.evaluate(async (urls) => (await Promise.all(urls.map((u) => fetch(u).then(() => true, () => false)))).filter(Boolean).length, firstUrls);
+    eq(alive, 0, 'the links to the first fetch nothing');
+    eq(await fontObjects(await saveResult(page)), 0, 'no font objects');
+    // The browser's Back goes to the boxes, not to the first result; Forward brings nothing back.
+    await page.goBack();
+    await page.waitForSelector('.redact-sheet.is-ready');
+    eq(await page.$$eval('.ui-result', (n) => n.length), 0, 'the editor');
+    eq(await handle(page, (r) => [r.result(), r.lastRun(), r.state().boxes.length]), [null, null, 1], 'nothing kept of the run; the boxes are');
+    eq(await page.locator('.redact-more [role="switch"] >> nth=1').getAttribute('aria-checked'), 'true', 'the switch reads on');
+    await page.goForward();
+    await page.waitForTimeout(500);
+    eq(await page.$$eval('.ui-result, .ui-result-alert', (n) => n.length), 0, 'Forward shows no result');
+    // Saved again from the same boxes: pictures again, with nothing to warn of.
+    await page.waitForSelector('.redact-sheet.is-ready');
+    await page.click('.ui-bottombar button');
+    await page.waitForSelector('.ui-result-heading', { timeout: 60000 });
+    eq(await fontObjects(await saveResult(page)), 0, 'the next run: no font objects');
+    eq(await page.$$eval('.ui-result-alert', (n) => n.length), 0, 'the next run: no warning');
+  }, { viewport: PHONE, allowConsole: [/blob:|ERR_FILE_NOT_FOUND|Not allowed to load local resource/] });
+});
+
+await test('redo failed or cancelled: the first result stays as it was, with its warning and button; Back during it stops it', async () => {
+  await withPage(async (page, url) => {
+    await toWarnedResult(page, url);
+    await saveResult(page);
+    await recentCount(page, 1);
+    await page.waitForFunction(() => !document.querySelector('.ui-snackbar'), null, { timeout: 20000 });
+    const unchanged = async (message) => {
+      await page.waitForSelector('dialog.ui-dialog--progress', { state: 'detached' });
+      eq(await page.evaluate(() => [document.querySelector('.ui-result') === window.firstScreen, window.first.bytes.length > 0, document.querySelector('.ui-result-alert-text').textContent]), [true, true, strings.redact_font_order], message);
+      eq(await handle(page, (r) => [r.result() === window.first, r.lastRun().everyPage, r.state().processing, r.state().everyPage]), [true, false, false, false], `${message}: the tool, the switch as it was`);
+      eq(await recentNames(page).then((n) => n.length), 1, `${message}: still listed`);
+      await page.waitForFunction(() => { const b = document.querySelector('.ui-result-alert-action'); return !b.disabled && document.activeElement === b; });
+    };
+    await holdPictures(page, 'fail');
+    await page.click(redoButton);
+    await snack(page, common.pdf_process_failed);
+    await page.evaluate(() => window.release());
+    await unchanged('failed');
+
+    await holdPictures(page);
+    await page.click(redoButton);
+    await page.click('dialog.ui-dialog--progress button:has-text("' + common.cancel + '")');
+    await page.evaluate(() => window.release());
+    await unchanged('cancelled');
+    eq(await page.$$eval('.ui-snackbar', (n) => n.length), 0, 'a cancel says nothing');
+
+    await holdPictures(page);
+    await page.click(redoButton);
+    await page.waitForFunction(() => window.held > 0);
+    await page.goBack();
+    await page.waitForSelector('.redact-page');
+    await page.evaluate(() => window.release());
+    await page.waitForSelector('dialog.ui-dialog--progress', { state: 'detached' });
+    await page.waitForTimeout(1000);
+    eq(await page.$$eval('.ui-result, .ui-snackbar', (n) => n.length), 0, 'Back: no result comes, nothing said');
+    eq(await handle(page, (r) => [r.result(), r.lastRun(), r.state().processing, r.state().everyPage]), [null, null, false, false], 'Back: stopped, the switch as it was');
+    await page.waitForFunction(() => document.activeElement?.matches('h1'));
+  });
+});
+
+await test('redo when Recent files won\'t let the first copy go: the new result shows with a warning that says so, in English and Arabic', async () => {
+  for (const language of ['en', 'ar']) {
+    await withPage(async (page, url) => {
+      await page.addInitScript(() => {
+        window.urls = [];
+        const make = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (b) => { const u = make(b); if (b.type === 'application/pdf') window.urls.push(u); return u; };
+      });
+      await openApp(page, url);
+      await page.evaluate(async (l) => (await import('./js/core/i18n.js')).setLanguage(l), language);
+      const words = (await import(`../site/app/locales/${language}/redact.js`)).default;
+      const shared = (await import(`../site/app/locales/${language}/common.js`)).default;
+      assert(words.web_redact_redo_left.includes(shared.recent_title), `${language}: names Recent files as the app does`);
+      await openHanded(page, url, await type1Telling(), 'cairo.pdf');
+      await waitReady(page);
+      await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
+      await page.click('.ui-bottombar button');
+      await page.waitForFunction((t) => document.querySelector('.ui-result-alert-text')?.textContent === t, words.redact_font_order, { timeout: 60000 });
+      await handle(page, (r) => { window.first = r.result(); window.firstScreen = document.querySelector('.ui-result'); });
+      await Promise.all([page.waitForEvent('download'), page.click('.ui-result-actions button:has-text("' + shared.save_to_downloads + '")')]);
+      await recentCount(page, 1);
+      const urls = await page.evaluate(() => [...window.urls]);
+      assert(urls.length > 0, 'a link to the first');
+      // As kit.test.mjs's: Recent files won't give its entry up.
+      await page.evaluate(() => { IDBObjectStore.prototype.delete = () => { throw new DOMException('no', 'UnknownError'); }; });
+      await page.click(redoButton);
+      await page.waitForFunction(() => document.querySelector('.ui-result') && document.querySelector('.ui-result') !== window.firstScreen, null, { timeout: 60000 });
+      await page.waitForFunction((t) => document.querySelector('.ui-result-alert-text')?.textContent === t, words.web_redact_redo_left);
+      eq(await page.$$eval('.ui-result-alert', (n) => [n.length, n[0].querySelectorAll('button').length]), [1, 0], `${language}: one warning, no button`);
+      eq(await page.evaluate(() => [document.documentElement.dir, document.getElementById('announcer')?.textContent ?? '']), [language === 'ar' ? 'rtl' : 'ltr', ''], `${language}: read by the sheet alone`);
+      eq(await handle(page, (r) => [r.result().fontsTelling, window.first.bytes.length, r.state().everyPage]), [0, 0, true], `${language}: the new one; no bytes of the first held`);
+      eq(await recentNames(page).then((n) => n.length), 1, `${language}: the entry that wouldn't go`);
+      const alive = await page.evaluate(async (urls) => (await Promise.all(urls.map((u) => fetch(u).then(() => true, () => false)))).filter(Boolean).length, urls);
+      eq(alive, 0, `${language}: the links to the first fetch nothing`);
+      if (language === 'ar') {
+        await page.waitForTimeout(1500);
+        await page.screenshot({ path: `${outputDir}/redact-ui-redo-left-${language}.png` });
+      }
+    }, { viewport: PHONE, allowConsole: [/blob:|ERR_FILE_NOT_FOUND|Not allowed to load local resource/] });
+  }
+});
+
+await test('redo keeps what it repeats in memory alone: storage, the address and history hold neither the boxes nor the searched word; a name changed stays changed, said once', async () => {
+  await withPage(async (page, url) => {
+    await openHanded(page, url, await type1Telling('quokka'), 'quokka.pdf');
+    await waitReady(page);
+    const before = await storage(page);
+    await find(page, 'quokka');
+    await snack(page, plural(strings.redact_found, 1));
+    await page.click('.ui-bottombar button:has-text("' + strings.pdf_redact_action + '")');
+    await warningShown(page);
+    const said = fill(strings.redact_name_changed, 'Redacted_PDF');
+    await page.waitForFunction((t) => document.getElementById('announcer')?.textContent === t, said);
+    const first = await handle(page, (r) => r.lastRun());
+    eq([first.searched, first.everyPage, first.boxes.length], [['quokka'], false, 1], 'the run kept');
+    const warned = await storage(page);
+    await handle(page, (r) => { window.firstScreen = document.querySelector('.ui-result'); });
+    await page.click(redoButton);
+    await page.waitForFunction(() => document.querySelector('.ui-result') && document.querySelector('.ui-result') !== window.firstScreen, null, { timeout: 60000 });
+    const redone = await storage(page);
+    eq(await handle(page, (r) => r.lastRun()), { ...first, everyPage: true }, 'the very same run, every page a picture');
+    eq(await handle(page, (r) => r.result().name), 'Redacted_PDF.pdf', 'the name it had');
+    eq(await page.$$eval('.ui-result-note p', (n) => n.map((p) => p.textContent)), [said], 'its note');
+    await page.waitForTimeout(500);
+    eq(await page.evaluate(() => document.getElementById('announcer')?.textContent ?? ''), '', 'not said again');
+    assert(!before.includes('quokka') && !warned.includes('quokka') && !redone.includes('quokka'), 'the searched word is stored nowhere');
+    // Only the history entry's step differs from before the run, as for any result.
+    const kept = (all) => all.split('\n').filter((line) => !line.startsWith('{"usugami":1,')).join('\n');
+    eq(kept(warned), kept(before), 'nothing written by keeping the run');
+    eq(redone, warned, 'nor by redoing it, history included');
+  });
+});
+
+await test('the warning and its long button at 320 px, in French and Arabic: all of the label, nothing sideways, mirrored right to left', async () => {
+  for (const language of ['fr', 'ar']) {
+    await withPage(async (page, url) => {
+      await openApp(page, url);
+      await page.evaluate(async (l) => (await import('./js/core/i18n.js')).setLanguage(l), language);
+      const words = (await import(`../site/app/locales/${language}/redact.js`)).default;
+      await openHanded(page, url, await type1Telling(), 'cairo.pdf');
+      await waitReady(page);
+      await handle(page, (r) => r.addBox({ page: 0, left: 0, top: 0, right: 1, bottom: 1 }));
+      await page.click('.ui-bottombar button');
+      await page.waitForFunction((t) => document.querySelector('.ui-result-alert-text')?.textContent === t, words.redact_font_order, { timeout: 60000 });
+      await page.waitForFunction(() => !document.querySelector('.ui-result.is-arriving'));
+      const r = await page.evaluate(() => {
+        const box = (n) => n.getBoundingClientRect();
+        const alert = document.querySelector('.ui-result-alert');
+        const button = alert.querySelector('button');
+        const label = button.querySelector('.ui-btn-label');
+        const root = document.scrollingElement;
+        return {
+          dir: document.documentElement.dir, text: label.textContent,
+          sideways: root.scrollWidth > root.clientWidth,
+          inside: box(button).left >= box(alert).left && box(button).right <= box(alert).right,
+          whole: label.scrollWidth <= label.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1,
+          height: box(button).height,
+          iconRight: box(alert.querySelector('.icon')).left > box(alert.querySelector('.ui-result-alert-text')).left,
+        };
+      });
+      eq([r.dir, r.text, r.sideways, r.inside, r.whole, r.iconRight], [language === 'ar' ? 'rtl' : 'ltr', words.redact_redo_pictures, false, true, true, language === 'ar'], `${language}: ${JSON.stringify(r)}`);
+      assert(r.height >= 48, `${language}: a 48 px target: ${r.height}`);
+    }, { viewport: { width: 320, height: 568 } });
+  }
 });
 
 await test('a file name that holds what Find text looked for is not passed on, unless a name is typed (Redacted_PDF)', async () => {

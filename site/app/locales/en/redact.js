@@ -93,4 +93,5 @@ export default {
   web_redact_zoom_in: 'Zoom in',
   web_redact_zoom_out: 'Zoom out',
   web_redact_zoom_fit: 'Fit page',
+  web_redact_redo_left: "Couldn't remove the first version from Recent files. Open Recent files and remove it there.",
 };

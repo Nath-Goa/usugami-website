@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'تكبير',
   web_redact_zoom_out: 'تصغير',
   web_redact_zoom_fit: 'ملاءمة الصفحة',
+  web_redact_redo_left: 'تعذرت إزالة النسخة الأولى من «الملفات الأخيرة». افتح «الملفات الأخيرة» وأزلها من هناك.',
 };

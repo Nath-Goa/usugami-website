@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'Acercar',
   web_redact_zoom_out: 'Alejar',
   web_redact_zoom_fit: 'Ajustar a la página',
+  web_redact_redo_left: 'No se pudo quitar la primera versión de Archivos recientes. Abre Archivos recientes y quítala allí.',
 };

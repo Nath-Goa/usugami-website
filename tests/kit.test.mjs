@@ -3245,6 +3245,22 @@ async function testWarning(page) {
       r.afterList && r.cardAfterAlert === (count === 1) && r.below && r.aboveActions, JSON.stringify(r));
     check('warning: a polite region filled once, the error glyph, a real button', r.live.join() === 'polite,true,' && r.icon.join() === 'true,true'
       && r.atOnce === '' && r.said.length === 1 && r.said[0] === TEXT && !r.announcer.includes(TEXT) && r.button === 'button:Redo', JSON.stringify(r));
+    // Its sheet keeps the sheets' own distance to what follows, the card under one file, either way round.
+    for (const dir of count === 1 ? ['ltr', 'rtl'] : []) {
+      const gaps = await page.evaluate((dir) => {
+        document.documentElement.dir = dir;
+        const box = (s) => result.querySelector(s).getBoundingClientRect();
+        const probe = document.createElement('div');
+        probe.style.height = 'var(--u-space-gap)';
+        result.append(probe);
+        const gap = probe.getBoundingClientRect().height;
+        probe.remove();
+        const out = { gap, above: box('.ui-result-alert').top - box('.ui-result-files').bottom, below: box('.ui-mark').top - box('.ui-result-alert').bottom };
+        document.documentElement.dir = 'ltr';
+        return out;
+      }, dir);
+      check(`warning (${dir}): as far from the card under it as from the file above`, gaps.gap > 0 && Math.abs(gaps.below - gaps.gap) < 0.6 && Math.abs(gaps.above - gaps.gap) < 0.6, JSON.stringify(gaps));
+    }
     // The keyboard reaches it: after the files' own buttons, before the card (one file) and the saves.
     const order = await page.evaluate(() => {
       const all = [...result.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]')];

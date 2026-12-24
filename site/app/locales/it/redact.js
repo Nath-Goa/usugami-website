@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'Ingrandisci',
   web_redact_zoom_out: 'Riduci',
   web_redact_zoom_fit: 'Adatta alla pagina',
+  web_redact_redo_left: 'Impossibile rimuovere la prima versione da File recenti. Apri File recenti e rimuovila da lì.',
 };

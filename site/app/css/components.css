@@ -3239,7 +3239,8 @@ html.ui-modal-open {
   margin-bottom: 28px;
 }
 
-.ui-result-files + .ui-mark {
+.ui-result-files + .ui-mark,
+.ui-result-alert + .ui-mark {
   margin-top: var(--u-space-gap);
 }
 

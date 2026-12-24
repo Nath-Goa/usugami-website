@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'ज़ूम इन करें',
   web_redact_zoom_out: 'ज़ूम आउट करें',
   web_redact_zoom_fit: 'पेज फ़िट करें',
+  web_redact_redo_left: 'पहला वर्शन "हाल की फ़ाइलें" से नहीं हटाया जा सका। "हाल की फ़ाइलें" खोलें और उसे वहां से हटाएं।',
 };

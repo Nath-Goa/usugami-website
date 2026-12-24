@@ -157,21 +157,37 @@ tests.
   again or not, whose staying pages show a letter only inside text that stands for other text, in a
   form or in the look of a comment or field, or whose box is the box of a letter only a redacted
   page showed; not LibreOffice's letter, nor LibreOffice's or cairo's Type 1, CFF, Type 3 emoji and
-  form-listed fonts of the shapes the engine numbers again, see redact.md), the result says
+  form-listed fonts of the shapes the engine numbers again, see redact.md), the result carries
   `redact_font_order`, which names the three things a font can still tell (the order in which the
   document first used its letters, the text a letter copies out as, the size of its largest
-  letter), in a note of
-  its own (`showResult`'s `notes`: under the PDF and its watermark card, above Open and the ways to
-  save it, in the result's note style), and the screen reads it out once as the result first shows
-  (`announce`, polite), not when the same result shows again. The app says it in a `message` (a
-  snackbar) after the result; at 280 characters a snackbar here covered Open, Save to Downloads,
-  Save as and Print on a short phone for 10 s and couldn't be put away, so the web keeps it on the
-  result to read at leisure. It goes with the result: Back to the boxes, Start over.
+  letter), as a lasting warning (`showResult`'s `warning`: a sheet under the file, above the
+  watermark card and everything that saves or shares), read out once by the sheet itself as the
+  result first shows. It stays as long as that result shows (saving, marking and Open leave it) and
+  goes with it: Back to the boxes, Start over.
+- **The redo** (the app's `redoRedactAsPictures`): the warning's button, `redact_redo_pictures`,
+  offered when that run didn't already make every page a picture. The screen keeps the run in
+  memory alone (`lastRun`: `{ boxes, searched, name, everyPage }`, the boxes as saved, so along
+  whole lines where that was on; the PDF itself is the source still open), and nothing of it is
+  stored. The button makes the same redaction with `everyPage`, in the same progress dialog, the
+  button off meanwhile. Failed (the usual snackbar) or cancelled, the first result stays as it
+  was, warning and button with it; Back pressed during it stops it and goes to the boxes, as from
+  any result. Once the new PDF is made, the first result screen's `forget()` is awaited (every
+  object URL revoked, its Recent files entries and their copies removed, its bytes emptied; see
+  kit.md) before the new result is shown, in the same history step, so Back doesn't bring the first
+  one back. After a redo that worked, Save every page as a picture reads on back at the
+  editor, as in the app; after one that failed or was cancelled it is as the person set it. A name changed to
+  `Redacted_PDF.pdf` stays so, its note on the new result, not read out again. Copies already
+  downloaded, saved or shared can't be taken back, as the warning says.
+  - `forget()` rejects when an entry wouldn't leave Recent files (storage failing). The new result
+    shows all the same, with a lasting warning of its own, `web_redact_redo_left` (no button):
+    open Recent files and remove the first version there.
+  - Cancelling "Adding the Usugami watermark…" on the new result goes back to the boxes, as after
+    any run: the first result has gone by then.
 - When the PDF's own name holds what Find text looked for (`Smith_Jane_report.pdf`, searched for
   "Smith": the engine's `nameHolds`) and the file name is still the one suggested, the PDF is named
   `Redacted_PDF.pdf` instead (the engine's `nameChanged`, the app's `runRedact`), and the result
-  says `redact_name_changed` ("…is named Redacted_PDF.") in a note the same way, above the font-order
-  note when there are both, read out with it. A name typed by hand is used as it is. The app says
+  says `redact_name_changed` ("…is named Redacted_PDF.") in a note under the result, which the
+  screen reads out once as the result first shows (`announce`, polite). A name typed by hand is used as it is. The app says
   it in a message as Redact PDF starts; here the progress dialog would cover a snackbar.
 - `hasUnsavedWork()` is true while there are boxes, or while the result showing isn't saved.
 
@@ -189,6 +205,7 @@ and checking from the console (`(await import('./js/core/router.js')).currentHan
 | `clearBoxes()` | Removes every box and what was searched (as Remove all once confirmed). |
 | `ready()` | Whether the page showing has been drawn (boxes can be drawn and added). |
 | `result()` | The OutputFile of the result showing, or null. |
+| `lastRun()` | A copy of what the result showing was made from, `{ boxes, searched, name, everyPage }`, or null. |
 | `linesRead()` | How many pages' lines have been read for this PDF (each page is read once; 0 for a new PDF). |
 | `savedBoxes()` | The boxes Redact PDF last handed to the engine (with Black out the whole line, the bands), or null: to compare with the preview's bands. |
 | `zoom()`, `setZoom(z)` | The page's zoom (1 = fitting). |
@@ -229,8 +246,8 @@ redact_box_chosen redact_add_box redact_remove_all redact_remove_all_title redac
 redact_move_left redact_move_up redact_move_down redact_move_right redact_width redact_height
 redact_narrower redact_wider redact_shorter redact_taller redact_delete_box redact_next_box
 redact_more redact_whole_lines redact_whole_lines_hint redact_every_page redact_every_page_hint
-redact_font_order redact_name_changed`.
-Web only: `web_redact_box` ("Box {1} of {2}"), `web_redact_keys_hint`, `web_redact_zoom`,
+redact_font_order redact_redo_pictures redact_name_changed`.
+Web only: `web_redact_redo_left` (above), `web_redact_box` ("Box {1} of {2}"), `web_redact_keys_hint`, `web_redact_zoom`,
 `web_redact_zoom_in`, `web_redact_zoom_out`, `web_redact_zoom_fit` (the zoom level is a percentage in
 the language's own format, from `formatNumber`).
 Also used from common.js and kit.js: `tool_redact pick_pdf remove_file result_details page_count
@@ -278,10 +295,12 @@ off with Find text's bar showing until the lines are read, a box over the
 column where a line crosses it saved as both bands, the preview's bands the same as those saved,
 the page read once whatever is pressed, nothing read while the switch is off, none for the next
 PDF); the
-font-order note once the PDF is made (a Type 1 font whose map lists its letters by first use, at 320 x
-568: a note of the result under the PDF with every button below it, read out once, no snackbar), none
-with every page a picture, none for LibreOffice's letter, which is numbered again,
-nothing left after Start over; a PDF named after the name Find text looked for saved as
+font-order warning once the PDF is made (a Type 1 font whose map lists its letters by first use, at
+320 x 568: under the PDF with every button below it, filled by its own live region, no snackbar),
+none with every page a picture, none for LibreOffice's letter, which is numbered again; the redo (by
+keyboard, forgotten before the new result shows: no fonts, no Recent entry, no link or bytes of the
+first, Back and Forward; failed, cancelled, Back during it; an entry that won't go; storage
+untouched; French and Arabic at 320 px); nothing left after Start over; a PDF named after the name Find text looked for saved as
 `Redacted_PDF.pdf` with its note read out, and a name typed by hand kept, without one; drawing by touch (real touch events), slips,
 taps, reach and Add box; drawing with the mouse on turned and cropped pages, moving and resizing by
 dragging, stopping at the edge; the box buttons and the keyboard; the app's quick-tap cases (and a

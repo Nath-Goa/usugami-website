@@ -51,4 +51,5 @@ export default {
   web_redact_zoom_in: 'Zoom avant',
   web_redact_zoom_out: 'Zoom arrière',
   web_redact_zoom_fit: 'Ajuster la page',
+  web_redact_redo_left: 'Impossible de retirer la première version de la liste Fichiers récents. Ouvrez Fichiers récents et retirez-la.',
 };
