@@ -170,6 +170,16 @@ Numbers are written with at most 4 decimals. Taking it off removes exactly these
   as it was only when neither is true (see compress.md).
 - **`savePdf(doc, { prune, objectStreams, objectsPerTick })`** — `objectsPerTick`: objects pdf-lib
   writes per tick (its default when not given).
+- **`saveProtected(doc, password, { objectsPerTick })`** → `Promise<Uint8Array>` — the PDF locked
+  with `password` (AES-256, V 5, R 6, every permission, metadata too), written whole. The producer
+  and the rest of the document stay as they are; a PDF/A is protected and is then no longer a valid
+  PDF/A; a signature no longer holds, and its `/Contents` is encrypted like every other string.
+  It takes the password as it is: check it first (`engine/password-rule.js`); only an empty one is
+  refused here. **Warning: `doc` is changed in place, also when saving fails. Never save or reuse it
+  afterwards** (no falling back to `savePdf`); load the source again for another try.
+  Throws only `UserError('pdf_process_failed')`, without pdf-lib's words, and returns no bytes:
+  empty password, a replacement in `lib/pdf-lib.js` not in place (`pdfLibIsMended()`), an object
+  pdf-lib couldn't read, a document already protected or still encrypted, any other failure.
 
 ## `core/result-mark.js` — the result screen's part (ResultMarker, MarkCard)
 

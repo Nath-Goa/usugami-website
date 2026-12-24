@@ -2,6 +2,8 @@
 import {
   PDFDocument, PDFName, PDFRef, PDFDict, PDFArray, PDFStream, EncryptedPDFError,
   PDFInvalidObject, PDFObjectParser, PDFRawStream, PDFNumber, unreadInObjectStreams,
+  PDFString, PDFHexString, PDFNull, PDFSecurity, PDFStreamWriter, SealableString, encryptedStrings,
+  pdfLibIsMended,
 } from '../lib/pdf-lib.js';
 import { PasswordError, UserError } from '../core/errors.js';
 import { unmark as takeMarkOff } from './page-mark.js';
@@ -118,6 +120,115 @@ export async function savePdf(doc, { prune = true, objectStreams = true, objects
     updateFieldAppearances: false,
     ...(objectsPerTick != null ? { objectsPerTick } : {}),
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saving with a password.
+
+// pdf-lib denies everything that isn't named. The password is the owner's too, and readers need
+// not honour any of these: none is taken away (/P -4).
+const EVERY_PERMISSION = {
+  printing: 'highResolution', modifying: true, copying: true, annotating: true, fillingForms: true,
+  contentAccessibility: true, documentAssembly: true,
+};
+
+/**
+ * Saves `doc` locked with `password` (AES-256, V 5, R 6), everything written anew. Encrypts `doc`
+ * in place: don't use it afterwards. The producer and the rest of the document stay as they are,
+ * and a PDF/A is protected too (it is no longer a valid PDF/A), as in the app. The password is
+ * taken as it is: engine/password-rule.js says which ones may be given.
+ *
+ * Throws UserError('pdf_process_failed') and writes nothing when the password is empty, when
+ * pdf-lib can't be trusted to encrypt everything (pdfLibIsMended), when the document holds an
+ * object pdf-lib couldn't read, and for any other failure: pdf-lib's own words are never passed on.
+ * @param {PDFDocument} doc as loadPdf gives it
+ * @param {string} password
+ * @param {{ objectsPerTick?: number }} [options]
+ * @returns {Promise<Uint8Array>}
+ */
+export async function saveProtected(doc, password, { objectsPerTick = 50 } = {}) {
+  const failed = () => new UserError('pdf_process_failed');
+  if (!pdfLibIsMended() || typeof password !== 'string' || password === '') throw failed();
+  try {
+    const ctx = doc.context;
+    if (doc.isEncrypted || ctx.security) throw failed();
+    await doc.flush();
+    // The trailer is written readable: what it holds directly becomes an object of its own.
+    for (const key of ['Root', 'Info']) {
+      const value = ctx.trailerInfo[key];
+      if (value && !(value instanceof PDFRef)) ctx.trailerInfo[key] = ctx.register(value);
+    }
+    pruneUnreferenced(doc); // Before the encryption dictionary, which only the trailer names.
+    readyToEncrypt(ctx);
+    const security = PDFSecurity.create(ctx, {
+      userPassword: password, ownerPassword: password, permissions: EVERY_PERMISSION, algorithm: 'AES-256',
+    }).encrypt();
+    ctx.security = security;
+    // The writer itself, not doc.save: that one refuses PDF/A, and can append to the source's bytes.
+    const bytes = await PDFStreamWriter.forContext(ctx, objectsPerTick).serializeToBuffer();
+    if (!encryptedStrings(security)) throw failed();
+    return bytes;
+  } catch {
+    throw failed();
+  }
+}
+
+/**
+ * Makes `ctx` fit to be encrypted object by object, where each one is: refuses an object pdf-lib
+ * couldn't read (it can't be encrypted, and it may not be left out), gives every dictionary and
+ * array held directly a single owner (a page's /Resources may be the very dictionary of another
+ * page), wraps a string that is an object by itself, and takes the old encryption's /Crypt
+ * filters off the streams, whose data is now what gets encrypted.
+ */
+function readyToEncrypt(ctx) {
+  const owned = new Set();
+  for (const [ref, object] of ctx.enumerateIndirectObjects()) {
+    if (object instanceof PDFInvalidObject) throw new UserError('pdf_process_failed');
+    if (object instanceof PDFString || object instanceof PDFHexString) {
+      ctx.assign(ref, new SealableString(object.asBytes()));
+      continue;
+    }
+    if (object instanceof PDFStream) dropCryptFilter(object.dict);
+    const top = object instanceof PDFStream ? object.dict : object;
+    if (!(top instanceof PDFDict || top instanceof PDFArray)) continue;
+    // Two indirect objects that are one object in memory: no tool makes that.
+    if (owned.has(top)) throw new UserError('pdf_process_failed');
+    owned.add(top);
+  }
+  const stack = [...owned];
+  let copies = 0;
+  while (stack.length) {
+    const container = stack.pop();
+    const entries = container instanceof PDFDict ? container.entries() : container.asArray().entries();
+    for (const [key, value] of entries) {
+      if (!(value instanceof PDFDict || value instanceof PDFArray)) continue;
+      let child = value;
+      if (owned.has(child)) {
+        // (A dictionary that holds itself would be copied for ever.)
+        if (++copies > 1e6) throw new UserError('pdf_process_failed');
+        child = value.clone(ctx);
+        container.set(key, child);
+      }
+      owned.add(child);
+      stack.push(child);
+    }
+  }
+}
+
+/** Takes /Crypt, and what belongs to it, out of the filters of a stream's dictionary. */
+function dropCryptFilter(dict) {
+  const filterKey = PDFName.of('Filter');
+  const parmsKey = PDFName.of('DecodeParms');
+  const filter = dict.lookup(filterKey);
+  const filters = filter instanceof PDFArray ? filter.asArray() : [filter];
+  const kept = filters.map((f, i) => i).filter((i) => dict.context.lookup(filters[i]) !== PDFName.of('Crypt'));
+  if (kept.length === filters.length) return;
+  const parms = dict.lookup(parmsKey);
+  const parmsList = parms instanceof PDFArray ? parms.asArray() : [parms];
+  if (kept.length) dict.set(filterKey, dict.context.obj(kept.map((i) => filters[i])));
+  else dict.delete(filterKey);
+  if (kept.length && parms) dict.set(parmsKey, dict.context.obj(kept.map((i) => parmsList[i] ?? PDFNull)));
+  else dict.delete(parmsKey);
 }
 
 // ---------------------------------------------------------------------------------------------

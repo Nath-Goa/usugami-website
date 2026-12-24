@@ -12,7 +12,7 @@ import { loadPdf, pruneUnreferenced } from './pdf-common.js';
 import { UserError, PasswordError, CancelledError, checkCancelled } from '../core/errors.js';
 import { baseName, sanitizeName, withSuffix } from '../core/names.js';
 import { viewerPages } from './flatten/pages.js';
-import { decodeTo, filtersOf } from './compress/filters.js';
+import { decodeTo } from './compress/filters.js';
 
 /** The four fields Document info lets the user change (the app's InfoField), in their order. */
 export const INFO_FIELDS = Object.freeze(['title', 'author', 'subject', 'keywords']);
@@ -1358,114 +1358,20 @@ function startsWithAscii(data, text) {
   return true;
 }
 
-/** Collects what a decoder pushes up to `max` bytes, then says it has enough. */
-class Head {
-  constructor(max) {
-    this.max = max;
-    this.text = '';
-  }
-
-  push(chunk) {
-    const room = this.max - this.text.length;
-    if (room <= 0) return true;
-    const part = chunk.subarray(0, room);
-    for (let i = 0; i < part.length; i += 0x8000) this.text += String.fromCharCode(...part.subarray(i, i + 0x8000));
-    return this.text.length >= this.max;
-  }
-}
-
-/**
- * The numbers of the objects `ctx`'s object streams hold, read from each stream's header (pairs of
- * an object's number and its place, /N of them, in the /First bytes before the objects).
- */
-async function objectStreamMembers(ctx, tick) {
-  const members = new Set();
-  for (const [, obj] of ctx.enumerateIndirectObjects()) {
-    if (!(obj instanceof PDFRawStream) || resolve(ctx, obj.dict.get(N('Type'))) !== N('ObjStm')) continue;
-    await tick();
-    const count = resolve(ctx, obj.dict.get(N('N')));
-    const first = resolve(ctx, obj.dict.get(N('First')));
-    if (!(count instanceof PDFNumber) || !(first instanceof PDFNumber)) continue;
-    const head = new Head(Math.max(0, Math.min(first.asNumber(), 1 << 24)));
-    try {
-      await decodeTo(ctx, obj.contents, filtersOf(ctx, obj.dict), head);
-    } catch (e) {
-      if (e instanceof CancelledError) throw e;
-      // pdf-lib couldn't read its objects either.
-    }
-    const numbers = head.text.match(/\d+/g) ?? [];
-    for (let k = 0; k < count.asNumber() && 2 * k < numbers.length; k++) members.add(Number(numbers[2 * k]));
-  }
-  return members;
-}
-
-/** `raw` (bytes, a character each) written as a literal string's text, read back as the same bytes by any reader. */
-function escapeLiteral(raw) {
-  let out = '';
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
-    if (c === '\\' || c === '(' || c === ')') out += '\\' + c;
-    else if (c === '\r') out += '\\r';
-    else if (c === '\n') out += '\\n';
-    else out += c;
-  }
-  return out;
-}
-
-/**
- * pdf-lib keeps a literal string it decrypted as the decrypted bytes themselves, where it keeps every
- * other literal string as the text written between its parentheses: read back, a backslash among the
- * bytes counts as an escape (a CJK character of UTF-16 such as 山, 5C 71, loses half), and written
- * out, a parenthesis or backslash among them breaks the string and what follows it. Each such string
- * (in an object the file stores on its own; those in object streams pdf-lib didn't decrypt one by
- * one) is written as a literal string's text of the same bytes here.
- */
-async function escapeDecryptedStrings(ctx, tick) {
-  const members = await objectStreamMembers(ctx, tick);
-  const fixed = (s) => PDFString.of(escapeLiteral(s.asString()));
-  let visited = 0;
-  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
-    if (++visited % CHECK_EVERY === 0) await tick();
-    if (ref.generationNumber === 0 && members.has(ref.objectNumber)) continue;
-    if (obj instanceof PDFString) {
-      ctx.assign(ref, fixed(obj));
-      continue;
-    }
-    const pending = [obj instanceof PDFStream ? obj.dict : obj];
-    while (pending.length) {
-      const item = pending.pop();
-      if (item instanceof PDFDict) {
-        for (const [key, value] of item.entries()) {
-          if (value instanceof PDFString) item.set(key, fixed(value));
-          else if (value instanceof PDFDict || value instanceof PDFArray) pending.push(value);
-        }
-      } else if (item instanceof PDFArray) {
-        for (let i = 0; i < item.size(); i++) {
-          const value = item.get(i);
-          if (value instanceof PDFString) item.set(i, fixed(value));
-          else if (value instanceof PDFDict || value instanceof PDFArray) pending.push(value);
-        }
-      }
-    }
-  }
-}
-
 /**
  * Mends what pdf-lib gets wrong in a PDF it decrypted (loadPdf with a password, or one only an
  * owner password restricts, opened with none or with ""):
- * - literal strings it decrypted (escapeDecryptedStrings);
  * - the trailer's /Info and /ID, lost when the file keeps its trailer in a cross-reference stream
  *   (pdf-lib decrypts that stream too, which is never encrypted, and can't read it then);
  * - XMP streams the file leaves unencrypted (EncryptMetadata false, or a packet that starts
  *   "<?xpacket " in the clear), which pdf-lib turns into noise by decrypting them, while PDFBox, which
  *   the app reads PDFs with, leaves them as they are (SecurityHandler.decryptStream).
- * The last two read the file's own bytes again, without decrypting, only when there is something to
- * mend. pdf-lib's context says whether it decrypted the PDF (isDecrypted, false for a PDF read as it is).
+ * Both read the file's own bytes again, without decrypting, only when there is something to
+ * mend. (Literal strings it decrypted are mended as it reads them, in lib/pdf-lib.js.) pdf-lib's context says whether it decrypted the PDF (isDecrypted, false for a PDF read as it is).
  */
-async function mendDecrypted(doc, bytes, tick) {
+async function mendDecrypted(doc, bytes) {
   const ctx = doc.context;
   if (ctx.isDecrypted !== true) return;
-  await escapeDecryptedStrings(ctx, tick);
   const metadata = [];
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
     if (obj instanceof PDFRawStream && resolve(ctx, obj.dict.get(N('Type'))) === N('Metadata')) metadata.push([ref, obj]);
@@ -1652,7 +1558,7 @@ export async function readDocumentInfo(input, options = {}, hooks = {}) {
   const doc = await loadPdf(bytes, { password: input.password, unmark: false });
   checkCancelled(signal);
   try {
-    await mendDecrypted(doc, bytes, ticker(signal));
+    await mendDecrypted(doc, bytes);
     checkCancelled(signal);
     const pageCount = viewerPages(doc).length;
     const ctx = doc.context;
@@ -1876,7 +1782,7 @@ export async function saveDocumentInfo(input, options = {}, hooks = {}) {
   let pageCount;
   let bytes;
   try {
-    await mendDecrypted(doc, input.bytes, tick);
+    await mendDecrypted(doc, input.bytes);
     pageCount = viewerPages(doc).length;
     onProgress?.(1, 3);
     droppedXmp = await applyChange(doc, change, tick, signal);

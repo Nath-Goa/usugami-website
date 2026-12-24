@@ -67,18 +67,13 @@ What it does to a PDF, as the app does:
   dropped on saving, `droppedXmp`).
 - **Passwords**: a PDF that needs one is opened with it (`PasswordError` otherwise); one only an
   owner password restricts opens without asking, also when `''` is given (the app's default
-  password). The PDF made has no password (`passwordRemoved` when one was given). Three things
-  pdf-lib gets wrong in a PDF it decrypts (`context.isDecrypted`) are mended first:
-  - **literal strings it decrypted** keep their decrypted bytes as they are, where pdf-lib keeps
-    every other literal string as the text written between its parentheses: read back, a backslash
-    among the bytes would count as an escape (a CJK character such as 山, `5C 71` in UTF-16, would
-    lose half), and written out, a parenthesis or backslash among them would break the string and
-    what follows it. Each is written as a literal string's text of the same bytes (those in object
-    streams, which pdf-lib reads as written, are left as they are);
+  password). The PDF made has no password (`passwordRemoved` when one was given). Two things
+  pdf-lib gets wrong in a PDF it decrypts (`context.isDecrypted`) are mended first (literal
+  strings it decrypted are mended for every tool, in `lib/pdf-lib.js`):
   - the trailer's `/Info` and `/ID`, lost when the trailer is a cross-reference stream, and
   - XMP streams the file leaves unencrypted (`EncryptMetadata false`, or a packet that starts
-    `<?xpacket ` in the clear), which PDFBox leaves alone and pdf-lib would turn into noise; these
-    two from the file's own bytes read again without decrypting, only when there is something to
+    `<?xpacket ` in the clear), which PDFBox leaves alone and pdf-lib would turn into noise; both
+    from the file's own bytes read again without decrypting, only when there is something to
     mend.
 - **Signed**: `signed` is true when a signature field's value or one of the catalog's `/Perms` has a
   `/ByteRange` that still fits the file (from its start to an end of file mark, but the
@@ -246,7 +241,7 @@ They are in `locales/en/document-info.js`, but the shared ones marked `common.js
 - **The size** is the bytes picked; the app's is its copy's, the same unless it mended the page tree.
 - **Reading fails** with `pdf_import_failed` in every case; the app says `open_no_space` when the
   phone's storage ran out, which a browser doesn't tell.
-- The three pdf-lib mendings for decrypted PDFs (above) do in a browser what PDFBox does by itself.
+- The pdf-lib mendings for decrypted PDFs (above) do in a browser what PDFBox does by itself.
 - **Where pdf-lib's reading of the file can't be undone**, the text may still differ, in files no
   writer makes: a name written with `#23` (an escaped `#`) followed by two hex digits is decoded
   twice by pdf-lib (`/A#2341` reads `AA`, PDFBox `A#41`); where a literal string ends, PDFBox's
