@@ -29,6 +29,7 @@ import { buildToolPages, buttonLabel } from '../tools/build-tool-pages.mjs';
 import { TOOL_PAGES } from '../tools/tool-pages.mjs';
 import { TOOLS, MOVED_TOOLS, SECTIONS } from '../site/app/js/core/tools.js';
 import common from '../site/app/locales/en/common.js';
+import signStrings from '../site/app/locales/en/sign.js';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -176,7 +177,7 @@ async function checkPage(page, url, p, run, label) {
 }
 
 /**
- * Home's feature groups (1, 2, 4, 3, 4, 2 and 12 cards) leave no row part filled: each row of cards
+ * Home's feature groups (1, 2, 4, 4, 5, 4 and 12 cards) leave no row part filled: each row of cards
  * reaches both edges of its grid, at one, two or three cards to a row.
  */
 async function checkFeatureRows(page, where) {
@@ -931,9 +932,25 @@ function checkContent() {
       'Without its service worker, your browser would send the shared files to this website']) {
       check(text.includes(words), `privacy: the web app's part doesn't say "${words}"`);
     }
+    // The signature the web app can keep (core/kept-signature.js): off at first, where it is, who can read it and how it goes.
+    for (const words of [`It is stored only if you turn on ${signStrings.web_sign_keep}, which is off at first`,
+      'kept in your browser’s local storage, on your device. It is not encrypted and never sent anywhere',
+      'Other websites can’t read it', 'Anyone who uses this browser profile can use it',
+      'browser extensions you have allowed on this site can read it',
+      `Turning the switch off, or ${common.settings_signature_delete} in Settings, deletes the stored signature, and so does clearing this site’s data`,
+      'A PDF you sign holds your signature wherever that PDF is, including its copy on the Recent files list',
+      'settings, a kept signature, Recent files and offline copies',
+      // Passwords: the one Protect PDF adds (tools/protect, engine/protect.js, core/recent.js) and the one that opens a PDF.
+      'the password you type to protect a PDF is kept only in the page’s memory', 'It is never stored, sent or listed, and Usugami can’t recover it',
+      'notes only that it has a password', 'the password you type is kept only in the page’s memory while the web app uses that PDF', 'It is not stored or sent',
+      // Redact PDF's redo (tools/redact/index.js).
+      'the first version is removed from Recent files in this browser', 'A copy you already downloaded or shared is not taken back']) {
+      check(pageText(part(pages.privacy, /<section[^>]*aria-labelledby="on-the-web"[\s\S]*?<\/section>/)).replace(/ ([,.;:)])/g, '$1').includes(words), `privacy: the web app's part doesn't say "${words}"`);
+    }
+    check(!text.includes('never saved in your browser’s storage'), 'privacy: the web app can keep the signature in browser storage, so the page can’t say it never does');
     check(!text.includes('When you share or open a file, it goes to the app you pick'), 'privacy: Open shows the file in a browser tab, not in an app the visitor picks');
     // The tools are named as the web app names them now, and no tool the web app has moved into another is (Edit PDF is Annotate, Word to PDF is Documents to PDF).
-    for (const id of ['documents', 'page-numbers', 'watermark', 'reader', 'from-pdf', 'fill-form', 'sign']) {
+    for (const id of ['documents', 'page-numbers', 'watermark', 'reader', 'from-pdf', 'fill-form', 'sign', 'protect']) {
       check(text.includes(common[TOOLS[id].title]), `privacy: the web app's part doesn't name "${common[TOOLS[id].title]}", as the web app does`);
     }
     check(text.includes(`${common.appearance_system}, ${common.appearance_light} or ${common.appearance_dark}`), 'privacy: the Settings item should name the appearance choices as Settings does');
@@ -977,7 +994,12 @@ function checkContent() {
         } else if (/\.m?js$/.test(e.name)) {
           const code = stripJsComments(readFileSync(path, 'utf8'));
           for (const k of kinds) if (k.re.test(code)) used.set(k.words, [...(used.get(k.words) ?? []), path.slice(root.length + 1)]);
-          for (const m of code.matchAll(/\bsetSetting\(\s*'([^']+)'/g)) settingKeys.add(m[1]);
+          // A key given as it is, or by a constant of the same file (kept-signature.js's KEEP, 'sign.keep').
+          const constants = Object.fromEntries([...code.matchAll(/\bconst\s+([A-Z_]+)\s*=\s*'([^']+)'/g)].map((m) => [m[1], m[2]]));
+          for (const m of code.matchAll(/\bsetSetting\(\s*(?:'([^']+)'|([A-Z_]+)\b)/g)) {
+            const key = m[1] ?? constants[m[2]];
+            if (key) settingKeys.add(key);
+          }
         }
       }
     };
@@ -989,9 +1011,10 @@ function checkContent() {
     // The Settings item names exactly the tools' choices the web app saves (setSetting keys):
     // nothing it doesn't keep (the OCR text language lives in memory only), nothing left out.
     const settingsItem = pageText(part(part(pages.privacy, /<section[^>]*aria-labelledby="on-the-web"[\s\S]*?<\/section>/), /<li>Settings:[\s\S]*?<\/li>/));
+    check(settingKeys.has('sign.keep'), `privacy: the setSetting scan found no sign.keep (is the scan broken?): ${[...settingKeys].join(', ')}`);
     check(settingKeys.has('images.pageSize'), `privacy: the setSetting scan found no images.pageSize (is the scan broken?): ${[...settingKeys].join(', ')}`);
     for (const [words, re] of [['page size', /pageSize/], ['orientation', /orientation/], ['margins', /margin/], ['one PDF or one per image', /\.merge$/],
-      ['whether to compress pictures', /compressPictures/], ['compression level', /compression/], ['text language', /ocr|textLanguage/i]]) {
+      ['whether to compress pictures', /compressPictures/], ['compression level', /compression/], ['text language', /ocr|textLanguage/i], ['whether to keep your signature', /^sign\.keep$/]]) {
       const saved = [...settingKeys].some((k) => re.test(k));
       check(settingsItem.includes(words) === saved, `privacy: the Settings item ${saved ? 'should' : 'shouldn’t'} name "${words}" (the web app saves ${[...settingKeys].join(', ')})`);
     }

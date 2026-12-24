@@ -10,7 +10,7 @@ page.
 
 | File | What it is |
 |---|---|
-| `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every tool of the Android app in the sections and order of its Home (Scan document above them, then View, Create PDF, Organize, Edit and sign, Optimize and protect, Convert from PDF; a note under each tool the web app doesn't have, such as PDF to EPUB, PDF to Word and Translate PDF) and what works everywhere (the Usugami watermark among it), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
+| `site/index.html` | Home: what Usugami is, the web app first and then the Android app, screenshots, every tool of the Android app and the web app in the sections and order of its Home (Scan document above them, then View, Create PDF, Organize, Edit and sign, Optimize and protect, Convert from PDF; a note under each tool the web app doesn't have, such as PDF to EPUB, PDF to Word and Translate PDF, and under Protect PDF, which only the web app has) and what works everywhere (the Usugami watermark among it), privacy highlights, the three editions in brief, Translate PDF (`#translate-pdf`), source code and license |
 | `site/download/index.html` | Download: the latest version, the three editions compared, Translate PDF (`#translate-pdf`, with its limits), Google Play, GitHub, Obtainium and F-Droid, install steps, verifying the download, the source code of the app and of this website (with their third-party notices), badge credits |
 | `site/privacy/index.html` | Privacy: the Android app's policy (all of `PRIVACY.md`), then "Usugami on the web": this website, the web app, what it downloads (text recognition, fonts), everything it stores on the device, and how to delete it |
 | `site/merge-pdf/index.html` and the other tool pages | One page per tool, written by `tools/build-tool-pages.mjs` (see [The tool pages](#the-tool-pages)) |
@@ -35,7 +35,8 @@ about 5.3 MB, Usugami-ocr.apk about 17 MB), and the developer verification answe
 Use decimal MB with one decimal place for Lite and whole MB for the other two editions.
 Home’s main download size is copied into the tool pages. The Android privacy policy follows
 the app’s effective date (13 December 2026). The web part covers feedback drafts, form
-answers and separate picture settings for scans and documents as of 14 December 2026.
+answers and separate picture settings for scans and documents, and since 24 December 2026 the
+signature the web app can keep, Protect PDF's passwords and Redact PDF's redo.
 With the app's repository next to this one, `tests/site.test.mjs` compares the version,
 changelog date, nine languages and entire Android policy against `v4.4.0` (`APP_TAG` in
 `tests/harness.mjs`). It checks the download sizes against the signed APK sizes in
@@ -67,7 +68,8 @@ services, which may send them to Google.
 
 The Privacy page's web part ("Usugami on the web") comes from the web app itself instead: what it
 keeps in `localStorage` (`app/js/core/settings.js`: language, appearance, the tools' last choices,
-the Usugami watermark switch, size and opacity), in IndexedDB (`app/js/core/recent.js`: copies of
+the Usugami watermark switch, size and opacity, and whether to keep your signature; and, only
+while that is on, the signature under `usugami.signature`, `app/js/core/kept-signature.js`), in IndexedDB (`app/js/core/recent.js`: copies of
 the files saved, for Recent files), in the service worker's caches (`app/sw.js`: offline copies;
 `app/js/core/share-inbox.js`: shared files until read), and what it downloads on first use (text
 recognition, about 5 to 8 MB per language with the engine, `docs/api/ocr.md`; fonts, `app/fonts/`,
@@ -234,7 +236,7 @@ takes the ink and no fill lies under it, and the header, the menu, the hero's pi
 under-sheets and the coffee button are left out.
 
 Home's feature groups (View 1 card, Create PDF 2, Organize 4, Edit and sign 4, Optimize and
-protect 4, Convert from PDF 4, Everywhere 12; Scan document's card, `.feature-scan`, lies above them
+protect 5, Convert from PDF 4, Everywhere 12; Scan document's card, `.feature-scan`, lies above them
 in `.feature-lead`) never leave a row part filled, whatever their number of cards: one card to a row on
 phones; two from 720 px, where a last card on its own takes the whole row (with its list beside
 its name); three from 1080 px, on a six-column grid, where the cards after the last full row of
@@ -402,7 +404,7 @@ by task. Only the OCR edition appears on Google Play.
 Each tool the web app has gets a page of its own at the site's root, named for what people search
 for, in the order of Home: `pdf-reader/` (Read and annotate), `scan-to-pdf/`, `images-to-pdf/`,
 `documents-to-pdf/`, `merge-pdf/`, `split-pdf/`, `reorganize-pdf/`, `crop-pdf/` (Page layout),
-`fill-pdf-form/`, `sign-pdf/`, `add-page-numbers-to-pdf/`, `watermark-pdf/`, `compress-pdf/`, `redact-pdf/`,
+`fill-pdf-form/`, `sign-pdf/`, `add-page-numbers-to-pdf/`, `watermark-pdf/`, `compress-pdf/`, `protect-pdf/`, `redact-pdf/`,
 `flatten-pdf/`, `pdf-metadata/` (Document info) and `pdf-to-images/` (PDF to images or text). A
 page says what the tool does in the web app and how to use it, and its first button opens the tool
 there (`../app/#/tool/<id>`). On Home, each tool's name in its feature card links to its page
