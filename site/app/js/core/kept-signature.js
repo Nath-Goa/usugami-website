@@ -238,8 +238,10 @@ if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key !== KEY && e.key !== SETTINGS_KEY && e.key !== null) return;
     // Two tabs at once (one storing as the other turns the switch off) can leave a copy with the
-    // switch off: whichever hears of it removes it.
-    if (storedChoice() === false) remove();
+    // switch off: the one that hears of the copy removes it. Not on hearing of the switch alone:
+    // this tab can still see the copy the other is removing, and its own removal would then reach
+    // that tab as a deletion, which takes the drawing that tab keeps.
+    if (e.key === KEY && e.newValue !== null && storedChoice() === false) remove();
     if (e.key === SETTINGS_KEY) {
       if (linked && choiceIn(e.oldValue) && !choiceIn(e.newValue)) forget();
     } else if (e.newValue === null && storedChoice() === false) {

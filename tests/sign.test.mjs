@@ -1887,6 +1887,17 @@ async function savedTests() {
     check(await inUse(b) === null && !(await switchOn(b)), '(a) B forgets it, its switch off');
     check(await b.locator('.sign-mark, .sign-preview, .sign-card-svg').count() === 0 && await b.locator('.sign-run').isDisabled(), '(a) no picture of it stays in B');
     check(await b.evaluate(() => document.activeElement?.getAttribute('role') === 'switch'), '(a) B\'s focus stays where it was');
+    // B, hearing of the switch, removes nothing itself: where B still sees the copy A is removing,
+    // its removal would reach A as a deletion and take the drawing A keeps.
+    await both();
+    await b.evaluate(() => {
+      const remove = Storage.prototype.removeItem;
+      window.__removed = [];
+      Storage.prototype.removeItem = function (key) { window.__removed.push(key); return remove.call(this, key); };
+    });
+    await keepSwitch(a).click();
+    await b.waitForSelector('.sign-card--draw');
+    check((await b.evaluate(() => window.__removed)).length === 0, '(a) B removes nothing on hearing the switch went off');
 
     // (b) Delete saved signature in A's Settings: both forget.
     await both();
