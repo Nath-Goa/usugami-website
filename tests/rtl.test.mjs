@@ -219,7 +219,7 @@ async function checkNoOverflow() {
   // 3. No screen's first view runs sideways in Arabic: the page does not scroll across, and nothing of it lies outside the window.
   const routes = ['/', '/settings', '/recent', '/settings/about', '/settings/about/licenses', '/settings/donate', '/settings/donate/github', '/choose', '/language',
     '/tool/reader', '/tool/images', '/tool/scan', '/tool/documents', '/tool/merge', '/tool/split', '/tool/reorganize', '/tool/page-layout', '/tool/fill-form', '/tool/sign', '/tool/page-numbers',
-    '/tool/watermark', '/tool/compress', '/tool/redact', '/tool/flatten', '/tool/document-info', '/tool/from-pdf'];
+    '/tool/watermark', '/tool/compress', '/tool/protect', '/tool/redact', '/tool/flatten', '/tool/document-info', '/tool/from-pdf'];
   for (const width of [360, 412]) {
     await inLanguage('ar', async (page, url) => {
       const bad = [];

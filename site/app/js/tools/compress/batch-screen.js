@@ -4,6 +4,7 @@
 // PDFs, add more or remove one at any time, the tool's choices, the name each new PDF gets, the main
 // button ("Compress 3 PDFs"), "PDF 2 of 5" while they are made one after another, then the result
 // screen and the app's messages. Its classes start with "compress-", after the folder it lives in.
+// Protect PDF is on it too, with controls of its own in place of the choice (tools/protect/).
 import { h, ensureCss } from '../../core/dom.js';
 import { t, tp, formatSize } from '../../core/i18n.js';
 import {
@@ -38,20 +39,29 @@ function eitherSignal(a, b) {
   return both.signal;
 }
 
+/** A spec's value, which may be a function read when it is needed. */
+const read = (value) => (typeof value === 'function' ? value() : value);
+
 /**
- * Mounts Compress PDF or Flatten PDF into ctx.root and returns the router's handle.
+ * Mounts Compress PDF, Flatten PDF or Protect PDF into ctx.root and returns the router's handle.
  * @param {object} ctx the router's mount context
  * @param {object} spec
- * @param {string} spec.id                 'compress' | 'flatten'
+ * @param {string} spec.id                 'compress' | 'flatten' | 'protect'
  * @param {string} spec.action             the main button for one PDF ("Compress PDF")
  * @param {string} spec.actionMany         its plural for several ("Compress 3 PDFs")
  * @param {(src) => string} spec.defaultName   the name a PDF's new PDF gets until another is typed
  * @param {string} spec.fallback           the name for one left blank ("Compressed")
  * @param {string} spec.batchName          what several are called together, as their ZIP file is
  * @param {() => Promise<object>} spec.engine  loads the engine module
- * @param {(engine, src, { name, choice, switchOn }, hooks) => Promise<OutputFile>} spec.work  makes one PDF
+ * @param {(engine, src, { name, choice, switchOn, given }, hooks) => Promise<OutputFile>} spec.work  makes one PDF
  * @param {(engine, outcomes) => object[]} spec.notes  the messages after a run ({ key, count?, args })
  * @param {string} [spec.note]             a line saying what the tool does (Flatten PDF)
+ * @param {(host) => object} [spec.controls]  the tool's own choices in place of `choice` and `note`
+ *   (Protect PDF): { el, ready(), take(), empty(), onSources(sources), clear(), focus(), destroy() }.
+ *   `host.refresh()` reads the button's label and readiness and the default names again. take() is
+ *   what a run is given (`given`), taken as it starts and emptied when it ends.
+ * @param {string|Function} [spec.message]  a note under the result's files
+ * @param {boolean|Function} [spec.passwordRemoved]  undefined: whether a PDF had a password
  * @param {object} [spec.choice]           a choice for all PDFs that one PDF can also have of its
  *   own (Compress PDF's level), on a sheet with an optional switch for all of them under a hairline
  *   (Black and white): { options: [{ value, label }], all, title, forAllTitle, note, forAllNote,
@@ -93,6 +103,9 @@ export async function mountPdfBatchTool(ctx, spec) {
   };
   engine().catch(() => { /* tried again when the button is pressed */ });
 
+  // The tool's own choices, made once like the other parts.
+  const controls = spec.controls?.({ refresh: () => refreshNames() }) ?? null;
+
   const sourceOf = (id) => sources.find((s) => s.id === id)?.src;
   const nameOf = (id) => choices.nameOf(id) ?? spec.defaultName(sourceOf(id));
   const details = (src) => t('result_details', tp('page_count', src.pageCount), formatSize(src.size));
@@ -131,7 +144,9 @@ export async function mountPdfBatchTool(ctx, spec) {
   let optionsTitle = null;
   let optionsNote = null;
   let toggle = null;
-  if (spec.choice) {
+  if (controls) {
+    options.append(controls.el);
+  } else if (spec.choice) {
     const titleId = uid('compress-level');
     optionsTitle = sectionHeading('');
     optionsTitle.id = titleId;
@@ -256,6 +271,9 @@ export async function mountPdfBatchTool(ctx, spec) {
   /** Puts the parts in place for the PDFs there are now, as the app's screen lays them out. */
   const arrange = () => {
     if (closed || resultEl) return;
+    // Before anything is moved: the controls hear of the PDFs there are now (not during a run).
+    if (!sources.length) controls?.clear();
+    else if (!processing) controls?.onSources(sources.map((s) => s.src));
     const focused = content.contains(document.activeElement) ? document.activeElement : null;
     progress.hidden = !importing;
     // Picking is off while PDFs are being added, as in the app (off, but keeping the focus).
@@ -316,9 +334,17 @@ export async function mountPdfBatchTool(ctx, spec) {
   const refreshButton = () => {
     const count = sources.length;
     runButton.setLabel(count > 1 ? tp(spec.actionMany, count) : t(spec.action));
-    runButton.disabled = !count;
+    // Not ready: off, as in the app. A run under way has taken what was typed, and only holds it off.
+    runButton.disabled = !count || (!processing && !!controls && !controls.ready());
     // Off for a moment while PDFs are opened or made, keeping the focus to come back to it.
     setOff(runButton, !!importing || processing);
+  };
+
+  /** The controls changed: the button and the names the PDFs get by themselves are read again. */
+  const refreshNames = () => {
+    if (single) single.name.setValue(nameOf(single.id));
+    list?.refreshNames();
+    refreshButton();
   };
 
   // Snackbars show above the bottom bar while it is there, as the app's Scaffold puts them: the
@@ -406,6 +432,7 @@ export async function mountPdfBatchTool(ctx, spec) {
     // A PDF still being opened belongs to the PDFs put away: it is abandoned rather than added once
     // open, and picking is on again at once (PdfToolsViewModel.startOver).
     abandonImports();
+    controls?.clear();
     for (const s of sources) s.src.close();
     sources = [];
     choices = choices.following([]);
@@ -430,6 +457,11 @@ export async function mountPdfBatchTool(ctx, spec) {
 
   const run = async () => {
     if (processing || importing || !sources.length || closed) return;
+    // The fields may have changed without saying so (something that fills them in).
+    if (controls && !controls.ready()) {
+      refreshButton();
+      return;
+    }
     const taken = sources.slice();
     // Two PDFs to be named alike are told apart: "Report" and "Report (2)" (compressEach, flattenEach).
     const names = uniqueNames(taken.map((s) => nameOf(s.id)), spec.fallback);
@@ -437,6 +469,8 @@ export async function mountPdfBatchTool(ctx, spec) {
     // The switch as it is when the button is pressed, the same for every PDF.
     const on = switchOn;
     processing = true;
+    // Taken before anything is awaited: the fields are empty from here on.
+    const given = controls?.take();
     refreshButton();
     const results = new Array(taken.length);
     let made;
@@ -455,7 +489,7 @@ export async function mountPdfBatchTool(ctx, spec) {
         async (item, index, hooks) => {
           if (stop.aborted) throw new CancelledError();
           const signal = eitherSignal(hooks.signal, stop);
-          results[index] = await spec.work(mod, item.src, { name: names[index], choice: picked[index], switchOn: on }, { ...hooks, signal });
+          results[index] = await spec.work(mod, item.src, { name: names[index], choice: picked[index], switchOn: on, given }, { ...hooks, signal });
           return results[index];
         },
         // Said below in the app's own words for this tool, after the result shows.
@@ -463,7 +497,15 @@ export async function mountPdfBatchTool(ctx, spec) {
       );
     } finally {
       processing = false;
-      refreshButton();
+      for (const key of Object.keys(given ?? {})) delete given[key];
+      if (controls) {
+        const held = document.activeElement === runButton;
+        arrange();
+        // Off now that the fields are empty, the button can't keep the focus.
+        if (held && runButton.disabled) controls.focus();
+      } else {
+        refreshButton();
+      }
     }
     if (closed || !made || made.cancelled) return;
     const failures = new Map(made.failures.map((f) => [f.item.src, f.error]));
@@ -484,7 +526,8 @@ export async function mountPdfBatchTool(ctx, spec) {
         files: made.outputs,
         // Several are called together what a ZIP file of them is; one by its own name.
         zipName: taken.length > 1 ? spec.batchName : names[0],
-        passwordRemoved: taken.some((s) => !!s.src.password),
+        passwordRemoved: read(spec.passwordRemoved) ?? taken.some((s) => !!s.src.password),
+        message: read(spec.message),
       };
       // Told of the PDFs as they come out, with the Usugami watermark when it is on (the app's
       // afterResult): Compress PDF doesn't keep a PDF as it was once the watermark goes on it,
@@ -500,6 +543,8 @@ export async function mountPdfBatchTool(ctx, spec) {
   /** Shows the result; `onReady` (only for a run just made) once its PDFs have the watermark the setting asks for. */
   const showOutputs = (onReady) => {
     resultEl?.destroy();
+    // The panel leaves the page (also by the browser's Forward): nothing typed stays behind it.
+    controls?.empty();
     resultEl = showResult(ctx.root, {
       ...lastResult,
       onReady,
@@ -527,6 +572,7 @@ export async function mountPdfBatchTool(ctx, spec) {
     unmount() {
       closed = true;
       leaving.abort();
+      controls?.destroy();
       importStop.abort();
       detachDrop?.();
       empty.detachDrop?.();

@@ -1,11 +1,16 @@
 // Protect PDF (site/app/js/engine/protect.js), with Node only, no browser. The app's
 // ProtectDeviceTest.kt, as far as it is about the engine, and what a browser adds: the password
 // stays in the call, nothing is written when it can't be written whole, and a copy without a
-// password reads as the source did.
+// password reads as the source did. After those, the screen (js/tools/protect/) in Chromium: what
+// the button allows, what is shown, and where the password is once a run has ended.
 //
 //   node tests/protect.test.mjs
 import { readFileSync } from 'node:fs';
-import { assert, fixture, root } from './harness.mjs';
+import { assert, fixture, root, withPage, seedLanguage } from './harness.mjs';
+import common from '../site/app/locales/en/common.js';
+import kit from '../site/app/locales/en/kit.js';
+import protectStrings from '../site/app/locales/en/protect.js';
+import infoStrings from '../site/app/locales/en/document-info.js';
 import { defaultProtectName, protectPdf, removePassword, signedPdf, protectNotes } from '../site/app/js/engine/protect.js';
 import { loadPdf, saveProtected } from '../site/app/js/engine/pdf-common.js';
 import { markPdf, hasMark, MarkStyle } from '../site/app/js/engine/page-mark.js';
@@ -719,6 +724,603 @@ await test('neither password is in anything thrown, returned, reported or logged
   // Nothing of the module's own can hold one: no variable or collection outside a function.
   const code = readFileSync(`${root}/site/app/js/engine/protect.js`, 'utf8');
   assert(!/^(export )?(let|var)\b|new (Weak)?(Map|Set|Ref)\b|console\./m.test(code), 'the module keeps and logs nothing');
+});
+
+// ---------------------------------------------------------------------------------------------
+// The screen (js/tools/protect/ on Compress PDF's screen), in Chromium.
+
+const S = { ...common, ...kit, ...infoStrings, ...protectStrings };
+const say = (key, ...args) => S[key].replace(/\{(\d+)\}/g, (m, n) => String(args[n - 1] ?? m));
+/** Letters beyond ASCII, so its bytes in Latin-1 and UTF-8 differ. */
+const SECRET = 'Zq7-Néw-Ünik-9041';
+const WAS_SECRET = 'old secret 17';
+const phone = { width: 360, height: 780 };
+const desktop = { width: 1366, height: 900 };
+
+const pdfFile = (name, bytes) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
+const plainPdf = async (name) => pdfFile(name, await source({ pages: 1 }));
+const lockedPdf = async (name) => pdfFile(name, await locked(await source({ pages: 1 }), WAS_SECRET));
+const signedFile = async (name) => pdfFile(name, await signed());
+
+const RUN = '.compress-run';
+const PANEL = '.protect-panel';
+const INPUTS = `${PANEL} input`;
+const FIRST = `${PANEL} .protect-fields .ui-field:nth-child(1) input`;
+const SECOND = `${PANEL} .protect-fields .ui-field:nth-child(2) input`;
+const EYE = '.protect-eye';
+const LINE = '.protect-shown';
+
+/** Every shadow root open, so that what a screen left behind in one can be searched too. */
+const openShadows = () => {
+  const attach = Element.prototype.attachShadow;
+  window.__shadows = [];
+  Element.prototype.attachShadow = function (options) {
+    const made = attach.call(this, { ...options, mode: 'open' });
+    window.__shadows.push(made);
+    return made;
+  };
+};
+
+async function openProtect(page, url) {
+  await page.goto(url + 'app/#/tool/protect');
+  await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+  await page.waitForSelector('.screen[data-tool="protect"]:not([aria-busy]) .compress-content', { timeout: 20000 });
+}
+
+const listed = (page, n) => page.waitForFunction((n) => {
+  const shown = n === 1 ? document.querySelector('.compress-content--one .compress-card') : document.querySelectorAll('.ui-batch-item').length === n;
+  return shown && document.querySelector('.compress-progress')?.hidden;
+}, n, { timeout: 30000 });
+
+/** Picks `files`; `password`: what the app's password dialog is answered with for each locked one. */
+async function add(page, files, n, { locks = 0, button = '.ui-empty' } = {}) {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(button)]);
+  await chooser.setFiles(files);
+  for (let i = 0; i < locks; i++) {
+    await page.waitForSelector('dialog[open] .ui-password input');
+    await page.fill('dialog[open] .ui-password input', WAS_SECRET);
+    await page.click(`dialog[open] .ui-btn:has-text("${S.pdf_unlock}")`);
+    await page.waitForSelector('dialog[open] .ui-password', { state: 'detached' });
+  }
+  await listed(page, n);
+}
+
+const type = async (page, first, second = first) => {
+  await page.fill(FIRST, first);
+  await page.fill(SECOND, second);
+};
+
+const panel = (page) => page.evaluate(() => {
+  const inputs = [...document.querySelectorAll('.protect-panel input')];
+  const line = document.querySelector('.protect-shown');
+  return {
+    values: inputs.map((i) => i.value),
+    errors: inputs.map((i) => (i.getAttribute('aria-invalid') === 'true'
+      ? document.getElementById(i.getAttribute('aria-describedby').split(' ').at(-1)).textContent : null)),
+    on: !document.querySelector('.compress-run').disabled,
+    label: document.querySelector('.compress-run').textContent,
+    shown: line ? (line.hidden ? null : line.textContent) : null,
+    lineText: line?.textContent ?? '',
+  };
+});
+
+/** Both inputs are password fields a browser leaves alone, whatever has happened; no form. */
+async function fieldsAreClosed(page, what) {
+  const found = await page.evaluate(() => ({
+    inputs: [...document.querySelectorAll('.protect-panel input')].map((i) => ['type', 'autocomplete', 'autocorrect', 'autocapitalize', 'spellcheck', 'translate']
+      .map((a) => i.getAttribute(a)).concat(i.hasAttribute('name'))),
+    forms: document.querySelectorAll('.compress-page form, form.protect-panel').length,
+    reveal: (() => {
+      const l = document.querySelector('.protect-shown');
+      const eye = document.querySelector('.protect-eye');
+      return l && {
+        attrs: ['translate', 'dir', 'spellcheck', 'autocapitalize', 'autocorrect', 'aria-live', 'role', 'title', 'aria-label'].map((a) => l.getAttribute(a)),
+        tag: l.tagName,
+        controls: eye.getAttribute('aria-controls') === l.id,
+        expanded: eye.getAttribute('aria-expanded') === String(!l.hidden),
+        label: eye.textContent === (l.hidden ? 'Show password' : 'Hide password'),
+        quiet: l.closest('[aria-live]'),
+      };
+    })(),
+  }));
+  const closed = ['password', 'off', 'off', 'off', 'false', 'no', false];
+  eq(found.inputs, [closed, closed], `${what}: the inputs`);
+  eq(found.forms, 0, `${what}: no form`);
+  eq(found.reveal, { attrs: ['no', 'auto', 'false', 'off', 'off', null, null, null, null], tag: 'P', controls: true, expanded: true, label: true, quiet: null }, `${what}: the shown line`);
+}
+
+/** Holds the values of the two inputs as they are now, whatever becomes of the panel. */
+const keepFields = (page) => page.evaluate(() => {
+  window.__fields = [...document.querySelectorAll('.protect-panel input')];
+  window.__line = document.querySelector('.protect-shown');
+});
+const keptFields = (page) => page.evaluate(() => [...window.__fields.map((i) => i.value), window.__line.textContent]);
+
+const snackText = async (page) => {
+  const text = await page.waitForFunction(() => [...document.querySelectorAll('.ui-snackbar.is-shown .ui-snackbar-text')][0]?.textContent, null, { timeout: 30000 }).then((h) => h.jsonValue());
+  await page.evaluate(() => document.querySelectorAll('.ui-snackbar').forEach((n) => n.dismiss?.()));
+  await page.waitForFunction((t) => ![...document.querySelectorAll('.ui-snackbar-text')].some((n) => n.textContent === t), text);
+  return text;
+};
+
+const results = async (page) => {
+  await page.waitForSelector('.ui-result', { timeout: 60000 });
+  const files = await page.evaluate(() => document.querySelector('.ui-result').files.map((f) => ({
+    name: f.name, hasPassword: !!f.hasPassword, data: Array.from(f.bytes),
+  })));
+  return files.map((f) => ({ name: f.name, hasPassword: f.hasPassword, bytes: Uint8Array.from(f.data) }));
+};
+
+const backFromResult = async (page) => {
+  await page.click('.ui-result .ui-topbar-nav');
+  await page.waitForSelector('.ui-result', { state: 'detached' });
+  await page.waitForSelector(PANEL);
+};
+
+const hide = (page, state) => page.evaluate((state) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
+
+/** The engine's save waits until window.__release(), or fails, once, when `how` is 'fail'. */
+const holdSave = (page, how) => page.evaluate(async (how) => {
+  const { PDFDocument } = await import(new URL('js/lib/pdf-lib.js', document.baseURI).href);
+  const real = PDFDocument.prototype.flush;
+  PDFDocument.prototype.flush = async function (...args) {
+    PDFDocument.prototype.flush = real;
+    if (how === 'fail') throw new Error('flush failed');
+    await new Promise((resolve) => { window.__release = resolve; });
+    return real.apply(this, args);
+  };
+}, how);
+
+/** Every place in the browser that holds something after `secret` was typed, as names of places. */
+async function placesHolding(page, secrets) {
+  const needles = secrets.flatMap((s) => [s, Buffer.from(s, 'utf8').toString('latin1'), encodeURIComponent(s), Buffer.from(s, 'utf16le').toString('latin1')]);
+  return page.evaluate(async (needles) => {
+    const found = [];
+    const look = (where, text) => { if (needles.some((n) => String(text).includes(n))) found.push(where); };
+    const latin = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
+    const value = async (where, v, seen = new Set()) => {
+      if (typeof v === 'string') look(where, v);
+      else if (v instanceof Blob) await value(where, await v.arrayBuffer(), seen);
+      else if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
+        const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+        look(where, latin(bytes));
+        look(where, new TextDecoder().decode(bytes));
+      } else if (v && typeof v === 'object' && !seen.has(v)) {
+        seen.add(v);
+        for (const [k, x] of v instanceof Map ? v : Object.entries(v)) {
+          look(where, k);
+          await value(where, x, seen);
+        }
+      }
+    };
+    let counted = 0;
+    for (const [name, store] of [['localStorage', localStorage], ['sessionStorage', sessionStorage]]) {
+      for (let i = 0; i < store.length; i++) await value(name, [store.key(i), store.getItem(store.key(i))]);
+    }
+    const ask = (request) => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    for (const { name } of await indexedDB.databases()) {
+      const db = await ask(indexedDB.open(name));
+      look('IndexedDB names', name + [...db.objectStoreNames].join());
+      for (const storeName of db.objectStoreNames) {
+        const all = await ask(db.transaction(storeName).objectStore(storeName).getAll());
+        const keys = await ask(db.transaction(storeName).objectStore(storeName).getAllKeys());
+        counted += all.length;
+        await value(`IndexedDB ${storeName}`, [all, keys]);
+      }
+      db.close();
+    }
+    let cached = 0;
+    for (const key of await caches.keys()) {
+      look('Cache names', key);
+      const cache = await caches.open(key);
+      for (const request of await cache.keys()) {
+        cached++;
+        look('Cache URL', request.url);
+        await value('Cache body', await (await cache.match(request)).arrayBuffer());
+      }
+    }
+    look('location', location.href);
+    look('history.state', JSON.stringify(history.state));
+    look('title', document.title);
+    look('window.name', window.name);
+    look('document', document.documentElement.outerHTML);
+    for (const root of window.__shadows ?? []) look('shadow root', root.innerHTML);
+    const fields = [document, ...(window.__shadows ?? [])].flatMap((r) => [...r.querySelectorAll('input, textarea')]);
+    for (const field of fields) look('a field', field.value);
+    return { found: [...new Set(found)], counted, cached };
+  }, needles);
+}
+
+await test('screen: the button is on only for what the engine takes, and each refusal says why', async () => {
+  await withPage(async (page, url) => {
+    await openProtect(page, url);
+    await add(page, [await plainPdf('one.pdf')], 1);
+    await fieldsAreClosed(page, 'at first');
+    eq(await panel(page), { values: ['', ''], errors: [null, null], on: false, label: S.protect_add, shown: null, lineText: '' }, 'empty');
+    eq(await page.$eval('.compress-content .compress-name input', (i) => i.value), 'one_protected', 'the name');
+    await page.fill(FIRST, 'correct horse');
+    eq([(await panel(page)).errors, (await panel(page)).on], [[null, null], false], 'no mismatch while the second is empty');
+    await page.fill(SECOND, 'correct hors');
+    eq([(await panel(page)).errors, (await panel(page)).on], [[null, S.protect_mismatch], false], 'a mismatch');
+    await page.fill(SECOND, 'correct horse');
+    eq([(await panel(page)).errors, (await panel(page)).on], [[null, null], true], 'equal');
+    await page.fill(FIRST, '');
+    eq([(await panel(page)).errors, (await panel(page)).on], [[null, S.protect_mismatch], false], 'the first emptied');
+    for (const [password, key] of [['a'.repeat(128), 'protect_too_long'], ['tab\there', 'protect_character'], ['a\u200bb', 'protect_character'], ['\u0633\u0644\u0627\u0645abc', 'protect_direction']]) {
+      await type(page, password);
+      const now = await panel(page);
+      eq([now.errors, now.on], [[S[key], null], false], key);
+      // The message is the field's description, in a polite region, and says nothing typed.
+      eq(await page.$eval(FIRST, (i) => document.getElementById(i.getAttribute('aria-describedby').split(' ').at(-1)).getAttribute('aria-live')), 'polite', 'announced');
+      assert(!S[key].includes(password), 'the message');
+    }
+    await fieldsAreClosed(page, 'refused');
+    await type(page, '\u0643\u0644\u0645\u0629');
+    eq((await panel(page)).on, true, 'a right-to-left password');
+    // A value changed behind the screen's back (something that fills fields in) makes no copy.
+    await page.$eval(SECOND, (i) => { i.value = 'other'; });
+    await page.click(RUN);
+    await page.waitForTimeout(300);
+    eq([await page.$('.ui-result'), await page.$('dialog[open]'), (await panel(page)).on], [null, null, false], 'refused as the run starts');
+  }, { viewport: phone });
+});
+
+await test('screen: Show password is a line of its own, and Enter and Tab go as the app\'s keyboard', async () => {
+  await withPage(async (page, url) => {
+    await openProtect(page, url);
+    await add(page, [await plainPdf('one.pdf')], 1);
+    await page.focus(`${PANEL} [role="radio"][aria-checked="true"]`);
+    const order = [];
+    await type(page, SECRET);
+    await page.focus(`${PANEL} [role="radio"][aria-checked="true"]`);
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await page.evaluate(() => {
+        const a = document.activeElement;
+        const inputs = [...document.querySelectorAll('.protect-panel input')];
+        if (inputs.includes(a)) return `field ${inputs.indexOf(a) + 1}`;
+        return a.matches('.protect-eye') ? 'show' : a.matches('.compress-run') ? 'run' : a.closest('.compress-name') ? 'name' : 'other';
+      }));
+    }
+    eq(order.filter((n) => n !== 'other'), ['field 1', 'field 2', 'show', 'name', 'run'], 'in the order they are seen');
+    await page.focus(FIRST);
+    await page.keyboard.press('Enter');
+    eq(await page.evaluate((s) => document.activeElement === document.querySelector(s), SECOND), true, 'Next: the second field');
+    await page.keyboard.press('Enter');
+    eq(await page.evaluate(() => document.activeElement === document.body), true, 'Done: the keyboard goes');
+    await page.waitForTimeout(200);
+    eq([await page.$('.ui-result'), await page.$('dialog[open]'), (await panel(page)).values], [null, null, [SECRET, SECRET]], 'nothing is submitted');
+
+    await page.focus(EYE);
+    await page.keyboard.press('Enter');
+    eq((await panel(page)).shown, SECRET, 'shown');
+    await fieldsAreClosed(page, 'shown');
+    eq(await page.$eval('.protect-shown', (l) => [l.previousElementSibling.textContent, l.previousElementSibling.hidden, getComputedStyle(l).whiteSpace]),
+      [S.web_protect_shown, false, 'pre-wrap'], 'named for a screen reader');
+    await page.fill(FIRST, `  ${SECRET}  `);
+    eq((await panel(page)).shown, `  ${SECRET}  `, 'as typed');
+    await page.fill(FIRST, '\u0643\u0644\u0645\u0629 \u0661');
+    eq(await page.$eval(LINE, (l) => getComputedStyle(l).direction), 'rtl', 'its own direction');
+    await page.fill(FIRST, SECRET);
+    await page.click(EYE);
+    eq([(await panel(page)).shown, (await panel(page)).lineText], [null, ''], 'hidden and emptied');
+    await fieldsAreClosed(page, 'hidden');
+
+    // The page hidden: the line goes, what is typed stays.
+    await page.click(EYE);
+    await hide(page, 'hidden');
+    eq([(await panel(page)).shown, (await panel(page)).lineText, (await panel(page)).values], [null, '', [SECRET, SECRET]], 'a hidden page');
+    await hide(page, 'visible');
+    eq((await panel(page)).shown, null, 'stays hidden');
+    await fieldsAreClosed(page, 'after a hidden page');
+
+    // Put away, and brought back from the browser's cache.
+    await page.click(EYE);
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    eq(await panel(page), { values: ['', ''], errors: [null, null], on: false, label: S.protect_add, shown: null, lineText: '' }, 'after pagehide');
+    await fieldsAreClosed(page, 'after pagehide');
+
+    // The other mode and back.
+    await type(page, SECRET);
+    await page.click(EYE);
+    await keepFields(page);
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_remove}")`);
+    eq(await page.$$eval(`${INPUTS}, ${LINE}, ${EYE}`, (n) => n.length), 0, 'Remove password has no field');
+    eq(await keptFields(page), ['', '', ''], 'emptied by the change of mode');
+    eq([(await panel(page)).label, (await panel(page)).on], [S.protect_remove, true], 'on for Remove');
+    eq(await page.$eval('.compress-name input', (i) => i.value), 'one_unlocked', 'the name follows');
+    eq(await page.$$eval(`${PANEL} .protect-note`, (n) => n.map((p) => p.textContent)), [S.protect_remove_note], 'its note');
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_add}")`);
+    eq(await panel(page), { values: ['', ''], errors: [null, null], on: false, label: S.protect_add, shown: null, lineText: '' }, 'back');
+    eq(await page.$$eval(`${PANEL} .protect-note`, (n) => n.map((p) => p.textContent)), [S.protect_advice, S.protect_note], 'its notes');
+    // A name typed stays through both modes.
+    await page.fill('.compress-name input', 'mine');
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_remove}")`);
+    eq(await page.$eval('.compress-name input', (i) => i.value), 'mine', 'a typed name stays');
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_add}")`);
+
+    // Leaving the tool, the only PDF removed.
+    await type(page, SECRET);
+    await page.click(EYE);
+    await keepFields(page);
+    await page.click('.compress-card .ui-file-head .ui-icon-btn');
+    await page.waitForSelector('.compress-content--empty');
+    eq(await keptFields(page), ['', '', ''], 'the last PDF removed');
+    await add(page, [await plainPdf('one.pdf')], 1);
+    await type(page, SECRET);
+    await page.click(EYE);
+    await keepFields(page);
+    await page.click('.ui-topbar-nav');
+    await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+    eq(await keptFields(page), ['', '', ''], 'the tool left');
+    await page.click('[data-tool-card="protect"] .ui-list-main, [data-tool-card="protect"]');
+    await page.waitForSelector('.screen[data-tool="protect"]:not([aria-busy]) .compress-content--empty');
+    await add(page, [await plainPdf('one.pdf')], 1);
+    eq((await panel(page)).values, ['', ''], 'nothing comes back');
+  }, { viewport: desktop });
+});
+
+await test('screen: after success, failure, cancel and a reload, the password is nowhere', async () => {
+  await withPage(async (page, url, context) => {
+    const logged = [];
+    page.on('console', (m) => logged.push(m.text()));
+    page.on('pageerror', (e) => logged.push(String(e.stack)));
+    await context.addInitScript(openShadows);
+    await openProtect(page, url);
+    await add(page, [await plainPdf('one.pdf')], 1);
+    const emptied = async (what) => {
+      eq([(await panel(page)).values, (await panel(page)).shown, (await panel(page)).lineText, (await panel(page)).on], [['', ''], null, '', false], what);
+      await fieldsAreClosed(page, what);
+      // The browser's own undo brings nothing back.
+      for (const field of [FIRST, SECOND]) {
+        await page.focus(field);
+        await page.keyboard.press('Control+z');
+      }
+      eq((await panel(page)).values, ['', ''], `${what}: undo`);
+    };
+
+    // Failure.
+    await type(page, SECRET);
+    await holdSave(page, 'fail');
+    await page.click(RUN);
+    eq(await snackText(page), S.pdf_process_failed, 'the usual words');
+    eq(await page.evaluate(() => document.activeElement.getAttribute('role')), 'radio', 'the focus is not lost');
+    await emptied('after a failure');
+
+    // Cancel: the fields are empty while it still runs.
+    await type(page, SECRET);
+    await page.click(EYE);
+    await holdSave(page, 'hold');
+    await page.click(RUN);
+    await page.waitForFunction(() => window.__release);
+    eq(await page.evaluate(() => [...document.querySelectorAll('.protect-panel input')].map((i) => i.value).concat(document.querySelector('.protect-shown').textContent)), ['', '', ''], 'emptied as the run starts');
+    await page.click(`dialog[open] .ui-btn:has-text("${S.cancel}")`);
+    await page.evaluate(() => window.__release());
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+    eq(await page.$('.ui-result'), null, 'no result');
+    await emptied('after a cancel');
+
+    // Success, the copy downloaded (which lists it in Recent files), Back and Forward.
+    await type(page, SECRET);
+    await page.click(EYE);
+    await keepFields(page);
+    await page.click(RUN);
+    const made = await results(page);
+    eq(await keptFields(page), ['', '', ''], 'after success');
+    await assertNeedsPassword(made[0].bytes, SECRET);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click(`.ui-result-saves .ui-list-main >> nth=0`)]);
+    eq(download.suggestedFilename(), 'one_protected.pdf', 'the download\'s name');
+    await page.waitForFunction(async () => (await (await import(new URL('js/core/recent.js', document.baseURI).href)).listRecent()).length === 1);
+    eq(await page.evaluate(() => Object.keys(document.querySelector('.ui-result').files[0]).sort()), ['bytes', 'hasPassword', 'name', 'pageCount', 'type'], 'the result object');
+    eq((await placesHolding(page, [SECRET])).found, [], 'with the result showing');
+    await backFromResult(page);
+    await emptied('back from the result');
+    // Typed again, then Forward to the result: the panel leaves, and keeps nothing.
+    await type(page, SECRET);
+    await keepFields(page);
+    await page.goForward();
+    await page.waitForSelector('.ui-result');
+    eq(await keptFields(page), ['', '', ''], 'forward to the result');
+    await backFromResult(page);
+
+    // A mode change, leaving and coming back.
+    await type(page, SECRET);
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_remove}")`);
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_add}")`);
+    await type(page, SECRET);
+    await page.click(EYE);
+    await page.evaluate(() => { location.hash = '#/'; });
+    await page.waitForSelector('.screen[data-route="home"]:not([aria-busy])');
+    eq((await placesHolding(page, [SECRET])).found, [], 'left');
+    await page.evaluate(() => { location.hash = '#/tool/protect'; });
+    await page.waitForSelector('.screen[data-tool="protect"]:not([aria-busy]) .compress-content--empty');
+    await add(page, [await plainPdf('one.pdf')], 1);
+    eq((await panel(page)).values, ['', ''], 'back again');
+
+    // A reload with it typed and shown.
+    await type(page, SECRET);
+    await page.click(EYE);
+    await page.reload();
+    await page.waitForSelector('.screen[data-tool="protect"]:not([aria-busy]) .compress-content');
+    await page.waitForFunction(() => navigator.serviceWorker.controller || true);
+    const after = await placesHolding(page, [SECRET]);
+    eq(after.found, [], 'after a reload');
+    assert(after.counted > 0 && after.cached > 0, `something was searched: ${after.counted} rows, ${after.cached} cached`);
+    assert(!holds(logged.join('\n'), SECRET), 'the console');
+    // The controls: the search finds what is there.
+    await page.evaluate((s) => { localStorage.setItem('x', s); document.body.dataset.x = s; history.replaceState({ ...history.state, x: s }, ''); }, SECRET);
+    eq((await placesHolding(page, [SECRET])).found, ['localStorage', 'history.state', 'document'], 'found when there');
+  }, { viewport: phone, serviceWorkers: 'allow' });
+  // Nothing of the screen's own modules can keep one between calls.
+  for (const file of ['tools/protect/index.js', 'tools/compress/batch-screen.js']) {
+    const code = readFileSync(`${root}/site/app/js/${file}`, 'utf8');
+    assert(!/^(export )?(let|var)\b|^(export )?const \w+ = new (Weak)?(Map|Set|Ref)\b|console\.|localStorage|sessionStorage|indexedDB|dataset|\.title =/m.test(code), `${file} keeps and logs nothing`);
+  }
+});
+
+await test('screen: several PDFs get one password; a locked result is not read, marked or printed', async () => {
+  await withPage(async (page, url, context) => {
+    await context.addInitScript(() => {
+      window.__opened = 0;
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message?.action === 'GetDocRequest') window.__opened++;
+        return post.call(this, message, ...rest);
+      };
+      localStorage.setItem('usugami.settings', JSON.stringify({ language: 'en', 'mark.on': true }));
+    });
+    await openProtect(page, url);
+    await add(page, [await plainPdf('one.pdf'), await plainPdf('two.pdf'), await lockedPdf('three.pdf')], 3, { locks: 1 });
+    eq((await panel(page)).label, 'Add password to 3 PDFs', 'the button');
+    const before = await page.evaluate(() => window.__opened);
+    assert(before > 0, 'the control: picking opens them with pdf.js');
+    await type(page, SECRET);
+    await page.click(RUN);
+    const made = await results(page);
+    eq(made.map((f) => [f.name, f.hasPassword]), [['one_protected.pdf', true], ['two_protected.pdf', true], ['three_protected.pdf', true]], 'the files');
+    for (const file of made) await assertNeedsPassword(file.bytes, SECRET, WAS_SECRET);
+    await page.waitForTimeout(800);
+    eq(await page.evaluate(() => window.__opened), before, 'nothing tried to read the copies');
+    eq(await page.$$eval('.ui-result canvas, .ui-result .ui-mark-card, .ui-result [data-icon="print"], .ui-result [role="switch"]', (n) => n.length), 0, 'no preview, mark or print');
+    const text = await page.textContent('.ui-result');
+    assert(text.includes(S.protect_result_note) && !text.includes(S.print) && !/no password/i.test(text), 'what the result says');
+    await page.click(`.ui-result-saves .ui-list-main:has-text("${S.zip_button}")`);
+    const [zip] = await Promise.all([page.waitForEvent('download'), page.click(`[role="menuitem"]:has-text("${S.web_zip_download}")`)]);
+    eq(zip.suggestedFilename(), 'Protected_PDFs.zip', 'the ZIP');
+  }, { viewport: desktop });
+});
+
+await test('screen: Remove password names the PDFs that have none, and makes the others', async () => {
+  await withPage(async (page, url) => {
+    await openProtect(page, url);
+    await add(page, [await plainPdf('plain.pdf'), await lockedPdf('locked.pdf')], 2, { locks: 1 });
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_remove}")`);
+    eq((await panel(page)).label, 'Remove password from 2 PDFs', 'the button');
+    eq(await page.$$eval('.ui-batch-item input', (n) => n.map((i) => i.value)), ['plain_unlocked', 'locked_unlocked'], 'the names');
+    await page.click(RUN);
+    const made = await results(page);
+    eq(made.map((f) => [f.name, f.hasPassword]), [['locked_unlocked.pdf', false]], 'the one made');
+    eq((await load(made[0].bytes)).getPageCount(), 1, 'it opens with none');
+    eq(await snackText(page), say('file_problem', 'plain.pdf', S.protect_none), 'named');
+    await page.click(`.ui-result .ui-btn:has-text("${S.start_over}")`);
+    await page.click(`dialog[open] .ui-btn:has-text("${S.start_over}")`);
+    await page.waitForSelector('.compress-content--empty');
+    // Start over goes back to Add password.
+    await add(page, [await plainPdf('plain.pdf')], 1);
+    eq((await panel(page)).label, S.protect_add, 'Add password again');
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_remove}")`);
+    await page.click(RUN);
+    eq(await snackText(page), S.protect_none, 'alone');
+    eq([await page.$('.ui-result'), (await panel(page)).on], [null, true], 'no result, and still on');
+  }, { viewport: phone });
+});
+
+await test('screen: signed PDFs are said to be, one look at a time, and never in the way', async () => {
+  await withPage(async (page, url) => {
+    // The engine's look is counted, and can be held or made to fail.
+    await page.route('**/app/js/engine/protect.js', (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `export * from './protect.js?real';
+import * as real from './protect.js?real';
+window.__looks = { now: 0, most: 0, all: 0, stopped: 0, hold: false, fail: false, waiting: [] };
+export async function signedPdf(input, hooks) {
+  const l = window.__looks;
+  l.all++;
+  l.most = Math.max(l.most, ++l.now);
+  try {
+    if (l.hold) await new Promise((resolve) => l.waiting.push(resolve));
+    if (hooks.signal.aborted) l.stopped++;
+    if (l.fail) throw new Error('no');
+    return await real.signedPdf(input, hooks);
+  } finally {
+    l.now--;
+  }
+}`,
+    }));
+    const notes = () => page.$$eval('.protect-signed .protect-note', (n) => n.map((p) => p.textContent));
+    const looks = () => page.evaluate(() => ({ ...window.__looks, waiting: window.__looks.waiting.length }));
+    const release = () => page.evaluate(() => { window.__looks.hold = false; window.__looks.waiting.splice(0).forEach((r) => r()); });
+    await openProtect(page, url);
+    await add(page, [await signedFile('signed.pdf')], 1);
+    await page.waitForSelector('.protect-signed .protect-note');
+    eq(await notes(), [S.docinfo_signed_note], 'one PDF');
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_remove}")`);
+    eq(await notes(), [S.docinfo_signed_note], 'in Remove mode too');
+    await page.click(`${PANEL} [role="radio"]:has-text("${S.protect_add}")`);
+    await add(page, [await plainPdf('plain.pdf'), await signedFile('other.pdf')], 3, { button: '.compress-foot .compress-add' });
+    await page.waitForFunction(() => document.querySelectorAll('.protect-signed .protect-note').length === 2);
+    eq(await notes(), [say('file_problem', 'signed.pdf', S.docinfo_signed_note), say('file_problem', 'other.pdf', S.docinfo_signed_note)], 'several');
+    eq([(await looks()).most, (await looks()).all], [1, 3], 'one at a time, each once');
+    await page.click('.ui-batch-item:nth-child(1) .ui-icon-btn');
+    await listed(page, 2);
+    eq(await notes(), [say('file_problem', 'other.pdf', S.docinfo_signed_note)], 'the PDF removed');
+
+    // A look held: the button works, and the run stops the look.
+    await page.evaluate(() => { window.__looks.hold = true; });
+    await add(page, [await signedFile('late.pdf'), await plainPdf('last.pdf')], 4, { button: '.compress-content > .compress-add' });
+    await type(page, SECRET);
+    eq([(await panel(page)).on, (await looks()).waiting], [true, 1], 'not blocked');
+    await holdSave(page, 'hold');
+    await page.click(RUN);
+    await page.waitForFunction(() => window.__release);
+    const all = (await looks()).all;
+    await release();
+    await page.waitForTimeout(300);
+    eq([(await looks()).stopped, (await looks()).all], [1, all], 'stopped, and no other begun during the run');
+    await page.evaluate(() => window.__release());
+    await results(page);
+    await backFromResult(page);
+    await page.waitForFunction(() => document.querySelectorAll('.protect-signed .protect-note').length === 2);
+
+    // Removed while looked at, and a look that fails.
+    await page.evaluate(() => { window.__looks.hold = true; });
+    await add(page, [await signedFile('gone.pdf')], 5, { button: '.compress-content > .compress-add' });
+    await page.click('.ui-batch-item:nth-child(5) .ui-icon-btn');
+    await release();
+    await listed(page, 4);
+    await page.waitForTimeout(300);
+    eq((await notes()).length, 2, 'the removed one says nothing');
+    await page.evaluate(() => { window.__looks.fail = true; });
+    await add(page, [await signedFile('failing.pdf')], 5, { button: '.compress-content > .compress-add' });
+    await page.waitForTimeout(400);
+    eq((await notes()).length, 2, 'a failed look says nothing');
+  }, { viewport: phone });
+});
+
+await test('screen: at 320 px nothing scrolls sideways, in English, French and Arabic', async () => {
+  for (const language of ['en', 'fr', 'ar']) {
+    await withPage(async (page, url, context) => {
+      await seedLanguage(context, { language });
+      await openProtect(page, url);
+      const wide = async (what) => {
+        const over = await page.evaluate(() => {
+          const parts = [...document.querySelectorAll('.protect-panel *, .compress-run, .compress-run *')];
+          return {
+            page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            outside: parts.filter((e) => { const b = e.getBoundingClientRect(); return b.width > 1 && (b.left < -1 || b.right > innerWidth + 1); }).map((e) => e.className),
+            cut: [...document.querySelectorAll('.protect-panel .ui-segment-label')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+          };
+        });
+        eq(over, { page: 0, outside: [], cut: [] }, `${language}, ${what}`);
+      };
+      await add(page, [await signedFile('a-signed-contract-with-a-rather-long-name-2026.pdf'), await signedFile('b.pdf')], 2);
+      await page.waitForSelector('.protect-signed .protect-note');
+      await type(page, 'w'.repeat(127), 'w');
+      await page.click(EYE);
+      await wide('a long password shown');
+      await type(page, 'a\u200bb', 'x');
+      await wide('refusals');
+      await page.click(`${PANEL} [role="radio"] >> nth=1`);
+      await wide('Remove');
+      eq(await page.evaluate(() => document.documentElement.dir || 'ltr'), language === 'ar' ? 'rtl' : 'ltr', 'the direction');
+    }, { viewport: { width: 320, height: 720 }, firstLaunch: true });
+  }
 });
 
 console.log(`protect: ${count} tests passed in ${((Date.now() - started) / 1000).toFixed(1)} s`);

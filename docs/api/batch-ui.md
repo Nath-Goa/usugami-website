@@ -114,22 +114,28 @@ work is done by `engine/compress.js` (docs/api/compress.md) and `engine/flatten.
 
 ### `mountPdfBatchTool(ctx, spec)` (batch-screen.js) → `Promise<handle>`
 
+`action`, `actionMany`, `fallback`, `batchName` are read each time they are used, so a tool with
+modes gives them as getters.
+
 Renders a batch PDF tool into `ctx.root` (the router's mount context, see shell.md) and returns
 the handle the router keeps. For a tool that makes one PDF of each of several PDFs, with an
 optional choice for all that one PDF can also have of its own.
 
 | `spec` | |
 |---|---|
-| `id` | `'compress'`, `'flatten'` (for the record; nothing else uses it) |
+| `id` | `'compress'`, `'flatten'`, `'protect'` (for the record; nothing else uses it) |
 | `action`, `actionMany` | string keys of the main button for one PDF / its plural for several |
 | `defaultName(src)` | the name (no `.pdf`) a PdfSource's new PDF gets until another is typed |
 | `fallback` | the name for a blank one (`'Compressed'`) |
 | `batchName` | what several are called together, as their ZIP file (`'Compressed_PDFs'`) |
 | `engine()` | `() => import(...)`: loaded at mount (not awaited), awaited when the button is pressed |
-| `work(engine, src, { name, choice, switchOn }, hooks)` | makes one OutputFile; `switchOn` the choice's switch as the button was pressed (the same for every PDF); `hooks` = `{ signal, onProgress }` |
+| `work(engine, src, { name, choice, switchOn, given }, hooks)` | makes one OutputFile; `switchOn` the choice's switch as the button was pressed (the same for every PDF); `given` what `controls.take()` gave; `hooks` = `{ signal, onProgress }` |
 | `notes(engine, outcomes)` | the messages after a run: `[{ key, args, count? }]`, args may be messages; called once the result's PDFs have the Usugami watermark the setting asks for, each `result` the PDF as shown (with all failed, at once) |
 | `warning(engine, file)` | (optional) a line under a PDF on the result screen in the error colour, or null (Compress: `grayDetail` in words) |
 | `note` | (optional) a line saying what the tool does, shown for one PDF and several |
+| `controls(host)` | (optional) the tool's own choices, in place of `choice` and `note` (Protect PDF, docs/api/protect.md): `{ el, ready(), take(), empty(), onSources(sources), clear(), focus(), destroy() }`. The button is off while `ready()` says no; `host.refresh()` reads the button and the default names again (typed names stay). `take()` is called as a run starts, before anything is awaited; what it gives goes to `work` and is emptied when the run ends. `empty()`: the panel is leaving for the result. `onSources`: the PDFs listed (not during a run). `clear()`: Start over, unmount, the last PDF removed. `focus()`: the button had the focus and is now off |
+| `message` | (optional) a note under the result's files; may be a function, read when the run ends |
+| `passwordRemoved` | (optional) boolean or function; undefined: whether a PDF of the run had a password |
 | `choice` | (optional) `{ options: [{ value, label }], all, title, forAllTitle, note, forAllNote, switch? }`: the choice's numbers, its start value, the heading for one PDF and each PDF's label, the heading for several, and the notes under them, on one sheet; `switch: { label, detail, forAllDetail }` adds a switch row for all the PDFs under a hairline (Black and white), off at first |
 
 `outcomes` is `[{ name, result }]` or `[{ name, error }]` per PDF in order (`name` the PDF's own

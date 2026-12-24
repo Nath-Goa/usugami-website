@@ -1,0 +1,52 @@
+/* Protect PDF's choices (tools/protect/index.js), on Compress PDF's screen: the two modes, the
+   password fields with Show password, and the notes. Colours from the --u-* tokens only. */
+
+.protect-panel,
+.protect-fields,
+.protect-signed {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.protect-panel {
+  gap: var(--u-space-gap-wide);
+}
+
+.protect-fields,
+.protect-signed {
+  gap: var(--u-space-gap);
+}
+
+.protect-signed[hidden] {
+  display: none;
+}
+
+.protect-eye.ui-btn {
+  align-self: flex-start;
+}
+
+/* The password as typed, in its own direction, every space of it kept. */
+.protect-shown {
+  margin: 0;
+  min-height: 1lh;
+  padding: var(--u-space-sheet);
+  background: var(--u-well);
+  border: 1px solid var(--u-well-edge);
+  border-radius: var(--u-radius-well);
+  color: var(--u-on-surface);
+  font: var(--u-type-body-large);
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.protect-note {
+  margin: 0;
+  padding-inline: var(--u-space-ground);
+  color: var(--u-on-surface-variant);
+  font: var(--u-type-body-medium);
+  letter-spacing: var(--u-track-body-medium);
+  overflow-wrap: anywhere;
+}

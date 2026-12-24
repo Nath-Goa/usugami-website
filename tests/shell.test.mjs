@@ -272,7 +272,7 @@ await test('the registry: Home\'s sections as the app\'s, Read and annotate in p
     ['create', ['images', 'documents']],
     ['organize', ['merge', 'split', 'reorganize', 'page-layout']],
     ['edit', ['fill-form', 'sign', 'page-numbers', 'watermark']],
-    ['optimize', ['compress', 'redact', 'flatten', 'document-info']],
+    ['optimize', ['compress', 'protect', 'redact', 'flatten', 'document-info']],
     ['from-pdf', ['from-pdf']],
   ], 'the sections and their tools, in the app\'s order');
   eq(SHOWN_SECTIONS.length, SECTIONS.length, 'every section shows');
@@ -707,9 +707,13 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     eq(await results(), ['Scan document', 'Documents to PDF', 'Document info', 'Read and annotate', 'Images to PDF'], 'by name, then by keyword, Scan document first');
     // The tools for several files, Documents to PDF among them (its converters are).
     await type('batch');
-    eq(await results(), ['Documents to PDF', 'Add page numbers', 'Add watermark', 'Compress PDF', 'Flatten PDF'], 'batch');
+    eq(await results(), ['Documents to PDF', 'Add page numbers', 'Add watermark', 'Compress PDF', 'Protect PDF', 'Flatten PDF'], 'batch');
     await type('several');
-    eq((await results()).length, 5, 'several');
+    eq((await results()).length, 6, 'several');
+    for (const q of ['password', 'unlock', 'encrypt', 'remove password']) {
+      await type(q);
+      eq(await results(), ['Protect PDF'], `"${q}" finds Protect PDF`);
+    }
     // Documents to PDF stands for the four converters: their names, lines and keywords find it.
     for (const q of ['word', 'PowerPoint to PDF', 'excel', 'epub', 'docx', 'slides', 'spreadsheet', 'ebook', 'novel', 'office']) {
       await type(q);
@@ -743,8 +747,8 @@ await test('search finds tools by name, keyword and accent-free text, and Back c
     // Turning and deleting pages are Reorganize PDF's work now, as in the app: its words find it.
     for (const word of ['rotate', 'turn', 'delete', 'remove', 'sideways']) {
       await type(word);
-      // "remove" also finds Document info (its "remove info"), after Reorganize PDF.
-      eq(await results(), word === 'remove' ? ['Reorganize PDF', 'Document info'] : ['Reorganize PDF'], `"${word}" finds Reorganize PDF`);
+      // "remove" also finds Protect PDF ("remove password") and Document info ("remove info"), after Reorganize PDF.
+      eq(await results(), word === 'remove' ? ['Reorganize PDF', 'Protect PDF', 'Document info'] : ['Reorganize PDF'], `"${word}" finds Reorganize PDF`);
     }
     // Compress PDF's Black and white: the app's own keywords find it. Words for a card or passport
     // find Scan document, which scans them as pages.
@@ -1561,7 +1565,7 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     const one = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-list-title'), (c) => c.textContent)));
     // As the app lists them (ShareScreen.takesShared): Read and annotate too, never Create PDF.
     eq(await page.$$eval('.choose-tools section', (els) => els.map((s) => s.querySelector('h2').textContent)), [common.home_section_view, common.home_section_organize, common.home_section_edit, common.home_section_optimize, common.home_section_from_pdf], "Home's headings but Create PDF");
-    eq(one, [['Read and annotate'], ['Merge PDF', 'Split PDF', 'Reorganize PDF', 'Page layout'], ['Fill PDF form', 'Sign PDF', 'Add page numbers', 'Add watermark'], ['Compress PDF', 'Redact PDF', 'Flatten PDF', 'Document info'], ['PDF to images or text']], 'every PDF tool');
+    eq(one, [['Read and annotate'], ['Merge PDF', 'Split PDF', 'Reorganize PDF', 'Page layout'], ['Fill PDF form', 'Sign PDF', 'Add page numbers', 'Add watermark'], ['Compress PDF', 'Protect PDF', 'Redact PDF', 'Flatten PDF', 'Document info'], ['PDF to images or text']], 'every PDF tool');
     // A tool opened from here gets the PDFs, and goes back here.
     await page.click('.choose-tools .ui-list-main:has-text("Split PDF")');
     await onScreen(page, 'tool', 'split');
@@ -1584,7 +1588,7 @@ await test('files shared to the app: PDFs to Choose a tool, images and documents
     eq(await page.$$eval('.ui-file-name', (els) => els.map((e) => e.textContent)), ['a.pdf', 'b.pdf'], 'the PDFs');
     eq(await page.textContent('.choose-hint'), common.share_several_hint, 'hint');
     const several = await page.$$eval('.choose-tools section', (els) => els.map((s) => Array.from(s.querySelectorAll('.ui-list-title'), (c) => c.textContent)));
-    eq(several, [['Merge PDF'], ['Add page numbers', 'Add watermark'], ['Compress PDF', 'Flatten PDF']], 'tools for several');
+    eq(several, [['Merge PDF'], ['Add page numbers', 'Add watermark'], ['Compress PDF', 'Protect PDF', 'Flatten PDF']], 'tools for several');
     const snacks = await page.$$eval('.ui-snackbar-text', (els) => els.map((e) => e.textContent));
     const queued = snacks.join(' | ');
     assert(queued.includes("Usugami can't open notes.txt, so it was left out.") || queued.includes('photo.jpg was left out'), 'messages: ' + queued);

@@ -14,7 +14,7 @@
 //             PowerPoint, Excel or EPUB file, shown as a PDF)
 //   multiple  takes several files at once
 //   batch     makes a PDF of each file, one after another (Compress, Page numbers, Watermark,
-//             Flatten, Documents to PDF): each file gets its own name, "PDF 2 of 5" progress
+//             Flatten, Protect, Documents to PDF): each file gets its own name, "PDF 2 of 5" progress
 //   params    passed to the module's mount() as ctx.params
 //   alsoFoundAs   tools it stands for (keys of CONVERTERS): Home's search also finds it by their
 //             names, as its name, and by their details and keywords, as its other text
@@ -83,6 +83,10 @@ export const TOOLS = {
     id: 'compress', title: 'tool_compress', detail: 'tool_compress_detail', keywords: 'search_keywords_compress',
     icon: 'compress', module: 'tools/compress/index.js', accepts: 'pdf', multiple: true, batch: true,
   },
+  protect: {
+    id: 'protect', title: 'tool_protect', detail: 'tool_protect_detail', keywords: 'search_keywords_protect',
+    icon: 'lock', module: 'tools/protect/index.js', accepts: 'pdf', multiple: true, batch: true,
+  },
   redact: {
     id: 'redact', title: 'tool_redact', detail: 'tool_redact_detail', keywords: 'search_keywords_redact',
     icon: 'visibility_off', module: 'tools/redact/index.js', accepts: 'pdf',
@@ -123,7 +127,7 @@ export const SECTIONS = [
   { id: 'create', heading: 'home_section_create', tools: ['images', 'documents'] },
   { id: 'organize', heading: 'home_section_organize', tools: ['merge', 'split', 'reorganize', 'page-layout'] },
   { id: 'edit', heading: 'home_section_edit', tools: ['fill-form', 'sign', 'page-numbers', 'watermark'] },
-  { id: 'optimize', heading: 'home_section_optimize', tools: ['compress', 'redact', 'flatten', 'document-info'] },
+  { id: 'optimize', heading: 'home_section_optimize', tools: ['compress', 'protect', 'redact', 'flatten', 'document-info'] },
   { id: 'from-pdf', heading: 'home_section_from_pdf', tools: ['from-pdf'] },
 ];
 
