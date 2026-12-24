@@ -42,11 +42,14 @@ export async function textDialog(field, title, current, clean) {
     },
   });
   entry.input.dir = 'auto';
+  // As the box holds it: it has its own line breaks, and none on one line.
+  const shown = entry.input.value;
   const yes = await alertDialog({
     title, message: entry, confirm: t('ok'), dismiss: t('cancel'),
     describe: false, initialFocus: entry.input, canConfirm: () => true,
   });
-  return yes ? Object.freeze({ words: clean(entry.input.value) }) : null;
+  // Unchanged text leaves the field as the PDF has it, one longer than its limit too.
+  return yes && entry.input.value !== shown ? Object.freeze({ words: clean(entry.input.value) }) : null;
 }
 
 /** Several picks of a list box: ticked, then OK. */
@@ -102,6 +105,7 @@ export async function pickDialog(field, title, current) {
     label: title, value: initial, autocomplete: 'off', spellcheck: false, onInput: () => { moved = null; },
   }) : null;
   if (entry) entry.input.dir = 'auto';
+  const shown = entry?.input.value;
 
   const pick = (row) => {
     // Once: a second tap before the dialog has gone finds it answered.
@@ -142,5 +146,5 @@ export async function pickDialog(field, title, current) {
   if (!yes || !entry) return null;
   if (moved !== null) return answerOf(moved);
   // Unchanged text keeps the pick, which may not be the first option of that name.
-  return entry.input.value === initial ? null : typedAnswer(field, entry.input.value);
+  return entry.input.value === shown ? null : typedAnswer(field, entry.input.value);
 }

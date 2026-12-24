@@ -1270,5 +1270,38 @@ if (runScreen) for (const browser of browsers) {
       assert(await fits());
     }, { browser, viewport: { width: 320, height: 640 }, firstLaunch: true });
   });
+
+  await test(browser + ' a text box closed with OK as it opened leaves the field as the PDF has it', async () => {
+    await withPage(async (page, url) => {
+      // As Acrobat writes a line break, and a value longer than the field's own limit: the box
+      // shows both in its own way, which is not an edit.
+      const doc = await PDFDocument.create();
+      const at = doc.addPage([300, 400]);
+      const form = doc.getForm();
+      const add = (name, y, value, set) => {
+        const field = form.createTextField(name);
+        field.addToPage(at, { x: 20, y, width: 200, height: 40 });
+        set?.(field);
+        field.acroField.dict.set(N('V'), text(value));
+        return field;
+      };
+      add('lines', 300, 'one\rtwo\r\nthree', (f) => f.enableMultiline());
+      add('long', 200, 'abcdefgh', (f) => f.acroField.dict.set(N('MaxLen'), doc.context.obj(4)));
+      add('single', 100, 'two\nlines');
+      const typed = form.createDropdown('typed');
+      typed.addOptions(['Fish', 'Soup']);
+      typed.enableEditing();
+      typed.addToPage(at, { x: 20, y: 40, width: 200, height: 24 });
+      typed.acroField.dict.set(N('V'), text('two\nlines'));
+      await openForm(page, url, Buffer.from(await doc.save({ updateFieldAppearances: false })));
+      const { row, button, closed, save } = ui(page);
+      for (const name of ['lines', 'long', 'single', 'typed']) {
+        await row(name).click();
+        await button('OK').click();
+        await closed();
+        assert(await save.isDisabled(), name + ' is unchanged');
+      }
+    }, phone);
+  });
 }
 if (failures.length) throw new Error('Failed: ' + failures.join(', '));
