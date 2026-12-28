@@ -898,10 +898,11 @@ const everyKind = ({ change, ...options } = {}) => choiceForm({
 const opt = (ctx, entries) => ctx.obj(entries.map((e) => (Array.isArray(e) ? ctx.obj(e.map(text)) : text(e))));
 
 async function openForm(page, url, bytes) {
-  await page.goto(url + 'app/#/tool/fill-form');
-  // The tool has to be up first: a reload that cuts its modules off is logged as an error.
-  await page.waitForSelector('.ui-empty, .fill-form');
-  await page.reload();
+  // A result shares the tool's URL. Firefox can stay on the result after a same-hash
+  // navigation. Reload only for a second form so the first visit can finish loading its fonts.
+  const tool = url + 'app/#/tool/fill-form';
+  if (page.url() === tool) await page.reload();
+  else await page.goto(tool);
   await page.waitForSelector('html[data-ready="true"]');
   await page.waitForSelector('#app > .screen:not([aria-busy])');
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.click('.ui-empty')]);
@@ -1135,8 +1136,11 @@ if (runScreen) for (const browser of browsers) {
       assert.equal(await answer('days'), 'Tuesday\nThursday');
       assert.equal(await answer('city'), 'Braga');
       await save.click();
-      await page.locator('.ui-result').getByRole('button', { name: /Download|Save/ }).first().click();
-      await page.waitForTimeout(500);
+      await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('.ui-result').getByRole('button', { name: /Download|Save/ }).first().click(),
+      ]);
+      await page.locator('.ui-result-unsaved').waitFor({ state: 'hidden' });
       const after = await stored(page);
       assert.deepEqual(after.local, before.local);
       assert.deepEqual(after.session, before.session);
