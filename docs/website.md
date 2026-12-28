@@ -29,18 +29,18 @@ The content comes from the Android app's repository: `README.md` (features, edit
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
 version) and `fastlane/metadata/android/en-US/`. When those change (a new release, a new size, a
 new edition, a new install note, a policy update), change the pages to match. Things that date:
-the latest version and its date on Download (4.4.0, 13 December 2026, from the tagged
+the latest version and its date on Download (4.5.0, 28 December 2026, from the tagged
 changelog), the three signed APKs on GitHub (Usugami.apk about 20 MB, Usugami-lite.apk
 about 5.3 MB, Usugami-ocr.apk about 17 MB), and the developer verification answer.
 Use decimal MB with one decimal place for Lite and whole MB for the other two editions.
 Home’s main download size is copied into the tool pages. The Android privacy policy follows
-the app’s effective date (13 December 2026). The web part covers feedback drafts, form
+the app’s effective date (28 December 2026). The web part covers feedback drafts, form
 answers and separate picture settings for scans and documents, and since 24 December 2026 the
 signature the web app can keep, Protect PDF's passwords and Redact PDF's redo.
 With the app's repository next to this one, `tests/site.test.mjs` compares the version,
-changelog date, nine languages and entire Android policy against `v4.4.0` (`APP_TAG` in
-`tests/harness.mjs`). It checks the download sizes against the signed APK sizes in
-`RELEASE_BYTES` and allows 1 MB for rounding in the app's README.
+changelog date, nine languages and entire Android policy against `v4.5.0` (`APP_TAG` in
+`tests/harness.mjs`). It checks the APK links against the tagged README and the download
+sizes against the signed GitHub APK byte counts in `RELEASE_BYTES`.
 
 When a GitHub release is public, update `APP_TAG` and `RELEASE_BYTES`. Update About,
 Download, Home and the language and text recognition lists where needed. Copy the Android
@@ -607,7 +607,7 @@ and notices, has the one-tap `fdroidrepos://` link with the repository fingerpri
 by-hand steps (Settings → Repositories → +), gives the F-Droid address and fingerprint, what the
 repository serves (Usugami OCR, without Translate PDF) and the signing certificate, and every
 `<pre>` either wraps (`select-all`) or is focusable and named; what the pages say of the Android
-app follows 4.4.0, including the editions' sizes (about 20, 5.3 and 17 MB on Download, Home's edition
+app follows 4.5.0, including the editions' sizes (about 20, 5.3 and 17 MB on Download, Home's edition
 cards and its hero note), Usugami.apk's internet permission and why (Home, Download, Privacy),
 "no internet permission" only in sentences about Usugami Lite or Usugami OCR (or in their edition
 cards), ARM phones for Usugami.apk and Usugami OCR, the nine languages and the eight that text recognition reads (Italian
@@ -621,11 +621,13 @@ page saying that Black out the whole line follows the writing under every box an
 date on Download,
 and the policy's effective date and Translate PDF section, in both lists of sections; and no page
 says what 4.0.0 made untrue (the old sizes, "Four languages", a 30 MB pack, Usugami-ocr.apk
-"bigger than Usugami.apk", "works on most phones"). With the app's repository next to this one
-(`../pdfer`, or `USUGAMI_APP_REPO`), the sizes are compared with the release's bytes (and its README
-within 1 MB), the version with `build.gradle.kts`, its date with `CHANGELOG.md`, the languages with
-`locales_config.xml` (nine, equal to the web app's in its order) and with the README's sentences on
-text recognition, and the policy, word for word, with `PRIVACY.md`; Privacy's web part names the text-recognition download (about 5 to 8 MB, from
+"bigger than Usugami.apk", "works on most phones"). The tests compare the sizes with the published
+APK byte counts. When the Android repository is available (`../pdfer` or `USUGAMI_APP_REPO`),
+they check the APK links against its README, the version against `build.gradle.kts` and the
+date against `CHANGELOG.md`. They compare the nine languages in order with `locales_config.xml`,
+check recognition and translation against the README and `THIRD_PARTY_NOTICES.md`, and compare
+the Android policy word for word with `PRIVACY.md`. The source link must point to the Android
+release shown on Download. Privacy's web part names the text-recognition download (about 5 to 8 MB, from
 this same website), fonts (and the Arabic screens' font), local storage with the Usugami watermark settings, IndexedDB, the
 service worker and shared files, files opened with the installed app, Open showing a file in a
 browser tab, and that a share needs the service worker. It also scans the web app's own JavaScript (not `vendor/`,

@@ -44,18 +44,12 @@ export const outputDir = join(root, 'tests', 'output');
 /**
  * The Android app's repository (next to this one, or where USUGAMI_APP_REPO says) and the release
  * the web app's strings, version, languages, sizes and privacy policy come from (USUGAMI_APP_TAG, else
- * v4.4.0): the checks compare with the text the app was released with, not with what its working tree
+ * v4.5.0): the checks compare with the text the app was released with, not with what its working tree
  * holds since. When the app releases another version, move this tag to it and run the three import
  * checks again (docs/ARCHITECTURE.md).
  */
 export const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
-export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.4.0';
-/**
- * The Android commit the web app's strings come from while they are ahead of the release (Protect
- * PDF, forms, the kept signature): strings.test.mjs and redact-ui.test.mjs compare with it. The
- * version, sizes and privacy policy stay with APP_TAG.
- */
-export const STRINGS_REF = process.env.USUGAMI_STRINGS_REF || '9282d66d3435d25672d0f00d259c15613da9c26b'; // Remove once APP_TAG has these strings
+export const APP_TAG = process.env.USUGAMI_APP_TAG || 'v4.5.0';
 
 /**
  * The app's res/`folder`/strings.xml as released (APP_TAG, or `tag`), or null where the repository or

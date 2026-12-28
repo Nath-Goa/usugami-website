@@ -315,21 +315,19 @@ rules. The password that opens a source PDF stays with its PdfSource, in memory,
 - `node tests/strings.test.mjs` (Node only, part of `npm test`) checks that each key is defined
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
-  app-named string in all nine languages matches its Android `strings.xml` at `STRINGS_REF` in
-  `tests/harness.mjs` (or `USUGAMI_STRINGS_REF`). `STRINGS_REF` names an Android commit, as the web
-  app has strings that no release has yet. The version, language list, README, privacy policy and
-  icons that `tests/site.test.mjs` and `tests/rtl.test.mjs` check still come from the release
-  `APP_TAG` names (`v4.4.0`, or `USUGAMI_APP_TAG` to check another release). Each test reports a
-  missing repository, commit or tag.
-  When `APP_TAG` moves to the release that has these strings, remove `STRINGS_REF` and have the two
-  tests that use it read `APP_TAG`. When the Android release changes, move `APP_TAG` to its tag
-  and run the import checks again, `node tools/import-strings.mjs <lang> --check` for each language,
+  app-named string in all nine languages matches its Android `strings.xml` at the release
+  named by `APP_TAG` in `tests/harness.mjs`. The default is `v4.5.0`. Set `USUGAMI_APP_TAG` to
+  check another release. The Redact PDF screen test uses that same tag, as do the version,
+  language list, README, privacy policy and icon checks in `tests/site.test.mjs` and
+  `tests/rtl.test.mjs`. Each test reports a missing repository or tag.
+  When the Android release changes, update `APP_TAG` and run the import checks again.
+  Run `node tools/import-strings.mjs <lang> --check` for each language,
   `node tools/import-mark-glyphs.mjs --check` and `node tests/strings.test.mjs`. `node
   tools/import-strings.mjs en --check --app <folder>` shows the differences, with `<folder>` holding
-  that release's `res` folders as the repository does (`releasedApp` in `tests/harness.mjs` makes
-  one). Redact PDF's screen test checks its strings against the same commit. In every other
-  language's folder it checks that there are only keys English has, each in the file English has it
-  in, with the same `{1}` `{2}`, that every plural has `other` and exactly the forms the language's
+  that release's `res` folders in the same layout as the Android repository. The `releasedApp`
+  helper in `tests/harness.mjs` creates this folder. For each translation, the strings test
+  checks that every key exists in English, in the same file and with the same `{1}` `{2}`
+  placeholders, that every plural has `other` and exactly the forms the language's
   plural rules pick (French, Spanish, Portuguese and Italian also `many`, Indonesian `other` alone,
   Arabic `zero`, `one`, `two`, `few`, `many` and `other`), that `tp()` picks the right one for 0, 1, 2
   and 1 000 000 (and Arabic's for 3, 11, 100, 102 and 111), that no text is just its key, and that a
@@ -360,8 +358,8 @@ app gets another, or its translations change (step 1 alone then):
    Run it again whenever the app's translations change: it keeps the `web_` translations. A
    language the app has not released yet can be read from its main branch: take a commit and make a
    folder with `git archive <commit> app/src/main/res` for `--app`. The strings test reads every
-   language from `STRINGS_REF` (from `APP_TAG`'s release once that is gone), so it fails on the new
-   one until that names a commit or release that has it. The app's glossary for the
+   language at the release named by `APP_TAG`. A new language will fail that check until
+   the selected release includes it. The app's glossary for the
    language gives the register (Italian: informal "tu", Arabic: Modern Standard Arabic) and what
    stays in Latin letters (brand names, PDF, EPUB, Word).
 2. Translate the `web_` strings it lists (about 118, in the namespace file each belongs to; run

@@ -17,7 +17,7 @@
 // tools/build-tool-pages.mjs makes them (Home linking to each tool's, and a page about one kind of
 // file following its tool's), the mistakes in tools/tool-pages.mjs and in Home's cards the script
 // refuses, Home's features in the web app's sections and order (core/tools.js's SECTIONS, with a
-// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.4.0; with ../pdfer,
+// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.5.0; with ../pdfer,
 // compared with its README, version, changelog, languages and PRIVACY.md), and a Privacy page that
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
@@ -788,7 +788,7 @@ function checkContent() {
     const webCard = pageText(part(main, /<article class="card way" aria-labelledby="way-web">[\s\S]*?<\/article>/));
     const offline = webCard.split(/(?<=\.)\s+/).filter((s) => /offline/i.test(s));
     check(offline.length && offline.every((s) => /\bused\b/.test(s)), `home: the web app's card should promise offline use only for the tools used once: "${offline.join(' ')}"`);
-    // Languages: nine in the Android app (4.4.0) and in the web app (site/app/locales/languages.js,
+    // Languages: nine in the Android app (4.5.0) and in the web app (site/app/locales/languages.js,
     // which checkAppFacts compares with the app's locales_config.xml): the card names each of them,
     // and says which are written right to left.
     const webApp = webLanguages();
@@ -1065,17 +1065,14 @@ function checkHomeSections(main) {
 }
 
 /**
- * What the pages say of the Android app is what the app says of itself (4.4.0): the editions'
+ * What the pages say of the Android app is what the app says of itself (4.5.0): the editions'
  * sizes, Usugami.apk's internet permission and why, ARM phones, the nine languages (both apps') and
  * the eight the text recognition reads, Translate PDF on Home and Download only, PDF to EPUB and PDF
  * to Word on Home only, the version, and the privacy policy (all of PRIVACY.md, with its effective
  * date). Old facts that 4.0.0 made untrue must not come back. With the app's repository next to
- * this one (../pdfer, or USUGAMI_APP_REPO; not on GitHub's runners), the sizes, version, dates,
- * languages and policy are also compared with its README.md, build.gradle.kts, CHANGELOG.md,
- * locales_config.xml and PRIVACY.md as they were released (the tag APP_TAG of harness.mjs, read
- * with git show), not as its working tree holds them: the app's main branch goes on (a new
- * language, a changed policy) before its next release, and the pages follow the release. With no
- * repository, or no such tag, those comparisons are skipped and a line says so.
+ * this one (../pdfer, or USUGAMI_APP_REPO on the developer’s machine), compare the APK links, version,
+ * dates, languages, OCR models and policy with the files at APP_TAG. The signed release assets
+ * supply the sizes in RELEASE_BYTES. With no repository or tag, the local comparisons report a skip.
  */
 function checkAppFacts(pages, part) {
   const appRepo = resolve(process.env.USUGAMI_APP_REPO || join(root, '..', 'pdfer'));
@@ -1092,7 +1089,7 @@ function checkAppFacts(pages, part) {
   // is a wrong pin, and fails.
   const tagIsThere = appFileAt(APP_TAG, 'README.md') !== null;
   if (!tagIsThere) {
-    console.log(`skip - the comparisons with the Android app (its README's sizes, locales_config.xml, build.gradle.kts, CHANGELOG.md and PRIVACY.md): ${appRepo} or its tag ${APP_TAG} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
+    console.log(`skip - the comparisons with the Android app (README.md, THIRD_PARTY_NOTICES.md, locales_config.xml, build.gradle.kts, CHANGELOG.md and PRIVACY.md): ${appRepo} or its tag ${APP_TAG} isn't here (it is on the maintainer's PC, not on GitHub's runners)`);
   }
   const appFile = (...path) => {
     if (!tagIsThere) return null;
@@ -1108,17 +1105,19 @@ function checkAppFacts(pages, part) {
   const privacy = mainText(pages.privacy);
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  // Signed GitHub APKs at v4.4.0, checked 14 December 2026. Show decimal MB, rounded
+  // Signed GitHub APKs at v4.5.0, checked 28 December 2026. Show decimal MB, rounded
   // to whole numbers for Usugami and Usugami OCR, with one decimal place for Lite.
-  const RELEASE_BYTES = { 'Usugami.apk': 19739047, 'Usugami-lite.apk': 5275635, 'Usugami-ocr.apk': 16594288 };
+  const RELEASE_BYTES = { 'Usugami.apk': 19787123, 'Usugami-lite.apk': 5317827, 'Usugami-ocr.apk': 16636680 };
   const sizes = Object.fromEntries(Object.entries(RELEASE_BYTES).map(([apk, bytes]) => [apk, apk === 'Usugami-lite.apk' ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6))]));
   check(JSON.stringify(sizes) === JSON.stringify({ 'Usugami.apk': '20', 'Usugami-lite.apk': '5.3', 'Usugami-ocr.apk': '17' }), `the sizes the release's bytes give: ${JSON.stringify(sizes)}`);
+  // The tagged README lists the APK links. Sizes are published with the release assets.
   const readme = appFile('README.md');
   if (readme) {
     const row = readme.match(/^\| Download \|.*$/m)?.[0] ?? '';
-    for (const [apk, mb] of Object.entries(sizes)) {
-      const said = row.match(new RegExp(`${esc(apk)}\\]\\([^)]*\\)\\*\\*, about ([\\d.]+) MB`))?.[1];
-      check(said !== undefined && Math.abs(Number(said) - Number(mb)) <= 1, `the app's README gives ${apk} as about ${said} MB; the pages say about ${mb} MB (the release's file is ${RELEASE_BYTES[apk]} bytes): they should be within 1 MB`);
+    for (const apk of Object.keys(sizes)) {
+      const link = 'https://github.com/Nath-Goa/usugami/releases/latest/download/' + apk;
+      check(row.includes('[' + apk + '](' + link + ')') && hrefs(pages.download).includes(link),
+        `Download and the Android README at ${APP_TAG} should both link to ${link}`);
     }
   }
   for (const [apk, mb] of Object.entries(sizes)) {
@@ -1156,7 +1155,7 @@ function checkAppFacts(pages, part) {
   }
   check(download.includes('Usugami.apk and Usugami-ocr.apk need an ARM phone (virtually all phones are)'), 'download: the install steps should say that Usugami.apk and Usugami-ocr.apk need an ARM phone');
 
-  // Languages: nine, in the Android app (4.4.0) and in the web app, and eight of them read by text
+  // Languages: nine, in the Android app (4.5.0) and in the web app, and eight of them read by text
   // recognition in both (Arabic is read by neither). What differs stays said: the web app sets Arabic
   // in Noto Sans Arabic, the Android app uses the phone's fonts.
   check(home.includes('Languages Both the Android app and the web app come in nine languages: English, French, Spanish, Hindi, German, Brazilian Portuguese, Indonesian, Italian and Arabic. Arabic reads right to left in both: the screens turn round, and a PDF’s pages, crop handles and pictures stay as they are. The web app sets Arabic in Noto Sans Arabic, which it downloads from this website only once you choose Arabic; the Android app uses your phone’s fonts.'),
@@ -1169,13 +1168,24 @@ function checkAppFacts(pages, part) {
     ['download: the Translate PDF languages', download, 'among them all nine of Usugami’s, Chinese, Japanese, Korean and Russian'],
     ['home: the text recognition card', home, 'searchable PDF in English, French, Spanish, Hindi, German, Portuguese, Indonesian or Italian, in the Android app and the web app. Hindi mode also keeps any English text. Arabic is not read in either, and with the app in Arabic, text recognition starts on English.'],
   ]) {
-    check(text.includes(said), `${where} should say "${said}" (Android 4.4.0 reads Italian, not Arabic)`);
+    check(text.includes(said), `${where} should say "${said}" (Android 4.5.0 reads Italian, not Arabic)`);
   }
   const readmeText = appSentences(readme);
   if (readmeText) {
-    for (const said of [`one model reads ${readLanguages}, and Hindi has a second one`, `${readLanguages} are read by PaddleOCR’s Latin-script model, and Hindi by its Devanagari model`, 'among them all nine of Usugami’s, Chinese, Japanese, Korean and Russian', 'Comes in nine languages', 'Arabic can’t be read']) {
-      check(readmeText.includes(said), `the app's README at ${APP_TAG} doesn't say "${said}", which the pages say`);
+    for (const said of [
+      'Choose English, French, Spanish, Hindi, German, Brazilian Portuguese, Indonesian, Italian or Arabic on first launch or in Settings.',
+      `${readLanguages} share one model. Hindi uses another and also reads English words and numbers.`,
+      'Neither engine reads Arabic scans.',
+      'Usugami OCR runs PaddleOCR’s line detector and both readers on the phone',
+      'target from 59 languages. English is built in.',
+    ]) {
+      check(readmeText.includes(said), `Android README at ${APP_TAG} should confirm “${said}”`);
     }
+  }
+  const notices = appSentences(appFile('THIRD_PARTY_NOTICES.md'));
+  if (notices) {
+    check(notices.includes(`latin_PP-OCRv5_mobile_rec: reads ${readLanguages}`), 'Check the Latin OCR languages against the Android model list');
+    check(notices.includes('devanagari_PP-OCRv5_mobile_rec: reads Hindi, and English words in Hindi text'), 'Check mixed Hindi and English recognition against the Android model list');
   }
   // The app's locales_config.xml lists the languages it comes in: the web app's, nine, in the same order
   // (the app's code for Portuguese is pt-BR and the old one for Indonesian "in").
@@ -1289,9 +1299,9 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.4.0' && latest?.[2] === '13 December 2026', `download: should say "The latest version is 4.4.0, from 13 December 2026" (says ${latest?.[0]})`);
-  check(download.includes('You can now fill in PDF forms, set a size limit for each PDF and keep pictures at full resolution. If you can’t find a tool, you can ask for it from Home.'),
-    'download: describe form filling, size limits, original pictures and tool requests');
+  check(latest?.[1] === '4.5.0' && latest?.[2] === '28 December 2026', `download: should say "The latest version is 4.5.0, from 28 December 2026" (says ${latest?.[0]})`);
+  check(download.includes('You can now protect PDFs with a password, fill more form fields and keep your signature on the phone for next time. If you can’t find a tool, you can ask for it from Home.'),
+    'download: describe password protection, more form fields, saved signatures and tool requests');
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];
@@ -1311,7 +1321,9 @@ function checkAppFacts(pages, part) {
   // and, with the app's repository at hand, every word of PRIVACY.md (quotes and apostrophes
   // curly on the page).
   const effective = pages.privacy.match(/<p class="meta">Effective date: (\d{1,2} [A-Z][a-z]+ \d{4})\. This is the privacy policy of the Android app/)?.[1];
-  check(effective === '13 December 2026', `privacy: the Android app's policy should be effective from 13 December 2026 (says ${effective})`);
+  check(effective === '28 December 2026', `privacy: the Android app's policy should be effective from 28 December 2026 (says ${effective})`);
+  const policyLink = `https://github.com/Nath-Goa/usugami/blob/v${latest?.[1]}/PRIVACY.md`;
+  check(hrefs(pages.privacy).includes(policyLink), `Privacy should link to the release shown on Download (${policyLink})`);
   check(/<h3 id="translate-pdf" class="anchor-heading">Translate PDF \(Usugami, the main edition, only\)<\/h3>/.test(pages.privacy), 'privacy: no Translate PDF section (h3#translate-pdf)');
   for (const nav of [/<ul class="toc">[\s\S]*?<\/ul>/, /<nav class="doc-toc"[\s\S]*?<\/nav>/]) {
     check(hrefs(part(pages.privacy, nav)).includes('#translate-pdf'), `privacy: the list of sections (${nav.source.slice(1, 20)}) doesn't link to #translate-pdf`);
