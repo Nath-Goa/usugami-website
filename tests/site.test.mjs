@@ -17,7 +17,7 @@
 // tools/build-tool-pages.mjs makes them (Home linking to each tool's, and a page about one kind of
 // file following its tool's), the mistakes in tools/tool-pages.mjs and in Home's cards the script
 // refuses, Home's features in the web app's sections and order (core/tools.js's SECTIONS, with a
-// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.5.0; with ../pdfer,
+// note on each tool only the Android app has), what Home and Download must say, what the pages say of the Android app (its facts as of 4.5.1; with ../pdfer,
 // compared with its README, version, changelog, languages and PRIVACY.md), and a Privacy page that
 // describes every kind of browser storage the web app's code uses and exactly the tool choices it
 // saves.
@@ -788,7 +788,7 @@ function checkContent() {
     const webCard = pageText(part(main, /<article class="card way" aria-labelledby="way-web">[\s\S]*?<\/article>/));
     const offline = webCard.split(/(?<=\.)\s+/).filter((s) => /offline/i.test(s));
     check(offline.length && offline.every((s) => /\bused\b/.test(s)), `home: the web app's card should promise offline use only for the tools used once: "${offline.join(' ')}"`);
-    // Languages: nine in the Android app (4.5.0) and in the web app (site/app/locales/languages.js,
+    // Languages: nine in the Android app (4.5.1) and in the web app (site/app/locales/languages.js,
     // which checkAppFacts compares with the app's locales_config.xml): the card names each of them,
     // and says which are written right to left.
     const webApp = webLanguages();
@@ -1065,7 +1065,7 @@ function checkHomeSections(main) {
 }
 
 /**
- * What the pages say of the Android app is what the app says of itself (4.5.0): the editions'
+ * What the pages say of the Android app is what the app says of itself (4.5.1): the editions'
  * sizes, Usugami.apk's internet permission and why, ARM phones, the nine languages (both apps') and
  * the eight the text recognition reads, Translate PDF on Home and Download only, PDF to EPUB and PDF
  * to Word on Home only, the version, and the privacy policy (all of PRIVACY.md, with its effective
@@ -1105,9 +1105,9 @@ function checkAppFacts(pages, part) {
   const privacy = mainText(pages.privacy);
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  // Signed GitHub APKs at v4.5.0, checked 28 December 2026. Show decimal MB, rounded
+  // Signed GitHub APKs at v4.5.1, checked 31 December 2026. Show decimal MB, rounded
   // to whole numbers for Usugami and Usugami OCR, with one decimal place for Lite.
-  const RELEASE_BYTES = { 'Usugami.apk': 19787123, 'Usugami-lite.apk': 5317827, 'Usugami-ocr.apk': 16636680 };
+  const RELEASE_BYTES = { 'Usugami.apk': 19789703, 'Usugami-lite.apk': 5317847, 'Usugami-ocr.apk': 16636696 };
   const sizes = Object.fromEntries(Object.entries(RELEASE_BYTES).map(([apk, bytes]) => [apk, apk === 'Usugami-lite.apk' ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6))]));
   check(JSON.stringify(sizes) === JSON.stringify({ 'Usugami.apk': '20', 'Usugami-lite.apk': '5.3', 'Usugami-ocr.apk': '17' }), `the sizes the release's bytes give: ${JSON.stringify(sizes)}`);
   // The tagged README lists the APK links. Sizes are published with the release assets.
@@ -1155,7 +1155,7 @@ function checkAppFacts(pages, part) {
   }
   check(download.includes('Usugami.apk and Usugami-ocr.apk need an ARM phone (virtually all phones are)'), 'download: the install steps should say that Usugami.apk and Usugami-ocr.apk need an ARM phone');
 
-  // Languages: nine, in the Android app (4.5.0) and in the web app, and eight of them read by text
+  // Languages: nine, in the Android app (4.5.1) and in the web app, and eight of them read by text
   // recognition in both (Arabic is read by neither). What differs stays said: the web app sets Arabic
   // in Noto Sans Arabic, the Android app uses the phone's fonts.
   check(home.includes('Languages Both the Android app and the web app come in nine languages: English, French, Spanish, Hindi, German, Brazilian Portuguese, Indonesian, Italian and Arabic. Arabic reads right to left in both: the screens turn round, and a PDF’s pages, crop handles and pictures stay as they are. The web app sets Arabic in Noto Sans Arabic, which it downloads from this website only once you choose Arabic; the Android app uses your phone’s fonts.'),
@@ -1168,7 +1168,7 @@ function checkAppFacts(pages, part) {
     ['download: the Translate PDF languages', download, 'among them all nine of Usugami’s, Chinese, Japanese, Korean and Russian'],
     ['home: the text recognition card', home, 'searchable PDF in English, French, Spanish, Hindi, German, Portuguese, Indonesian or Italian, in the Android app and the web app. Hindi mode also keeps any English text. Arabic is not read in either, and with the app in Arabic, text recognition starts on English.'],
   ]) {
-    check(text.includes(said), `${where} should say "${said}" (Android 4.5.0 reads Italian, not Arabic)`);
+    check(text.includes(said), `${where} should say "${said}" (Android 4.5.1 reads Italian, not Arabic)`);
   }
   const readmeText = appSentences(readme);
   if (readmeText) {
@@ -1299,9 +1299,9 @@ function checkAppFacts(pages, part) {
 
   // The version on Download: the app's versionName, and the date of its release in CHANGELOG.md.
   const latest = download.match(/The latest version is (\d+\.\d+\.\d+) ?, from (\d{1,2} [A-Z][a-z]+ \d{4})/);
-  check(latest?.[1] === '4.5.0' && latest?.[2] === '28 December 2026', `download: should say "The latest version is 4.5.0, from 28 December 2026" (says ${latest?.[0]})`);
-  check(download.includes('You can now protect PDFs with a password, fill more form fields and keep your signature on the phone for next time. If you can’t find a tool, you can ask for it from Home.'),
-    'download: describe password protection, more form fields, saved signatures and tool requests');
+  check(latest?.[1] === '4.5.1' && latest?.[2] === '29 December 2026', `download: should say "The latest version is 4.5.1, from 29 December 2026" (says ${latest?.[0]})`);
+  check(download.includes('You can now save the PDF you’re reading to Downloads (Android 10 or newer), protect PDFs with a password, fill more form fields and keep your signature on the phone for next time. If you can’t find a tool, you can ask for it from Home.'),
+    'download: describe saving from the reader, password protection, more form fields, saved signatures and tool requests');
   const gradle = appFile('app', 'build.gradle.kts');
   if (gradle && latest) {
     const name = gradle.match(/versionName = "([^"]+)"/)?.[1];
@@ -1321,7 +1321,7 @@ function checkAppFacts(pages, part) {
   // and, with the app's repository at hand, every word of PRIVACY.md (quotes and apostrophes
   // curly on the page).
   const effective = pages.privacy.match(/<p class="meta">Effective date: (\d{1,2} [A-Z][a-z]+ \d{4})\. This is the privacy policy of the Android app/)?.[1];
-  check(effective === '28 December 2026', `privacy: the Android app's policy should be effective from 28 December 2026 (says ${effective})`);
+  check(effective === '29 December 2026', `privacy: the Android app's policy should be effective from 29 December 2026 (says ${effective})`);
   const policyLink = `https://github.com/Nath-Goa/usugami/blob/v${latest?.[1]}/PRIVACY.md`;
   check(hrefs(pages.privacy).includes(policyLink), `Privacy should link to the release shown on Download (${policyLink})`);
   check(/<h3 id="translate-pdf" class="anchor-heading">Translate PDF \(Usugami, the main edition, only\)<\/h3>/.test(pages.privacy), 'privacy: no Translate PDF section (h3#translate-pdf)');

@@ -33,7 +33,7 @@
 
 - The web app uses PDF.js 6.5.438 (it was 6.4.299), fflate 0.8.4 (0.8.3), libheif-js 1.23.7
   (1.23.5) and the latest Roboto and Noto Sans font packages.
-- About and Download follow Android 4.5.0. The edition sizes come from the signed APKs
+- About and Download follow Android 4.5.1. The edition sizes come from the signed APKs
   on GitHub. Privacy covers feedback drafts, form answers, saved signatures and PDF passwords.
 - When a font in a redacted PDF still holds traces of the redacted pages, the warning on the
   result now sits under the file and has a button that redoes the redaction with every page

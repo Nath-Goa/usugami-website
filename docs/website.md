@@ -29,16 +29,16 @@ The content comes from the Android app's repository: `README.md` (features, edit
 verify, Obtainium, Translate PDF), `PRIVACY.md`, `CHANGELOG.md`, `app/build.gradle.kts` (the
 version) and `fastlane/metadata/android/en-US/`. When those change (a new release, a new size, a
 new edition, a new install note, a policy update), change the pages to match. Things that date:
-the latest version and its date on Download (4.5.0, 28 December 2026, from the tagged
+the latest version and its date on Download (4.5.1, 29 December 2026, from the tagged
 changelog), the three signed APKs on GitHub (Usugami.apk about 20 MB, Usugami-lite.apk
 about 5.3 MB, Usugami-ocr.apk about 17 MB), and the developer verification answer.
 Use decimal MB with one decimal place for Lite and whole MB for the other two editions.
 Home’s main download size is copied into the tool pages. The Android privacy policy follows
-the app’s effective date (28 December 2026). The web part covers feedback drafts, form
+the app’s effective date (29 December 2026). The web part covers feedback drafts, form
 answers and separate picture settings for scans and documents, and since 24 December 2026 the
 signature the web app can keep, Protect PDF's passwords and Redact PDF's redo.
 With the app's repository next to this one, `tests/site.test.mjs` compares the version,
-changelog date, nine languages and entire Android policy against `v4.5.0` (`APP_TAG` in
+changelog date, nine languages and entire Android policy against `v4.5.1` (`APP_TAG` in
 `tests/harness.mjs`). It checks the APK links against the tagged README and the download
 sizes against the signed GitHub APK byte counts in `RELEASE_BYTES`.
 
@@ -607,7 +607,7 @@ and notices, has the one-tap `fdroidrepos://` link with the repository fingerpri
 by-hand steps (Settings → Repositories → +), gives the F-Droid address and fingerprint, what the
 repository serves (Usugami OCR, without Translate PDF) and the signing certificate, and every
 `<pre>` either wraps (`select-all`) or is focusable and named; what the pages say of the Android
-app follows 4.5.0, including the editions' sizes (about 20, 5.3 and 17 MB on Download, Home's edition
+app follows 4.5.1, including the editions' sizes (about 20, 5.3 and 17 MB on Download, Home's edition
 cards and its hero note), Usugami.apk's internet permission and why (Home, Download, Privacy),
 "no internet permission" only in sentences about Usugami Lite or Usugami OCR (or in their edition
 cards), ARM phones for Usugami.apk and Usugami OCR, the nine languages and the eight that text recognition reads (Italian

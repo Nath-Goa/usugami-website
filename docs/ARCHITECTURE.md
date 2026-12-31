@@ -316,7 +316,7 @@ rules. The password that opens a source PDF stays with its PdfSource, in memory,
   once, that every literal key in `t()`, `tp()`, `tWeb()` and `new UserError()` exists, and, when
   the app's repository is next to this one (`../pdfer`; not on GitHub's runners), that every
   app-named string in all nine languages matches its Android `strings.xml` at the release
-  named by `APP_TAG` in `tests/harness.mjs`. The default is `v4.5.0`. Set `USUGAMI_APP_TAG` to
+  named by `APP_TAG` in `tests/harness.mjs`. The default is `v4.5.1`. Set `USUGAMI_APP_TAG` to
   check another release. The Redact PDF screen test uses that same tag, as do the version,
   language list, README, privacy policy and icon checks in `tests/site.test.mjs` and
   `tests/rtl.test.mjs`. Each test reports a missing repository or tag.
